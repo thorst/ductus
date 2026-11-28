@@ -73,6 +73,44 @@ doubles up to `retry.max_backoff_ms` (60 s by default), so a destination can sho
 to a minute after the receiver is back, then drains in order
 ([nuance](../nuances/monitoring.md#a-receiver-thats-back-can-stay-stalled-for-up-to-a-minute-level-2)).
 
+## Memory: what interface code keeps
+
+Interface code runs in V8, which frees what the code drops by itself. What the code *keeps*
+(a module-level `Map` that gains an entry per message, results kept "for next time") stays until
+the engine restarts, and when it reaches [`isolates.heap_mb`](../reference/config/ductus.md#isolates)
+(512 MB by default) the interface running at that moment is stopped. The engine watches for it so
+you hear about it days before:
+
+- **Where to see it**: the interface's page in the web UI, under **Memory**: each thread its code
+  runs on, with the heap, the limit and what it keeps ("pool-2: 14.2 MB of 512.0 MB, keeps
+  3.1 MB"). *Keeps* is the heap right after the last full collection, the one number that means
+  "held on to" ([nuance](../nuances/transforms.md#short-lived-objects-are-cheap-what-you-keep-is-what-costs-level-4)).
+- **When it says so**: once *keeps* has risen at each of a thread's last three full collections,
+  over at least 3 hours of steady traffic, by at least 1 MB and 10%, the page adds ", rising" to
+  the thread and a warning under it; `ductus status` prints the same sentence under the
+  interface, and the log says it once per thread:
+
+  ```text
+  adt-in               ok
+    ! memory           the heap kept after each full collection rose from 5.7 MB to 22.3 MB over 5 hours of steady traffic: this code may keep something per message; look for a module-level array or Map that gains an entry per message
+    → lab              ok: 0 waiting
+  ```
+
+  It goes away at a full collection that doesn't rise, a deploy to that thread or a restart.
+- **What to do**: find what the code keeps per message and bound it (a cache with a size limit,
+  or none). Measured: a `Map` entry per message is about 90 bytes, so at 10 messages a second the
+  default limit fills in about a week; the warning comes after 3 hours.
+- **On a pool thread** the numbers are the whole thread's, every interface on it together, and the
+  warning says the cause may be another interface's code
+  ([nuance](../nuances/monitoring.md#a-pool-threads-heap-is-every-interface-on-it-level-4)). Give a
+  suspect `isolation: dedicated` for a day to see its own.
+- **The numbers are as of each isolate's last garbage collection**, not of the moment you look: an
+  idle thread's stand still, and *keeps* moves in steps, often hours apart
+  ([nuance](../nuances/monitoring.md#heap-numbers-are-as-of-the-last-collection-level-3)).
+
+The same numbers are in `GET /api/v1/interfaces/{name}` (`isolates`, `memory`), `GET /api/v1/engine`
+(`isolates`) and Prometheus (`ductus_heap_*`, `ductus_gc_*`, below).
+
 ## Prometheus
 
 `GET /api/v1/metrics` is in Prometheus's format, for Prometheus, Grafana Agent, Datadog or
@@ -115,6 +153,9 @@ Every metric, with its labels: [Prometheus metrics](../reference/metrics.md).
 | What's waiting, and for how long | `ductus_queue_pending`, `ductus_queue_oldest_seconds` |
 | Retries (a receiver flapping) | `rate(ductus_delivery_retries_total[5m])` |
 | Database and API calls from code | `ductus_resource_call_seconds`, `ductus_resource_call_errors_total` |
+| What code keeps, per thread (rising over days: a leak) | `ductus_heap_old_live_bytes` |
+| How close a thread is to its limit | `ductus_heap_used_bytes / ductus_heap_limit_bytes` |
+| Time code waits on garbage collection, per second | `rate(ductus_gc_pause_seconds_total[5m])` by `kind` |
 
 - **Counters start at zero when the engine starts**; `rate()` and `increase()` handle it. Graph
   rates, not totals ([nuance](../nuances/monitoring.md#counts-and-timings-start-at-zero-when-the-engine-starts-level-3)).
@@ -156,7 +197,8 @@ getting through.
 Where your observability tool takes pushes rather than scraping (a cloud service that can't reach
 the server, a site whose monitoring is OpenTelemetry), the engine pushes the same metrics with
 OTLP, OpenTelemetry's protocol, over HTTP. Datadog, Dynatrace, Splunk, New Relic, Honeycomb,
-Grafana Cloud and the OpenTelemetry Collector all take it. Set it in ductus.yaml:
+Grafana Cloud and the OpenTelemetry Collector all take it. Set it in ductus.yaml
+([`telemetry`](../reference/config/ductus.md#telemetry)):
 
 ```yaml
 # ductus.yaml

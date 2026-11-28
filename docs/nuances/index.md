@@ -37,7 +37,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [Files, SFTP and schedules](files.md) (6)
 - [Operations: drain mode and the REST API](drain-and-api.md) (6)
 - [The web UI](web-ui.md) (3)
-- [Monitoring](monitoring.md) (12)
+- [Monitoring](monitoring.md) (14)
 - [Alerts](alerts.md) (10)
 - [TLS on what the engine listens on](tls-listening.md) (13)
 - [Who may connect (`allow:`)](allow.md) (7)
@@ -248,7 +248,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [What goes to the Event Log, and what only to the files](windows.md#what-goes-to-the-event-log-and-what-only-to-the-files-level-2) (Windows)
 - [The Windows service can only touch what you give it](windows.md#the-windows-service-can-only-touch-what-you-give-it-level-2) (Windows)
 
-## Level 3: Professional (105)
+## Level 3: Professional (106)
 
 - [A message can be delivered twice](delivery.md#a-message-can-be-delivered-twice-level-3) (Messages and delivery)
 - [Your transform can run more than once for the same message](delivery.md#your-transform-can-run-more-than-once-for-the-same-message-level-3) (Messages and delivery)
@@ -293,6 +293,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [Missed runs collapse to one; a run waits for the one before](files.md#missed-runs-collapse-to-one-a-run-waits-for-the-one-before-level-3) (Files, SFTP and schedules)
 - [Daylight saving: a skipped time runs at the next minute, a repeated time runs once](files.md#daylight-saving-a-skipped-time-runs-at-the-next-minute-a-repeated-time-runs-once-level-3) (Files, SFTP and schedules)
 - [Counts and timings start at zero when the engine starts](monitoring.md#counts-and-timings-start-at-zero-when-the-engine-starts-level-3) (Monitoring)
+- [Heap numbers are as of the last collection](monitoring.md#heap-numbers-are-as-of-the-last-collection-level-3) (Monitoring)
 - [A failed OTLP push isn't sent again](monitoring.md#a-failed-otlp-push-isnt-sent-again-level-3) (Monitoring)
 - [Burst and slow receiver need a few weeks of history](monitoring.md#burst-and-slow-receiver-need-a-few-weeks-of-history-level-3) (Monitoring)
 - [Changing `timezone` shifts what each hour has learned](monitoring.md#changing-timezone-shifts-what-each-hour-has-learned-level-3) (Monitoring)
@@ -356,7 +357,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - ["Log on as a service": the installer grants it, Group Policy can take it away](windows.md#log-on-as-a-service-the-installer-grants-it-group-policy-can-take-it-away-level-3) (Windows)
 - [A refused connection takes about a second on Windows, and `localhost` may be `::1` first](windows.md#a-refused-connection-takes-about-a-second-on-windows-and-localhost-may-be-1-first-level-3) (Windows)
 
-## Level 4: Advanced (36)
+## Level 4: Advanced (37)
 
 - [A query that holds the message tables for days can pause intake](store.md#a-query-that-holds-the-message-tables-for-days-can-pause-intake-level-4) (The store (Postgres))
 - [Shortening frees disk when partitions go, not at once](retention.md#shortening-frees-disk-when-partitions-go-not-at-once-level-4) (Retention)
@@ -381,6 +382,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [The UI works over https, or at localhost on the engine's own server](web-ui.md#the-ui-works-over-https-or-at-localhost-on-the-engines-own-server-level-4) (The web UI)
 - [Timings are estimates to a bucket, averages are exact](monitoring.md#timings-are-estimates-to-a-bucket-averages-are-exact-level-4) (Monitoring)
 - [Prometheus series grow with destinations](monitoring.md#prometheus-series-grow-with-destinations-level-4) (Monitoring)
+- [A pool thread's heap is every interface on it](monitoring.md#a-pool-threads-heap-is-every-interface-on-it-level-4) (Monitoring)
 - [Judging alerts costs little, and runs all the time](alerts.md#judging-alerts-costs-little-and-runs-all-the-time-level-4) (Alerts)
 - [What TLS costs](tls-listening.md#what-tls-costs-level-4) (TLS on what the engine listens on)
 - [Opening a database connection over TLS costs ~5 ms more](tls-postgres.md#opening-a-database-connection-over-tls-costs-5-ms-more-level-4) (TLS to Postgres)
