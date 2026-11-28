@@ -1959,9 +1959,11 @@ dependencies = [
  "ductus-script",
  "ductus-store",
  "embed-resource",
+ "flate2",
  "futures-util",
  "libc",
  "postgresql_embedded",
+ "prost",
  "reqwest",
  "rpassword",
  "rustls",
@@ -2044,6 +2046,7 @@ dependencies = [
  "lettre",
  "libc",
  "pgp",
+ "prost",
  "rand 0.8.8",
  "rcgen",
  "reqwest",
@@ -5675,6 +5678,29 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf52d87428247c5aa3760ac8e7d8b13ec7b3579b955a8c3f311668b6860acba5"
 dependencies = [
  "parking_lot",
+]
+
+[[package]]
+name = "prost"
+version = "0.14.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3ef0b569d1d907ab3a28596aee62cf1f61dacb0529a4bedcd8e7460e2d5228b4"
+dependencies = [
+ "bytes",
+ "prost-derive",
+]
+
+[[package]]
+name = "prost-derive"
+version = "0.14.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1ad9c5423459fa2f729b8d9235fab810aa29628b171467744fc86d21460ad70d"
+dependencies = [
+ "anyhow",
+ "itertools",
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
 ]
 
 [[package]]

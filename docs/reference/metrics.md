@@ -39,3 +39,4 @@ Counters and histograms count from when the engine started (`rate()` and `increa
 | `ductus_heap_allocated_bytes_total` | counter | `thread`, `interface` | Bytes the isolate has allocated, as of its last collection (its rate over messages' is bytes allocated per message). |
 | `ductus_gc_collections_total` | counter | `thread`, `interface`, `kind` | Garbage collections, by kind: `minor` (the young generation: frequent, short), `major` (everything: rarer, longer). |
 | `ductus_gc_pause_seconds_total` | counter | `thread`, `interface`, `kind` | Time the isolate's code was paused by garbage collection, by kind (incremental marking between pauses not included). |
+| `ductus_otlp_push_failures_total` | counter |  | Pushes to the OTLP collector that failed or that it refused in part (each counts once). Only with `telemetry.otlp` in ductus.yaml. A failed push isn't sent again: the next carries the totals. |

@@ -151,6 +151,50 @@ too**: an engine that's down reports nothing, so `up == 0` (or the engine's
 it. And `ductus_alert_send_failures_total` going up means the engine's own alerts aren't
 getting through.
 
+## OpenTelemetry (OTLP)
+
+Where your observability tool takes pushes rather than scraping (a cloud service that can't reach
+the server, a site whose monitoring is OpenTelemetry), the engine pushes the same metrics with
+OTLP, OpenTelemetry's protocol, over HTTP. Datadog, Dynatrace, Splunk, New Relic, Honeycomb,
+Grafana Cloud and the OpenTelemetry Collector all take it. Set it in ductus.yaml:
+
+```yaml
+# ductus.yaml
+telemetry:
+  otlp:
+    endpoint: https://otel-collector.hospital.org:4318   # metrics go to its /v1/metrics
+    interval: 60s                                        # the default
+    headers: { authorization: "Bearer ${secret:OTLP_TOKEN}" }
+```
+
+- **The same metrics as `/metrics`**: the same names, with the labels as attributes, so a
+  dashboard or alert reads alike from either. Counters are cumulative sums from the engine's
+  start, gauges are gauges, histograms have the same buckets. The engine is the resource:
+  `service.name` `ductus`, `service.version`, `service.instance.id` (this run), `host.name` and
+  `deployment.environment.name` (the environment it runs).
+- **`endpoint`** is the base address your tool's docs give; `/v1/metrics` is added unless it's
+  already there. A local OpenTelemetry Collector listens on `http://localhost:4318`. For a
+  collector with a private CA's certificate add `ca:` (a `certificates:` entry), and
+  `certificate:` for one that admits senders by certificate.
+- **`headers`** is how most services take their key (`dd-api-key` for Datadog, `authorization`
+  for most others); keep it in a secret. `telemetry:` and `alerts:` are the only parts of
+  ductus.yaml read per environment.
+- **A push that fails isn't sent again**: the next one carries the totals, so a collector that
+  was down for ten minutes loses ten minutes of points, not counts. The engine warns at the
+  first failure and hourly while it lasts, says when pushes work again, and counts failures in
+  `ductus_otlp_push_failures_total` (on `/metrics`, where something else can see it)
+  ([nuance](../nuances/monitoring.md#a-failed-otlp-push-isnt-sent-again-level-3)).
+- **What it costs**: one task, only while `otlp` is set (none and no timer without it). Each
+  push reads the queue sizes with one query, as a scrape does, then encodes and gzips every
+  series. Measured with 1,001 interfaces (100 of them dedicated: 404 isolates), a push took
+  28 ms (the median of 20; 66 ms at most) and sent 20,255 data points in 114 KB gzipped
+  (2.3 MB before): at the default 60 s, under a thousandth of one core and about 2 KB/s of
+  upload. A scrape of the same engine took 45 ms and was 6.2 MB of text.
+
+`ductus validate` checks the section with the environment's secrets
+(`telemetry: OTLP to https://otel-collector.hospital.org:4318 every 60s`). Traces of a message's
+journey aren't sent yet.
+
 ## In the API
 
 - `GET /api/v1/interfaces`: every interface and destination with its health, counts since the

@@ -2,7 +2,7 @@
 
 `ductus.yaml`: the project's settings, for every interface in it and the engine that runs them: how long messages are kept, the REST API and web UI, how people sign in, the audit log, alerts, and the engine's own connection checks.
 
-The file sits at the top of the project and is optional: every setting has a default, which `ductus init` writes out for the main ones. Only `alerts:` may use the environment's `${NAME}` and `${secret:NAME}`; everything else is read as written.
+The file sits at the top of the project and is optional: every setting has a default, which `ductus init` writes out for the main ones. Only `alerts:` and `telemetry:` may use the environment's `${NAME}` and `${secret:NAME}`; everything else is read as written.
 
 Schema for editors: `docs/schema/ductus.json` (written into a project by `ductus types`). Files: `ductus.yaml`.
 
@@ -352,7 +352,7 @@ Set it when the server's own zone isn't the one the site works in: most containe
 
 Where notifications go and when: a mail server, channels (email lists, chat webhooks), and rules saying which health states alert, how badly and to whom. The engine judges every interface and destination every 15 seconds and tells people once, then reminds, and says when it's fine again.
 
-The only section that may use `${NAME}` and `${secret:NAME}`, read for the environment the engine runs in (webhook URLs and mail passwords are secrets). Default: no alerts (states show in the web UI only). Example: `alerts: { channels: { oncall: { email: oncall@hospital.org } }, rules: [{ when: [error, stalled], severity: critical, to: [oncall] }] }`.
+May use `${NAME}` and `${secret:NAME}` (as `telemetry` may, and nothing else), read for the environment the engine runs in (webhook URLs and mail passwords are secrets). Default: no alerts (states show in the web UI only). Example: `alerts: { channels: { oncall: { email: oncall@hospital.org } }, rules: [{ when: [error, stalled], severity: critical, to: [oncall] }] }`.
 
 ### `alerts.smtp`
 
@@ -615,4 +615,48 @@ What a check covers:
 - `full`: everything `ductus doctor` checks, logins included (databases, SFTP, the directory), so a changed password is noticed before a message needs it.
 
 Use `full` where the servers' owners agree to a login every `schedule`. Default: `certificates`. Example: `mode: full`.
+
+### `telemetry`
+
+**Type:** settings, below
+
+The engine's metrics pushed to an observability tool with OTLP (OpenTelemetry's protocol), besides `GET /api/v1/metrics` that Prometheus scrapes: `otlp: { endpoint, interval, headers }`. May use `${NAME}` and `${secret:NAME}` (a service's key goes in a header). Default: none (nothing pushed, no timer). Example: `telemetry: { otlp: { endpoint: http://localhost:4318 } }`.
+
+### `telemetry.otlp`
+
+**Type:** settings, below
+
+Push the metrics to an OpenTelemetry collector or an observability service that takes OTLP over HTTP (Datadog, Dynatrace, Splunk, New Relic, Honeycomb, Grafana Cloud, Azure Monitor through a collector...), every `interval`. The same families and labels as `/metrics`, so dashboards and alerts read alike from either.
+
+Use it where your tool takes pushes and can't scrape the engine (a cloud service that can't reach the server, a site whose monitoring is OpenTelemetry). Where Prometheus or an agent already scrapes `/metrics`, there's nothing to add. Off unless set: without it the engine runs no timer for it. Default: none. Example: `otlp: { endpoint: http://localhost:4318 }`.
+
+### `telemetry.otlp.endpoint`
+
+**Type:** text · **Required**
+
+The collector's address, as `http://` or `https://`. Metrics go to its `/v1/metrics`, added unless the address already ends with it: give the base address your tool's docs give (`https://otlp.example.com/otlp` posts to `https://otlp.example.com/otlp/v1/metrics`). A local OpenTelemetry Collector listens on `http://localhost:4318`. Required. Example: `endpoint: https://otel-collector.hospital.org:4318`.
+
+### `telemetry.otlp.interval`
+
+**Type:** duration
+
+How often the metrics are pushed, at least `1s`. Each push reads the queue sizes (one query, as a scrape does) and sends every series; most tools keep one point a minute or less. A push that fails isn't sent again: counters and histograms are totals since the engine started, so the next push carries what the failed one would have. Default: `60s`. Example: `interval: 15s`.
+
+### `telemetry.otlp.headers`
+
+**Type:** names, each with text
+
+HTTP headers sent with each push: how most services take their key. Keep the key in a secret (`${secret:NAME}`), read for the environment the engine runs in. Default: none. Example: `headers: { dd-api-key: "${secret:DD_API_KEY}" }`.
+
+### `telemetry.otlp.ca`
+
+**Type:** text
+
+A CA to trust for the collector besides the ones this server trusts (a `certificates:` entry in resources.yaml), for an internal collector with a private CA's certificate. Default: the system's trusted CAs only. Example: `ca: hospital-ca`.
+
+### `telemetry.otlp.certificate`
+
+**Type:** text
+
+A client certificate to present to the collector (a `certificates:` entry with its key), for collectors that admit senders by certificate. Default: none. Example: `certificate: ductus-client`.
 

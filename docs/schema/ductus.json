@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "ductus.yaml",
-  "description": "`ductus.yaml`: the project's settings, for every interface in it and the engine that runs them: how long messages are kept, the REST API and web UI, how people sign in, the audit log, alerts, and the engine's own connection checks.\n\nThe file sits at the top of the project and is optional: every setting has a default, which `ductus init` writes out for the main ones. Only `alerts:` may use the environment's `${NAME}` and `${secret:NAME}`; everything else is read as written.",
+  "description": "`ductus.yaml`: the project's settings, for every interface in it and the engine that runs them: how long messages are kept, the REST API and web UI, how people sign in, the audit log, alerts, and the engine's own connection checks.\n\nThe file sits at the top of the project and is optional: every setting has a default, which `ductus init` writes out for the main ones. Only `alerts:` and `telemetry:` may use the environment's `${NAME}` and `${secret:NAME}`; everything else is read as written.",
   "type": "object",
   "properties": {
     "ports": {
@@ -687,7 +687,7 @@
       "markdownDescription": "The time zone the engine's wall-clock settings are read in, as an IANA name: schedules' `cron` (unless a schedule names its own `timezone`), `monitor` hours (`between`) and deadlines (`active_by`, `from`), the hour-of-week \"normal\" each destination learns, and alerts' quiet hours; also the times in notifications and health summaries.\n\nSet it when the server's own zone isn't the one the site works in: most containers and many cloud servers run on UTC, and a `cron: \"0 6 * * *\"` there runs at midnight in Chicago. The zone database is inside the binary, so Windows and Linux read a name alike, daylight saving included. Changing it moves the learned hour-of-week normals by the difference until a few weeks relearn them. Default: the server's zone (what the operating system says; on Windows, the service account's). Example: `timezone: America/Chicago`."
     },
     "alerts": {
-      "description": "Where notifications go and when: a mail server, channels (email lists, chat webhooks), and rules saying which health states alert, how badly and to whom. The engine judges every interface and destination every 15 seconds and tells people once, then reminds, and says when it's fine again.\n\nThe only section that may use `${NAME}` and `${secret:NAME}`, read for the environment the engine runs in (webhook URLs and mail passwords are secrets). Default: no alerts (states show in the web UI only). Example: `alerts: { channels: { oncall: { email: oncall@hospital.org } }, rules: [{ when: [error, stalled], severity: critical, to: [oncall] }] }`.",
+      "description": "Where notifications go and when: a mail server, channels (email lists, chat webhooks), and rules saying which health states alert, how badly and to whom. The engine judges every interface and destination every 15 seconds and tells people once, then reminds, and says when it's fine again.\n\nMay use `${NAME}` and `${secret:NAME}` (as `telemetry` may, and nothing else), read for the environment the engine runs in (webhook URLs and mail passwords are secrets). Default: no alerts (states show in the web UI only). Example: `alerts: { channels: { oncall: { email: oncall@hospital.org } }, rules: [{ when: [error, stalled], severity: critical, to: [oncall] }] }`.",
       "anyOf": [
         {
           "$ref": "#/definitions/AlertSettings"
@@ -696,7 +696,7 @@
           "type": "null"
         }
       ],
-      "markdownDescription": "Where notifications go and when: a mail server, channels (email lists, chat webhooks), and rules saying which health states alert, how badly and to whom. The engine judges every interface and destination every 15 seconds and tells people once, then reminds, and says when it's fine again.\n\nThe only section that may use `${NAME}` and `${secret:NAME}`, read for the environment the engine runs in (webhook URLs and mail passwords are secrets). Default: no alerts (states show in the web UI only). Example: `alerts: { channels: { oncall: { email: oncall@hospital.org } }, rules: [{ when: [error, stalled], severity: critical, to: [oncall] }] }`."
+      "markdownDescription": "Where notifications go and when: a mail server, channels (email lists, chat webhooks), and rules saying which health states alert, how badly and to whom. The engine judges every interface and destination every 15 seconds and tells people once, then reminds, and says when it's fine again.\n\nMay use `${NAME}` and `${secret:NAME}` (as `telemetry` may, and nothing else), read for the environment the engine runs in (webhook URLs and mail passwords are secrets). Default: no alerts (states show in the web UI only). Example: `alerts: { channels: { oncall: { email: oncall@hospital.org } }, rules: [{ when: [error, stalled], severity: critical, to: [oncall] }] }`."
     },
     "owners": {
       "description": "Owners that aren't accounts here, by the name interfaces give in `about.owner`, with the address that reaches them: a team's mailing list (`\"Lab Systems\": { email: lab-systems@hospital.org }`). Alert rules with `to: owner` mail it. Owners who are accounts (best written as their email) need no entry. Default: none.",
@@ -714,6 +714,18 @@
         }
       ],
       "markdownDescription": "Connection checks the engine runs by itself, as `ductus doctor` would: by default every six hours, only as far as each server's certificate (nothing logs in), so expiring certificates alert 30, 14 and 7 days ahead. Default: `schedule: 6h`, `mode: certificates`."
+    },
+    "telemetry": {
+      "description": "The engine's metrics pushed to an observability tool with OTLP (OpenTelemetry's protocol), besides `GET /api/v1/metrics` that Prometheus scrapes: `otlp: { endpoint, interval, headers }`. May use `${NAME}` and `${secret:NAME}` (a service's key goes in a header). Default: none (nothing pushed, no timer). Example: `telemetry: { otlp: { endpoint: http://localhost:4318 } }`.",
+      "anyOf": [
+        {
+          "$ref": "#/definitions/TelemetrySettings"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "markdownDescription": "The engine's metrics pushed to an observability tool with OTLP (OpenTelemetry's protocol), besides `GET /api/v1/metrics` that Prometheus scrapes: `otlp: { endpoint, interval, headers }`. May use `${NAME}` and `${secret:NAME}` (a service's key goes in a header). Default: none (nothing pushed, no timer). Example: `telemetry: { otlp: { endpoint: http://localhost:4318 } }`."
     }
   },
   "additionalProperties": false,
@@ -1870,7 +1882,76 @@
         }
       ],
       "markdownDescription": "What a check covers."
+    },
+    "TelemetrySettings": {
+      "description": "Where the engine sends its metrics besides `GET /api/v1/metrics` (which Prometheus scrapes).",
+      "type": "object",
+      "properties": {
+        "otlp": {
+          "description": "Push the metrics to an OpenTelemetry collector or an observability service that takes OTLP over HTTP (Datadog, Dynatrace, Splunk, New Relic, Honeycomb, Grafana Cloud, Azure Monitor through a collector...), every `interval`. The same families and labels as `/metrics`, so dashboards and alerts read alike from either.\n\nUse it where your tool takes pushes and can't scrape the engine (a cloud service that can't reach the server, a site whose monitoring is OpenTelemetry). Where Prometheus or an agent already scrapes `/metrics`, there's nothing to add. Off unless set: without it the engine runs no timer for it. Default: none. Example: `otlp: { endpoint: http://localhost:4318 }`.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Otlp"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "markdownDescription": "Push the metrics to an OpenTelemetry collector or an observability service that takes OTLP over HTTP (Datadog, Dynatrace, Splunk, New Relic, Honeycomb, Grafana Cloud, Azure Monitor through a collector...), every `interval`. The same families and labels as `/metrics`, so dashboards and alerts read alike from either.\n\nUse it where your tool takes pushes and can't scrape the engine (a cloud service that can't reach the server, a site whose monitoring is OpenTelemetry). Where Prometheus or an agent already scrapes `/metrics`, there's nothing to add. Off unless set: without it the engine runs no timer for it. Default: none. Example: `otlp: { endpoint: http://localhost:4318 }`."
+        }
+      },
+      "additionalProperties": false,
+      "markdownDescription": "Where the engine sends its metrics besides `GET /api/v1/metrics` (which Prometheus scrapes)."
+    },
+    "Otlp": {
+      "description": "`telemetry.otlp`: OTLP over HTTP with protobuf.",
+      "type": "object",
+      "properties": {
+        "endpoint": {
+          "description": "The collector's address, as `http://` or `https://`. Metrics go to its `/v1/metrics`, added unless the address already ends with it: give the base address your tool's docs give (`https://otlp.example.com/otlp` posts to `https://otlp.example.com/otlp/v1/metrics`). A local OpenTelemetry Collector listens on `http://localhost:4318`. Required. Example: `endpoint: https://otel-collector.hospital.org:4318`.",
+          "type": "string",
+          "markdownDescription": "The collector's address, as `http://` or `https://`. Metrics go to its `/v1/metrics`, added unless the address already ends with it: give the base address your tool's docs give (`https://otlp.example.com/otlp` posts to `https://otlp.example.com/otlp/v1/metrics`). A local OpenTelemetry Collector listens on `http://localhost:4318`. Required. Example: `endpoint: https://otel-collector.hospital.org:4318`."
+        },
+        "interval": {
+          "description": "How often the metrics are pushed, at least `1s`. Each push reads the queue sizes (one query, as a scrape does) and sends every series; most tools keep one point a minute or less. A push that fails isn't sent again: counters and histograms are totals since the engine started, so the next push carries what the failed one would have. Default: `60s`. Example: `interval: 15s`.",
+          "type": "string",
+          "pattern": "^\\s*[0-9]+\\s*(ms|s|m|h|d)\\s*$",
+          "x-type": "duration",
+          "default": "1m",
+          "markdownDescription": "How often the metrics are pushed, at least `1s`. Each push reads the queue sizes (one query, as a scrape does) and sends every series; most tools keep one point a minute or less. A push that fails isn't sent again: counters and histograms are totals since the engine started, so the next push carries what the failed one would have. Default: `60s`. Example: `interval: 15s`."
+        },
+        "headers": {
+          "description": "HTTP headers sent with each push: how most services take their key. Keep the key in a secret (`${secret:NAME}`), read for the environment the engine runs in. Default: none. Example: `headers: { dd-api-key: \"${secret:DD_API_KEY}\" }`.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "markdownDescription": "HTTP headers sent with each push: how most services take their key. Keep the key in a secret (`${secret:NAME}`), read for the environment the engine runs in. Default: none. Example: `headers: { dd-api-key: \"${secret:DD_API_KEY}\" }`."
+        },
+        "ca": {
+          "description": "A CA to trust for the collector besides the ones this server trusts (a `certificates:` entry in resources.yaml), for an internal collector with a private CA's certificate. Default: the system's trusted CAs only. Example: `ca: hospital-ca`.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "markdownDescription": "A CA to trust for the collector besides the ones this server trusts (a `certificates:` entry in resources.yaml), for an internal collector with a private CA's certificate. Default: the system's trusted CAs only. Example: `ca: hospital-ca`."
+        },
+        "certificate": {
+          "description": "A client certificate to present to the collector (a `certificates:` entry with its key), for collectors that admit senders by certificate. Default: none. Example: `certificate: ductus-client`.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "markdownDescription": "A client certificate to present to the collector (a `certificates:` entry with its key), for collectors that admit senders by certificate. Default: none. Example: `certificate: ductus-client`."
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "endpoint"
+      ],
+      "markdownDescription": "`telemetry.otlp`: OTLP over HTTP with protobuf."
     }
   },
-  "markdownDescription": "`ductus.yaml`: the project's settings, for every interface in it and the engine that runs them: how long messages are kept, the REST API and web UI, how people sign in, the audit log, alerts, and the engine's own connection checks.\n\nThe file sits at the top of the project and is optional: every setting has a default, which `ductus init` writes out for the main ones. Only `alerts:` may use the environment's `${NAME}` and `${secret:NAME}`; everything else is read as written."
+  "markdownDescription": "`ductus.yaml`: the project's settings, for every interface in it and the engine that runs them: how long messages are kept, the REST API and web UI, how people sign in, the audit log, alerts, and the engine's own connection checks.\n\nThe file sits at the top of the project and is optional: every setting has a default, which `ductus init` writes out for the main ones. Only `alerts:` and `telemetry:` may use the environment's `${NAME}` and `${secret:NAME}`; everything else is read as written."
 }

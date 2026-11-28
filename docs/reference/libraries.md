@@ -8,7 +8,7 @@ that only run while the binary is compiled (macros, build scripts), since they s
 Nothing on this page is downloaded when Ductus runs, except Postgres for `ductus dev` (below). The binary
 needs only the operating system's C library on Linux (glibc 2.34 or later).
 
-- Rust crates: **720** (693 in the Linux build, 704 in the Windows build)
+- Rust crates: **722** (695 in the Linux build, 706 in the Windows build)
 - npm packages in the web UI: **102**
 - TypeScript **7.0.2** (Microsoft, Apache-2.0): its compiler, `tsc` (a native program), ships beside the binary in every package, and `ductus validate` type-checks interface code with it
 
@@ -60,7 +60,7 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | MIT OR Apache-2.0 | 349 |  |
 | MIT | 120 | 98 |
 | Apache-2.0 OR MIT | 89 |  |
-| Apache-2.0 | 43 | 1 |
+| Apache-2.0 | 45 | 1 |
 | MIT/Apache-2.0 | 27 |  |
 | Unicode-3.0 | 25 |  |
 | BSD-3-Clause | 11 |  |
@@ -546,6 +546,8 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | `primeorder` | 0.14.0 | Apache-2.0 OR MIT | ✓ | ✓ |
 | `proc-macro2` | 1.0.107 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `prodash` | 31.0.1 | MIT | ✓ | ✓ |
+| `prost` | 0.14.6 | Apache-2.0 | ✓ | ✓ |
+| `prost-derive` | 0.14.6 | Apache-2.0 | ✓ | ✓ |
 | `psm` | 0.1.32 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `quick-xml` | 0.41.0 | MIT | ✓ | ✓ |
 | `quote` | 1.0.47 | MIT OR Apache-2.0 | ✓ | ✓ |
@@ -933,6 +935,6 @@ The packages its production build bundles (the build tools and test tools aren't
 Made by `scripts/dev/dependencies.sh` from these files (a test fails when either changes and this page
 isn't made again):
 
-<!-- made from: Cargo.lock 681c751d76b841a0085d3a92ce7ff82d7204d226a233f3da3afb827687f5947c ui/package-lock.json aec4cea823c0e8b27156b1e5038d2521714f67461399e2431aebb321ea34ffa5 -->
-- `Cargo.lock`, SHA-256 `681c751d76b841a0085d3a92ce7ff82d7204d226a233f3da3afb827687f5947c`
+<!-- made from: Cargo.lock 0ff57484b85df64218c03ec03925e5bfe86bf99c487bf8668631cdbc76e112cf ui/package-lock.json aec4cea823c0e8b27156b1e5038d2521714f67461399e2431aebb321ea34ffa5 -->
+- `Cargo.lock`, SHA-256 `0ff57484b85df64218c03ec03925e5bfe86bf99c487bf8668631cdbc76e112cf`
 - `ui/package-lock.json`, SHA-256 `aec4cea823c0e8b27156b1e5038d2521714f67461399e2431aebb321ea34ffa5`

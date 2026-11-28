@@ -52,3 +52,6 @@ sha2 = "0.10.9"
 # A debugger's side of `--inspect` in the CLI tests (already in the tree through axum's ws).
 tokio-tungstenite = "0.29.0"
 futures-util = "0.3"
+# The OTLP collector in the CLI tests decodes what the engine pushed (both in the tree already).
+prost = "0.14.6"
+flate2 = "1.1.10"

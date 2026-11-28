@@ -40,6 +40,9 @@ rustls-webpki = { version = "0.103.15", default-features = false }
 # Apache-2.0), so Linux and Windows decrypt alike with nothing to install. Its default `bzip2` reads
 # files a partner's tool compressed that way.
 pgp = "0.21.1"
+# OTLP's protobuf messages, written by hand in `otlp.rs` (the step, prost included: +172 KB
+# stripped, measured; the OpenTelemetry SDK would add ~1 MB and 30 crates: v0.8 design C).
+prost = "0.14.6"
 # The randomness rPGP's encryption and signing take (its own version: rand_core 0.6).
 rand = "0.8.5"
 russh = "0.64.1"

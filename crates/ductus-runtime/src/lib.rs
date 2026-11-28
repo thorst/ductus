@@ -35,6 +35,7 @@ pub mod ldap;
 mod limiter;
 pub mod load_test;
 pub mod mssql;
+pub mod otlp;
 pub mod ownership;
 pub mod pg_settings;
 pub mod pgp;
@@ -98,6 +99,7 @@ pub(crate) fn check_together(
     api_port: Option<u16>,
     api_tls: Option<&ductus_core::tls::ListenTls>,
     alerts: Option<&ductus_core::alerts::AlertSettings>,
+    otlp: Option<&ductus_core::telemetry::Otlp>,
 ) -> Result<()> {
     let configs = || configs.iter().copied();
     let conflicts = ductus_core::config::check_endpoints(configs());
@@ -121,7 +123,7 @@ pub(crate) fn check_together(
         bail!("{}", missing.join("\n"));
     }
     let mut tls_problems = ductus_core::tls::check(&ductus_core::tls::listeners(configs(), api_tls), resources);
-    let outbound = ductus_core::tls::outbound(configs(), resources, alerts);
+    let outbound = ductus_core::tls::outbound(configs(), resources, alerts, otlp);
     tls_problems.extend(ductus_core::tls::check_outbound(&outbound, resources));
     tls_problems.extend(ductus_core::pgp::check(configs(), resources).into_iter().map(|p| p.text));
     if !tls_problems.is_empty() {
@@ -382,6 +384,7 @@ async fn run_engine(root: &Path, database_url: &str, mut options: EngineOptions)
     let resources = ductus_core::Resources::from_text(root, project_files.text(RESOURCES), &env)?;
     let settings = ductus_core::settings::Settings::from_text(root, project_files.text(SETTINGS))?;
     let alert_settings = settings.alerts(&env)?;
+    let otlp_settings = settings.telemetry(&env)?.otlp;
     let heap_mb = settings.isolates.heap_mb;
     let superseded_bytes = settings.isolates.superseded_bytes();
     let api_address = settings.api.address(options.api_listen.as_deref())?;
@@ -404,6 +407,7 @@ async fn run_engine(root: &Path, database_url: &str, mut options: EngineOptions)
         api_address.as_ref().map(|(_, port)| *port),
         settings.api.tls.as_ref(),
         alert_settings.as_ref(),
+        otlp_settings.as_ref(),
     )?;
     // Every certificate and OpenPGP key, before the database: a broken or expired one stops the
     // start here.
@@ -461,6 +465,8 @@ async fn run_engine(root: &Path, database_url: &str, mut options: EngineOptions)
         }
         None => None,
     };
+    // Its client only (no connection yet): the pushes start beside the start.
+    let otlp = otlp_settings.map(|o| otlp::Otlp::new(o, &certificates).map(Arc::new)).transpose()?;
     // Host names in `allow:` lists, looked up while the database connects (needed before
     // anything listens); nothing at all when no list names a host.
     let allow_lists = configs.iter().filter_map(|c| c.source.allow()).chain(settings.api.allow.iter());
@@ -961,6 +967,7 @@ async fn run_engine(root: &Path, database_url: &str, mut options: EngineOptions)
         instance: instance.clone(),
         alerts,
         doctor: settings.doctor,
+        otlp,
         directory,
         teams: settings.owners.clone(),
         ownership: owner.ownership.clone(),
@@ -996,6 +1003,7 @@ async fn run_engine(root: &Path, database_url: &str, mut options: EngineOptions)
             }
             alerts::start(&engine).await;
             certificates::start(&engine, certificate_changes).await;
+            otlp::start(&engine);
             ldap::start(&engine);
             in_place::renew_beside(&engine);
             tracing::debug!(took = ?started.elapsed(), "audit log and alerts started beside the start");

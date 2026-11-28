@@ -857,10 +857,12 @@ impl<'a> Places<'a> {
         if text.starts_with("api (ductus.yaml)") {
             return Some(("ductus.yaml".into(), vec!["api".into(), "tls".into()], None));
         }
-        if let Some(alerts) = text.strip_prefix("alerts.") {
-            let path = alerts.split(':').next()?;
-            let key = std::iter::once("alerts").chain(path.split('.')).map(String::from).collect();
-            return Some(("ductus.yaml".into(), key, None));
+        for section in ["alerts", "telemetry"] {
+            if let Some(rest) = text.strip_prefix(section).and_then(|r| r.strip_prefix('.')) {
+                let path = rest.split(':').next()?;
+                let key = std::iter::once(section).chain(path.split('.')).map(String::from).collect();
+                return Some(("ductus.yaml".into(), key, None));
+            }
         }
         let (prefix, _) = text.split_once(" (resources.yaml)")?;
         let section = match prefix.split(' ').next()? {
@@ -893,12 +895,13 @@ fn check_tls<'a>(
     let api = settings.as_ref().map(|s| &s.api);
     // Broken alert settings are reported below; their TLS names are checked once they load.
     let alerts = settings.as_ref().and_then(|s| s.alerts(env).ok().flatten());
+    let otlp = settings.as_ref().and_then(|s| s.telemetry(env).ok()).and_then(|t| t.otlp);
     let mut wrong = ductus_core::tls::check(
         &ductus_core::tls::listeners(configs.clone(), api.and_then(|a| a.tls.as_ref())),
         resources,
     );
     wrong.extend(ductus_core::tls::check_outbound(
-        &ductus_core::tls::outbound(configs, resources, alerts.as_ref()),
+        &ductus_core::tls::outbound(configs, resources, alerts.as_ref(), otlp.as_ref()),
         resources,
     ));
     for problem in wrong {
@@ -1516,6 +1519,25 @@ async fn check_project(
                 }
             }
         },
+    }
+    // OTLP (`telemetry:` in ductus.yaml), with this environment's secrets; a broken file is
+    // reported above.
+    if let Ok(settings) = ductus_core::settings::Settings::load(root) {
+        match settings.telemetry(&env) {
+            Err(e) => {
+                let finding = report.load_error(130, Severity::Error, format!("{e:#}"), &e, SETTINGS);
+                report.add(finding);
+            }
+            Ok(t) => {
+                if let Some(o) = t.otlp {
+                    report.ok(format!(
+                        "telemetry: OTLP to {} every {}",
+                        o.shown(),
+                        ductus_core::monitor::human(o.interval)
+                    ));
+                }
+            }
+        }
     }
 
     // Against the database the engines use, reading only: what the next start would refuse or

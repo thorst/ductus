@@ -5,10 +5,13 @@
 //!
 //! Counters and histograms count since the engine started (`rate()` handles restarts); queue
 //! sizes come from the database at each scrape (one query, from the queue indexes).
+//!
+//! The same families go to an OTLP collector when `telemetry.otlp` is set (`crate::otlp`): both
+//! are read by `collect`, once each time.
 
 use super::{ApiError, Caller, Eng, Shared};
 use crate::control::DrainState;
-use crate::stats::{self, Exposition, label};
+use crate::stats::{self, Prometheus, Sink};
 use axum::http::header;
 use axum::response::IntoResponse;
 use utoipa_axum::router::OpenApiRouter;
@@ -230,12 +233,18 @@ pub const METRICS: &[Metric] = &[
         labels: "thread, interface, kind",
         help: "Time the isolate's code was paused by garbage collection, by kind (incremental marking between pauses not included).",
     },
+    Metric {
+        name: "ductus_otlp_push_failures_total",
+        kind: "counter",
+        labels: "",
+        help: "Pushes to the OTLP collector that failed or that it refused in part (each counts once). Only with `telemetry.otlp` in ductus.yaml. A failed push isn't sent again: the next carries the totals.",
+    },
 ];
 
 /// Start a family from `METRICS`.
-fn family<'a>(out: &'a mut Exposition, name: &str) -> &'a mut Exposition {
+fn family(out: &mut impl Sink, name: &str) {
     let m = METRICS.iter().find(|m| m.name == name).unwrap_or_else(|| panic!("{name} isn't in METRICS"));
-    out.family(m.name, m.kind, m.help)
+    out.family(m);
 }
 
 /// Metrics in Prometheus's text format: messages received and delivered, retries, timings
@@ -246,31 +255,35 @@ fn family<'a>(out: &'a mut Exposition, name: &str) -> &'a mut Exposition {
     responses((status = 200, description = "Prometheus text format (0.0.4)", body = String, content_type = "text/plain"))
 )]
 async fn metrics(engine: Eng, _caller: Caller) -> Result<impl IntoResponse, ApiError> {
+    let mut out = Prometheus::new();
+    collect(&engine, &mut out).await?;
+    Ok(([(header::CONTENT_TYPE, "text/plain; version=0.0.4; charset=utf-8")], out.finish()))
+}
+
+/// Every family in `METRICS`, read once into `out`: what `/metrics` serves and what an OTLP push
+/// carries. Queue sizes come from the database (one query, `Engine::snapshot`); everything else
+/// from memory.
+pub(crate) async fn collect(engine: &Shared, out: &mut (impl Sink + Send)) -> anyhow::Result<()> {
     let interfaces = engine.interfaces();
     let snapshot = engine.snapshot().await?;
-    let mut out = Exposition::new();
-    let iface = |name: &str| format!("interface=\"{}\"", label(name));
-    let dest = |i: &str, d: &str| format!("interface=\"{}\",destination=\"{}\"", label(i), label(d));
 
-    family(&mut out, "ductus_start_time_seconds").sample(
-        "ductus_start_time_seconds",
-        "",
-        engine.started_at.timestamp(),
-    );
+    family(out, "ductus_start_time_seconds");
+    out.sample(&[], engine.started_at.timestamp().into());
     let draining = !matches!(engine.drain_state(), DrainState::Accepting);
-    family(&mut out, "ductus_draining").sample("ductus_draining", "", u8::from(draining));
+    family(out, "ductus_draining");
+    out.sample(&[], u8::from(draining).into());
 
     if let Some(a) = &engine.alerts {
         let rows: Vec<_> =
-            engine.store.alerts().await?.into_iter().filter(|r| super::alerts::ours(&engine, r)).collect();
-        family(&mut out, "ductus_alerts_open");
+            engine.store.alerts().await?.into_iter().filter(|r| super::alerts::ours(engine, r)).collect();
+        family(out, "ductus_alerts_open");
         for severity in ["warning", "critical"] {
             let open = rows.iter().filter(|r| r.is_open() && r.severity.as_deref() == Some(severity)).count();
-            out.sample("ductus_alerts_open", &format!("severity=\"{severity}\""), open);
+            out.sample(&[("severity", severity)], open.into());
         }
-        family(&mut out, "ductus_alert_send_failures_total");
+        family(out, "ductus_alert_send_failures_total");
         for (channel, failed) in a.failures() {
-            out.sample("ductus_alert_send_failures_total", &format!("channel=\"{}\"", label(&channel)), failed);
+            out.sample(&[("channel", &channel)], failed.into());
         }
     }
     let certificates = engine.certificates();
@@ -282,7 +295,7 @@ async fn metrics(engine: Eng, _caller: Caller) -> Result<impl IntoResponse, ApiE
         } else {
             Vec::new()
         };
-        family(&mut out, "ductus_certificate_expiry_seconds");
+        family(out, "ductus_certificate_expiry_seconds");
         let now = chrono::Utc::now();
         for t in certificates.iter() {
             let ends = match crate::certificates::our_row(t, &engine.tls, now) {
@@ -293,20 +306,15 @@ async fn metrics(engine: Eng, _caller: Caller) -> Result<impl IntoResponse, ApiE
                     .and_then(|c| c.chain_min_not_after),
             };
             if let Some(ends) = ends {
-                let labels = format!(
-                    "side=\"{}\",resource=\"{}\",host=\"{}\",port=\"{}\"",
-                    t.side.label(),
-                    label(&t.resource),
-                    label(&t.host),
-                    t.port
-                );
-                out.sample("ductus_certificate_expiry_seconds", &labels, (ends - now).num_seconds());
+                let port = t.port.to_string();
+                let labels = [("side", t.side.label()), ("resource", &t.resource), ("host", &t.host), ("port", &port)];
+                out.sample(&labels, (ends - now).num_seconds().into());
             }
         }
     }
-    family(&mut out, "ductus_interface_stopped");
+    family(out, "ductus_interface_stopped");
     for i in interfaces.iter() {
-        out.sample("ductus_interface_stopped", &iface(&i.config.name), u8::from(i.health.stopped().is_some()));
+        out.sample(&[("interface", &i.config.name)], u8::from(i.health.stopped().is_some()).into());
     }
     let queued = || interfaces.iter().filter(|i| !i.config.responds());
     for (name, value) in [
@@ -317,43 +325,45 @@ async fn metrics(engine: Eng, _caller: Caller) -> Result<impl IntoResponse, ApiE
         ("ductus_messages_duplicate_total", |s| stats::get(&s.duplicates)),
         ("ductus_messages_store_failures_total", |s| stats::get(&s.store_failures)),
     ] {
-        family(&mut out, name);
+        family(out, name);
         for i in queued() {
-            out.sample(name, &iface(&i.config.name), value(&i.stats));
+            out.sample(&[("interface", &i.config.name)], value(&i.stats).into());
         }
     }
-    family(&mut out, "ductus_keys_empty_total");
+    family(out, "ductus_keys_empty_total");
     for i in queued() {
-        let labels = iface(&i.config.name);
+        let name = i.config.name.as_str();
         if i.config.ordering.key.is_some() {
             let empty = stats::get(&i.stats.ordering_keys_empty);
-            out.sample("ductus_keys_empty_total", &format!("{labels},key=\"ordering\""), empty);
+            out.sample(&[("interface", name), ("key", "ordering")], empty.into());
         }
         if i.config.dedupe.is_some() {
             let empty = stats::get(&i.stats.dedupe_keys_empty);
-            out.sample("ductus_keys_empty_total", &format!("{labels},key=\"dedupe\""), empty);
+            out.sample(&[("interface", name), ("key", "dedupe")], empty.into());
         }
     }
 
-    family(&mut out, "ductus_deliveries_total");
-    for i in queued() {
-        for d in i.destinations.iter().map(|d| &d.stats) {
-            let labels = dest(&i.config.name, &d.name);
-            out.sample("ductus_deliveries_total", &format!("{labels},outcome=\"sent\""), stats::get(&d.sent))
-                .sample("ductus_deliveries_total", &format!("{labels},outcome=\"filtered\""), stats::get(&d.filtered))
-                .sample(
-                    "ductus_deliveries_total",
-                    &format!("{labels},outcome=\"quarantined\""),
-                    stats::get(&d.quarantined),
-                );
+    // Each destination's samples, labelled with its interface and name.
+    let each = |f: &mut dyn FnMut(&crate::control::Running, usize)| {
+        for i in queued() {
+            for n in 0..i.destinations.len() {
+                f(i, n);
+            }
         }
-    }
-    family(&mut out, "ductus_delivery_retries_total");
-    for i in queued() {
-        for d in i.destinations.iter().map(|d| &d.stats) {
-            out.sample("ductus_delivery_retries_total", &dest(&i.config.name, &d.name), stats::get(&d.retries));
+    };
+    family(out, "ductus_deliveries_total");
+    each(&mut |i, n| {
+        let d = &i.destinations[n].stats;
+        for (outcome, count) in [("sent", &d.sent), ("filtered", &d.filtered), ("quarantined", &d.quarantined)] {
+            let labels = [("interface", i.config.name.as_str()), ("destination", &d.name), ("outcome", outcome)];
+            out.sample(&labels, stats::get(count).into());
         }
-    }
+    });
+    family(out, "ductus_delivery_retries_total");
+    each(&mut |i, n| {
+        let d = &i.destinations[n].stats;
+        out.sample(&[("interface", &i.config.name), ("destination", &d.name)], stats::get(&d.retries).into());
+    });
     for (name, pick) in [
         (
             "ductus_delivery_latency_seconds",
@@ -362,103 +372,79 @@ async fn metrics(engine: Eng, _caller: Caller) -> Result<impl IntoResponse, ApiE
         ("ductus_send_seconds", |d| &d.send),
         ("ductus_transform_seconds", |d| &d.transform),
     ] {
-        family(&mut out, name);
-        for i in queued() {
-            for d in i.destinations.iter().map(|d| &d.stats) {
-                out.histogram(name, &dest(&i.config.name, &d.name), pick(d));
-            }
-        }
+        family(out, name);
+        each(&mut |i, n| {
+            let d = &i.destinations[n].stats;
+            out.histogram(&[("interface", &i.config.name), ("destination", &d.name)], pick(d));
+        });
     }
 
-    family(&mut out, "ductus_queue_pending");
-    for i in queued() {
-        for d in &i.destinations {
-            out.sample("ductus_queue_pending", &dest(&i.config.name, &d.name), snapshot.queue(d.id).pending);
-        }
-    }
-    family(&mut out, "ductus_queue_quarantined");
-    for i in queued() {
-        for d in &i.destinations {
-            out.sample("ductus_queue_quarantined", &dest(&i.config.name, &d.name), snapshot.queue(d.id).quarantined);
-        }
-    }
-    family(&mut out, "ductus_queue_oldest_seconds");
-    for i in queued() {
-        for d in &i.destinations {
-            let age = snapshot.oldest_age(d.id).map_or(0.0, |a| a.as_secs_f64());
-            out.sample("ductus_queue_oldest_seconds", &dest(&i.config.name, &d.name), age);
-        }
-    }
     let now = chrono::Utc::now();
-    family(&mut out, "ductus_destination_state");
-    for i in queued() {
-        for (n, d) in i.destinations.iter().enumerate() {
-            let state = engine.diagnose(i, n, &snapshot, now).state as u8;
-            out.sample("ductus_destination_state", &dest(&i.config.name, &d.name), state);
-        }
+    for name in
+        ["ductus_queue_pending", "ductus_queue_quarantined", "ductus_queue_oldest_seconds", "ductus_destination_state"]
+    {
+        family(out, name);
+        each(&mut |i, n| {
+            let d = &i.destinations[n];
+            let value: stats::Value = match name {
+                "ductus_queue_pending" => snapshot.queue(d.id).pending.into(),
+                "ductus_queue_quarantined" => snapshot.queue(d.id).quarantined.into(),
+                "ductus_queue_oldest_seconds" => snapshot.oldest_age(d.id).map_or(0.0, |a| a.as_secs_f64()).into(),
+                _ => (engine.diagnose(i, n, &snapshot, now).state as u8).into(),
+            };
+            out.sample(&[("interface", &i.config.name), ("destination", &d.name)], value);
+        });
     }
-    family(&mut out, "ductus_interface_state");
+    family(out, "ductus_interface_state");
     for i in queued() {
-        out.sample("ductus_interface_state", &iface(&i.config.name), engine.interface_state(i, now).0 as u8);
+        out.sample(&[("interface", &i.config.name)], (engine.interface_state(i, now).0 as u8).into());
     }
-    family(&mut out, "ductus_destination_paused");
-    for i in queued() {
-        for d in &i.destinations {
-            out.sample(
-                "ductus_destination_paused",
-                &dest(&i.config.name, &d.name),
-                u8::from(engine.paused(d.id).is_some()),
-            );
-        }
-    }
+    family(out, "ductus_destination_paused");
+    each(&mut |i, n| {
+        let d = &i.destinations[n];
+        out.sample(
+            &[("interface", &i.config.name), ("destination", &d.name)],
+            u8::from(engine.paused(d.id).is_some()).into(),
+        );
+    });
 
     // Counted by the hourly retention run (counting every held row at each scrape could be slow).
     if let Some(last) = engine.retention.last_drop() {
-        family(&mut out, "ductus_held_messages");
+        family(out, "ductus_held_messages");
         for i in &last.held.interfaces {
-            let labels = iface(&i.interface);
-            out.sample("ductus_held_messages", &format!("{labels},status=\"pending\""), i.pending).sample(
-                "ductus_held_messages",
-                &format!("{labels},status=\"quarantined\""),
-                i.quarantined,
-            );
+            out.sample(&[("interface", &i.interface), ("status", "pending")], i.pending.into());
+            out.sample(&[("interface", &i.interface), ("status", "quarantined")], i.quarantined.into());
         }
-        family(&mut out, "ductus_held_bytes").sample(
-            "ductus_held_bytes",
-            "",
-            last.held.months.iter().map(|m| m.bytes).sum::<i64>(),
-        );
+        family(out, "ductus_held_bytes");
+        out.sample(&[], last.held.months.iter().map(|m| m.bytes).sum::<i64>().into());
     }
 
     let responding = || interfaces.iter().filter(|i| i.config.responds());
-    family(&mut out, "ductus_http_request_seconds");
+    family(out, "ductus_http_request_seconds");
     for i in responding() {
-        out.histogram("ductus_http_request_seconds", &iface(&i.config.name), &i.stats.requests);
+        out.histogram(&[("interface", &i.config.name)], &i.stats.requests);
     }
-    family(&mut out, "ductus_http_request_errors_total");
+    family(out, "ductus_http_request_errors_total");
     for i in responding() {
-        out.sample("ductus_http_request_errors_total", &iface(&i.config.name), stats::get(&i.stats.request_errors));
+        out.sample(&[("interface", &i.config.name)], stats::get(&i.stats.request_errors).into());
     }
 
-    family(&mut out, "ductus_resource_call_seconds");
+    family(out, "ductus_resource_call_seconds");
     for (kind, name, s) in engine.calls.all() {
-        out.histogram(
-            "ductus_resource_call_seconds",
-            &format!("kind=\"{kind}\",resource=\"{}\"", label(name)),
-            &s.calls,
-        );
+        out.histogram(&[("kind", kind), ("resource", name)], &s.calls);
     }
-    family(&mut out, "ductus_resource_call_errors_total");
+    family(out, "ductus_resource_call_errors_total");
     for (kind, name, s) in engine.calls.all() {
-        let labels = format!("kind=\"{kind}\",resource=\"{}\"", label(name));
-        out.sample("ductus_resource_call_errors_total", &labels, stats::get(&s.errors));
+        out.sample(&[("kind", kind), ("resource", name)], stats::get(&s.errors).into());
     }
 
     // Each isolate as of its last collection (written by V8's GC callbacks: nothing waits here).
     let isolates = engine.isolates.read();
-    let thread = |i: &stats::IsolateHeap| match &i.interface {
-        Some(interface) => format!("thread=\"{}\",interface=\"{}\"", label(&i.thread), label(interface)),
-        None => format!("thread=\"{}\"", label(&i.thread)),
+    let thread = |i: &stats::IsolateHeap, kind: Option<&'static str>| {
+        let mut labels = vec![("thread", i.thread.clone())];
+        labels.extend(i.interface.clone().map(|interface| ("interface", interface)));
+        labels.extend(kind.map(|k| ("kind", k.to_string())));
+        labels
     };
     for (name, value) in [
         ("ductus_heap_used_bytes", (|h: &ductus_script::Heap| h.used) as fn(&ductus_script::Heap) -> u64),
@@ -466,25 +452,34 @@ async fn metrics(engine: Eng, _caller: Caller) -> Result<impl IntoResponse, ApiE
         ("ductus_heap_old_live_bytes", |h| h.old_live),
         ("ductus_heap_allocated_bytes_total", |h| h.allocated),
     ] {
-        family(&mut out, name);
+        family(out, name);
         for i in &isolates {
-            out.sample(name, &thread(i), value(&i.heap));
+            sample_owned(out, &thread(i, None), value(&i.heap).into());
         }
     }
-    family(&mut out, "ductus_gc_collections_total");
+    family(out, "ductus_gc_collections_total");
     for i in &isolates {
         for kind in ductus_script::GcKind::ALL {
-            let labels = format!("{},kind=\"{}\"", thread(i), kind.label());
-            out.sample("ductus_gc_collections_total", &labels, i.heap.collections[kind as usize]);
+            sample_owned(out, &thread(i, Some(kind.label())), i.heap.collections[kind as usize].into());
         }
     }
-    family(&mut out, "ductus_gc_pause_seconds_total");
+    family(out, "ductus_gc_pause_seconds_total");
     for i in &isolates {
         for kind in ductus_script::GcKind::ALL {
-            let labels = format!("{},kind=\"{}\"", thread(i), kind.label());
-            out.sample("ductus_gc_pause_seconds_total", &labels, i.heap.pause_nanos[kind as usize] as f64 / 1e9);
+            let seconds = i.heap.pause_nanos[kind as usize] as f64 / 1e9;
+            sample_owned(out, &thread(i, Some(kind.label())), seconds.into());
         }
     }
 
-    Ok(([(header::CONTENT_TYPE, "text/plain; version=0.0.4; charset=utf-8")], out.finish()))
+    if let Some(otlp) = &engine.otlp {
+        family(out, "ductus_otlp_push_failures_total");
+        out.sample(&[], otlp.failures().into());
+    }
+    Ok(())
+}
+
+/// A sample whose label values are owned (`String`s made for it).
+fn sample_owned(out: &mut impl Sink, labels: &[(&'static str, String)], value: stats::Value) {
+    let labels: Vec<(&str, &str)> = labels.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    out.sample(&labels, value);
 }

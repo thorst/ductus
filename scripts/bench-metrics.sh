@@ -8,8 +8,15 @@
 # and `GET /interfaces/v-0000` (its isolate found among all), and reports min / median / p95 / max,
 # the sizes, how many heap lines `/metrics` held, and the engine's memory.
 #
+#
+# With OTLP=1 (0.8.3.3) the engine also pushes the same metrics every OTLP_INTERVAL seconds to a
+# throwaway collector (python3's http.server, answering 200 to every POST), and the bench reports
+# each push's time (reading the metrics, encoding, gzip, the POST), data points and size, gzipped
+# and not, over OTLP_PUSHES pushes.
+#
 #   bash scripts/bench-metrics.sh                  # COUNT=1001 DEDICATED=100 SCRAPES=30
 #   DEDICATED=0 bash scripts/bench-metrics.sh      # the shared pool alone
+#   OTLP=1 bash scripts/bench-metrics.sh           # and OTLP pushes (OTLP_INTERVAL=2 OTLP_PUSHES=20)
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/dev/db.sh"
 
@@ -25,6 +32,10 @@ URL=${DUCTUS_DATABASE_URL%/*}/$DB
 SINK=19996
 BASE=25000
 API=7796
+OTLP=${OTLP:-0}
+OTLP_PORT=19997
+OTLP_INTERVAL=${OTLP_INTERVAL:-2}
+OTLP_PUSHES=${OTLP_PUSHES:-20}
 
 echo "== a project with $COUNT interfaces, $DEDICATED of them dedicated (in $P)"
 mkdir -p "$P/environments"
@@ -48,6 +59,24 @@ export function transform(msg: Message) {
 EOF
 done
 "$BIN" types --root "$P" >/dev/null
+if [ "$OTLP" = 1 ]; then
+  printf 'telemetry:\n  otlp: { endpoint: "http://127.0.0.1:%d", interval: %ss }\n' "$OTLP_PORT" "$OTLP_INTERVAL" >"$P/ductus.yaml"
+  cat >"$WORK/collector.py" <<'EOF'
+import http.server, sys
+
+class Collector(http.server.BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    def do_POST(self):
+        self.rfile.read(int(self.headers.get("content-length", 0)))
+        self.send_response(200)
+        self.send_header("content-length", "0")
+        self.end_headers()
+    def log_message(self, *args):
+        pass
+
+http.server.ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Collector).serve_forever()
+EOF
+fi
 
 ADMIN=$DUCTUS_DATABASE_URL
 PGTZ=UTC psql "$ADMIN" -qc "CREATE DATABASE $DB"
@@ -56,6 +85,7 @@ cleanup() {
   set +e
   pkill -INT -f "ductus run --root $P"
   pkill -INT -f "ductus sink --port $SINK"
+  pkill -f "collector.py $OTLP_PORT"
   sleep 2
   PGTZ=UTC psql "$ADMIN" -qc "DROP DATABASE IF EXISTS $DB WITH (FORCE)"
   [ "${KEEP:-0}" = 1 ] && echo "kept: $WORK" || rm -rf "$WORK"
@@ -63,9 +93,12 @@ cleanup() {
 trap cleanup EXIT
 
 "$BIN" sink --port $SINK >"$WORK/sink.log" 2>&1 &
+[ "$OTLP" = 1 ] && { python3 "$WORK/collector.py" $OTLP_PORT >"$WORK/collector.log" 2>&1 & }
 LOG=$WORK/engine.log
 started=$(date +%s.%N)
-"$BIN" run --root "$P" --env prod --threads 4 --api-listen "127.0.0.1:$API" >"$LOG" 2>&1 &
+# Each push at debug (its time and size); everything else as usual.
+RUST_LOG=${RUST_LOG:-info,ductus_runtime::otlp=debug} \
+  "$BIN" run --root "$P" --env prod --threads 4 --api-listen "127.0.0.1:$API" >"$LOG" 2>&1 &
 ENGINE=$!
 until grep "deployed:" "$LOG" >/dev/null 2>&1; do
   kill -0 $ENGINE 2>/dev/null || { echo "FAIL: the engine ended:"; tail -5 "$LOG"; exit 1; }
@@ -101,5 +134,21 @@ echo "     heap lines: $(grep -c '^ductus_heap_used_bytes{' "$WORK/body") isolat
 echo "   GET /engine:           $(times /engine)"
 echo "   GET /interfaces/v-0000: $(times /interfaces/v-0000)"
 grep -o '"isolates":\[[^]]*\]' "$WORK/body" | cut -c1-200 | sed 's/^/     /'
+if [ "$OTLP" = 1 ]; then
+  echo "== $OTLP_PUSHES OTLP pushes, every ${OTLP_INTERVAL}s: min / median / p95 / max"
+  for _ in $(seq 1 $((OTLP_PUSHES * OTLP_INTERVAL * 3))); do
+    [ "$(grep -c 'OTLP push sent' "$LOG" || true)" -ge "$OTLP_PUSHES" ] && break
+    sleep 1
+  done
+  grep 'OTLP push failed' "$LOG" | head -3 || true
+  pushes=$(grep 'OTLP push sent' "$LOG" | tail -n "$OTLP_PUSHES" || true)
+  [ -n "$pushes" ] || { echo "FAIL: no push sent"; tail -5 "$LOG"; exit 1; }
+  # took=12.3ms (or µs, s): in ms.
+  echo "$pushes" | grep -o 'took=[0-9.]*[µm]*s' | sed 's/took=//' | awk '
+    /µs$/ { sub(/µs/, ""); print $1 / 1000; next } /ms$/ { sub(/ms/, ""); print $1; next } { sub(/s/, ""); print $1 * 1000 }' |
+    sort -n | awk '{ a[NR] = $1 } END { printf "   took: %.1f / %.1f / %.1f / %.1f ms (%d pushes)\n", a[1], a[int((NR + 1) / 2)], a[int(NR * 0.95 + 0.5)], a[NR], NR }'
+  last=$(echo "$pushes" | tail -1)
+  echo "   last: $(echo "$last" | grep -o 'points=[0-9]*') data points, $(echo "$last" | grep -o ' bytes=[0-9]*' | tr -d ' ') gzipped, $(echo "$last" | grep -o 'raw_bytes=[0-9]*')"
+fi
 echo "   engine: $(memory) at the end"
 echo "PASS"

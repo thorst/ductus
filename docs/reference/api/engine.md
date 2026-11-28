@@ -362,6 +362,16 @@ An isolate's heap and garbage collections, as of its last collection.
 | `minor_pause_ms` | number |  |
 | `old_live_bytes` | number | The old generation right after the last full collection: what the code keeps (0 before the first one). Rising across hours of steady traffic means code keeps something per message. |
 
+### `HeapRise`
+
+What an isolate keeps after a full collection (`old_live_bytes`) rose at each of its last three full collections, over at least 3 hours of steady traffic, by at least 1 MB and 10% in all. V8 runs full collections rarely (code that keeps something runs one each time its old generation about doubles), so it stands between them; it ends at a full collection that doesn't rise, and with a deploy to its thread or a restart.
+
+| Field | Type | |
+|---|---|---|
+| `from_bytes` | number | `old_live_bytes` at the first of those collections. |
+| `hours` | number | Whole hours from the first to the last (3 or more). |
+| `to_bytes` | number | At the last. |
+
 ### `HistoryAudit`
 
 | Field | Type | |
@@ -517,6 +527,7 @@ An interface's isolate (`GET /interfaces/{name}` `isolates`).
 | `destinations` | list of [`DestinationStatus`](#destinationstatus) |  |
 | `health` | [`InterfaceHealth`](#interfacehealth) | What it should have received (`monitor:` in interface.yaml), checked now. |
 | `isolation` | text | `shared` or `dedicated`. |
+| `memory` (optional) | text or null | Set while a JavaScript isolate its code runs in keeps more memory each hour of steady traffic (`isolates[].rising`), in words: what rose, on which thread, and what to look for ("this code may keep something per message"). On a pool thread it says the cause may be another interface's code there. |
 | `name` | text |  |
 | `owner` (optional) | text or null |  |
 | `retention_days` (optional) | number or null | Days its messages are kept, as configured (none in respond mode: it stores nothing). `GET /retention` has changes in progress. |

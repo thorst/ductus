@@ -1,4 +1,4 @@
-# Every setting. Only `alerts:` is read per environment, so only it uses references.
+# Every setting. Only `alerts:` and `telemetry:` are read per environment, so only they use references.
 ports: { mllp: 7000-7099, http: 9080-9099 }
 isolates: { heap_mb: 1024, superseded_mb: 128 }
 require_about: true
@@ -64,3 +64,10 @@ alerts:
 owners:
   "Lab Systems": { email: lab-systems@hospital.org }
 doctor: { schedule: 1h, mode: full }
+telemetry:
+  otlp:
+    endpoint: https://otel-collector.hospital.org:4318
+    interval: 30s
+    headers: { authorization: "Bearer ${secret:OTLP_TOKEN}" }
+    ca: hospital-ca
+    certificate: ductus-client

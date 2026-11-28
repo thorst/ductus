@@ -21,7 +21,7 @@ mod deployments;
 mod hotspots;
 mod me;
 mod messages;
-mod metrics;
+pub(crate) mod metrics;
 mod releases;
 mod reload;
 mod reports;

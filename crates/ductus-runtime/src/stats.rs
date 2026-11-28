@@ -69,17 +69,9 @@ impl Histogram {
         Some(Duration::from_secs_f64(BUCKETS[BUCKETS.len() - 1]))
     }
 
-    /// Prometheus text format: cumulative `_bucket` lines, `_sum` (seconds) and `_count`.
-    fn write(&self, out: &mut String, name: &str, labels: &str) {
-        let mut cumulative = 0;
-        for (i, count) in self.counts.iter().enumerate() {
-            cumulative += count.load(Relaxed);
-            let le = BUCKETS.get(i).map_or("+Inf".to_string(), |b| b.to_string());
-            let _ = writeln!(out, "{name}_bucket{{{labels},le=\"{le}\"}} {cumulative}");
-        }
-        let sum = self.sum_micros.load(Relaxed) as f64 / 1e6;
-        let _ = writeln!(out, "{name}_sum{{{labels}}} {sum}");
-        let _ = writeln!(out, "{name}_count{{{labels}}} {cumulative}");
+    /// Each bucket's own count (not cumulative), the last one past every bound: one load each.
+    pub fn buckets(&self) -> [u64; BUCKETS.len() + 1] {
+        std::array::from_fn(|i| self.counts[i].load(Relaxed))
     }
 }
 
@@ -439,44 +431,114 @@ pub fn label(value: &str) -> String {
     value.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n")
 }
 
-/// Builds a Prometheus text exposition: each metric's HELP and TYPE once, then its samples.
-pub struct Exposition {
-    out: String,
+/// A sample's value: counts stay whole numbers (OTLP's `as_int`), the rest are floats. Printed
+/// as Rust prints them (`3`, `0.25`), which is what Prometheus's text format takes.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Value {
+    Int(i64),
+    Float(f64),
 }
 
-impl Exposition {
+impl std::fmt::Display for Value {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Value::Int(n) => write!(f, "{n}"),
+            Value::Float(x) => write!(f, "{x}"),
+        }
+    }
+}
+
+macro_rules! whole {
+    ($($t:ty),*) => {$(
+        impl From<$t> for Value {
+            fn from(n: $t) -> Self {
+                Value::Int(i64::try_from(n).unwrap_or(i64::MAX))
+            }
+        }
+    )*};
+}
+whole!(u8, u32, u64, usize, i64);
+
+impl From<f64> for Value {
+    fn from(x: f64) -> Self {
+        Value::Float(x)
+    }
+}
+
+/// A sample's labels, in order: `[("interface", "adt"), ("destination", "lab")]`.
+pub type Labels<'a> = &'a [(&'a str, &'a str)];
+
+/// Where the metrics go, family by family: Prometheus's text (`/metrics`) or OTLP's data points
+/// (`otlp.rs`). The engine's numbers are read once, by one pass (`api::metrics::collect`), so the
+/// two can't differ in what they carry.
+pub trait Sink {
+    /// Start a family: each sample after it belongs to it, until the next.
+    fn family(&mut self, metric: &'static crate::api::Metric);
+    fn sample(&mut self, labels: Labels, value: Value);
+    fn histogram(&mut self, labels: Labels, histogram: &Histogram);
+}
+
+/// Prometheus's text format (0.0.4): each family's HELP and TYPE once, then its samples.
+pub struct Prometheus {
+    out: String,
+    name: &'static str,
+}
+
+impl Prometheus {
     pub fn new() -> Self {
-        Self { out: String::with_capacity(64 * 1024) }
-    }
-
-    /// Start a metric family.
-    pub fn family(&mut self, name: &str, kind: &str, help: &str) -> &mut Self {
-        let _ = writeln!(self.out, "# HELP {name} {help}\n# TYPE {name} {kind}");
-        self
-    }
-
-    pub fn sample(&mut self, name: &str, labels: &str, value: impl std::fmt::Display) -> &mut Self {
-        let _ = if labels.is_empty() {
-            writeln!(self.out, "{name} {value}")
-        } else {
-            writeln!(self.out, "{name}{{{labels}}} {value}")
-        };
-        self
-    }
-
-    pub fn histogram(&mut self, name: &str, labels: &str, histogram: &Histogram) -> &mut Self {
-        histogram.write(&mut self.out, name, labels);
-        self
+        Self { out: String::with_capacity(64 * 1024), name: "" }
     }
 
     pub fn finish(self) -> String {
         self.out
     }
+
+    /// `{a="x",b="y"` (open: a histogram's `le` goes after it), or nothing without labels.
+    fn labels(&mut self, labels: Labels) {
+        for (n, (key, value)) in labels.iter().enumerate() {
+            let _ = write!(self.out, "{}{key}=\"{}\"", if n == 0 { "{" } else { "," }, label(value));
+        }
+    }
 }
 
-impl Default for Exposition {
+impl Default for Prometheus {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+impl Sink for Prometheus {
+    fn family(&mut self, m: &'static crate::api::Metric) {
+        self.name = m.name;
+        let _ = writeln!(self.out, "# HELP {0} {1}\n# TYPE {0} {2}", m.name, m.help, m.kind);
+    }
+
+    fn sample(&mut self, labels: Labels, value: Value) {
+        self.out.push_str(self.name);
+        self.labels(labels);
+        let close = if labels.is_empty() { "" } else { "}" };
+        let _ = writeln!(self.out, "{close} {value}");
+    }
+
+    /// Cumulative `_bucket` lines, `_sum` (seconds) and `_count`.
+    fn histogram(&mut self, labels: Labels, histogram: &Histogram) {
+        let name = self.name;
+        let mut cumulative = 0;
+        for (i, count) in histogram.buckets().into_iter().enumerate() {
+            cumulative += count;
+            let le = BUCKETS.get(i).map_or("+Inf".to_string(), |b| b.to_string());
+            let _ = write!(self.out, "{name}_bucket");
+            self.labels(labels);
+            let comma = if labels.is_empty() { "{" } else { "," };
+            let _ = writeln!(self.out, "{comma}le=\"{le}\"}} {cumulative}");
+        }
+        let sum = histogram.sum_micros.load(Relaxed) as f64 / 1e6;
+        for (part, value) in [("sum", Value::Float(sum)), ("count", Value::Int(cumulative as i64))] {
+            let _ = write!(self.out, "{name}_{part}");
+            self.labels(labels);
+            let close = if labels.is_empty() { "" } else { "}" };
+            let _ = writeln!(self.out, "{close} {value}");
+        }
     }
 }
 
@@ -550,15 +612,51 @@ mod tests {
         h.observe(Duration::from_micros(500));
         h.observe(Duration::from_millis(3));
         h.observe(Duration::from_secs(4000));
-        let mut out = Exposition::new();
-        out.histogram("x_seconds", "interface=\"a\"", &h);
+        let mut out = Prometheus::new();
+        out.family(metric("ductus_send_seconds"));
+        out.histogram(&[("interface", "a")], &h);
         let text = out.finish();
-        assert!(text.contains("x_seconds_bucket{interface=\"a\",le=\"0.001\"} 1\n"), "{text}");
-        assert!(text.contains("x_seconds_bucket{interface=\"a\",le=\"0.005\"} 2\n"), "{text}");
-        assert!(text.contains("x_seconds_bucket{interface=\"a\",le=\"3600\"} 2\n"), "{text}");
-        assert!(text.contains("x_seconds_bucket{interface=\"a\",le=\"+Inf\"} 3\n"), "{text}");
-        assert!(text.contains("x_seconds_count{interface=\"a\"} 3\n"), "{text}");
-        assert!(text.contains("x_seconds_sum{interface=\"a\"} 4000.0035\n"), "{text}");
+        let x = "ductus_send_seconds";
+        assert!(text.contains(&format!("{x}_bucket{{interface=\"a\",le=\"0.001\"}} 1\n")), "{text}");
+        assert!(text.contains(&format!("{x}_bucket{{interface=\"a\",le=\"0.005\"}} 2\n")), "{text}");
+        assert!(text.contains(&format!("{x}_bucket{{interface=\"a\",le=\"3600\"}} 2\n")), "{text}");
+        assert!(text.contains(&format!("{x}_bucket{{interface=\"a\",le=\"+Inf\"}} 3\n")), "{text}");
+        assert!(text.contains(&format!("{x}_count{{interface=\"a\"}} 3\n")), "{text}");
+        assert!(text.contains(&format!("{x}_sum{{interface=\"a\"}} 4000.0035\n")), "{text}");
+    }
+
+    fn metric(name: &'static str) -> &'static crate::api::Metric {
+        crate::api::METRICS.iter().find(|m| m.name == name).unwrap()
+    }
+
+    /// The text `/metrics` has always served, byte for byte, from the `Sink`: HELP and TYPE, no
+    /// braces without labels, values escaped, numbers as Rust prints them. (Checked against the
+    /// whole of a real engine's `/metrics` before and after the `Sink` came in: 0.8.3.3.)
+    #[test]
+    fn prometheus_text_is_what_it_was() {
+        let mut out = Prometheus::new();
+        out.family(metric("ductus_draining"));
+        out.sample(&[], 0u8.into());
+        out.family(metric("ductus_queue_oldest_seconds"));
+        out.sample(&[("interface", "a\"b"), ("destination", "c\\d")], 0.25.into());
+        out.sample(&[("interface", "a"), ("destination", "x")], 0.0.into());
+        out.family(metric("ductus_certificate_expiry_seconds"));
+        out.sample(&[("side", "remote"), ("resource", "lab"), ("host", "h"), ("port", "443")], (-86_400i64).into());
+        let help = |name| metric(name).help;
+        assert_eq!(
+            out.finish(),
+            format!(
+                "# HELP ductus_draining {}\n# TYPE ductus_draining gauge\nductus_draining 0\n\
+                 # HELP ductus_queue_oldest_seconds {}\n# TYPE ductus_queue_oldest_seconds gauge\n\
+                 ductus_queue_oldest_seconds{{interface=\"a\\\"b\",destination=\"c\\\\d\"}} 0.25\n\
+                 ductus_queue_oldest_seconds{{interface=\"a\",destination=\"x\"}} 0\n\
+                 # HELP ductus_certificate_expiry_seconds {}\n# TYPE ductus_certificate_expiry_seconds gauge\n\
+                 ductus_certificate_expiry_seconds{{side=\"remote\",resource=\"lab\",host=\"h\",port=\"443\"}} -86400\n",
+                help("ductus_draining"),
+                help("ductus_queue_oldest_seconds"),
+                help("ductus_certificate_expiry_seconds"),
+            )
+        );
     }
 
     #[test]

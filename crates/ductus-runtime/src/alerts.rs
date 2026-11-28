@@ -275,7 +275,7 @@ impl Alerts {
 }
 
 /// An error from reqwest without the URL (a webhook's URL is its secret).
-fn without_url(e: reqwest::Error) -> String {
+pub(crate) fn without_url(e: reqwest::Error) -> String {
     let e = e.without_url();
     let mut text = e.to_string();
     let mut source = std::error::Error::source(&e);

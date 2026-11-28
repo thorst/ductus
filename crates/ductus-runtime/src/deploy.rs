@@ -769,7 +769,9 @@ pub async fn apply_in_place(
         let alerts = engine.alerts.as_ref().map(|a| &a.settings);
         // Refused as the next start would be (a handover would fail the same way).
         let api_tls = api.and_then(|a| a.tls.as_ref());
-        if let Err(e) = crate::check_together(&next_set, &engine.resources, api.map(|a| a.port), api_tls, alerts) {
+        let otlp = engine.otlp.as_ref().map(|o| &o.settings);
+        if let Err(e) = crate::check_together(&next_set, &engine.resources, api.map(|a| a.port), api_tls, alerts, otlp)
+        {
             return Err(crate::ownership::Refused(format!("the interfaces it would leave running: {e:#}")).into());
         }
         // Their sources start, change and stop alone, unless a port moves between interfaces.

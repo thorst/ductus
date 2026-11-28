@@ -159,6 +159,8 @@ pub struct Engine {
     pub alerts: Option<Arc<crate::alerts::Alerts>>,
     /// The engine's own connection checks (`doctor:` in ductus.yaml).
     pub doctor: ductus_core::settings::DoctorSettings,
+    /// The metrics' pushes to an OTLP collector (`telemetry.otlp` in ductus.yaml), if set.
+    pub otlp: Option<Arc<crate::otlp::Otlp>>,
     /// The certificates the engine connects to and those it presents: worked out from the
     /// project at start and again after a deploy in place. Read with `certificates()`.
     certificates: std::sync::RwLock<Certificates>,
@@ -240,6 +242,7 @@ pub struct Parts {
     pub instance: String,
     pub alerts: Option<Arc<crate::alerts::Alerts>>,
     pub doctor: ductus_core::settings::DoctorSettings,
+    pub otlp: Option<Arc<crate::otlp::Otlp>>,
     pub directory: Option<crate::ldap::Directory>,
     pub teams: BTreeMap<String, ductus_core::alerts::OwnerContact>,
     pub ownership: Arc<crate::ownership::Ownership>,
@@ -275,6 +278,7 @@ impl Engine {
             instance,
             alerts,
             doctor,
+            otlp,
             directory,
             teams,
             ownership,
@@ -317,6 +321,7 @@ impl Engine {
             instance,
             alerts,
             doctor,
+            otlp,
             certificates: std::sync::RwLock::new(certificates),
             certificates_again: std::sync::Mutex::new(()),
             directory,

@@ -31,6 +31,8 @@
 //! doctor:             # connection checks the engine runs by itself
 //!   schedule: 6h      # or `off`; the first a minute after start
 //!   mode: certificates  # certificates (DNS, TCP, TLS handshake: nothing logs in) | full
+//! telemetry:          # metrics pushed with OTLP (see `crate::telemetry`); may use ${secret:...}
+//!   otlp: { endpoint: http://localhost:4318, interval: 60s }
 //! ```
 
 use anyhow::{Context, Result, bail};
@@ -44,8 +46,8 @@ pub const FILE: &str = "ductus.yaml";
 /// alerts, and the engine's own connection checks.
 ///
 /// The file sits at the top of the project and is optional: every setting has a default, which
-/// `ductus init` writes out for the main ones. Only `alerts:` may use the environment's
-/// `${NAME}` and `${secret:NAME}`; everything else is read as written.
+/// `ductus init` writes out for the main ones. Only `alerts:` and `telemetry:` may use the
+/// environment's `${NAME}` and `${secret:NAME}`; everything else is read as written.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
@@ -126,7 +128,7 @@ pub struct Settings {
     /// interface and destination every 15 seconds and tells people once, then reminds, and says
     /// when it's fine again.
     ///
-    /// The only section that may use `${NAME}` and `${secret:NAME}`, read for the environment the
+    /// May use `${NAME}` and `${secret:NAME}` (as `telemetry` may, and nothing else), read for the environment the
     /// engine runs in (webhook URLs and mail passwords are secrets). Default: no alerts (states
     /// show in the web UI only). Example: `alerts: { channels: { oncall: { email:
     /// oncall@hospital.org } }, rules: [{ when: [error, stalled], severity: critical, to: [oncall]
@@ -145,6 +147,14 @@ pub struct Settings {
     /// certificates alert 30, 14 and 7 days ahead. Default: `schedule: 6h`, `mode: certificates`.
     #[serde(default)]
     pub doctor: DoctorSettings,
+    /// The engine's metrics pushed to an observability tool with OTLP (OpenTelemetry's
+    /// protocol), besides `GET /api/v1/metrics` that Prometheus scrapes: `otlp: { endpoint,
+    /// interval, headers }`. May use `${NAME}` and `${secret:NAME}` (a service's key goes in a
+    /// header). Default: none (nothing pushed, no timer). Example: `telemetry: { otlp: {
+    /// endpoint: http://localhost:4318 } }`.
+    #[serde(default)]
+    #[cfg_attr(test, schemars(with = "Option<crate::telemetry::TelemetrySettings>"))]
+    telemetry: Option<serde_yaml_ng::Value>,
 }
 
 /// `doctor:` in ductus.yaml: the engine's own connection checks.
@@ -663,6 +673,19 @@ impl Settings {
         alerts.zone = self.timezone;
         Ok(Some(alerts))
     }
+
+    /// `telemetry:`, with the environment's variables and secrets filled in and checked; the
+    /// defaults (nothing pushed) when ductus.yaml has none.
+    pub fn telemetry(&self, env: &crate::Environment) -> Result<crate::telemetry::TelemetrySettings> {
+        let Some(raw) = &self.telemetry else { return Ok(Default::default()) };
+        let mut value = raw.clone();
+        crate::yaml::substitute(env, &mut value).with_context(|| format!("in {FILE}: telemetry"))?;
+        let telemetry: crate::telemetry::TelemetrySettings = crate::yaml::from_value(value)
+            .map_err(|e| crate::yaml::under(&["telemetry"], e))
+            .with_context(|| format!("in {FILE}: telemetry"))?;
+        crate::yaml::at(&["telemetry"], telemetry.check().with_context(|| format!("in {FILE}: telemetry")))?;
+        Ok(telemetry)
+    }
 }
 
 impl AuthSettings {
@@ -886,6 +909,33 @@ mod tests {
         .unwrap();
         let err = format!("{:#}", Settings::load(dir.path()).unwrap().alerts(&env).unwrap_err());
         assert!(err.contains("no channel named `nope`"), "{err}");
+    }
+
+    #[test]
+    fn telemetry_is_off_unless_set_and_reads_its_secrets_per_environment() {
+        let dir = tempfile::tempdir().unwrap();
+        let env = crate::Environment::with_variables("prod", &[("KEY", "abc123")]);
+        assert!(Settings::load(dir.path()).unwrap().telemetry(&env).unwrap().otlp.is_none());
+        std::fs::write(
+            dir.path().join(FILE),
+            "telemetry:\n  otlp: { endpoint: 'https://o.example.com/otlp', interval: 15s, headers: { x-key: ${KEY} } }\n",
+        )
+        .unwrap();
+        let s = Settings::load(dir.path()).unwrap();
+        let o = s.telemetry(&env).unwrap().otlp.unwrap();
+        assert_eq!((o.url(), o.interval.as_secs()), ("https://o.example.com/otlp/v1/metrics".into(), 15));
+        assert_eq!(o.headers["x-key"], "abc123");
+        let err = format!("{:#}", s.telemetry(&crate::Environment::with_variables("dev", &[])).unwrap_err());
+        assert!(err.contains("missing in environment `dev`: KEY"), "{err}");
+        for (bad, says) in [
+            ("telemetry: { otlp: { endpoint: 'http://x:4318', interval: 0s } }", "at least 1s"),
+            ("telemetry: { otlp: { interval: 1m } }", "endpoint"),
+            ("telemetry: { otlp: { endpoint: 'http://x:4318', every: 1m } }", "every"),
+        ] {
+            std::fs::write(dir.path().join(FILE), bad).unwrap();
+            let err = format!("{:#}", Settings::load(dir.path()).unwrap().telemetry(&env).unwrap_err());
+            assert!(err.contains(says), "{bad}: {err}");
+        }
     }
 
     #[test]

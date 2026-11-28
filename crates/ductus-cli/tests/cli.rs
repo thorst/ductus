@@ -2665,6 +2665,218 @@ async fn an_ordering_key_that_reads_empty_makes_the_interface_keyless() {
     }
 }
 
+/// A push as the collector got it: its headers (names lowercased) and its body, gunzipped.
+type Push = (Vec<(String, String)>, Vec<u8>);
+
+/// An OTLP collector for the tests: answers every POST with `status` (changeable while it
+/// runs) and hands over each request's headers and body, gunzipped. HTTP/1.1 only, as reqwest
+/// speaks it over plain `http://`.
+struct Collector {
+    port: u16,
+    pushes: tokio::sync::mpsc::UnboundedReceiver<Push>,
+    status: std::sync::Arc<std::sync::atomic::AtomicU16>,
+}
+
+impl Collector {
+    async fn start() -> Self {
+        use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (tx, pushes) = tokio::sync::mpsc::unbounded_channel();
+        let status = std::sync::Arc::new(std::sync::atomic::AtomicU16::new(200));
+        let answer = status.clone();
+        tokio::spawn(async move {
+            while let Ok((socket, _)) = listener.accept().await {
+                let (tx, answer) = (tx.clone(), answer.clone());
+                tokio::spawn(async move {
+                    let mut socket = tokio::io::BufReader::new(socket);
+                    loop {
+                        let mut headers = Vec::new();
+                        let mut line = String::new();
+                        if socket.read_line(&mut line).await.unwrap_or(0) == 0 {
+                            return;
+                        }
+                        loop {
+                            line.clear();
+                            socket.read_line(&mut line).await.unwrap();
+                            let Some((name, value)) = line.trim_end().split_once(": ") else { break };
+                            headers.push((name.to_ascii_lowercase(), value.to_string()));
+                        }
+                        let length: usize =
+                            headers.iter().find(|(n, _)| n == "content-length").map_or(0, |(_, v)| v.parse().unwrap());
+                        let mut body = vec![0; length];
+                        socket.read_exact(&mut body).await.unwrap();
+                        if headers.iter().any(|(n, v)| n == "content-encoding" && v == "gzip") {
+                            let mut plain = Vec::new();
+                            std::io::Read::read_to_end(&mut flate2::read::GzDecoder::new(&body[..]), &mut plain)
+                                .unwrap();
+                            body = plain;
+                        }
+                        let _ = tx.send((headers, body));
+                        let code = answer.load(std::sync::atomic::Ordering::Relaxed);
+                        let reply = format!("HTTP/1.1 {code} X\r\ncontent-length: 0\r\n\r\n");
+                        socket.get_mut().write_all(reply.as_bytes()).await.unwrap();
+                    }
+                });
+            }
+        });
+        Self { port, pushes, status }
+    }
+
+    /// The next push, decoded (a minute at most).
+    async fn next(&mut self) -> (Vec<(String, String)>, ductus_runtime::otlp::proto::ExportMetricsServiceRequest) {
+        use prost::Message;
+        let (headers, body) = tokio::time::timeout(std::time::Duration::from_secs(60), self.pushes.recv())
+            .await
+            .expect("no push within a minute")
+            .unwrap();
+        (headers, ductus_runtime::otlp::proto::ExportMetricsServiceRequest::decode(&body[..]).unwrap())
+    }
+}
+
+/// `telemetry.otlp` (0.8.3.3): the engine pushes every family `/metrics` serves, with its labels
+/// as attributes and the engine as the resource, its headers sent; a collector that refuses is
+/// counted (`ductus_otlp_push_failures_total`) and warned about once, and the push after it works.
+#[tokio::test(flavor = "multi_thread")]
+async fn otlp_pushes_what_metrics_serves() {
+    use ductus_runtime::otlp::proto;
+    let Ok(db) = std::env::var("DUCTUS_TEST_DATABASE_URL") else { return };
+    let mut collector = Collector::start().await;
+    let (port, api) = (free_port(), free_port());
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+    let name = format!("otlp-{nanos}");
+    let dir = project(&[
+        (
+            format!("interfaces/{name}/interface.yaml").as_str(),
+            format!(
+                "name: {name}\nsource: {{ mllp: {{ host: 127.0.0.1, port: {port} }} }}\ndestinations: {{ out: {{ file: {{ dir: out }} }} }}\n"
+            )
+            .as_str(),
+        ),
+        (
+            "ductus.yaml",
+            format!(
+                "telemetry:\n  otlp: {{ endpoint: 'http://127.0.0.1:{}', interval: 1s, headers: {{ x-key: k123 }} }}\n",
+                collector.port
+            )
+            .as_str(),
+        ),
+    ]);
+    let token_name = format!("{name}-viewer");
+    let _tokens = Tokens::new([token_name.clone()]);
+    let out = Command::new(env!("CARGO_BIN_EXE_ductus"))
+        .args(["token", "create", &token_name, "--role", "viewer"])
+        .env("DUCTUS_DATABASE_URL", &db)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let viewer = String::from_utf8_lossy(&out.stdout).lines().next().unwrap().to_string();
+    let log = dir.path().join("run.log");
+    let _engine = Child(
+        Command::new(env!("CARGO_BIN_EXE_ductus"))
+            .args(["run", "--root", &dir.path().to_string_lossy(), "--threads", "1"])
+            .args(["--api-listen", &format!("127.0.0.1:{api}")])
+            .env("DUCTUS_DATABASE_URL", &db)
+            .stdout(std::fs::File::create(&log).unwrap())
+            .spawn()
+            .unwrap(),
+    );
+    let base = format!("http://127.0.0.1:{api}/api/v1");
+    let http = reqwest::Client::new();
+    let up =
+        within(60.0, async || http.get(format!("{base}/health")).send().await.is_ok_and(|r| r.status().is_success()));
+    assert!(up.await, "the API never came up");
+    let mut sender = ductus_mllp::Client::new(format!("127.0.0.1:{port}"), std::time::Duration::from_secs(5));
+    for n in 1..=3 {
+        let msg = format!("MSH|^~\\&|EPIC|H|LAB|H|20260101||ADT^A08|{name}-{n}|P|2.5\rPID|1||MRN{n}^^^MRN\r");
+        assert!(String::from_utf8_lossy(&sender.send(msg.as_bytes()).await.unwrap()).contains("MSA|AA"));
+    }
+
+    // A push that has the three messages (each second's carries the totals).
+    let int = |p: &proto::NumberDataPoint| p.as_int;
+    let attribute = |attributes: &[proto::KeyValue], key: &str| {
+        attributes.iter().find(|a| a.key == key).and_then(|a| a.value.clone()).and_then(|v| v.string_value)
+    };
+    let received = |request: &proto::ExportMetricsServiceRequest| {
+        let metrics = &request.resource_metrics[0].scope_metrics[0].metrics;
+        let m = metrics.iter().find(|m| m.name == "ductus_messages_received_total")?;
+        m.sum
+            .as_ref()?
+            .data_points
+            .iter()
+            .find(|p| attribute(&p.attributes, "interface").as_deref() == Some(&name))
+            .and_then(int)
+    };
+    let (headers, request) = loop {
+        let (headers, request) = collector.next().await;
+        if received(&request) == Some(3) {
+            break (headers, request);
+        }
+    };
+    let header = |name: &str| headers.iter().find(|(n, _)| n == name).map(|(_, v)| v.as_str());
+    assert_eq!(
+        (header("content-type"), header("content-encoding"), header("x-key")),
+        (Some("application/x-protobuf"), Some("gzip"), Some("k123"))
+    );
+    let resource = &request.resource_metrics[0].resource.as_ref().unwrap().attributes;
+    assert_eq!(attribute(resource, "service.name").as_deref(), Some("ductus"));
+    assert_eq!(attribute(resource, "deployment.environment.name").as_deref(), Some("dev"));
+    let metrics = &request.resource_metrics[0].scope_metrics[0].metrics;
+    let sum = metrics.iter().find(|m| m.name == "ductus_messages_received_total").unwrap().sum.clone().unwrap();
+    assert!(sum.is_monotonic && sum.aggregation_temporality == 2, "a cumulative counter");
+    let latency = metrics.iter().find(|m| m.name == "ductus_delivery_latency_seconds").unwrap();
+    let point = latency
+        .histogram
+        .as_ref()
+        .unwrap()
+        .data_points
+        .iter()
+        .find(|p| attribute(&p.attributes, "interface").as_deref() == Some(&name));
+    let point = point.expect("the destination's latency");
+    assert_eq!((point.count, point.bucket_counts.iter().sum::<u64>(), point.explicit_bounds.len()), (3, 3, 17));
+    assert_eq!(attribute(&point.attributes, "destination").as_deref(), Some("out"));
+
+    // The same families as `/metrics` (those with a sample there: an empty family isn't pushed).
+    // A family can appear meanwhile (the retention run's, beside the start), never go: the
+    // scrape is between two pushes.
+    let names = |request: &proto::ExportMetricsServiceRequest| -> std::collections::BTreeSet<String> {
+        request.resource_metrics[0].scope_metrics[0].metrics.iter().map(|m| m.name.clone()).collect()
+    };
+    let before = names(&request);
+    let text = http.get(format!("{base}/metrics")).bearer_auth(&viewer).send().await.unwrap().text().await.unwrap();
+    let served: std::collections::BTreeSet<String> = text
+        .lines()
+        .filter(|l| !l.starts_with('#'))
+        .filter_map(|l| l.split(['{', ' ']).next())
+        .map(|n| n.trim_end_matches("_bucket").trim_end_matches("_sum").trim_end_matches("_count").to_string())
+        .collect();
+    // The second push received after this was read after the scrape (pushes take turns).
+    while collector.pushes.try_recv().is_ok() {}
+    collector.next().await;
+    let after = names(&collector.next().await.1);
+    assert!(before.is_subset(&served) && served.is_subset(&after), "{before:?}\n{served:?}\n{after:?}");
+    assert!(served.len() > 20, "{served:?}");
+    assert!(text.contains("ductus_otlp_push_failures_total 0\n"), "{text}");
+
+    // A collector that refuses: counted and warned about once, then the pushes work again.
+    collector.status.store(503, std::sync::atomic::Ordering::Relaxed);
+    collector.next().await;
+    collector.next().await;
+    let failures = async || {
+        let text = http.get(format!("{base}/metrics")).bearer_auth(&viewer).send().await.unwrap().text().await.unwrap();
+        text.lines()
+            .find_map(|l| l.strip_prefix("ductus_otlp_push_failures_total "))
+            .map_or(0, |n| n.parse::<u64>().unwrap())
+    };
+    assert!(within(10.0, async || failures().await >= 2).await, "two refused pushes counted");
+    collector.status.store(200, std::sync::atomic::Ordering::Relaxed);
+    assert!(wait_for_log(&log, "OTLP pushes work again", 30), "{}", std::fs::read_to_string(&log).unwrap());
+    let text = std::fs::read_to_string(&log).unwrap();
+    assert_eq!(text.matches("OTLP push failed").count(), 1, "warned once: {text}");
+    assert!(text.contains("the collector answered 503"), "{text}");
+    assert!(text.contains("first OTLP push sent"), "{text}");
+}
+
 /// A key function (0.7.7.3) keys each message at intake; one that throws, or loops, gets its
 /// message stored quarantined with why, the sender ACKed, and intake goes on keying the next.
 #[tokio::test(flavor = "multi_thread")]

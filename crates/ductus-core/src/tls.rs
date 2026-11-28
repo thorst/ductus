@@ -102,11 +102,12 @@ pub fn connect_tls_opt<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::R
 
 /// Every connection the engine makes that names `ca` or `certificate`, with where it is: MLLP and
 /// HTTP destinations, `apis:`, `ldap:` and `databases:` entries, the alerts' mail server,
-/// webhooks and heartbeat.
+/// webhooks and heartbeat, the OTLP collector.
 pub fn outbound<'a>(
     configs: impl IntoIterator<Item = &'a InterfaceConfig>,
     resources: &Resources,
     alerts: Option<&AlertSettings>,
+    otlp: Option<&crate::telemetry::Otlp>,
 ) -> Vec<(String, ConnectTls)> {
     let mut all = Vec::new();
     for c in configs {
@@ -144,6 +145,9 @@ pub fn outbound<'a>(
         if let Some(h) = &a.heartbeat {
             all.push(("alerts.heartbeat".to_string(), ConnectTls::new(&h.ca, &h.certificate)));
         }
+    }
+    if let Some(o) = otlp {
+        all.push(("telemetry.otlp".to_string(), ConnectTls::new(&o.ca, &o.certificate)));
     }
     all.retain(|(_, tls)| tls.is_set());
     all
@@ -546,7 +550,9 @@ mod tests {
             "smtp: { host: m, from: d@example.org, ca: hie-ca }\nchannels:\n  chat: { webhook: { url: 'https://chat/h', certificate: ours } }\n",
         )
         .unwrap();
-        let connections = outbound([&config], &resources, Some(&alerts));
+        let otlp: crate::telemetry::Otlp =
+            serde_yaml_ng::from_str("{ endpoint: 'https://otel:4318', ca: hie-ca, certificate: gone }").unwrap();
+        let connections = outbound([&config], &resources, Some(&alerts), Some(&otlp));
         assert_eq!(
             connections.iter().map(|(place, _)| place.as_str()).collect::<Vec<_>>(),
             [
@@ -556,6 +562,7 @@ mod tests {
                 "ldap `corp` (resources.yaml)",
                 "alerts.smtp",
                 "alerts.channels.chat.webhook",
+                "telemetry.otlp",
             ],
             "`tls: true` names nothing to check"
         );
@@ -565,6 +572,7 @@ mod tests {
                 "interface `adt` destination `hie`: certificate: `hie-ca` is a CA; a client certificate needs its key (`cert_file` and `key_file`, or `cert` and `key`)",
                 "interface `adt` destination `lab`: certificate: no certificate named `nope` in resources.yaml (defined: hie-ca, ours)",
                 "api `empi` (resources.yaml): ca: `ours` is a certificate with its key; name an entry with `ca` or `ca_file` (the CA that issued the server's certificate)",
+                "telemetry.otlp: certificate: no certificate named `gone` in resources.yaml (defined: hie-ca, ours)",
             ]
         );
     }
