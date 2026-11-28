@@ -19,7 +19,7 @@ import { Card, CardBody, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { entryNamed, fieldsFor } from "@/lib/docs";
 import { ago, count, duration, ms, perMinute, timestamp } from "@/lib/format";
-import { heapKept, heapShared, heapUse } from "@/lib/heap";
+import { heapAdvice, heapKept, heapShared, heapUse } from "@/lib/heap";
 import { worst } from "@/lib/health";
 import { cn } from "@/lib/utils";
 
@@ -166,11 +166,13 @@ function Overview({ i }: { i: Schemas["InterfaceDetail"] }) {
 /**
  * The JavaScript heap of each thread its code runs on, as of that isolate's last garbage collection: "pool-0: 14.2
  * MB of 512.0 MB, keeps 3.1 MB". A shared interface's pool thread also runs others' code, so its heap is theirs
- * together: said, since it can't be told apart per interface.
+ * together: said, since it can't be told apart per interface. While what a thread keeps rises hour after hour, the
+ * engine's advice (`memory`) follows.
  */
 function Isolates({ i }: { i: Schemas["InterfaceDetail"] }) {
   if (i.isolates.length === 0) return <>–</>;
   const shared = heapShared(i.isolates);
+  const advice = heapAdvice(i.memory);
   return (
     <>
       {i.isolates.map((t) => (
@@ -182,6 +184,11 @@ function Isolates({ i }: { i: Schemas["InterfaceDetail"] }) {
         </span>
       ))}
       {shared && <span className="mt-0.5 block text-xs text-muted">{shared}</span>}
+      {advice && (
+        <span role="status" className="mt-0.5 block text-xs text-warn">
+          {advice}
+        </span>
+      )}
     </>
   );
 }

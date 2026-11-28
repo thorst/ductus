@@ -5997,6 +5997,35 @@
           }
         }
       },
+      "HeapRise": {
+        "type": "object",
+        "description": "What an isolate keeps after a full collection (`old_live_bytes`) rose at each of its last three\nfull collections, over at least 3 hours of steady traffic, by at least 1 MB and 10% in all. V8\nruns full collections rarely (code that keeps something runs one each time its old generation\nabout doubles), so it stands between them; it ends at a full collection that doesn't rise, and\nwith a deploy to its thread or a restart.",
+        "required": [
+          "from_bytes",
+          "to_bytes",
+          "hours"
+        ],
+        "properties": {
+          "from_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "`old_live_bytes` at the first of those collections.",
+            "minimum": 0
+          },
+          "hours": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Whole hours from the first to the last (3 or more).",
+            "minimum": 0
+          },
+          "to_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "At the last.",
+            "minimum": 0
+          }
+        }
+      },
       "Held": {
         "type": "object",
         "required": [
@@ -6862,6 +6891,17 @@
               "shared_with"
             ],
             "properties": {
+              "rising": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/HeapRise",
+                    "description": "Set while what it keeps after each full collection has risen for hours of steady traffic\n(on a pool thread: any of its interfaces' code may be the cause)."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "shared_with": {
                 "type": "integer",
                 "description": "Other interfaces whose code runs in the same isolate: 0 on a dedicated thread. On a pool\nthread the heap is theirs and this one's together (it can't be told apart per interface).",
@@ -6969,6 +7009,13 @@
             "type": "string",
             "description": "`shared` or `dedicated`."
           },
+          "memory": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Set while a JavaScript isolate its code runs in keeps more memory each hour of steady\ntraffic (`isolates[].rising`), in words: what rose, on which thread, and what to look for\n(\"this code may keep something per message\"). On a pool thread it says the cause may be\nanother interface's code there."
+          },
           "name": {
             "type": "string"
           },
@@ -7030,6 +7077,17 @@
                   "null"
                 ],
                 "description": "The one interface it runs (a dedicated or debugged thread); none for a pool thread, whose\nisolate holds all its interfaces (its heap can't be told apart per interface)."
+              },
+              "rising": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/HeapRise",
+                    "description": "Set while what it keeps after each full collection has risen for hours of steady traffic:\nits code may keep something per message."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "runs": {
                 "type": "array",

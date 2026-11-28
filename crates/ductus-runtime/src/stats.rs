@@ -298,7 +298,8 @@ impl ResourceCalls {
 /// Every worker thread's isolate, by its heap watch (`ductus_script::HeapWatch`: V8's GC callbacks
 /// write it on the isolate's thread, at each collection). A thread registers once, when its
 /// isolate is made; a watch whose isolate has ended is dropped at the next read. Nothing here runs
-/// on its own: reading it is what `/metrics` and `GET /engine` do.
+/// on its own: reading it is what `/metrics` and `GET /engine` do, and the activity task samples it
+/// every few seconds for each isolate's hours (`heap_trend`).
 #[derive(Default)]
 pub struct Isolates(std::sync::Mutex<Vec<Watched>>);
 
@@ -307,6 +308,7 @@ struct Watched {
     interface: Option<String>,
     watch: std::sync::Weak<ductus_script::HeapWatch>,
     hosts: std::sync::Arc<Hosts>,
+    trend: crate::heap_trend::HeapTrend,
 }
 
 /// The interfaces whose code a thread's isolate runs, by name: set by the thread itself when that
@@ -337,6 +339,16 @@ pub struct IsolateHeap {
     /// The interfaces whose code it runs now, sorted (a pool thread's may be many).
     pub hosts: Vec<String>,
     pub heap: ductus_script::Heap,
+    /// What it keeps after each full collection has risen for hours of steady traffic
+    /// (`heap_trend`); None otherwise.
+    pub rising: Option<crate::heap_trend::Rise>,
+}
+
+impl IsolateHeap {
+    /// Does it run `interface`'s code now?
+    pub fn runs(&self, interface: &str) -> bool {
+        self.hosts.binary_search_by(|h| h.as_str().cmp(interface)).is_ok()
+    }
 }
 
 impl Isolates {
@@ -353,8 +365,39 @@ impl Isolates {
         let interface = interface.or_else(|| all.iter().rev().find(|w| w.thread == thread)?.interface.clone());
         let hosts = std::sync::Arc::new(Hosts::default());
         let watch = std::sync::Arc::downgrade(watch);
-        all.push(Watched { thread: thread.to_string(), interface, watch, hosts: hosts.clone() });
+        let trend = Default::default();
+        all.push(Watched { thread: thread.to_string(), interface, watch, hosts: hosts.clone(), trend });
         hosts
+    }
+
+    /// Each isolate's sample for its hours (the activity task's, every few seconds: a lock and a
+    /// few atomics per isolate). An isolate that starts rising is said in the log, once.
+    pub fn sample(&self, at: chrono::DateTime<chrono::Utc>) {
+        let mut started = Vec::new();
+        {
+            let mut all = self.0.lock().unwrap_or_else(|e| e.into_inner());
+            all.retain(|w| w.watch.strong_count() > 0);
+            for w in all.iter_mut() {
+                let Some(watch) = w.watch.upgrade() else { continue };
+                let hosts = w.hosts.get();
+                if w.trend.sample(at, watch.read(), &hosts)
+                    && let Some(rise) = w.trend.rising()
+                {
+                    started.push((w.thread.clone(), hosts, rise));
+                }
+            }
+        }
+        let mb = |b: u64| format!("{:.1} MB", b as f64 / (1u64 << 20) as f64);
+        for (thread, hosts, rise) in started {
+            tracing::warn!(
+                %thread,
+                interfaces = %hosts.join(", "),
+                from = %mb(rise.from),
+                to = %mb(rise.to),
+                "the memory this isolate keeps after each full collection rose for {} hours of steady traffic: its code may keep something per message (a module-level array or Map); `GET /interfaces/{{name}}` and the interface's page say more",
+                rise.hours
+            );
+        }
     }
 
     /// The isolates alive, by thread name, each as of its last collection. While a renewal runs
@@ -365,11 +408,12 @@ impl Isolates {
         let mut newest = std::collections::BTreeMap::new();
         for w in all.iter() {
             if let Some(watch) = w.watch.upgrade() {
-                newest.insert(w.thread.clone(), (w.interface.clone(), w.hosts.clone(), watch.read()));
+                let read = (w.interface.clone(), w.hosts.get(), watch.read(), w.trend.rising());
+                newest.insert(w.thread.clone(), read);
             }
         }
         let read = newest.into_iter();
-        read.map(|(thread, (interface, hosts, heap))| IsolateHeap { thread, interface, hosts: hosts.get(), heap })
+        read.map(|(thread, (interface, hosts, heap, rising))| IsolateHeap { thread, interface, hosts, heap, rising })
             .collect()
     }
 
@@ -377,7 +421,7 @@ impl Isolates {
     /// worker), a shared one's pool thread.
     pub fn running(&self, interface: &str) -> Vec<IsolateHeap> {
         let mut read = self.read();
-        read.retain(|i| i.hosts.binary_search_by(|h| h.as_str().cmp(interface)).is_ok());
+        read.retain(|i| i.runs(interface));
         read
     }
 }
@@ -469,7 +513,12 @@ mod tests {
         assert_eq!(running("adt"), ["adt-w0"]);
         assert_eq!(isolates.read()[1].hosts, ["lab", "orders"], "sorted");
 
+        // The activity task's samples: no full collection yet, so nothing rising.
+        isolates.sample(chrono::Utc::now());
+        assert!(isolates.read().iter().all(|i| i.rising.is_none()));
+
         drop(old);
+        isolates.sample(chrono::Utc::now());
         assert_eq!(read(), both, "the new one, with the old one's interface");
         assert_eq!(isolates.0.lock().unwrap().len(), 2, "the ended one is let go");
         drop(new);

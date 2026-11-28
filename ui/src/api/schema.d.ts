@@ -2290,6 +2290,30 @@ export interface components {
              */
             old_live_bytes: number;
         };
+        /**
+         * @description What an isolate keeps after a full collection (`old_live_bytes`) rose at each of its last three
+         *     full collections, over at least 3 hours of steady traffic, by at least 1 MB and 10% in all. V8
+         *     runs full collections rarely (code that keeps something runs one each time its old generation
+         *     about doubles), so it stands between them; it ends at a full collection that doesn't rise, and
+         *     with a deploy to its thread or a restart.
+         */
+        HeapRise: {
+            /**
+             * Format: int64
+             * @description `old_live_bytes` at the first of those collections.
+             */
+            from_bytes: number;
+            /**
+             * Format: int32
+             * @description Whole hours from the first to the last (3 or more).
+             */
+            hours: number;
+            /**
+             * Format: int64
+             * @description At the last.
+             */
+            to_bytes: number;
+        };
         Held: {
             /**
              * Format: int64
@@ -2596,6 +2620,7 @@ export interface components {
         };
         /** @description An interface's isolate (`GET /interfaces/{name}` `isolates`). */
         InterfaceIsolate: components["schemas"]["HeapNumbers"] & {
+            rising?: components["schemas"]["HeapRise"] | null;
             /**
              * @description Other interfaces whose code runs in the same isolate: 0 on a dedicated thread. On a pool
              *     thread the heap is theirs and this one's together (it can't be told apart per interface).
@@ -2643,6 +2668,13 @@ export interface components {
             health: components["schemas"]["InterfaceHealth"];
             /** @description `shared` or `dedicated`. */
             isolation: string;
+            /**
+             * @description Set while a JavaScript isolate its code runs in keeps more memory each hour of steady
+             *     traffic (`isolates[].rising`), in words: what rose, on which thread, and what to look for
+             *     ("this code may keep something per message"). On a pool thread it says the cause may be
+             *     another interface's code there.
+             */
+            memory?: string | null;
             name: string;
             owner?: string | null;
             /**
@@ -2674,6 +2706,7 @@ export interface components {
              *     isolate holds all its interfaces (its heap can't be told apart per interface).
              */
             interface?: string | null;
+            rising?: components["schemas"]["HeapRise"] | null;
             /** @description The interfaces whose code it runs now, by name (a pool thread's may be many). */
             runs: string[];
             /**

@@ -318,16 +318,24 @@ impl Remote {
 
 /// Each interface's and destination's state from the running engine (`ductus status`).
 pub async fn health(remote: &Remote) -> Result<String> {
-    let interfaces = remote.call(reqwest::Method::GET, "/interfaces", None).await?;
+    Ok(health_text(&remote.call(reqwest::Method::GET, "/interfaces", None).await?))
+}
+
+/// `GET /interfaces`'s answer as `ductus status` prints it.
+fn health_text(interfaces: &Value) -> String {
     let mut out = String::new();
     for i in interfaces.as_array().into_iter().flatten() {
         let text = |v: &Value| v["health"]["summary"].as_str().unwrap_or("?").to_string();
         out += &format!("{:<20} {}\n", i["name"].as_str().unwrap_or("?"), text(i));
+        // Its code's isolate keeps more each hour (`memory`: none while it doesn't).
+        if let Some(memory) = i["memory"].as_str() {
+            out += &format!("{:<20} {memory}\n", "  ! memory");
+        }
         for d in i["destinations"].as_array().into_iter().flatten() {
             out += &format!("{:<20} {}\n", format!("  → {}", d["name"].as_str().unwrap_or("?")), text(d));
         }
     }
-    Ok(out)
+    out
 }
 
 fn describe(drain: &Value) -> String {
@@ -703,4 +711,21 @@ fn urlencoding(text: &str) -> String {
             _ => format!("%{b:02X}"),
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    /// An interface whose isolate keeps more and more gets its advice under its line.
+    #[test]
+    fn status_says_what_memory_rises() {
+        let interfaces = serde_json::json!([
+            { "name": "adt", "health": { "summary": "ok" }, "memory": "the heap kept after each full collection rose",
+              "destinations": [{ "name": "lab", "health": { "summary": "ok: 0 waiting" } }] },
+            { "name": "orders", "health": { "summary": "ok" }, "memory": null, "destinations": [] },
+        ]);
+        assert_eq!(
+            super::health_text(&interfaces),
+            "adt                  ok\n  ! memory           the heap kept after each full collection rose\n  → lab              ok: 0 waiting\norders               ok\n"
+        );
+    }
 }

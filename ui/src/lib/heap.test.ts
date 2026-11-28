@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Schemas } from "@/api/client";
-import { heapKept, heapShared, heapUse } from "./heap";
+import { heapAdvice, heapKept, heapShared, heapUse } from "./heap";
 
 const MB = 1024 * 1024;
 
@@ -25,6 +25,16 @@ describe("heap", () => {
     expect(heapUse(isolate("pool-0", 0))).toBe("14.2 MB of 512.0 MB");
     expect(heapKept(isolate("pool-0", 0))).toBeUndefined();
     expect(heapKept(isolate("pool-0", 0, 3.1 * MB))).toBe(", keeps 3.1 MB");
+    const rising = { ...isolate("adt-w0", 0, 7.5 * MB), rising: { from_bytes: 4 * MB, to_bytes: 7.5 * MB, hours: 3 } };
+    expect(heapKept(rising)).toBe(", keeps 7.5 MB, rising");
+  });
+
+  it("says the engine's advice as a sentence, and nothing without it", () => {
+    expect(heapAdvice(null)).toBeUndefined();
+    expect(heapAdvice(undefined)).toBeUndefined();
+    expect(heapAdvice("the heap kept after each full collection rose from 4.0 MB to 7.5 MB")).toBe(
+      "The heap kept after each full collection rose from 4.0 MB to 7.5 MB.",
+    );
   });
 
   it("says a pool thread's heap is shared, never a dedicated one's", () => {

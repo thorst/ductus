@@ -371,6 +371,30 @@ pub struct IsolateInfo {
     runs: Vec<String>,
     #[serde(flatten)]
     heap: HeapNumbers,
+    /// Set while what it keeps after each full collection has risen for hours of steady traffic:
+    /// its code may keep something per message.
+    rising: Option<HeapRise>,
+}
+
+/// What an isolate keeps after a full collection (`old_live_bytes`) rose at each of its last three
+/// full collections, over at least 3 hours of steady traffic, by at least 1 MB and 10% in all. V8
+/// runs full collections rarely (code that keeps something runs one each time its old generation
+/// about doubles), so it stands between them; it ends at a full collection that doesn't rise, and
+/// with a deploy to its thread or a restart.
+#[derive(Serialize, ToSchema)]
+pub struct HeapRise {
+    /// `old_live_bytes` at the first of those collections.
+    from_bytes: u64,
+    /// At the last.
+    to_bytes: u64,
+    /// Whole hours from the first to the last (3 or more).
+    hours: u32,
+}
+
+impl HeapRise {
+    fn of(r: crate::heap_trend::Rise) -> Self {
+        Self { from_bytes: r.from, to_bytes: r.to, hours: r.hours }
+    }
 }
 
 /// An interface's isolate (`GET /interfaces/{name}` `isolates`).
@@ -384,6 +408,9 @@ pub struct InterfaceIsolate {
     shared_with: usize,
     #[serde(flatten)]
     heap: HeapNumbers,
+    /// Set while what it keeps after each full collection has risen for hours of steady traffic
+    /// (on a pool thread: any of its interfaces' code may be the cause).
+    rising: Option<HeapRise>,
 }
 
 /// An isolate's heap and garbage collections, as of its last collection.
@@ -411,14 +438,29 @@ pub struct HeapNumbers {
 
 impl IsolateInfo {
     fn of(i: stats::IsolateHeap) -> Self {
-        Self { thread: i.thread, interface: i.interface, runs: i.hosts, heap: HeapNumbers::of(&i.heap) }
+        let rising = i.rising.map(HeapRise::of);
+        Self { thread: i.thread, interface: i.interface, runs: i.hosts, heap: HeapNumbers::of(&i.heap), rising }
     }
 }
 
 impl InterfaceIsolate {
     fn of(i: stats::IsolateHeap) -> Self {
-        Self { thread: i.thread, shared_with: i.hosts.len().saturating_sub(1), heap: HeapNumbers::of(&i.heap) }
+        let (shared_with, rising) = (i.hosts.len().saturating_sub(1), i.rising.map(HeapRise::of));
+        Self { thread: i.thread, shared_with, heap: HeapNumbers::of(&i.heap), rising }
     }
+}
+
+/// `InterfaceStatus::memory`: the advice when an isolate its code runs in is rising.
+fn memory(isolates: &[stats::IsolateHeap], interface: &str) -> Option<String> {
+    let mut threads = 0;
+    let mut rising = Vec::new();
+    for i in isolates.iter().filter(|i| i.runs(interface)) {
+        threads += 1;
+        if let Some(r) = i.rising {
+            rising.push((i.thread.as_str(), r, i.hosts.len().saturating_sub(1)));
+        }
+    }
+    crate::heap_trend::advice(&rising, threads)
 }
 
 impl HeapNumbers {
@@ -511,6 +553,11 @@ pub struct InterfaceStatus {
     owner: Option<String>,
     /// What it should have received (`monitor:` in interface.yaml), checked now.
     health: InterfaceHealth,
+    /// Set while a JavaScript isolate its code runs in keeps more memory each hour of steady
+    /// traffic (`isolates[].rising`), in words: what rose, on which thread, and what to look for
+    /// ("this code may keep something per message"). On a pool thread it says the cause may be
+    /// another interface's code there.
+    memory: Option<String>,
     /// Counts since the engine started (they start at zero with it).
     since_start: InterfaceCounts,
     destinations: Vec<DestinationStatus>,
@@ -1000,7 +1047,13 @@ fn strip_query(url: &str) -> String {
     }
 }
 
-fn interface_status(engine: &Engine, i: &Running, snapshot: &Snapshot) -> InterfaceStatus {
+/// `isolates`: one reading of the registry (`Isolates::read`) for every interface asked about.
+fn interface_status(
+    engine: &Engine,
+    i: &Running,
+    snapshot: &Snapshot,
+    isolates: &[stats::IsolateHeap],
+) -> InterfaceStatus {
     let c = &i.config;
     let owner = given(&c.about.owner);
     let stopped = i.health.stopped();
@@ -1019,6 +1072,7 @@ fn interface_status(engine: &Engine, i: &Running, snapshot: &Snapshot) -> Interf
             let (state, summary) = engine.interface_state(i, Utc::now());
             InterfaceHealth { state: state.label(), summary, last_received: i.stats.last_received.get() }
         },
+        memory: memory(isolates, &c.name),
         since_start: interface_counts(&i.stats, c.responds()),
         destinations: c
             .destinations()
@@ -1048,7 +1102,8 @@ fn interface_status(engine: &Engine, i: &Running, snapshot: &Snapshot) -> Interf
 #[utoipa::path(get, path = "/interfaces", tag = "engine", responses((status = 200, body = Vec<InterfaceStatus>)))]
 async fn interfaces(engine: Eng, _caller: Caller) -> ApiResult<Vec<InterfaceStatus>> {
     let snapshot = engine.snapshot().await?;
-    Ok(Json(engine.interfaces().iter().map(|i| interface_status(&engine, i, &snapshot)).collect()))
+    let isolates = engine.isolates.read();
+    Ok(Json(engine.interfaces().iter().map(|i| interface_status(&engine, i, &snapshot, &isolates)).collect()))
 }
 
 /// One interface: its state, queues and what it connects.
@@ -1065,8 +1120,10 @@ async fn interface(engine: Eng, _caller: Caller, Path(name): Path<String>) -> Ap
         application: given(application).map(Into::into),
         vendor: given(vendor).map(Into::into),
     };
+    let mut isolates = engine.isolates.read();
+    isolates.retain(|t| t.runs(&name));
     Ok(Json(InterfaceDetail {
-        status: interface_status(&engine, &i, &snapshot),
+        status: interface_status(&engine, &i, &snapshot, &isolates),
         from: system(&about.from.application, &about.from.vendor),
         from_hosts: about.from.hosts.clone(),
         to: system(&about.to.application, &about.to.vendor),
@@ -1077,7 +1134,7 @@ async fn interface(engine: Eng, _caller: Caller, Path(name): Path<String>) -> Ap
         source_allow: i.config.source.allow().map(|a| SourceAllow::of(a, &i.config.source)),
         code: engine.deployment().and_then(|d| d.interfaces.get(&name).map(CodeInfo::of)),
         lanes: LanesInfo::of(&i.lanes, i.destinations.len()),
-        isolates: engine.isolates.running(&name).into_iter().map(InterfaceIsolate::of).collect(),
+        isolates: isolates.into_iter().map(InterfaceIsolate::of).collect(),
     }))
 }
 

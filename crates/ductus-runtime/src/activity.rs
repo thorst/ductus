@@ -7,7 +7,8 @@
 //!
 //! The same task samples each destination's counts (`Trends`): the last few minutes' rates for
 //! the diagnosis, and, at the end of each hour, what's normal for that hour of the week (saved,
-//! one statement an hour).
+//! one statement an hour), and each isolate's heap (`Isolates::sample`: whether what it keeps
+//! rises hour after hour; in memory only).
 
 use crate::stats::{DestinationStats, InterfaceStats};
 use anyhow::Result;
@@ -185,6 +186,8 @@ pub struct Activity {
     store: Store,
     /// The task that saves them (see `saved`).
     saver: Mutex<Option<tokio::task::JoinHandle<()>>>,
+    /// The isolates the saver samples too, once the engine has them (`watch_heaps`).
+    heaps: Arc<std::sync::OnceLock<Arc<crate::stats::Isolates>>>,
     /// ductus.yaml's `timezone`: whose clock the hours of the week are.
     zone: Zone,
 }
@@ -277,7 +280,8 @@ impl Activity {
         }
         let trends = Arc::new(RwLock::new(trends));
         let watched = Arc::new(Mutex::new(watched));
-        let saver = tokio::spawn(save(store.clone(), watched.clone(), trends.clone(), stop));
+        let heaps = Arc::new(std::sync::OnceLock::new());
+        let saver = tokio::spawn(save(store.clone(), watched.clone(), trends.clone(), heaps.clone(), stop));
         Ok(Self {
             since: RwLock::new(watched_since),
             pauses: RwLock::new(pauses),
@@ -285,8 +289,15 @@ impl Activity {
             watched,
             store,
             saver: Mutex::new(Some(saver)),
+            heaps,
             zone,
         })
+    }
+
+    /// Sample these isolates too from now on (the worker threads' registry, made after the
+    /// activity is loaded). Set once; a second call is ignored.
+    pub fn watch_heaps(&self, isolates: Arc<crate::stats::Isolates>) {
+        let _ = self.heaps.set(isolates);
     }
 
     /// Watch `w` from now on in place of the interface of its name (a deploy in place that adds
@@ -365,6 +376,7 @@ impl Activity {
             watched: Default::default(),
             store,
             saver: Mutex::new(None),
+            heaps: Default::default(),
             zone: Zone::Server,
         }
     }
@@ -391,12 +403,13 @@ impl Activity {
     }
 }
 
-/// Every few seconds, sample each destination's counts and save the last-seen times that
-/// changed; once an hour, save what was learned about it.
+/// Every few seconds, sample each destination's counts and each isolate's heap, and save the
+/// last-seen times that changed; once an hour, save what was learned about each destination.
 async fn save(
     store: Store,
     watching: Arc<Mutex<Vec<Watched>>>,
     trends: Arc<RwLock<TrendsById>>,
+    heaps: Arc<std::sync::OnceLock<Arc<crate::stats::Isolates>>>,
     stop: CancellationToken,
 ) {
     let mut unsaved: Vec<BaselineRow> = Vec::new();
@@ -412,6 +425,9 @@ async fn save(
             _ = stop.cancelled() => true,
         };
         let now = Utc::now();
+        if let Some(isolates) = heaps.get() {
+            isolates.sample(now);
+        }
         // This round's list: a deploy in place may change it meanwhile.
         let watched = lock(&watching).clone();
         loaded(&watched, &mut received, &mut seen);

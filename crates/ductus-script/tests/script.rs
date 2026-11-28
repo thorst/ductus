@@ -1290,6 +1290,50 @@ fn heap_exhaustion_is_stopped() {
     }
 }
 
+/// What "keeps" (`old_live`) does with only V8's own collections, in "hours" of 50,000 messages:
+/// a transform that makes only garbage, and one that keeps a `Map` entry per message (a 40-
+/// character key and a number: the leak the advice is about). The numbers behind `heap_trend`'s
+/// thresholds and the nuance "Short-lived objects are cheap". `cargo test --release -p
+/// ductus-script --test script what_keeps_does_per_hour -- --ignored --nocapture`.
+#[test]
+#[ignore = "a measurement"]
+fn what_keeps_does_per_hour() {
+    let reshape =
+        "m.add('ZTX', [String(m.get('PID-5')).toUpperCase(), String(m.get('MSH-10')), new Date().toISOString()]);";
+    let head = "import type { Message } from '@ductus/sdk';";
+    let garbage = format!("{head} export function transform(m: Message) {{ {reshape} return m; }}");
+    let keeps = format!(
+        "{head} const seen = new Map<string, number>(); let n = 0; export function transform(m: Message) {{ {reshape} seen.set(`MSG${{String(n++).padStart(36, '0')}}`, Date.now()); return m; }}"
+    );
+    let dir = project(&[("garbage/transform.ts", &garbage), ("keeps/transform.ts", &keeps)]);
+    let rt = rt();
+    let _guard = rt.enter();
+    for name in ["garbage", "keeps"] {
+        let mut host = Isolate::host();
+        let watch = host.heap_watch();
+        let id = rt.block_on(host.add_interface(&dir.path().join(format!("{name}/transform.ts")))).unwrap();
+        let mut last = watch.read();
+        let started = std::time::Instant::now();
+        let mut line = String::new();
+        for hour in 0..8 {
+            for _ in 0..50_000 {
+                rt.block_on(host.transform_with(id, ADT)).unwrap();
+            }
+            let h = watch.read();
+            let major = ductus_script::GcKind::Major as usize;
+            line += &format!(
+                "\n  hour {hour}: keeps {:.2} MB ({:+.0} KB), {} full collections, {} MB allocated",
+                h.old_live as f64 / 1048576.0,
+                (h.old_live as f64 - last.old_live as f64) / 1024.0,
+                h.collections[major] - last.collections[major],
+                (h.allocated - last.allocated) >> 20,
+            );
+            last = h;
+        }
+        println!("{name} ({:.1} s):{line}", started.elapsed().as_secs_f64());
+    }
+}
+
 /// The heap watch (`Isolate::heap_watch`, V8's GC callbacks): collections counted by kind with
 /// their pauses, the heap as of the last one, readable from another thread; and the old generation
 /// after a full collection grows with what code keeps, not with what it only allocates.

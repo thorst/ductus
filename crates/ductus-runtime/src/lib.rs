@@ -22,6 +22,7 @@ pub mod gate;
 pub mod git;
 pub mod handover;
 pub mod health;
+pub mod heap_trend;
 pub mod history;
 mod http;
 pub mod in_place;
@@ -703,6 +704,7 @@ async fn run_engine(root: &Path, database_url: &str, mut options: EngineOptions)
     }
 
     let services = Arc::new(services::SharedServices::new(env, &resources, &certificates)?);
+    activity.watch_heaps(services.isolates());
     let (ready_tx, ready_rx) = std::sync::mpsc::channel();
     let mut jobs = 0;
     let mut threads = Vec::new();

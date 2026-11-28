@@ -2887,6 +2887,11 @@ async fn the_api_shows_the_engine_and_drains_it() {
     assert_eq!(own.as_array().unwrap().len(), 1, "{own}");
     assert_eq!((&own[0]["thread"], &own[0]["shared_with"]), (&"pool-0".into(), &0.into()), "{own}");
     assert_eq!(own[0]["heap_limit_bytes"], 512 << 20, "{own}");
+    // Nothing kept rising for hours (seconds old): no advice, in either answer.
+    assert!(own[0]["rising"].is_null() && pool["rising"].is_null(), "{own} {pool}");
+    let listed = json("/interfaces", &viewer).await;
+    let listed = listed.as_array().unwrap().iter().find(|i| i["name"] == name).unwrap().clone();
+    assert!(listed.get("memory").is_some_and(serde_json::Value::is_null), "{listed}");
 
     // The message browser.
     let page = json(&format!("/interfaces/{name}/messages?limit=2"), &viewer).await;

@@ -9,9 +9,19 @@ export function heapUse(t: Isolate): string {
   return `${bytes(t.heap_used_bytes)} of ${bytes(t.heap_limit_bytes)}`;
 }
 
-/** ", keeps 3.1 MB": the old generation after the last full collection; none before the first one. */
+/**
+ * ", keeps 3.1 MB": the old generation after the last full collection; none before the first one. ", keeps 7.5 MB,
+ * rising" while it has risen for hours of steady traffic (`rising`).
+ */
 export function heapKept(t: Isolate): string | undefined {
-  return t.old_live_bytes > 0 ? `, keeps ${bytes(t.old_live_bytes)}` : undefined;
+  if (t.old_live_bytes === 0) return undefined;
+  return `, keeps ${bytes(t.old_live_bytes)}${t.rising ? ", rising" : ""}`;
+}
+
+/** The engine's advice (`memory`) as a sentence: "The heap kept after each full collection rose …". */
+export function heapAdvice(memory: string | null | undefined): string | undefined {
+  if (!memory) return undefined;
+  return memory.charAt(0).toUpperCase() + memory.slice(1) + ".";
 }
 
 /**
