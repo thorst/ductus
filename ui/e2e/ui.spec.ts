@@ -126,6 +126,8 @@ test("a destination's state, its last error and a pause with its reason", async 
   await expect(lab).toContainText("Last error");
   await expect(page.getByRole("region", { name: "archive" })).toContainText("OK");
   await expect(page.getByText("Epic (Epic Systems)")).toBeVisible();
+  // The heap of the pool thread its code runs on.
+  await expect(page.getByText(/^pool-\d+: [\d.]+ [KM]B of [\d.]+ MB/)).toBeVisible();
   await page.screenshot({ path: "test-results/interface-adt.png", fullPage: true });
 
   await page.goto("/interfaces/billing");

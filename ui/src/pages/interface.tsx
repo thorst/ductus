@@ -19,6 +19,7 @@ import { Card, CardBody, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { entryNamed, fieldsFor } from "@/lib/docs";
 import { ago, count, duration, ms, perMinute, timestamp } from "@/lib/format";
+import { heapKept, heapShared, heapUse } from "@/lib/heap";
 import { worst } from "@/lib/health";
 import { cn } from "@/lib/utils";
 
@@ -112,6 +113,9 @@ function Overview({ i }: { i: Schemas["InterfaceDetail"] }) {
               {i.isolation === "dedicated" ? `dedicated, ${i.workers} workers` : "shared pool"} · timeout{" "}
               {ms(i.timeout_ms)}
             </Field>
+            <Field label="Memory">
+              <Isolates i={i} />
+            </Field>
             <Field label="Lanes">
               {count(i.lanes.lanes)}
               {i.lanes.changing && (
@@ -156,6 +160,29 @@ function Overview({ i }: { i: Schemas["InterfaceDetail"] }) {
         ))}
       </div>
     </div>
+  );
+}
+
+/**
+ * The JavaScript heap of each thread its code runs on, as of that isolate's last garbage collection: "pool-0: 14.2
+ * MB of 512.0 MB, keeps 3.1 MB". A shared interface's pool thread also runs others' code, so its heap is theirs
+ * together: said, since it can't be told apart per interface.
+ */
+function Isolates({ i }: { i: Schemas["InterfaceDetail"] }) {
+  if (i.isolates.length === 0) return <>–</>;
+  const shared = heapShared(i.isolates);
+  return (
+    <>
+      {i.isolates.map((t) => (
+        <span key={t.thread} className="block">
+          <span className="font-mono text-xs">{t.thread}</span>: {heapUse(t)}
+          <span className="text-muted" title="The old generation after the last full collection: what the code keeps">
+            {heapKept(t)}
+          </span>
+        </span>
+      ))}
+      {shared && <span className="mt-0.5 block text-xs text-muted">{shared}</span>}
+    </>
   );
 }
 

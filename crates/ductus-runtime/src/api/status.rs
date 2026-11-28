@@ -367,6 +367,28 @@ pub struct IsolateInfo {
     /// The one interface it runs (a dedicated or debugged thread); none for a pool thread, whose
     /// isolate holds all its interfaces (its heap can't be told apart per interface).
     interface: Option<String>,
+    /// The interfaces whose code it runs now, by name (a pool thread's may be many).
+    runs: Vec<String>,
+    #[serde(flatten)]
+    heap: HeapNumbers,
+}
+
+/// An interface's isolate (`GET /interfaces/{name}` `isolates`).
+#[derive(Serialize, ToSchema)]
+pub struct InterfaceIsolate {
+    /// Its worker thread: `<interface>-wN` (a dedicated interface's worker N), `pool-N` (the
+    /// shared pool thread it was placed on) or `<interface>-debug` (`ductus dev --inspect`).
+    thread: String,
+    /// Other interfaces whose code runs in the same isolate: 0 on a dedicated thread. On a pool
+    /// thread the heap is theirs and this one's together (it can't be told apart per interface).
+    shared_with: usize,
+    #[serde(flatten)]
+    heap: HeapNumbers,
+}
+
+/// An isolate's heap and garbage collections, as of its last collection.
+#[derive(Serialize, ToSchema)]
+pub struct HeapNumbers {
     /// Bytes its objects take after the last collection.
     heap_used_bytes: u64,
     /// Bytes V8 has reserved for its heap.
@@ -389,12 +411,21 @@ pub struct IsolateInfo {
 
 impl IsolateInfo {
     fn of(i: stats::IsolateHeap) -> Self {
-        let h = i.heap;
+        Self { thread: i.thread, interface: i.interface, runs: i.hosts, heap: HeapNumbers::of(&i.heap) }
+    }
+}
+
+impl InterfaceIsolate {
+    fn of(i: stats::IsolateHeap) -> Self {
+        Self { thread: i.thread, shared_with: i.hosts.len().saturating_sub(1), heap: HeapNumbers::of(&i.heap) }
+    }
+}
+
+impl HeapNumbers {
+    fn of(h: &ductus_script::Heap) -> Self {
         let ms = |nanos: u64| nanos as f64 / 1e6;
         let (minor, major) = (ductus_script::GcKind::Minor as usize, ductus_script::GcKind::Major as usize);
         Self {
-            thread: i.thread,
-            interface: i.interface,
             heap_used_bytes: h.used,
             heap_total_bytes: h.total,
             heap_limit_bytes: h.limit,
@@ -719,6 +750,10 @@ pub struct InterfaceDetail {
     code: Option<CodeInfo>,
     /// Its lanes, and whether a change of `ordering` is still under way.
     lanes: LanesInfo,
+    /// The JavaScript isolates its code runs in, by thread: a dedicated interface's own (one per
+    /// worker), a shared one's pool thread (with `shared_with` other interfaces). Empty while its
+    /// code loads.
+    isolates: Vec<InterfaceIsolate>,
 }
 
 /// An interface's lanes (`ordering`): how many, and while a change is under way, the earlier
@@ -1042,6 +1077,7 @@ async fn interface(engine: Eng, _caller: Caller, Path(name): Path<String>) -> Ap
         source_allow: i.config.source.allow().map(|a| SourceAllow::of(a, &i.config.source)),
         code: engine.deployment().and_then(|d| d.interfaces.get(&name).map(CodeInfo::of)),
         lanes: LanesInfo::of(&i.lanes, i.destinations.len()),
+        isolates: engine.isolates.running(&name).into_iter().map(InterfaceIsolate::of).collect(),
     }))
 }
 

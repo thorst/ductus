@@ -306,6 +306,24 @@ struct Watched {
     thread: String,
     interface: Option<String>,
     watch: std::sync::Weak<ductus_script::HeapWatch>,
+    hosts: std::sync::Arc<Hosts>,
+}
+
+/// The interfaces whose code a thread's isolate runs, by name: set by the thread itself when that
+/// changes (its start, a deploy in place, a renewal moving them), never per message.
+#[derive(Default)]
+pub struct Hosts(std::sync::Mutex<Vec<String>>);
+
+impl Hosts {
+    pub fn set(&self, names: impl IntoIterator<Item = String>) {
+        let mut names: Vec<String> = names.into_iter().collect();
+        names.sort();
+        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = names;
+    }
+
+    fn get(&self) -> Vec<String> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
 }
 
 /// One isolate's heap as `Isolates::read` gives it.
@@ -316,16 +334,27 @@ pub struct IsolateHeap {
     /// The one interface it runs (a dedicated or debugged thread); None for a pool thread, whose
     /// heap is all its interfaces' together.
     pub interface: Option<String>,
+    /// The interfaces whose code it runs now, sorted (a pool thread's may be many).
+    pub hosts: Vec<String>,
     pub heap: ductus_script::Heap,
 }
 
 impl Isolates {
-    /// Watch a thread's isolate from now on. A renewed thread (`in_place::Kept::renew`: the same
-    /// name, a fresh isolate, no interface known yet) takes the interface of the one it replaces.
-    pub fn add(&self, thread: &str, interface: Option<String>, watch: &std::sync::Arc<ductus_script::HeapWatch>) {
+    /// Watch a thread's isolate from now on; the thread keeps the `Hosts` it is given current. A
+    /// renewed thread (`in_place::Kept::renew`: the same name, a fresh isolate, no interface known
+    /// yet) takes the interface of the one it replaces.
+    pub fn add(
+        &self,
+        thread: &str,
+        interface: Option<String>,
+        watch: &std::sync::Arc<ductus_script::HeapWatch>,
+    ) -> std::sync::Arc<Hosts> {
         let mut all = self.0.lock().unwrap_or_else(|e| e.into_inner());
         let interface = interface.or_else(|| all.iter().rev().find(|w| w.thread == thread)?.interface.clone());
-        all.push(Watched { thread: thread.to_string(), interface, watch: std::sync::Arc::downgrade(watch) });
+        let hosts = std::sync::Arc::new(Hosts::default());
+        let watch = std::sync::Arc::downgrade(watch);
+        all.push(Watched { thread: thread.to_string(), interface, watch, hosts: hosts.clone() });
+        hosts
     }
 
     /// The isolates alive, by thread name, each as of its last collection. While a renewal runs
@@ -336,10 +365,20 @@ impl Isolates {
         let mut newest = std::collections::BTreeMap::new();
         for w in all.iter() {
             if let Some(watch) = w.watch.upgrade() {
-                newest.insert(w.thread.clone(), (w.interface.clone(), watch.read()));
+                newest.insert(w.thread.clone(), (w.interface.clone(), w.hosts.clone(), watch.read()));
             }
         }
-        newest.into_iter().map(|(thread, (interface, heap))| IsolateHeap { thread, interface, heap }).collect()
+        let read = newest.into_iter();
+        read.map(|(thread, (interface, hosts, heap))| IsolateHeap { thread, interface, hosts: hosts.get(), heap })
+            .collect()
+    }
+
+    /// The isolates that run `interface`'s code: a dedicated interface's own threads (one per
+    /// worker), a shared one's pool thread.
+    pub fn running(&self, interface: &str) -> Vec<IsolateHeap> {
+        let mut read = self.read();
+        read.retain(|i| i.hosts.binary_search_by(|h| h.as_str().cmp(interface)).is_ok());
+        read
     }
 }
 
@@ -410,17 +449,32 @@ mod tests {
         use std::sync::Arc;
         let isolates = Isolates::default();
         let (pool, old, new) = (Arc::new(HeapWatch::default()), Arc::new(HeapWatch::default()), Arc::default());
-        isolates.add("pool-0", None, &pool);
-        isolates.add("adt-w0", Some("adt".into()), &old);
-        isolates.add("adt-w0", None, &new);
+        let pool_hosts = isolates.add("pool-0", None, &pool);
+        let old_hosts = isolates.add("adt-w0", Some("adt".into()), &old);
+        let new_hosts = isolates.add("adt-w0", None, &new);
         let read = || isolates.read().into_iter().map(|i| (i.thread, i.interface)).collect::<Vec<_>>();
         let both = [("adt-w0".to_string(), Some("adt".to_string())), ("pool-0".to_string(), None)];
         assert_eq!(read(), both);
+
+        // Which run an interface: by what each thread says it hosts, the renewal's new thread's.
+        pool_hosts.set(["orders".to_string(), "lab".to_string()]);
+        old_hosts.set(["adt".to_string()]);
+        let running = |name| isolates.running(name).into_iter().map(|i| i.thread).collect::<Vec<_>>();
+        assert_eq!(
+            (running("lab"), running("adt")),
+            (vec!["pool-0".to_string()], vec![]),
+            "the new one hosts nothing yet"
+        );
+        new_hosts.set(["adt".to_string()]);
+        assert_eq!(running("adt"), ["adt-w0"]);
+        assert_eq!(isolates.read()[1].hosts, ["lab", "orders"], "sorted");
+
         drop(old);
         assert_eq!(read(), both, "the new one, with the old one's interface");
         assert_eq!(isolates.0.lock().unwrap().len(), 2, "the ended one is let go");
         drop(new);
         assert_eq!(read(), [("pool-0".to_string(), None)]);
+        assert!(running("adt").is_empty());
     }
 
     #[test]

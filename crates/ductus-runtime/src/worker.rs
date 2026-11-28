@@ -199,7 +199,7 @@ pub fn spawn_thread(
                 let own = jobs
                     .first()
                     .filter(|j| inspector.is_some() || j.config.isolation == ductus_core::config::Isolation::Dedicated);
-                kept_services.isolates().add(&name, own.map(|j| j.config.name.clone()), &host.heap_watch());
+                let hosts = kept_services.isolates().add(&name, own.map(|j| j.config.name.clone()), &host.heap_watch());
                 let logging = jobs.first().map(|job| {
                     host.console_to_log(job.config.project_root(), kept_services.console());
                     if let Some(inspector) = &inspector {
@@ -236,6 +236,7 @@ pub fn spawn_thread(
                     logging: logging.is_some(),
                     budget,
                     superseded: 0,
+                    hosts,
                 };
                 tokio::task::spawn_local(drive_event_loop(
                     thread.name.clone(),
@@ -331,6 +332,8 @@ struct Thread {
     /// The cost of the code loaded here that runs no more (`LOAD_COST`): what interfaces replaced
     /// or removed here ran.
     superseded: usize,
+    /// What `hosted` holds, for the isolates' registry (`GET /interfaces/{name}` names its threads).
+    hosts: Arc<crate::stats::Hosts>,
 }
 
 /// One interface's tasks on a thread, and what stops them for a `Command::Replace`.
@@ -350,6 +353,9 @@ impl Thread {
     /// Start `job`'s workers (or its responder, taking `requests` when the job brings none); its
     /// code's load cost `cost`.
     fn start(&mut self, mut job: Job, loaded: Loaded, cost: usize, requests: &mut Option<Requests>) {
+        if !self.hosted.contains_key(&job.config.name) {
+            self.hosts.set(self.hosted.keys().chain([&job.config.name]).cloned());
+        }
         let hosted = self.hosted.entry(job.config.name.clone()).or_insert_with(|| Hosted {
             workers: self.stop.child_token(),
             responder: CancellationToken::new(),
@@ -462,6 +468,7 @@ impl Thread {
             let _ = handed.send(requests);
         }
         if stops {
+            self.hosts.set(self.hosted.keys().cloned());
             // Removed, or restarting elsewhere: debug, as a start's per-thread lines are.
             tracing::debug!(thread = %self.name, %interface, paused = ?started.elapsed(), "it no longer runs on this thread");
             return Ok(files);
@@ -1378,7 +1385,9 @@ mod tests {
         load(&old, &one, Some(requests)).await.unwrap().unwrap();
         let watched: Vec<_> = isolates.read().into_iter().map(|i| (i.thread, i.interface)).collect();
         assert_eq!(watched, [("pool-0".to_string(), None)], "its isolate is watched once it's made");
+        assert!(isolates.running("api").is_empty(), "loaded, held: it doesn't run there yet");
         assert!(start(&old, None).await.unwrap(), "it held what it loaded");
+        assert_eq!(isolates.read()[0].hosts, ["api"], "started: it runs there");
         assert!(!start(&old, None).await.unwrap(), "and holds it no more");
         assert!(call(&calls).await.contains("one"));
         assert!(asked.try_recv().is_err(), "nothing replaced yet: it doesn't ask");
@@ -1397,6 +1406,10 @@ mod tests {
         // The renewal: loaded on the new thread first, then stopped on the old, started on the new.
         let (new, new_handle) = thread("pool-0");
         load(&new, &two, None).await.unwrap().unwrap();
+        assert!(
+            isolates.running("api").is_empty(),
+            "the newer thread, given while both live, holds it but doesn't run it yet"
+        );
         let (handed, handing) = tokio::sync::oneshot::channel();
         let (answer, answered) = tokio::sync::oneshot::channel();
         old.send(Command::Replace { interface: "api".into(), jobs: Vec::new(), answer, handed: Some(handed) })
@@ -1406,6 +1419,7 @@ mod tests {
         let requests = handing.await.unwrap();
         assert!(start(&new, Some(requests)).await.unwrap());
         assert!(call(&calls).await.contains("two"), "the new thread answers");
+        assert_eq!(isolates.running("api").len(), 1, "and runs it");
 
         // The old thread hosts nothing: once no one can command it, it ends.
         drop((old, renewal));

@@ -2881,6 +2881,12 @@ async fn the_api_shows_the_engine_and_drains_it() {
     assert_eq!((&pool["thread"], &pool["interface"]), (&"pool-0".into(), &serde_json::Value::Null), "{pool}");
     assert_eq!(pool["heap_limit_bytes"], 512 << 20, "{pool}");
     assert!(pool["heap_used_bytes"].as_u64().unwrap() > 0 && pool["minor_pause_ms"].is_f64(), "{pool}");
+    assert_eq!(pool["runs"], serde_json::json!([name]), "{pool}");
+    // The interface's page names the thread its code runs on, with the same numbers.
+    let own = json(&format!("/interfaces/{name}"), &viewer).await["isolates"].clone();
+    assert_eq!(own.as_array().unwrap().len(), 1, "{own}");
+    assert_eq!((&own[0]["thread"], &own[0]["shared_with"]), (&"pool-0".into(), &0.into()), "{own}");
+    assert_eq!(own[0]["heap_limit_bytes"], 512 << 20, "{own}");
 
     // The message browser.
     let page = json(&format!("/interfaces/{name}/messages?limit=2"), &viewer).await;

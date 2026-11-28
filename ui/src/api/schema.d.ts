@@ -2246,6 +2246,50 @@ export interface components {
             /** @description Always `ok` when the engine answers. */
             status: string;
         };
+        /** @description An isolate's heap and garbage collections, as of its last collection. */
+        HeapNumbers: {
+            /**
+             * Format: int64
+             * @description Bytes it has allocated since it was made.
+             */
+            allocated_bytes: number;
+            /**
+             * Format: int64
+             * @description Its heap limit (`isolates.heap_mb`, raised by a quarter each time code that reached it is
+             *     stopped).
+             */
+            heap_limit_bytes: number;
+            /**
+             * Format: int64
+             * @description Bytes V8 has reserved for its heap.
+             */
+            heap_total_bytes: number;
+            /**
+             * Format: int64
+             * @description Bytes its objects take after the last collection.
+             */
+            heap_used_bytes: number;
+            /**
+             * Format: int64
+             * @description Major (full) collections and the time they paused its code.
+             */
+            major_collections: number;
+            /** Format: double */
+            major_pause_ms: number;
+            /**
+             * Format: int64
+             * @description Minor (young generation) collections and the time they paused its code.
+             */
+            minor_collections: number;
+            /** Format: double */
+            minor_pause_ms: number;
+            /**
+             * Format: int64
+             * @description The old generation right after the last full collection: what the code keeps (0 before
+             *     the first one). Rising across hours of steady traffic means code keeps something per message.
+             */
+            old_live_bytes: number;
+        };
         Held: {
             /**
              * Format: int64
@@ -2517,6 +2561,12 @@ export interface components {
             /** @description The sending system and where its connections come from. */
             from: components["schemas"]["SystemInfo"];
             from_hosts: string[];
+            /**
+             * @description The JavaScript isolates its code runs in, by thread: a dedicated interface's own (one per
+             *     worker), a shared one's pool thread (with `shared_with` other interfaces). Empty while its
+             *     code loads.
+             */
+            isolates: components["schemas"]["InterfaceIsolate"][];
             /** @description Its lanes, and whether a change of `ordering` is still under way. */
             lanes: components["schemas"]["LanesInfo"];
             source_allow?: components["schemas"]["SourceAllow"] | null;
@@ -2543,6 +2593,19 @@ export interface components {
             state: string;
             /** @description In operations' words: "silent: nothing received for 47 min". */
             summary: string;
+        };
+        /** @description An interface's isolate (`GET /interfaces/{name}` `isolates`). */
+        InterfaceIsolate: components["schemas"]["HeapNumbers"] & {
+            /**
+             * @description Other interfaces whose code runs in the same isolate: 0 on a dedicated thread. On a pool
+             *     thread the heap is theirs and this one's together (it can't be told apart per interface).
+             */
+            shared_with: number;
+            /**
+             * @description Its worker thread: `<interface>-wN` (a dedicated interface's worker N), `pool-N` (the
+             *     shared pool thread it was placed on) or `<interface>-debug` (`ductus dev --inspect`).
+             */
+            thread: string;
         };
         InterfaceRetention: {
             change?: components["schemas"]["Change"] | null;
@@ -2605,53 +2668,14 @@ export interface components {
             workers: number;
         };
         /** @description A worker thread's isolate (`GET /engine` `isolates`). */
-        IsolateInfo: {
-            /**
-             * Format: int64
-             * @description Bytes it has allocated since it was made.
-             */
-            allocated_bytes: number;
-            /**
-             * Format: int64
-             * @description Its heap limit (`isolates.heap_mb`, raised by a quarter each time code that reached it is
-             *     stopped).
-             */
-            heap_limit_bytes: number;
-            /**
-             * Format: int64
-             * @description Bytes V8 has reserved for its heap.
-             */
-            heap_total_bytes: number;
-            /**
-             * Format: int64
-             * @description Bytes its objects take after the last collection.
-             */
-            heap_used_bytes: number;
+        IsolateInfo: components["schemas"]["HeapNumbers"] & {
             /**
              * @description The one interface it runs (a dedicated or debugged thread); none for a pool thread, whose
              *     isolate holds all its interfaces (its heap can't be told apart per interface).
              */
             interface?: string | null;
-            /**
-             * Format: int64
-             * @description Major (full) collections and the time they paused its code.
-             */
-            major_collections: number;
-            /** Format: double */
-            major_pause_ms: number;
-            /**
-             * Format: int64
-             * @description Minor (young generation) collections and the time they paused its code.
-             */
-            minor_collections: number;
-            /** Format: double */
-            minor_pause_ms: number;
-            /**
-             * Format: int64
-             * @description The old generation right after the last full collection: what the code keeps (0 before
-             *     the first one). Rising across hours of steady traffic means code keeps something per message.
-             */
-            old_live_bytes: number;
+            /** @description The interfaces whose code it runs now, by name (a pool thread's may be many). */
+            runs: string[];
             /**
              * @description `pool-N` (a shared pool thread), `<interface>-wN` (a dedicated interface's worker N) or
              *     `<interface>-debug` (`ductus dev --inspect`).
