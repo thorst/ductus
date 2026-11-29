@@ -119,6 +119,10 @@ answering a portal's lookups at a few hundred calls a second.
 | **Transforms per thread** | A realistic transform's cost, without lookups | Rarely: a peak near it means the code does far more than the guides' transform |
 | **Memory each, per GB** | What an idle interface costs | Size RAM as this × your interfaces + the engine's own + what's in hand at peak ([nuance](../nuances/bench.md#memory-is-measured-idle-level-3)) |
 
+Worked examples of reading these numbers against a feed, an API, a nightly batch and a fan-out:
+[sizing a server](sizing.md). What a database server of its own, a standby or a second site does
+to them: [reference architectures](reference-architectures.md).
+
 `--json` gives the same report as JSON (the machine, the database, each scenario's numbers with
 their passes, and the advice), to keep beside the server's records or to compare.
 
@@ -329,7 +333,8 @@ checked 4 connection(s) in 0.2 s: 3 ok, 1 warning(s), 0 failed
 A stock Postgres on a workstation, as here: three notes and a ✓.
 
 A **warning** is a risk to messages or to a start: `fsync`, `synchronous_commit` or `autovacuum`
-off, too few connections for two engines (a handover runs the old and the new one at once:
+off, a Windows database server whose commits can stop in a drive's write cache (DOC011), too few
+connections for two engines (a handover runs the old and the new one at once:
 [nuance](../nuances/doctor.md#the-connections-check-counts-two-engines-for-a-handover-level-3)).
 Act on each before going live. A **note**,
 marked `(tuning)`, is a setting left at Postgres's default where a database server of its own is

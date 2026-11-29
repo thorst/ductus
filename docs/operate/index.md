@@ -65,6 +65,8 @@ What each state means exactly, and when it shows:
 - **A new server, a database move or a Postgres setting**: `ductus bench` before and after, and
   `ductus bench compare` the two, says in messages a second what the change did
   ([measuring this machine](bench.md)); `ductus doctor` says which of the database's settings
-  are a risk.
+  are a risk. What size of server a workload needs: [sizing a server](sizing.md); which shape
+  (one server, a database server, a standby, a second site) and what each costs every ACK:
+  [reference architectures](reference-architectures.md).
 - **A shorter retention** deletes messages, so it waits for a confirmation
   ([retention](retention.md#changing-retention)).

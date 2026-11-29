@@ -61,6 +61,8 @@
   - [What runs, recorded](operate/deployments.md)
   - [Releases and the gate](operate/releases.md)
   - [Measuring this machine: ductus bench](operate/bench.md)
+  - [Sizing a server](operate/sizing.md)
+  - [Reference architectures](operate/reference-architectures.md)
 
 # Upgrade and troubleshoot
 

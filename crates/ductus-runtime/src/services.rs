@@ -9,7 +9,7 @@ use ductus_core::resources::{Api, Database, DbConnection};
 use ductus_core::{Environment, InterfaceConfig, Resources};
 use ductus_script::{BoxFuture, FetchRequest, FetchResponse, Services, TRANSIENT};
 use serde_json::Value;
-use sqlx::postgres::{PgConnectOptions, PgPool, PgPoolOptions, PgSslMode};
+use sqlx::postgres::{PgConnectOptions, PgPool, PgSslMode};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use std::time::Duration;
@@ -350,7 +350,9 @@ fn postgres_pool(c: &DbConnection, tls: DbTls, read_only: bool) -> PgPool {
     if read_only {
         options = options.options([("default_transaction_read_only", "on")]);
     }
-    let pool = PgPoolOptions::new()
+    // A ping only after a second idle, as the engine's own pool (a round trip saved per lookup);
+    // a connection that broke within that second fails as temporary, and the message is retried.
+    let pool = ductus_store::tls::pool_options()
         .max_connections(c.max_connections)
         .acquire_timeout(std::time::Duration::from_secs(10))
         .connect_lazy_with(options);

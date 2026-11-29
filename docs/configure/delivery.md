@@ -227,7 +227,11 @@ HTTP 202) waits for the message to be on the database's disk.
 
 **Use `relaxed` only** where one connection's peak is more than the disk allows and a lost message
 can be recovered another way (a resend from the source, a nightly reconciliation). Try a faster
-disk for Postgres's log, or more sender connections (they share flushes), first.
+disk for Postgres's log, or more sender connections (they share flushes), first. Relaxed skips
+the flush, not the network: with the database 5 ms away an ACK still waits for that round trip
+([nuance](../nuances/store.md#each-strict-ack-waits-for-one-round-trip-to-the-database-and-its-flush-level-3)).
+Prefer it to turning `synchronous_commit` off on the database, which relaxes every interface
+([nuance](../nuances/store.md#turning-synchronous_commit-off-on-the-server-makes-every-interface-relaxed-level-4)).
 
 ## Dedicated threads and connections
 

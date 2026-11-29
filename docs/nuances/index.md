@@ -18,7 +18,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 ## By subject
 
 - [Messages and delivery](delivery.md) (5)
-- [The store (Postgres)](store.md) (2)
+- [The store (Postgres)](store.md) (7)
 - [Several engines on one database](engines.md) (5)
 - [Retention](retention.md) (7)
 - [Several destinations](destinations.md) (8)
@@ -31,7 +31,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [Runaway scripts](runaway.md) (6)
 - [Databases and APIs](databases-and-apis.md) (5)
 - [Impact and `about:`](impact.md) (8)
-- [Checking connections (`ductus doctor`)](doctor.md) (6)
+- [Checking connections (`ductus doctor`)](doctor.md) (7)
 - [Measuring this machine (`ductus bench`)](bench.md) (6)
 - [Load testing an interface (`ductus bench interface`)](load-testing.md) (6)
 - [Files, SFTP and schedules](files.md) (6)
@@ -52,7 +52,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [Upgrades](upgrades.md) (18)
 - [What runs, recorded](deployments.md) (19)
 - [Releases](releases.md) (41)
-- [Windows](windows.md) (9)
+- [Windows](windows.md) (10)
 
 ## Level 1: Foundations (49)
 
@@ -248,11 +248,13 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [What goes to the Event Log, and what only to the files](windows.md#what-goes-to-the-event-log-and-what-only-to-the-files-level-2) (Windows)
 - [The Windows service can only touch what you give it](windows.md#the-windows-service-can-only-touch-what-you-give-it-level-2) (Windows)
 
-## Level 3: Professional (106)
+## Level 3: Professional (109)
 
 - [A message can be delivered twice](delivery.md#a-message-can-be-delivered-twice-level-3) (Messages and delivery)
 - [Your transform can run more than once for the same message](delivery.md#your-transform-can-run-more-than-once-for-the-same-message-level-3) (Messages and delivery)
 - [Only the original is stored; outputs are recomputed](delivery.md#only-the-original-is-stored-outputs-are-recomputed-level-3) (Messages and delivery)
+- [Each strict ACK waits for one round trip to the database and its flush](store.md#each-strict-ack-waits-for-one-round-trip-to-the-database-and-its-flush-level-3) (The store (Postgres))
+- [Postgres's tuning settings barely move what the engine gets; the disk and the distance do](store.md#postgress-tuning-settings-barely-move-what-the-engine-gets-the-disk-and-the-distance-do-level-3) (The store (Postgres))
 - [`started` comes before the audit row, retention and alerts are in place](engines.md#started-comes-before-the-audit-row-retention-and-alerts-are-in-place-level-3) (Several engines on one database)
 - [A dead engine's interfaces are free at once; a vanished host's within ~25 s](engines.md#a-dead-engines-interfaces-are-free-at-once-a-vanished-hosts-within-25-s-level-3) (Several engines on one database)
 - [Losing the database connection pauses sending, not receiving](engines.md#losing-the-database-connection-pauses-sending-not-receiving-level-3) (Several engines on one database)
@@ -356,10 +358,14 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [A destination a rollback brings back doesn't get what waited while it was gone](releases.md#a-destination-a-rollback-brings-back-doesnt-get-what-waited-while-it-was-gone-level-3) (Releases)
 - ["Log on as a service": the installer grants it, Group Policy can take it away](windows.md#log-on-as-a-service-the-installer-grants-it-group-policy-can-take-it-away-level-3) (Windows)
 - [A refused connection takes about a second on Windows, and `localhost` may be `::1` first](windows.md#a-refused-connection-takes-about-a-second-on-windows-and-localhost-may-be-1-first-level-3) (Windows)
+- [Writing many small files is several times slower on Windows](windows.md#writing-many-small-files-is-several-times-slower-on-windows-level-3) (Windows)
 
-## Level 4: Advanced (37)
+## Level 4: Advanced (41)
 
 - [A query that holds the message tables for days can pause intake](store.md#a-query-that-holds-the-message-tables-for-days-can-pause-intake-level-4) (The store (Postgres))
+- [A synchronous standby adds its flush and round trip to every strict ACK](store.md#a-synchronous-standby-adds-its-flush-and-round-trip-to-every-strict-ack-level-4) (The store (Postgres))
+- [Turning synchronous_commit off on the server makes every interface relaxed](store.md#turning-synchronous_commit-off-on-the-server-makes-every-interface-relaxed-level-4) (The store (Postgres))
+- [A database connection that broke in the last second fails one statement](store.md#a-database-connection-that-broke-in-the-last-second-fails-one-statement-level-4) (The store (Postgres))
 - [Shortening frees disk when partitions go, not at once](retention.md#shortening-frees-disk-when-partitions-go-not-at-once-level-4) (Retention)
 - [After a change of `ordering`, new messages of a key wait for its older ones](ordering.md#after-a-change-of-ordering-new-messages-of-a-key-wait-for-its-older-ones-level-4) (Order, retries and durability)
 - [`durability: relaxed` can lose the last fraction of a second](ordering.md#durability-relaxed-can-lose-the-last-fraction-of-a-second-level-4) (Order, retries and durability)
@@ -373,6 +379,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [The heap limit is shared by everything in an isolate](runaway.md#the-heap-limit-is-shared-by-everything-in-an-isolate-level-4) (Runaway scripts)
 - [Dedicated connection pools only for dedicated interfaces](databases-and-apis.md#dedicated-connection-pools-only-for-dedicated-interfaces-level-4) (Databases and APIs)
 - [The commit time is the store's disk, and the ceiling per strict sender](doctor.md#the-commit-time-is-the-stores-disk-and-the-ceiling-per-strict-sender-level-4) (Checking connections (`ductus doctor`))
+- [A Postgres on Windows can acknowledge commits its drive hasn't stored](doctor.md#a-postgres-on-windows-can-acknowledge-commits-its-drive-hasnt-stored-level-4) (Checking connections (`ductus doctor`))
 - [A thread that waits on every lookup runs its code slower](load-testing.md#a-thread-that-waits-on-every-lookup-runs-its-code-slower-level-4) (Load testing an interface (`ductus bench interface`))
 - [Draining closes MLLP listeners; it doesn't answer AE](drain-and-api.md#draining-closes-mllp-listeners-it-doesnt-answer-ae-level-4) (Operations: drain mode and the REST API)
 - [Respond-mode HTTP keeps answering while draining](drain-and-api.md#respond-mode-http-keeps-answering-while-draining-level-4) (Operations: drain mode and the REST API)

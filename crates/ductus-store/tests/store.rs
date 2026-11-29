@@ -285,6 +285,38 @@ async fn relaxed_inserts_are_stored_and_queued() {
     assert_eq!(pending, [b"fast".to_vec(), b"fast deduped".to_vec()]);
 }
 
+/// The engine's pools check a connection (a ping) only after it has been idle over
+/// `PING_AFTER_IDLE`, not at every use (a round trip per statement saved): a connection that
+/// died while idle longer is replaced without anyone noticing; one that died within that second
+/// fails the statement that finds it, once, as one dying during the statement would.
+#[tokio::test]
+async fn a_connection_is_checked_only_after_it_idled() {
+    let Some(url) = std::env::var("DUCTUS_TEST_DATABASE_URL").ok() else { return };
+    let url = ductus_store::tls::connect_url(&url);
+    let pool = ductus_store::tls::pool_options().max_connections(1).connect(&url).await.unwrap();
+    let admin = sqlx::PgPool::connect(&url).await.unwrap();
+    let pid = || async { sqlx::query_scalar::<_, i32>("SELECT pg_backend_pid()").fetch_one(&pool).await };
+    let kill = |pid: i32| {
+        let admin = admin.clone();
+        async move {
+            sqlx::query("SELECT pg_terminate_backend($1, 5000)").bind(pid).execute(&admin).await.unwrap();
+        }
+    };
+
+    // Killed while idle past the limit: the ping finds it, the pool opens another.
+    let first = pid().await.unwrap();
+    kill(first).await;
+    tokio::time::sleep(ductus_store::tls::PING_AFTER_IDLE + std::time::Duration::from_millis(300)).await;
+    let second = pid().await.expect("replaced without an error");
+    assert_ne!(first, second);
+
+    // Killed a moment after its last use: not pinged, so this one statement fails; the next works.
+    kill(second).await;
+    assert!(pid().await.is_err(), "used within the second: not checked first");
+    let third = pid().await.expect("a new connection after the failure");
+    assert_ne!(second, third);
+}
+
 #[tokio::test]
 async fn statuses_update_in_bulk() {
     let Some(store) = store().await else { return };

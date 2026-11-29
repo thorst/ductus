@@ -112,6 +112,12 @@ pub const CODES: &[Code] = &[
         "`autovacuum` is off",
         "Deliveries and messages are updated as they move, and without autovacuum their old row versions aren't cleaned up: tables and indexes grow and the engine's queries slow over days (retention drops whole partitions, but the current ones still fill). Set `autovacuum = on` and reload.",
     ),
+    code(
+        "DOC011",
+        "warning",
+        "A Windows server's commits may stop in the drive's cache",
+        "The database's server runs Windows with `wal_sync_method = open_datasync`, Postgres's default there, which doesn't flush a drive's own write cache: a commit, and so a strict ACK, can be in the drive's memory and not yet on it, and a power cut can lose the last moments' messages (measured on one workstation's SSD: commits took 0.20 ms, against 0.67 ms with `fsync`, which flushes). Unless the drives' write cache is protected against power loss (a battery or capacitors, as on most server SSDs and RAID controllers), set `wal_sync_method = fsync` (a restart applies it), or turn off write caching in each drive's Policies in Device Manager. Then bench again: strict ingest pays the real flush.",
+    ),
 ];
 
 /// What was read: each setting as `pg_settings` gives it, and the connections open now.
@@ -123,6 +129,8 @@ pub struct Read {
     pub in_use: i64,
     /// Connections one engine opens: its pool and its lock's.
     pub per_engine: u32,
+    /// The database's server runs Windows (from `version()`).
+    pub windows: bool,
 }
 
 /// A finding: its code, whether it's a warning, and what it says (the setting's value in it).
@@ -143,7 +151,15 @@ pub async fn read(connection: &mut PgConnection) -> Result<Read, sqlx::Error> {
     let in_use: i64 = sqlx::query_scalar("SELECT count(*) FROM pg_stat_activity WHERE backend_type = 'client backend'")
         .fetch_one(&mut *connection)
         .await?;
-    Ok(Read { settings, in_use, per_engine: per_engine() })
+    let version: String = sqlx::query_scalar("SELECT version()").fetch_one(&mut *connection).await?;
+    Ok(Read { settings, in_use, per_engine: per_engine(), windows: runs_windows(&version) })
+}
+
+/// Whether `version()` names a Windows build: `… on x86_64-windows, compiled by msvc-19…` (or
+/// Visual C++, or MinGW).
+fn runs_windows(version: &str) -> bool {
+    let v = version.to_ascii_lowercase();
+    ["windows", "visual c++", "msvc", "mingw"].iter().any(|w| v.contains(w))
 }
 
 /// What one engine opens: `DUCTUS_DB_CONNECTIONS` (or its default) and the lock's.
@@ -232,6 +248,13 @@ pub fn judge(r: &Read) -> Vec<Finding> {
             "DOC002",
             true,
             "synchronous_commit is off: a strict interface's ACK doesn't mean its message is on disk, and a crash of the database's server can lose the last moments' messages. Set it `on` for the engine's login and use `durability: relaxed` where that's acceptable.".into(),
+        );
+    }
+    if r.windows && r.raw("wal_sync_method") == Some("open_datasync") {
+        say(
+            "DOC011",
+            true,
+            "the database's server runs Windows with wal_sync_method open_datasync (its default there), which doesn't flush a drive's own write cache: a strict ACK can come before its message is on the disk, and a power cut can lose the last moments' messages. Unless the drives' cache is protected against power loss, set `wal_sync_method = fsync` or turn off write caching for them.".into(),
         );
     }
     let per_engine = i64::from(r.per_engine);
@@ -348,7 +371,25 @@ mod tests {
                 (name.to_string(), value.to_string(), unit.map(str::to_string))
             })
             .collect();
-        Read { settings, in_use, per_engine: 33 }
+        Read { settings, in_use, per_engine: 33, windows: false }
+    }
+
+    /// Windows' default `open_datasync` doesn't flush a drive's cache: a warning there; the same
+    /// method on Linux does (O_DSYNC), and `fsync` on Windows does: nothing said.
+    #[test]
+    fn a_windows_server_left_at_open_datasync_is_warned_about() {
+        let windows = |method: &str| Read { windows: true, ..read(&[("wal_sync_method", method)], 6) };
+        let found = judge(&windows("open_datasync"));
+        assert_eq!((found[0].code, found[0].warning), ("DOC011", true), "{found:#?}");
+        assert!(found[0].text.contains("set `wal_sync_method = fsync`"), "{}", found[0].text);
+        assert!(!codes(&windows("fsync")).contains(&"DOC011"));
+        assert!(!codes(&read(&[("wal_sync_method", "open_datasync")], 6)).contains(&"DOC011"), "Linux flushes it");
+
+        assert!(runs_windows("PostgreSQL 18.6 on x86_64-windows, compiled by msvc-19.44.35217, 64-bit"));
+        assert!(runs_windows("PostgreSQL 16.4, compiled by Visual C++ build 1940, 64-bit"));
+        assert!(!runs_windows(
+            "PostgreSQL 18.6 (Ubuntu 18.6-0ubuntu0.26.04.1) on x86_64-pc-linux-gnu, compiled by gcc"
+        ));
     }
 
     fn codes(r: &Read) -> Vec<&'static str> {

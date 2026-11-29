@@ -148,6 +148,36 @@ pub(crate) fn connect_error(e: sqlx::Error, url: &str, waited: Option<std::time:
     anyhow::anyhow!(words)
 }
 
+/// A connection idle longer than this is checked (a ping) before it's used; one used more
+/// recently is used as it is.
+pub const PING_AFTER_IDLE: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// Pool options that check a connection before handing it out only when it has been idle over
+/// `PING_AFTER_IDLE`. sqlx's default pings every connection at every acquire, a round trip
+/// before each statement run on the pool: measured in 0.8.5, half of a strict ACK's database
+/// time with the database 5 ms away (two round trips where one does). A busy connection was
+/// working a moment ago; one that idled through a database restart is caught by the ping and
+/// replaced. One that broke within the last second fails its statement, as one breaking during
+/// it would: the message isn't acknowledged and its sender sends it again.
+pub fn pool_options() -> sqlx::postgres::PgPoolOptions {
+    use sqlx::Connection;
+    sqlx::postgres::PgPoolOptions::new().test_before_acquire(false).before_acquire(|conn, meta| {
+        Box::pin(async move {
+            if meta.idle_for <= PING_AFTER_IDLE {
+                return Ok(true);
+            }
+            match conn.ping().await {
+                Ok(()) => Ok(true),
+                Err(error) => {
+                    // Gone while idle (a database restart, a failover): the pool opens another.
+                    tracing::debug!(%error, "an idle database connection didn't answer; replacing it");
+                    Ok(false)
+                }
+            }
+        })
+    })
+}
+
 /// A pool on the engine's database, connected, or why not in words. The pool tries a refused or
 /// unanswered connection again until its acquire timeout and then reports only that it timed
 /// out; one direct connection after that says why (refused, no answer within 10 s, a login

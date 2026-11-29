@@ -260,6 +260,26 @@ pub struct Reconciled {
 /// `Store::ensure_partitions`).
 const PARTITION_LOCK_TIMEOUT: &str = "SET LOCAL lock_timeout = '2s'";
 
+/// A `WHERE` condition, true either way, that turns this transaction's `synchronous_commit` off
+/// when the bool parameter `$n` is true: `durability: relaxed` inside the statement itself, so a
+/// relaxed message costs the round trips a strict one does (0.8.5: a `BEGIN` / `SET LOCAL` /
+/// `COMMIT` around it cost three more, and made relaxed slower than strict once the database was
+/// a millisecond away). `set_config(…, true)` is local to the transaction: alone on the
+/// connection, the statement is its own transaction, committed when it ends, and that commit
+/// reads the setting; the next statement has the session's again. `CASE` evaluates its branch
+/// only when the condition holds, so a strict statement never runs `set_config`; a condition in
+/// `WHERE` is evaluated where an unreferenced subquery would be optimised away. (A macro, not a
+/// const, so `concat!` can build whole statements with it; defined before its first use.)
+macro_rules! relaxed_when {
+    ($n:literal) => {
+        concat!("CASE WHEN ", $n, "::bool THEN set_config('synchronous_commit', 'off', true) = 'off' ELSE true END")
+    };
+}
+
+/// The `BEGIN` of a transaction whose commit doesn't wait for the disk: one round trip, where
+/// `BEGIN` and then `SET LOCAL` took two.
+const BEGIN_RELAXED: &str = "BEGIN; SET LOCAL synchronous_commit = off";
+
 #[derive(Clone)]
 pub struct Store {
     pool: PgPool,
@@ -270,7 +290,7 @@ impl Store {
     /// libpq's (`sslmode`, `sslrootcert`, `sslcert`, `sslkey`; `prefer` by default), trusting the
     /// system's certificates plus `sslrootcert`; a refusal says why in words.
     pub async fn connect(url: &str, max_connections: u32) -> Result<Self> {
-        let pool = tls::connect_pool(url, PgPoolOptions::new().max_connections(max_connections)).await?;
+        let pool = tls::connect_pool(url, tls::pool_options().max_connections(max_connections)).await?;
         let mut migrator = migrations::migrator();
         // A newer engine may have applied migrations this binary doesn't know. Migrations are
         // expand-only, so older binaries keep working: that's what makes rollback safe.
@@ -295,7 +315,7 @@ impl Store {
     /// read (`ductus validate`, `ductus owners`), which may run with a newer binary than the
     /// engines on that database, before it is deployed.
     pub async fn connect_read_only(url: &str) -> Result<Self> {
-        let pool = tls::connect_pool(url, PgPoolOptions::new().max_connections(2)).await?;
+        let pool = tls::connect_pool(url, tls::pool_options().max_connections(2)).await?;
         Ok(Self { pool })
     }
 
@@ -396,16 +416,9 @@ impl Store {
             .bind(m.payload)
             .bind(Status::Pending as i16)
             .bind(m.destinations)
-            .bind(m.tier);
-        let (id, received_at) = if m.relaxed {
-            let mut tx = self.pool.begin().await.context("starting transaction")?;
-            sqlx::query("SET LOCAL synchronous_commit = off").execute(&mut *tx).await.context("relaxing commit")?;
-            let row = query.fetch_one(&mut *tx).await.context("inserting message")?;
-            tx.commit().await.context("committing message")?;
-            row
-        } else {
-            query.fetch_one(&self.pool).await.context("inserting message")?
-        };
+            .bind(m.tier)
+            .bind(m.relaxed);
+        let (id, received_at) = query.fetch_one(&self.pool).await.context("inserting message")?;
         Ok(MessageRef { id, received_at })
     }
 
@@ -413,7 +426,7 @@ impl Store {
     /// couldn't be read (a key function threw or ran away). Someone looks, and resends it or
     /// dismisses it, as any quarantined message.
     pub async fn insert_quarantined(&self, m: NewMessage<'_>, reason: &str) -> Result<MessageRef> {
-        let query = sqlx::query_as::<_, (i64, DateTime<Utc>)>(
+        let (id, received_at) = sqlx::query_as::<_, (i64, DateTime<Utc>)>(concat!(
             "WITH m AS (
                  INSERT INTO messages (interface, partition_key, ordering_key, control_id, payload, status, tier, last_error)
                  VALUES ($1, $2, $3, $4, $5, 3, $7, $8) RETURNING id, received_at
@@ -421,8 +434,9 @@ impl Store {
                  INSERT INTO deliveries (message_id, received_at, destination_id, partition_key, tier, status, last_error)
                  SELECT m.id, m.received_at, d, $2, $7, 3, $8 FROM m, unnest($6::int[]) d
              )
-             SELECT id, received_at FROM m",
-        )
+             SELECT id, received_at FROM m WHERE ",
+            relaxed_when!("$9")
+        ))
         .bind(m.interface)
         .bind(m.partition_key)
         .bind(m.ordering_key)
@@ -430,16 +444,11 @@ impl Store {
         .bind(m.payload)
         .bind(m.destinations)
         .bind(m.tier)
-        .bind(reason);
-        let (id, received_at) = if m.relaxed {
-            let mut tx = self.pool.begin().await.context("starting transaction")?;
-            sqlx::query("SET LOCAL synchronous_commit = off").execute(&mut *tx).await.context("relaxing commit")?;
-            let row = query.fetch_one(&mut *tx).await.context("inserting a quarantined message")?;
-            tx.commit().await.context("committing message")?;
-            row
-        } else {
-            query.fetch_one(&self.pool).await.context("inserting a quarantined message")?
-        };
+        .bind(reason)
+        .bind(m.relaxed)
+        .fetch_one(&self.pool)
+        .await
+        .context("inserting a quarantined message")?;
         Ok(MessageRef { id, received_at })
     }
 
@@ -447,9 +456,6 @@ impl Store {
     /// as a plain insert). Duplicates are stored with status `Duplicate` for audit.
     pub async fn insert_deduped(&self, m: NewMessage<'_>, dedupe: DedupeKey<'_>) -> Result<Stored> {
         let mut tx = self.pool.begin().await.context("starting transaction")?;
-        if m.relaxed {
-            sqlx::query("SET LOCAL synchronous_commit = off").execute(&mut *tx).await.context("relaxing commit")?;
-        }
         // New key, or an old one outside the window: claim it. Otherwise nothing is returned.
         let claimed = sqlx::query(
             "INSERT INTO dedupe_keys (interface, key) VALUES ($1, $2)
@@ -474,6 +480,7 @@ impl Store {
             .bind(if duplicate { Status::Duplicate } else { Status::Pending } as i16)
             .bind(if duplicate { &[][..] } else { m.destinations }) // duplicates aren't delivered
             .bind(m.tier)
+            .bind(m.relaxed) // the transaction's commit, as `SET LOCAL` would, without its round trip
             .fetch_one(&mut *tx)
             .await
             .context("inserting message")?;
@@ -485,10 +492,8 @@ impl Store {
     /// (stored with status `Duplicate`, not queued). A key repeated within the batch counts
     /// as a duplicate after its first occurrence.
     pub async fn insert_batch(&self, batch: &Batch<'_>) -> Result<Vec<bool>> {
-        let mut tx = self.pool.begin().await.context("starting transaction")?;
-        if batch.relaxed {
-            sqlx::query("SET LOCAL synchronous_commit = off").execute(&mut *tx).await.context("relaxing commit")?;
-        }
+        let mut tx = if batch.relaxed { self.pool.begin_with(BEGIN_RELAXED).await } else { self.pool.begin().await }
+            .context("starting transaction")?;
         let duplicate = insert_batch_in(&mut tx, batch).await?;
         tx.commit().await.context("committing messages")?;
         Ok(duplicate)
@@ -515,8 +520,7 @@ impl Store {
         };
         // The whole transaction runs again if a delivery moved under it (`retrying`).
         let (finished, duplicate) = retrying(|| async {
-            let mut tx = self.pool.begin().await.context("starting transaction")?;
-            sqlx::query("SET LOCAL synchronous_commit = off").execute(&mut *tx).await.context("relaxing commit")?;
+            let mut tx = self.pool.begin_with(BEGIN_RELAXED).await.context("starting transaction")?;
             let finished: std::collections::HashSet<i64> =
                 update_deliveries(&mut tx, destination, done).await?.into_iter().collect();
             let messages = routed.messages.iter().filter(|m| fresh(&finished, m)).cloned().collect();
@@ -561,6 +565,7 @@ impl Store {
                 .bind(Status::Pending as i16)
                 .bind(m.destinations)
                 .bind(m.tier)
+                .bind(false) // a schedule's run and its state are stored durably
                 .fetch_one(&mut *tx)
                 .await
                 .context("inserting message")?;
@@ -1056,8 +1061,10 @@ pub const QUEUE_READ: &str = "SELECT d.message_id AS id, d.received_at, m.payloa
      ORDER BY d.message_id";
 
 /// Insert one message (`$6` its status, `$8` its tier) and a pending delivery for each
-/// destination in `$7` (none for a duplicate), in one statement.
-const INSERT_ONE: &str = "
+/// destination in `$7` (none for a duplicate), in one statement; `$9` true: its commit doesn't
+/// wait for the disk (`relaxed_when`).
+const INSERT_ONE: &str = concat!(
+    "
     WITH m AS (
         INSERT INTO messages (interface, partition_key, ordering_key, control_id, payload, status, tier)
         VALUES ($1, $2, $3, $4, $5, $6, $8) RETURNING id, received_at
@@ -1065,7 +1072,9 @@ const INSERT_ONE: &str = "
         INSERT INTO deliveries (message_id, received_at, destination_id, partition_key, tier)
         SELECT m.id, m.received_at, d, $2, $8 FROM m, unnest($7::int[]) d
     )
-    SELECT id, received_at FROM m";
+    SELECT id, received_at FROM m WHERE ",
+    relaxed_when!("$9")
+);
 
 /// `Store::insert_batch` inside a transaction the caller commits.
 async fn insert_batch_in(tx: &mut sqlx::PgConnection, batch: &Batch<'_>) -> Result<Vec<bool>> {
@@ -1197,4 +1206,46 @@ async fn save_state(tx: &mut sqlx::PgConnection, interface: &str, key: &str, val
     .await
     .context("saving source state")?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `durability: relaxed` turns `synchronous_commit` off for its own statement's transaction
+    /// and for nothing after it on the same connection (a leak would make every later strict ACK
+    /// on that connection relaxed without a word); a strict statement never touches it; inside a
+    /// transaction it lasts to the commit, as `BEGIN_RELAXED` does.
+    #[tokio::test]
+    async fn relaxed_turns_the_commit_off_for_its_own_transaction_only() {
+        let Ok(url) = std::env::var("DUCTUS_TEST_DATABASE_URL") else { return };
+        let pool = PgPoolOptions::new().max_connections(1).connect(&tls::connect_url(&url)).await.unwrap();
+        let during = |relaxed: bool| {
+            let pool = pool.clone();
+            async move {
+                sqlx::query_scalar::<_, String>(concat!(
+                    "SELECT current_setting('synchronous_commit') FROM (VALUES (1)) v WHERE ",
+                    relaxed_when!("$1")
+                ))
+                .bind(relaxed)
+                .fetch_one(&pool)
+                .await
+                .unwrap()
+            }
+        };
+        let session =
+            || async { sqlx::query_scalar::<_, String>("SHOW synchronous_commit").fetch_one(&pool).await.unwrap() };
+        let before = session().await;
+        assert_ne!(before, "off", "the test database's own setting must differ from relaxed's");
+
+        assert_eq!(during(true).await, "off");
+        assert_eq!(session().await, before, "the next statement on the connection has the session's setting");
+        assert_eq!(during(false).await, before, "strict leaves it alone");
+
+        let mut tx = pool.begin_with(BEGIN_RELAXED).await.unwrap();
+        let inside: String = sqlx::query_scalar("SHOW synchronous_commit").fetch_one(&mut *tx).await.unwrap();
+        assert_eq!(inside, "off");
+        tx.commit().await.unwrap();
+        assert_eq!(session().await, before);
+    }
 }

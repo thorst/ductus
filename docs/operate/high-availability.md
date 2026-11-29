@@ -55,7 +55,8 @@ service stopped**. When the first server is gone:
 4. It sends what was waiting, in order, then everything new.
 
 Practice it: start the standby against a test database with the same project, and time the
-switch.
+switch. Where the standby server fits with a standby database and a second site, and what each
+costs: [reference architectures](reference-architectures.md#4-redundant-a-standby-engine-server-and-a-standby-database).
 
 **Not yet: a standby that takes over by itself.** An automatic failover, where a waiting engine
 claims a dead one's interfaces with nobody starting it, is planned with clustering (v1.2).
@@ -70,10 +71,12 @@ Everything the engine knows is in Postgres: the messages, the queues, the audit 
 
 - **Backups** with point-in-time recovery (pgBackRest or WAL archiving). The engine needs no cron
   job of its own ([backups](../install/postgres.md#backups-are-the-dbas)).
-- **A replica to fail over to.** The engine reconnects after a failover by itself. With
-  asynchronous replication, messages acknowledged in the last moments before the failover can be
-  missing on the replica: if no acknowledged message may be lost, the DBA's answer is synchronous
-  replication to the standby.
+- **A replica to fail over to.** The engine reconnects after a failover by itself (measured: its
+  first message stored on the promoted standby 0.06 s after the promotion). With asynchronous
+  replication, messages acknowledged in the last moments before the failover can be missing on the
+  replica: if no acknowledged message may be lost, the DBA's answer is synchronous replication to
+  the standby, which every strict ACK then waits for
+  ([its cost, measured](reference-architectures.md#4-redundant-a-standby-engine-server-and-a-standby-database)).
 - **A direct connection, or a pooler in session mode**: PgBouncer in transaction mode can't hold
   the engine's lock ([nuance](../nuances/engines.md#pgbouncer-in-transaction-mode-cant-hold-the-engines-lock-level-3)).
 

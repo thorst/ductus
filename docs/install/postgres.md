@@ -152,20 +152,63 @@ production database is safe to bench before the engine starts
 warns about the ones that can lose messages or stop a handover
 ([doctor findings](../reference/doctor.md)).
 
-**Space** is roughly: messages a day × their average size × the days kept (retention: 7, 21 or
-49 days; [retention](../reference/config/ductus.md#retention)), plus a small row per destination
-per message (its delivery and status), the indexes, what destinations keep with
-[`save_output`](../reference/config/interface.md#destinationsnamesave_output) (about 1.15 GB per
-million deliveries, measured), and anything waiting or quarantined past its window (kept until
-it's resolved: [the held area](../nuances/retention.md#pending-messages-are-never-purged-past-the-window-theyre-held-level-2)).
-Measure it on your own traffic after a week: `SELECT pg_size_pretty(pg_database_size('ductus'))`.
-Space comes back as whole partitions are dropped, a day or a week at a time: there's nothing to
-vacuum away.
+**Space** is roughly messages a day × their average size × the days kept, plus a row per
+destination per message and the indexes: the formula, with what `save_output` and held messages
+add and an example, is on [sizing a server](../operate/sizing.md#space), with worked examples for
+a feed, an API, a batch and a fan-out. **The shape** (one server, a database server of its own, a
+standby, a second site) and what each costs every ACK: [reference architectures](../operate/reference-architectures.md).
 
 **Long queries** against the message tables (a report run on the store) can make the engine's
 hourly partition work wait; keep them short, or run them on a replica
 ([nuance](../nuances/store.md#a-query-that-holds-the-message-tables-for-days-can-pause-intake-level-4)).
-Autovacuum's defaults are fine.
+
+## Tuning
+
+**What moves the engine's numbers is the disk and the distance, not `postgresql.conf`.** Each
+setting below was measured on its own against Postgres's defaults with `ductus bench` (0.8.5, one
+workstation with an SSD, Postgres 18 beside the engine, three passes each, the defaults measured
+first and last so their own spread is the yardstick;
+[recorded](../architecture.md#performance-notes-measured-wsl-25-ms-fsync-disk)). "No change" means
+within that spread, which was up to a quarter on 16 connections
+([nuance](../nuances/store.md#postgress-tuning-settings-barely-move-what-the-engine-gets-the-disk-and-the-distance-do-level-3)).
+
+| Setting | Measured | Advice |
+|---|---|---|
+| `synchronous_commit = off` | one strict connection 641 → 2,240 messages a second, 16 connections 4,891 → 9,209 | **Leave `on`.** Off, no ACK means "on disk" for any interface ([nuance](../nuances/store.md#turning-synchronous_commit-off-on-the-server-makes-every-interface-relaxed-level-4)); give [`durability: relaxed`](../configure/delivery.md#when-senders-get-their-ack-durability) to the interfaces that can afford it instead (it got as much on 16 connections) |
+| `commit_delay = 1000` (`commit_siblings = 5`) | no more stored; ACKs on 16 connections 1.5× slower | Leave it at 0 |
+| `wal_compression = lz4` | no change | Optional: it shrinks the full-page images written after a checkpoint, little of the engine's log |
+| `shared_buffers` 4 GB (a quarter of RAM) | no change at the bench's scale | On a database server of its own, about a quarter of its RAM, as usual (DOC004): it serves searches and history across weeks of messages, not ACKs |
+| `max_wal_size` 8 GB | no change (one checkpoint a run fewer) | Optional; raise it if Postgres's log says checkpoints come too often |
+| `random_page_cost = 1.1`, `effective_cache_size` | no change | Set them for SSD and the server's RAM, as usual (DOC005, DOC008): they guide the planner's choice for searches |
+| `autovacuum = off` | no change in two minutes; 243,656 dead rows left in the deliveries tables, none cleaned | **Leave it on** (DOC010). Its defaults are fine: it ran twice on the deliveries tables and twice on the messages tables in each two-minute run |
+| `fillfactor` on `deliveries` | none of ~242,000 status updates could be HOT, with or without it | Leave the default: the status is in the queue indexes' predicates, so a status change always writes a new index entry (a delivered row leaves the queue index; that keeps it small) |
+
+`ductus doctor` reads these settings and says which are risks (warnings) and which are left at
+Postgres's defaults (notes): [the database's settings](../operate/bench.md#the-databases-settings-ductus-doctor).
+To try a change on your own database, bench before and after it and compare the two runs
+([`ductus bench compare`](../operate/bench.md#comparing-runs-ductus-bench-compare)).
+
+## Disk layout
+
+- **The write-ahead log is what every strict ACK waits for.** Each commit flushes it, so its
+  disk's write latency is the commit time `ductus bench` and `ductus doctor` report. Put it on the
+  lowest-latency storage the server has: NVMe or SSD; on hardware RAID, a controller with a
+  battery-backed write cache; in a cloud, the storage tier with the lowest write latency (it is
+  often priced by IOPS: bench two tiers and compare). A commit over 10 ms makes doctor warn.
+- **A disk of its own for the log** (`initdb --waldir`, or a symlink for `pg_wal`) keeps the
+  tables' writes and reads from waiting in the same queue as the flushes. On one machine's SSD the
+  bench didn't need it (the commit time was the flush itself); measure it with `ductus bench`
+  where the data disk is busy or slow.
+- **The tables** (messages, deliveries) are written once and updated once or twice per delivery,
+  then dropped whole partitions at a time: their disk needs capacity for the retention window
+  ([space](../operate/sizing.md#space)) more than speed, unless people search weeks of messages
+  often.
+- **Postgres on Windows**: its default `wal_sync_method = open_datasync` doesn't flush the drive's
+  own write cache, so a commit can return before it's on the disk. Unless the drives protect their
+  cache against power loss, set `wal_sync_method = fsync` (doctor warns, DOC011;
+  [nuance](../nuances/doctor.md#a-postgres-on-windows-can-acknowledge-commits-its-drive-hasnt-stored-level-4)).
+- **Not on a network filesystem** (NFS, SMB) for either: Postgres's documentation advises against
+  it, and a flush there takes as long as the network does.
 
 ## Backups are the DBA's
 
@@ -184,5 +227,8 @@ What a backup means for messages:
   cut off, nothing can be stored, so nothing is acknowledged and senders try again; when it
   can't hold its lock, it pauses sending until it can
   ([nuance](../nuances/engines.md#losing-the-database-connection-pauses-sending-not-receiving-level-3)).
+  Right after the database is back, a busy engine can fail a statement or two on connections it
+  used a moment before (a message not acknowledged, resent by its sender)
+  ([nuance](../nuances/store.md#a-database-connection-that-broke-in-the-last-second-fails-one-statement-level-4)).
 - **Messages are kept 1, 3 or 7 weeks** by design, not forever: longer history belongs in the
   source systems or an archive, not in backups of this database.
