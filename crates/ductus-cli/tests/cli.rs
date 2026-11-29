@@ -8843,7 +8843,12 @@ fn bench_measures_in_a_schema_of_its_own_and_leaves_none_behind() {
         for (key, range) in numbers {
             assert_eq!(keys(range), "high low passes", "{id} {key}");
             assert_eq!(range["passes"].as_array().unwrap().len(), 1, "{id} {key}");
-            assert!(range["low"].as_f64().unwrap() > 0.0, "{id} {key}: {range}");
+            // Delivery may not settle a batch within one measured second on a loaded machine
+            // (CI's windows-tests: relaxed on 16 connections delivered 0 in runs 46092627678 and
+            // 46213566475, one worker's first batch of file writes still in hand): the report
+            // calls that falling behind. Every other number is above zero.
+            let at_least = if key == "delivered_per_second" { 0.0 } else { f64::MIN_POSITIVE };
+            assert!(range["low"].as_f64().unwrap() >= at_least, "{id} {key}: {range}");
         }
         numbers.keys().cloned().collect::<Vec<_>>().join(" ")
     };
