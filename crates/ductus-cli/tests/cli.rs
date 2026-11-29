@@ -4559,6 +4559,32 @@ async fn gen_and_sink_speak_tls_with_client_certificates() {
     assert!(!text.contains("received 21"), "nothing refused arrived: {text}");
 }
 
+/// `ductus sink --delay` answers each message after the delay, so one connection's messages take
+/// at least that long each (a receiver's round trip, for measuring `workers`); it says so when it
+/// starts. Only "never early" is checked: a loaded runner makes every wait longer.
+#[test]
+fn sink_delay_holds_each_ack() {
+    let dir = project(&[]);
+    let root = dir.path();
+    let port = free_port().to_string();
+    let log = root.join("sink.log");
+    let file = std::fs::File::create(&log).unwrap();
+    let sink = Command::new(env!("CARGO_BIN_EXE_ductus"))
+        .args(["sink", "--port", &port, "--delay", "100ms"])
+        .current_dir(root)
+        .stdout(file.try_clone().unwrap())
+        .stderr(file)
+        .spawn()
+        .unwrap();
+    let _sink = Child(sink);
+    assert!(wait_for_log(&log, "answering each after 100ms", 10));
+    let started = std::time::Instant::now();
+    let (ok, out) = ductus(root, &["gen", "--to", &format!("127.0.0.1:{port}"), "--count", "8", "--patients", "2"]);
+    assert!(ok && out.contains("sent 8 messages over 1 connection(s)"), "{out}");
+    assert!(started.elapsed() >= std::time::Duration::from_millis(800), "8 ACKs at 100 ms each: {:?}", started.elapsed());
+    assert!(wait_for_log(&log, "received 8 | unique 8 | duplicates 0 | out of order 0", 10));
+}
+
 /// Send one MLLP frame and read until the end of a frame or the connection closes.
 async fn mllp_exchange<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
     stream: &mut S,

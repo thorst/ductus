@@ -144,7 +144,9 @@ pub struct SinkTls {
     pub subjects: Vec<String>,
 }
 
-pub async fn sink(port: u16, reject: Vec<String>, tls: Option<SinkTls>) -> Result<()> {
+/// `ductus sink`: ACKs what it's sent (AR for `reject`ed text), after `delay` when given, and
+/// counts duplicates and per-patient order.
+pub async fn sink(port: u16, reject: Vec<String>, delay: Option<Duration>, tls: Option<SinkTls>) -> Result<()> {
     let acceptor = match &tls {
         None => None,
         Some(t) => {
@@ -163,10 +165,11 @@ pub async fn sink(port: u16, reject: Vec<String>, tls: Option<SinkTls>) -> Resul
         }
         Some(_) => " (MLLP over TLS)".into(),
     };
+    let waits = delay.map(|d| format!(", answering each after {d:?}")).unwrap_or_default();
     if reject.is_empty() {
-        println!("sink listening on {port}{over}; Ctrl-C to stop");
+        println!("sink listening on {port}{over}{waits}; Ctrl-C to stop");
     } else {
-        println!("sink listening on {port}{over}, rejecting messages with {}; Ctrl-C to stop", reject.join(" or "));
+        println!("sink listening on {port}{over}{waits}, rejecting messages with {}; Ctrl-C to stop", reject.join(" or "));
     }
 
     let handler_stats = stats.clone();
@@ -174,6 +177,10 @@ pub async fn sink(port: u16, reject: Vec<String>, tls: Option<SinkTls>) -> Resul
         let stats = handler_stats.clone();
         let reject = reject.clone();
         async move {
+            // The receiver's own time per message: this connection's next one waits behind it.
+            if let Some(delay) = delay {
+                tokio::time::sleep(delay).await;
+            }
             let raw = String::from_utf8_lossy(&frame);
             let Ok(message) = Message::parse(&raw) else {
                 return Some(Bytes::from(ductus_hl7::reject_unparseable("not HL7", &now())));

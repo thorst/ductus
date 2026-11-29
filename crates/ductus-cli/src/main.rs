@@ -1000,6 +1000,12 @@ enum Command {
         /// refuses them would (repeat for several). The engine quarantines them.
         #[arg(long, conflicts_with_all = ["smtp", "http"])]
         reject: Vec<String>,
+        /// Wait this long before each ACK (`40ms`), as a receiver that takes that long per
+        /// message would: what a destination's round trip costs, for measuring `workers`.
+        /// MLLP waits for each ACK, so each connection is held that long per message; several
+        /// connections are answered side by side. Default: at once.
+        #[arg(long, value_name = "TIME", value_parser = parse_duration, conflicts_with_all = ["smtp", "http"])]
+        delay: Option<std::time::Duration>,
         /// Take MLLP over TLS only, presenting --cert and --key (as the engine's `tls:` on a
         /// listener).
         #[arg(long, requires_all = ["cert", "key"], conflicts_with_all = ["smtp", "http"])]
@@ -1944,9 +1950,9 @@ async fn run(cli: Cli) -> Result<()> {
         }
         Command::Sink { smtp: Some(port), dir, .. } => sinks::smtp(port, dir).await,
         Command::Sink { http: Some(port), dir, .. } => sinks::http(port, dir).await,
-        Command::Sink { port, reject, tls, cert, key, clients_ca, subjects, .. } => {
+        Command::Sink { port, reject, delay, tls, cert, key, clients_ca, subjects, .. } => {
             let files = tools::TlsFiles { ca: clients_ca, cert, key };
-            tools::sink(port, reject, tls.then_some(tools::SinkTls { files, subjects })).await
+            tools::sink(port, reject, delay, tls.then_some(tools::SinkTls { files, subjects })).await
         }
         Command::Bench { face: Some(BenchFace::Compare { files }), .. } => bench::compare(&files),
         Command::Bench {
