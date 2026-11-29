@@ -216,7 +216,7 @@ next. About 100 s. On a developer's workstation (WSL, Postgres on the same machi
 
 ```text
 $ ductus bench --budget
-benching in the schema ductus_bench_1795912973_20c276 (dropped at the end, also on Ctrl-C)
+benching in the schema ductus_bench_1795915636_e8028b (dropped at the end, also on Ctrl-C)
 writing a project of 1,001 interfaces…
 a first start (migrations, everything new)…
 the start, timed…
@@ -225,16 +225,16 @@ idle for 60 s, counting…
 an engine with 1,001 interfaces (1,000 shared with code, 1 dedicated strict), 4 pool threads, idle for 60 s, then 100 strict messages one at a time
 
                                            measured        limit
-  start (to every interface up)              0.36 s       0.80 s  ok
-  CPU while idle                              0.66%        1.40%  ok
+  start (to every interface up)              0.34 s       0.80 s  ok
+  CPU while idle                              0.52%        1.40%  ok
   statements a minute while idle                 37           39  ok
   rows written a minute while idle                0            0  ok
   tasks alive                                 1,017        1,017  ok
   threads                                         9            9  ok
-  resident memory                         204.29 MB       420 MB  ok
+  resident memory                         179.51 MB       420 MB  ok
   rows written per strict message              4.08         4.50  ok
   statements per strict message                7.14         7.50  ok
-  binary size                             153.35 MB       160 MB  ok
+  binary size                             153.35 MB       169 MB  ok
 
 while idle (60 s):
   statements:
@@ -294,7 +294,7 @@ inserted and then marked done); the rest of that list is the timers that ran mea
 | **Tasks, threads** | The engine's async tasks and threads, beside the bench's own (V8's background workers listed, not counted: V8 starts them as it needs them) | Exact |
 | **Resident memory** | This process, the engine in it (`ductus bench`'s [memory](#reading-it-and-what-to-do) is an engine of its own, without the bench) | As the start |
 | **Rows, statements per strict message** | What the 100 messages wrote and sent, divided by 100 | Half a step above: one more per message fails |
-| **Binary size** | This `ductus` file | +4%: a dependency of several MB is a line in the file with its reason |
+| **Binary size** | This `ductus` file | +10%: a dependency of many MB is a line in the file with its reason |
 
 When a number is over, it says which, exits with an error, and the two lists say what's new: a
 statement that wasn't there, or a count that grew. The limits are in the source,

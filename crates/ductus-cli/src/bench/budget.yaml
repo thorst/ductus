@@ -56,7 +56,7 @@ message_statements:
   on: 2026-11-28
   why: "half a statement above: one more statement per message (+1) fails, the timers' own don't"
 binary_mb:
-  limit: 160
+  limit: 169
   measured: "153.39 MB CI's release build, 153.35 MB WSL's, 2026-11-28"
   on: 2026-11-28
-  why: "+4%: a feature's growth passes, a dependency of several MB is a line here with its why"
+  why: "+10% (decided with the plan): features' growth passes for a while, a dependency of many MB is a line here with its why"
