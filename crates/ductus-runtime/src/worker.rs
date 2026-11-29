@@ -38,9 +38,6 @@ use tokio::sync::{Notify, mpsc, watch};
 use tokio_util::sync::CancellationToken;
 
 const BATCH: i64 = 200;
-/// Safety-net poll. Ingest wakes the owning slot directly (and the wake-up is never lost),
-/// so this only matters for work written by something other than this process.
-const IDLE_POLL: Duration = Duration::from_secs(30);
 const DB_RETRY: Duration = Duration::from_secs(1);
 const FLUSH: usize = 50;
 /// Longest a routed message waits for the batch to fill before it's stored in its target
@@ -887,7 +884,8 @@ impl Worker {
     }
 
     /// Nothing to read: wait for a message stored in this slot's lanes, a held lane opening
-    /// (`opened`, while lanes change), the safety-net poll, or the engine stopping.
+    /// (`opened`, while lanes change), the engine's queue check finding work another process
+    /// wrote (`queue_check.rs`: no timer per worker, since 0.8.4), or the engine stopping.
     async fn idle(&self, opened: &mut Option<watch::Receiver<u64>>) {
         let opening = async {
             match opened {
@@ -901,7 +899,6 @@ impl Worker {
         tokio::select! {
             _ = self.wake.get(self.slot, self.index).notified() => {}
             _ = opening => {}
-            _ = tokio::time::sleep(IDLE_POLL) => {}
             _ = self.stop.cancelled() => {}
         }
     }

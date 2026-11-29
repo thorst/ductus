@@ -405,6 +405,22 @@ impl Kept {
         self.interfaces.read().unwrap_or_else(|e| e.into_inner()).get(name).cloned()
     }
 
+    /// Every running interface's destinations: each one's id, its interface's wake-ups and its
+    /// index in them (the queue check's). An interface a deploy is changing now is left out: the
+    /// change wakes its workers when it's done.
+    pub(crate) fn destinations(&self) -> Vec<(DestinationId, Arc<Wake>, usize)> {
+        let all: Vec<_> = self.interfaces.read().unwrap_or_else(|e| e.into_inner()).values().cloned().collect();
+        let mut destinations = Vec::new();
+        for interface in &all {
+            let Ok(i) = interface.try_lock() else { continue };
+            if i.removed {
+                continue;
+            }
+            destinations.extend(i.outlets.iter().enumerate().map(|(k, o)| (o.id, i.wake.clone(), k)));
+        }
+        destinations
+    }
+
     /// Whether `name` runs here.
     pub fn contains(&self, name: &str) -> bool {
         self.interfaces.read().unwrap_or_else(|e| e.into_inner()).contains_key(name)

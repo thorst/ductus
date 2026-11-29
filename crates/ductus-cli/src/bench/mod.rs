@@ -14,6 +14,7 @@
 //! so a disk's or a neighbour's slow moment shows as a wider range instead of one scenario's
 //! number.
 
+pub mod budget;
 mod compare;
 pub mod interface;
 mod memory;
@@ -89,7 +90,31 @@ type Running = Arc<Mutex<Option<(CancellationToken, tokio::task::JoinHandle<Resu
 
 pub async fn run(o: Options) -> Result<()> {
     let began = Instant::now();
-    let found = scratch::prepare(&o.database_url, o.yes).await?;
+    let passes = if o.quick { 1 } else { PASSES };
+    let seconds = o.seconds;
+    let mut report =
+        in_scratch(&o.database_url, o.yes, move |url, schema, running| measure(url, schema, seconds, passes, running))
+            .await?;
+    report.took_s = began.elapsed().as_secs_f64();
+    if o.json {
+        println!("{}", serde_json::to_string_pretty(&report)?);
+    } else {
+        print!("{}", report.text());
+    }
+    Ok(())
+}
+
+/// Run `work` in a new schema of the database's own (its URL searching that schema alone, the
+/// schema's name, the engine it starts): earlier benches' schemas left over a day ago swept
+/// first, a live engine refused without `yes`; the engine stopped and the schema dropped after,
+/// also when `work` fails, panics or Ctrl-C stops it.
+pub(crate) async fn in_scratch<T, F, Fut>(database_url: &str, yes: bool, work: F) -> Result<T>
+where
+    F: FnOnce(String, String, Running) -> Fut,
+    Fut: Future<Output = Result<T>> + Send + 'static,
+    T: Send + 'static,
+{
+    let found = scratch::prepare(database_url, yes).await?;
     for name in &found.swept {
         eprintln!("dropped {name}: an earlier bench's schema, left behind over a day ago");
     }
@@ -99,13 +124,12 @@ pub async fn run(o: Options) -> Result<()> {
     if found.live_engines > 0 {
         eprintln!("an engine is running on this database (--yes): the bench's numbers are lower while it has traffic");
     }
-    let scratch = Scratch::create(&o.database_url).await?;
+    let scratch = Scratch::create(database_url).await?;
     let schema = scratch.name.clone();
     eprintln!("benching in the schema {schema} (dropped at the end, also on Ctrl-C)");
     let url = scratch.url()?;
     let running: Running = Default::default();
-    let passes = if o.quick { 1 } else { PASSES };
-    let mut work = tokio::spawn(measure(url, schema.clone(), o.seconds, passes, running.clone()));
+    let mut work = tokio::spawn(work(url, schema, running.clone()));
     let measured = tokio::select! {
         ended = &mut work => ended.map_err(|e| anyhow!("the bench failed: {e}")).and_then(|r| r),
         _ = tokio::signal::ctrl_c() => {
@@ -116,16 +140,10 @@ pub async fn run(o: Options) -> Result<()> {
     };
     let stopped = stop(&running).await;
     let dropped = scratch.drop().await;
-    let mut report = measured?;
+    let measured = measured?;
     stopped?;
     dropped?;
-    report.took_s = began.elapsed().as_secs_f64();
-    if o.json {
-        println!("{}", serde_json::to_string_pretty(&report)?);
-    } else {
-        print!("{}", report.text());
-    }
-    Ok(())
+    Ok(measured)
 }
 
 /// Everything measured, in the schema `url` searches.
@@ -560,17 +578,24 @@ fn free_port() -> Result<u16> {
 /// Start an engine in this process on `root`'s project and the schema `url` searches; returns
 /// once every interface is up. It is kept in `running` until [`stop`].
 async fn start(root: &Path, url: &str, running: &Running) -> Result<()> {
+    let options =
+        ductus_runtime::EngineOptions { env: ENV.into(), api_listen: Some("off".into()), ..Default::default() };
+    start_engine(root, url, running, options).await
+}
+
+/// [`start`] with the engine's options given (the stop request and `on_started` are the bench's).
+async fn start_engine(
+    root: &Path,
+    url: &str,
+    running: &Running,
+    mut options: ductus_runtime::EngineOptions,
+) -> Result<()> {
     let stop = CancellationToken::new();
     let (started, up) = tokio::sync::oneshot::channel();
-    let options = ductus_runtime::EngineOptions {
-        env: ENV.into(),
-        api_listen: Some("off".into()),
-        stop_request: Some(stop.clone()),
-        on_started: Some(Box::new(move || {
-            let _ = started.send(());
-        })),
-        ..Default::default()
-    };
+    options.stop_request = Some(stop.clone());
+    options.on_started = Some(Box::new(move || {
+        let _ = started.send(());
+    }));
     let (root, url) = (root.to_path_buf(), url.to_string());
     let task = tokio::spawn(async move { ductus_runtime::run(&root, &url, options).await });
     *running.lock().unwrap() = Some((stop, task));

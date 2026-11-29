@@ -104,6 +104,23 @@ async fn status_of(store: &Store, name: &str, payload: &[u8]) -> Status {
     panic!("no message {}", String::from_utf8_lossy(payload));
 }
 
+/// The queue check's statement (0.8.4): of the destinations asked about, exactly those with a
+/// pending delivery in any lane; delivered, quarantined and unknown ones aren't.
+#[tokio::test]
+async fn destinations_waiting_are_those_with_a_pending_delivery() {
+    let Some(store) = store().await else { return };
+    let t = Iface::new(&store, "waiting", &["lab", "ris", "billing"]).await;
+    assert!(store.destinations_waiting(&t.ids).await.unwrap().is_empty());
+    let m = store.insert(t.msg(3, b"one")).await.unwrap();
+    store.finish(t.id("ris"), &[sent(m)]).await.unwrap();
+    store.finish(t.id("billing"), &[Done::with(m, Status::Quarantined, Some("no"))]).await.unwrap();
+    let mut asked = t.ids.clone();
+    asked.push(i32::MAX); // a destination nobody registered
+    assert_eq!(store.destinations_waiting(&asked).await.unwrap(), vec![t.id("lab")]);
+    store.finish(t.id("lab"), &[sent(m)]).await.unwrap();
+    assert!(store.destinations_waiting(&t.ids).await.unwrap().is_empty());
+}
+
 #[tokio::test]
 async fn pending_returns_only_owned_lanes_in_arrival_order() {
     let Some(store) = store().await else { return };

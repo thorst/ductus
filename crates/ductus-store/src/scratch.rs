@@ -169,6 +169,22 @@ impl Counter {
             .context("counting the bench's messages")
     }
 
+    /// Rows written so far in the bench's schema, by table (a partitioned table's partitions
+    /// counted as it): inserted, updated and deleted, as Postgres's statistics count them. Each
+    /// connection reports its own within 10 s of going idle (at once when it ends), so what was
+    /// written less than that ago may not be in it yet.
+    pub async fn rows_written(&mut self) -> Result<std::collections::BTreeMap<String, i64>> {
+        let rows: Vec<(String, i64)> = sqlx::query_as(
+            "SELECT coalesce(pg_partition_root(relid), relid)::regclass::text,
+                    sum(n_tup_ins + n_tup_upd + n_tup_del)::bigint
+             FROM pg_stat_user_tables WHERE schemaname = current_schema() GROUP BY 1",
+        )
+        .fetch_all(&mut self.conn)
+        .await
+        .context("reading the rows written in the bench's schema")?;
+        Ok(rows.into_iter().collect())
+    }
+
     /// The median of `n` round trips (`SELECT 1`): how far away the database is.
     pub async fn round_trip(&mut self, n: usize) -> Result<Duration> {
         let mut times = Vec::with_capacity(n);

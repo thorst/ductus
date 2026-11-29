@@ -1,0 +1,61 @@
+# The cost budget: what `ductus bench --budget` holds every change to, in CI on every push
+# (0.8.4). Each number's limit, what it was set from, when, and why it sits where it does.
+#
+# Counts (statements, rows, tasks, threads) are exact on any machine: their limits are what was
+# measured, plus room only for a timer that can land either side of the window. Timings (the
+# start, CPU, memory) vary by tens of percent on shared runners: their limits are about twice
+# what CI's runner measured, so they catch a big regression, not 5%.
+#
+# Raising a limit is a reviewed change: a line with the date, the new measurement and why the
+# cost is worth it. Lowering one after an improvement keeps the gain from creeping back.
+
+start_s:
+  limit: 2
+  measured: "0.31–0.39 s, WSL (8 cores, Postgres on the same machine), 2026-11-28"
+  on: 2026-11-28
+  why: "provisional until CI's runner has measured it: then twice CI's"
+idle_cpu_percent:
+  limit: 2
+  measured: "0.51–0.54% of a core, WSL, 2026-11-28 (1.6–2.5% before the queue check)"
+  on: 2026-11-28
+  why: "provisional until CI's runner has measured it: then twice CI's"
+idle_statements:
+  limit: 39
+  measured: "37 in each of three runs, WSL, 2026-11-28: the lock's check every 2 s (29–30), the queue check (2), five minute timers (cleanups and retention's read, 1 each)"
+  on: 2026-11-28
+  why: "+2: the lock's check and a minute timer can each land once more in the window"
+idle_rows_written:
+  limit: 0
+  measured: "0 in each of three runs, WSL, 2026-11-28"
+  on: 2026-11-28
+  why: "an idle engine writes nothing"
+tasks:
+  limit: 1017
+  measured: "1,017 in each of three runs, WSL, 2026-11-28 (the engine's tokio tasks, beside the bench's own before it started)"
+  on: 2026-11-28
+  why: "exact"
+threads:
+  limit: 12
+  measured: "12 in each of three runs, WSL, 2026-11-28 (the engine's, beside the bench's own before it started)"
+  on: 2026-11-28
+  why: "exact; the pool is set to 4 threads, so it's the same on every machine"
+memory_mb:
+  limit: 400
+  measured: "199–208 MB, WSL, 2026-11-28 (the bench's process and the engine in it)"
+  on: 2026-11-28
+  why: "provisional until CI's runner has measured it: then twice CI's"
+message_rows_written:
+  limit: 4.5
+  measured: "4.02–4.08, WSL, 2026-11-28: 4 (a message and a delivery, each inserted and updated) and the activity task's saves while they ran"
+  on: 2026-11-28
+  why: "half a row above: one more row per message (+1) fails, the activity task's saves don't"
+message_statements:
+  limit: 7.5
+  measured: "7.14 in each of two runs, WSL, 2026-11-28: 7 per message (the insert and its commit, two queue reads, the duplicate check, the delivery's and the message's status) and the timers while they ran"
+  on: 2026-11-28
+  why: "half a statement above: one more statement per message (+1) fails, the timers' own don't"
+binary_mb:
+  limit: 160
+  measured: "153.33 MB, WSL's release build, 2026-11-28"
+  on: 2026-11-28
+  why: "+4%: a feature's growth passes, a dependency of several MB is a line here with its why"

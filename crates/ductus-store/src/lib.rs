@@ -622,6 +622,20 @@ impl Store {
             .context("reading pending messages")
     }
 
+    /// Of `destinations`, those with a pending delivery in any lane: what the engine's queue check
+    /// wakes (the runtime's `queue_check.rs`). One statement for all of them, one probe of
+    /// `deliveries_queue` each, however long the queues are.
+    pub async fn destinations_waiting(&self, destinations: &[DestinationId]) -> Result<Vec<DestinationId>> {
+        sqlx::query_scalar(
+            "SELECT d FROM unnest($1::int[]) d
+             WHERE EXISTS (SELECT 1 FROM deliveries WHERE destination_id = d AND status = 0)",
+        )
+        .bind(destinations)
+        .fetch_all(&self.pool)
+        .await
+        .context("checking which destinations have messages waiting")
+    }
+
     /// Record what a destination did with messages (sent, filtered, quarantined), in one
     /// statement, then their overall status.
     pub async fn finish(&self, destination: DestinationId, done: &[Done]) -> Result<()> {

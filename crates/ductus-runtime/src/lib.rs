@@ -40,6 +40,7 @@ pub mod ownership;
 pub mod pg_settings;
 pub mod pgp;
 pub mod project;
+mod queue_check;
 pub mod release;
 pub mod reload;
 pub mod replay;
@@ -1004,6 +1005,7 @@ async fn run_engine(root: &Path, database_url: &str, mut options: EngineOptions)
             alerts::start(&engine).await;
             certificates::start(&engine, certificate_changes).await;
             otlp::start(&engine);
+            queue_check::start(&engine);
             ldap::start(&engine);
             in_place::renew_beside(&engine);
             tracing::debug!(took = ?started.elapsed(), "audit log and alerts started beside the start");
@@ -1452,6 +1454,11 @@ impl Wake {
 
     pub(crate) fn get(&self, slot: usize, destination: usize) -> &Notify {
         &self.notify[slot * self.destinations + destination]
+    }
+
+    /// Wake one destination's workers in every slot (the queue check: `queue_check.rs`).
+    pub(crate) fn destination(&self, destination: usize) {
+        (0..self.slots()).for_each(|slot| self.get(slot, destination).notify_one());
     }
 
     /// Wake every worker (each reads its lanes again).

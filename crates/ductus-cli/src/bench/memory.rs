@@ -120,7 +120,7 @@ async fn idle(url: &str, count: usize) -> Result<Idle> {
 }
 
 /// `count` interfaces on ports of their own, each with a transform importing a shared table.
-fn write_project(root: &Path, count: usize) -> Result<()> {
+pub(super) fn write_project(root: &Path, count: usize) -> Result<()> {
     let ports = ports(count)?;
     project_files(root)?;
     std::fs::create_dir_all(root.join("lib"))?;

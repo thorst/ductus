@@ -147,6 +147,13 @@ jobs:
           cat /tmp/sqlserver.log
           bash scripts/dev/sqlserver.sh >/dev/null
 
+      # What an idle engine with 1,001 interfaces costs and what a strict message writes, against
+      # the limits in crates/ductus-cli/src/bench/budget.yaml (0.8.4): a new timer, query or task
+      # fails here the day it lands. Before the tests, while the runner is quiet (its timings are
+      # the loose limits; the counts are exact anywhere). About 100 s.
+      - name: Cost budget (ductus bench --budget)
+        run: target/release/ductus bench --budget
+
       - name: Unit and integration tests
         env:
           DUCTUS_TEST_SLAPD: required

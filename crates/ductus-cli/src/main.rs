@@ -926,6 +926,14 @@ enum Command {
         /// data is still never touched).
         #[arg(long)]
         yes: bool,
+        /// Instead of the scenarios, the cost budget Ductus's CI holds every change to: an engine
+        /// with 1,001 interfaces started (timed), idle for a minute (its statements to the
+        /// database, rows written, CPU, tasks, threads, memory), then 100 strict messages one at
+        /// a time (rows and statements per message), and the binary's size, each against the
+        /// limit set for it in this version. Exits with an error when one is over, naming it and
+        /// the statements counted. About 80 s.
+        #[arg(long, conflicts_with_all = ["quick", "seconds"])]
+        budget: bool,
         /// The database to bench, as a PostgreSQL URL: `postgres://ductus@db1/ductus?sslmode=verify-full`.
         #[arg(long, env = "DUCTUS_DATABASE_URL")]
         database_url: Option<String>,
@@ -1558,31 +1566,44 @@ async fn run(cli: Cli) -> Result<()> {
     } else {
         (BoxMakeWriter::new(std::io::stderr), std::io::IsTerminal::is_terminal(&std::io::stderr()))
     };
-    tracing_subscriber::fmt()
-        .with_writer(writer)
-        // Plain text when logging to a file or pipe (no color codes in log files).
-        .with_ansi(terminal)
-        .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| {
-            // Doctor's report says what failed; the TLS verifier would log each failure again.
-            if matches!(cli.command, Command::Doctor { .. }) {
-                "warn,rustls_platform_verifier=off,tiberius=error".into()
-            } else if matches!(
-                cli.command,
-                Command::Upgrade { .. } | Command::Replay { .. } | Command::Release { .. } | Command::Bench { .. }
-            ) {
-                // Their reports say what went wrong, and `--json` (or `--emit`'s lines) must be the
-                // only thing on stdout. The bench's engines log nothing: its report says what failed.
-                "off".into()
-            } else {
-                // A certificate the platform verifier refuses is logged by it at ERROR every time,
-                // and said again where it matters (a delivery's error, a check's result): the
-                // engine checks certificates every few hours, private CAs included. tiberius warns
-                // at every new connection with trust_server_certificate (the start says it once).
-                // Interface code's `console` lines: the environment's `console:` decides.
-                "info,sqlx=warn,rustls_platform_verifier=off,tiberius=error,script=debug".into()
-            }
-        }))
-        .init();
+    let filter = tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| {
+        // Doctor's report says what failed; the TLS verifier would log each failure again.
+        if matches!(cli.command, Command::Doctor { .. }) {
+            "warn,rustls_platform_verifier=off,tiberius=error".into()
+        } else if matches!(
+            cli.command,
+            Command::Upgrade { .. } | Command::Replay { .. } | Command::Release { .. } | Command::Bench { .. }
+        ) {
+            // Their reports say what went wrong, and `--json` (or `--emit`'s lines) must be the
+            // only thing on stdout. The bench's engines log nothing: its report says what failed.
+            "off".into()
+        } else {
+            // A certificate the platform verifier refuses is logged by it at ERROR every time,
+            // and said again where it matters (a delivery's error, a check's result): the
+            // engine checks certificates every few hours, private CAs included. tiberius warns
+            // at every new connection with trust_server_certificate (the start says it once).
+            // Interface code's `console` lines: the environment's `console:` decides.
+            "info,sqlx=warn,rustls_platform_verifier=off,tiberius=error,script=debug".into()
+        }
+    });
+    if matches!(cli.command, Command::Bench { face: None, budget: true, .. }) {
+        // The budget counts the engine's statements from sqlx's own events, beside the log and
+        // whatever its filter says (bench/budget.rs): only for this command, so no engine pays it.
+        use tracing_subscriber::Layer;
+        use tracing_subscriber::layer::SubscriberExt;
+        use tracing_subscriber::util::SubscriberInitExt;
+        tracing_subscriber::registry()
+            .with(tracing_subscriber::fmt::layer().with_writer(writer).with_ansi(terminal).with_filter(filter))
+            .with(bench::budget::layer())
+            .init();
+    } else {
+        tracing_subscriber::fmt()
+            .with_writer(writer)
+            // Plain text when logging to a file or pipe (no color codes in log files).
+            .with_ansi(terminal)
+            .with_env_filter(filter)
+            .init();
+    }
 
     match cli.command {
         Command::Run(args) => {
@@ -1965,7 +1986,11 @@ async fn run(cli: Cli) -> Result<()> {
             };
             bench::interface::run(args).await
         }
-        Command::Bench { face: None, seconds, quick, json, yes, database_url } => {
+        Command::Bench { face: None, budget: true, json, yes, database_url, .. } => {
+            let database_url = tools::database_url(database_url)?;
+            bench::budget::run(bench::budget::Options { database_url, json, yes }).await
+        }
+        Command::Bench { face: None, budget: false, seconds, quick, json, yes, database_url } => {
             let database_url = tools::database_url(database_url)?;
             bench::run(bench::Options { database_url, seconds, quick, json, yes }).await
         }
