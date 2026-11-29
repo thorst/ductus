@@ -248,6 +248,8 @@ pub(crate) struct Report {
     pub idle: Seen,
     /// The strict messages' statements and rows (for all of them, not per message).
     pub strict: Seen,
+    /// The engine's threads by name (Linux; empty where not read).
+    pub threads: BTreeMap<String, u64>,
     /// Every number within its limit.
     pub within: bool,
     pub took_s: f64,
@@ -289,7 +291,8 @@ pub(crate) struct Measured {
     pub idle_window: Duration,
     pub idle: Seen,
     pub tasks: usize,
-    pub threads: Option<usize>,
+    /// The engine's threads by name; None where they aren't read.
+    pub threads: Option<BTreeMap<String, u64>>,
     pub memory_bytes: Option<u64>,
     pub messages: u64,
     pub strict: Seen,
@@ -328,7 +331,10 @@ impl Measured {
                     "idle_statements" => Some(self.idle.statements() * minute),
                     "idle_rows_written" => Some(self.idle.rows() * minute),
                     "tasks" => Some(self.tasks as f64),
-                    "threads" => self.threads.map(|t| t as f64),
+                    "threads" => self
+                        .threads
+                        .as_ref()
+                        .map(|t| t.iter().filter(|(name, _)| !v8_platform(name)).map(|(_, n)| n).sum::<u64>() as f64),
                     "memory_mb" => self.memory_bytes.map(mb),
                     "message_rows_written" => Some(per(self.strict.rows())),
                     "message_statements" => Some(per(self.strict.statements())),
@@ -367,6 +373,13 @@ impl Report {
         out += &listed(&self.idle);
         out += &format!("\nfor the {} strict messages:\n", self.messages);
         out += &listed(&self.strict);
+        if !self.threads.is_empty() {
+            out += "\nthe engine's threads, by name:\n";
+            for (name, n) in &self.threads {
+                let note = if v8_platform(name) { "  (V8's own, started as it needs them: not counted)" } else { "" };
+                out += &format!("  {:>6}  {name}{note}\n", whole(*n as f64));
+            }
+        }
         let over: Vec<_> = self.numbers.iter().filter(|n| !n.within).map(|n| n.name).collect();
         if over.is_empty() {
             out += &format!("\nwithin the budget (took {:.0} s)\n", self.took_s);
@@ -447,6 +460,7 @@ pub(crate) fn report(m: Measured, limits: &Limits, took: Duration) -> Report {
         numbers,
         idle: m.idle,
         strict: m.strict,
+        threads: m.threads.unwrap_or_default(),
         took_s: (took.as_secs_f64() * 10.0).round() / 10.0,
     }
 }
@@ -515,7 +529,16 @@ pub(crate) async fn measure(url: &str, running: &Running, plan: &Plan) -> Result
     let idle_cpu = cpu().zip(cpu_before).map(|(after, before)| after.saturating_sub(before));
     let statements = count.take();
     let tasks = alive_tasks().saturating_sub(tasks_before);
-    let threads = threads().zip(threads_before).map(|(after, before)| after.saturating_sub(before));
+    let threads = threads().zip(threads_before).map(|(after, before)| {
+        after
+            .into_iter()
+            .map(|(name, n)| {
+                let was = before.get(&name).copied().unwrap_or(0);
+                (name, n.saturating_sub(was))
+            })
+            .filter(|(_, n)| *n > 0)
+            .collect()
+    });
     let memory_bytes = resident();
     let after_idle = counter.rows_written().await?;
     let idle = Seen { statements, rows: written(&rows, &after_idle) };
@@ -616,13 +639,27 @@ fn alive_tasks() -> usize {
     tokio::runtime::Handle::current().metrics().num_alive_tasks()
 }
 
+/// V8's platform workers (background GC and compilation): V8 starts them as it needs them, up to
+/// its own cap, so their number differs from run to run (3 or 4 on the same machine) and isn't
+/// the engine's to budget.
+fn v8_platform(thread: &str) -> bool {
+    thread.starts_with("V8 ")
+}
+
+/// This process's threads, by name (`comm`: what `top -H` shows; numbers in it are kept, so
+/// `pool-1` and `pool-2` are told apart).
 #[cfg(target_os = "linux")]
-fn threads() -> Option<usize> {
-    Some(std::fs::read_dir("/proc/self/task").ok()?.count())
+fn threads() -> Option<BTreeMap<String, u64>> {
+    let mut by_name = BTreeMap::new();
+    for task in std::fs::read_dir("/proc/self/task").ok()?.flatten() {
+        let name = std::fs::read_to_string(task.path().join("comm")).unwrap_or_default();
+        *by_name.entry(name.trim().to_string()).or_default() += 1;
+    }
+    Some(by_name)
 }
 
 #[cfg(not(target_os = "linux"))]
-fn threads() -> Option<usize> {
+fn threads() -> Option<BTreeMap<String, u64>> {
     None
 }
 

@@ -15,6 +15,7 @@ ductus bench [OPTIONS]
 | `--quick` | One pass instead of three: quicker, and the numbers come without their range. |  |  |
 | `--json` | As JSON (the machine, the database, each scenario's numbers and the advice), to keep or compare with another machine's. |  |  |
 | `--yes` | Bench although an engine is running on this database (both are slower meanwhile; its data is still never touched). |  |  |
+| `--budget` | Instead of the scenarios, the cost budget Ductus's CI holds every change to: an engine with 1,001 interfaces started (timed), idle for a minute (its statements to the database, rows written, CPU, tasks, threads, memory), then 100 strict messages one at a time (rows and statements per message), and the binary's size, each against the limit set for it in this version. Exits with an error when one is over, naming it and the statements counted. About 80 s. |  |  |
 | `--database-url <DATABASE_URL>` | The database to bench, as a PostgreSQL URL: `postgres://ductus@db1/ductus?sslmode=verify-full`. |  | `DUCTUS_DATABASE_URL` |
 
 ## `ductus bench compare`

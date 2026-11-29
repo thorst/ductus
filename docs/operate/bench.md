@@ -194,6 +194,115 @@ no range, so every difference shows as a ratio: compare runs of three passes
 ([nuance](../nuances/bench.md#one-pass-gives-a-number-not-a-range-and-two-quick-runs-differ-by-up-to-a-quarter-level-3)).
 A scenario only one run has shows `-` in the other's column (another version of `ductus`).
 
+## What an idle engine costs: ductus bench --budget
+
+`ductus bench --budget` measures what Ductus itself costs while it waits for traffic, and what one
+strict message costs, and holds each number against a limit set for it in this version. Ductus's
+CI runs it on every change, so a new timer, query or background task fails the change the day it
+lands instead of adding up unnoticed, as the start once did (0.4 s at v0.3, about 5 s by v0.5).
+
+**Why you'd run it:** to see what the engine does on its own on your machine and your database:
+every statement it sends while idle, by text, and every table it writes to. The limits are what
+the Ductus project holds itself to; the counts (statements, rows, tasks, threads) come out the
+same on any machine, so a different number on yours is worth reporting. **When not:** it isn't a
+sizing tool (that's [`ductus bench`](#a-run)), and its timings are CI's: a slower machine can be
+over on the start or CPU with nothing wrong.
+
+It runs in a schema of its own like the rest of the bench (the same rules, [above](#before-you-run-it)):
+an engine with 1,001 interfaces (1,000 shared ones with code importing a shared file, and one
+dedicated strict interface) is started once (migrations, everything new), then again (timed),
+left idle for a minute, then sent 100 strict messages one at a time, each delivered before the
+next. About 100 s. On a developer's workstation (WSL, Postgres on the same machine), as it printed:
+
+```text
+$ ductus bench --budget
+benching in the schema ductus_bench_1795912973_20c276 (dropped at the end, also on Ctrl-C)
+writing a project of 1,001 interfaces…
+a first start (migrations, everything new)…
+the start, timed…
+idle for 60 s, counting…
+100 strict messages, one at a time…
+an engine with 1,001 interfaces (1,000 shared with code, 1 dedicated strict), 4 pool threads, idle for 60 s, then 100 strict messages one at a time
+
+                                           measured        limit
+  start (to every interface up)              0.36 s       0.80 s  ok
+  CPU while idle                              0.66%        1.40%  ok
+  statements a minute while idle                 37           39  ok
+  rows written a minute while idle                0            0  ok
+  tasks alive                                 1,017        1,017  ok
+  threads                                         9            9  ok
+  resident memory                         204.29 MB       420 MB  ok
+  rows written per strict message              4.08         4.50  ok
+  statements per strict message                7.14         7.50  ok
+  binary size                             153.35 MB       160 MB  ok
+
+while idle (60 s):
+  statements:
+        30  SELECT 1
+         2  SELECT d FROM unnest($1::int[]) d WHERE EXISTS (SELECT 1 FROM deliveries WHERE destination_id = d AND status = 0)
+         1  DELETE FROM audit_log WHERE id IN ( SELECT id FROM audit_log WHERE at < now() - make_interval(secs => $1) ORDER BY id LIMIT $2)
+         1  DELETE FROM engines e WHERE e.started_at < now() - make_interval(secs => $1) AND NOT EXISTS (SELECT 1 FROM interface_owners o WHERE o.instan …
+         1  DELETE FROM message_actions WHERE id IN ( SELECT id FROM message_actions WHERE at < now() - make_interval(secs => $1) ORDER BY id LIMIT $2)
+         1  SELECT interface, days, changing_from, rows_left, waiting, confirmed, changed_at FROM retention ORDER BY interface
+         1  UPDATE message_actions SET previous_output = NULL WHERE id IN ( SELECT a.id FROM message_actions a WHERE a.previous_output IS NOT NULL AND a …
+  rows written:
+    (none)
+
+for the 100 strict messages:
+  statements:
+       200  SELECT d.message_id AS id, d.received_at, m.payload, d.attempts, m.origin_id AS origin, d.partition_key AS lane FROM (SELECT message_id, rec …
+       100  COMMIT
+       100  SELECT 1 FROM messages WHERE (id, received_at) IN (SELECT * FROM unnest($1::bigint[], $2::timestamptz[])) AND received_at BETWEEN $3 AND $4  …
+       100  UPDATE deliveries d SET status = u.status, last_error = COALESCE(u.reason, d.last_error), output = u.output, code_version = u.code_version,  …
+       100  WITH done AS ( SELECT message_id, received_at, count(*) AS n, CASE WHEN bool_or(status = 3) THEN 3 WHEN bool_or(status = 1) THEN 1 ELSE 2 EN …
+       100  WITH m AS ( INSERT INTO messages (interface, partition_key, ordering_key, control_id, payload, status, tier) VALUES ($1, $2, $3, $4, $5, $6, …
+         7  SELECT 1
+         3  UPDATE destination_activity a SET last_sent = greatest(a.last_sent, u.sent), last_error = CASE WHEN u.error_at > a.last_error_at OR a.last_e …
+         3  UPDATE interface_activity a SET last_received = greatest(a.last_received, u.at), updated_at = now() FROM unnest($1::text[], $2::timestamptz[ …
+         1  SELECT d FROM unnest($1::int[]) d WHERE EXISTS (SELECT 1 FROM deliveries WHERE destination_id = d AND status = 0)
+  rows written:
+       200  deliveries
+         4  destination_activity
+         4  interface_activity
+       200  messages
+
+the engine's threads, by name:
+       4  V8 DefaultWorke  (V8's own, started as it needs them: not counted)
+       4  budget-strict-w
+       1  pool-0
+       1  pool-1
+       1  pool-2
+       1  pool-3
+       1  script-watchdog
+
+within the budget (took 108 s)
+```
+
+Reading it: an idle engine of this size sends 37 statements a minute whatever the number of
+interfaces: the engine lock's check every 2 s (`SELECT 1`, how a lost database connection is
+noticed), the queue check every 30 s (one statement for every destination: what wakes a worker for
+a message another engine's API put back), and five cleanups and reads once a minute. It writes
+nothing. A strict message costs 7 statements and 4 rows of its own (it and its delivery, each
+inserted and then marked done); the rest of that list is the timers that ran meanwhile.
+
+| The number | What it counts | Its limit |
+|---|---|---|
+| **Start** | From the engine's start to every interface up, the second start (a restart) | Twice the higher of CI's and a workstation's |
+| **CPU while idle** | This process's CPU over the idle minute, as a share of one core | As the start |
+| **Statements a minute while idle** | Every statement sent to the database in that minute (sqlx's own log of them, so exactly what was sent) | What was measured, +2 for a timer landing either side of the minute |
+| **Rows written a minute while idle** | Postgres's own count of rows inserted, updated and deleted, by table | 0 |
+| **Tasks, threads** | The engine's async tasks and threads, beside the bench's own (V8's background workers listed, not counted: V8 starts them as it needs them) | Exact |
+| **Resident memory** | This process, the engine in it (`ductus bench`'s [memory](#reading-it-and-what-to-do) is an engine of its own, without the bench) | As the start |
+| **Rows, statements per strict message** | What the 100 messages wrote and sent, divided by 100 | Half a step above: one more per message fails |
+| **Binary size** | This `ductus` file | +4%: a dependency of several MB is a line in the file with its reason |
+
+When a number is over, it says which, exits with an error, and the two lists say what's new: a
+statement that wasn't there, or a count that grew. The limits are in the source,
+`crates/ductus-cli/src/bench/budget.yaml`, each with what it was set from, when and why; the binary
+checks against its own version's. Linux only for threads, CPU and memory (elsewhere they show as
+"not read here" and aren't held against their limits). An hour boundary would add hourly work to
+the minute, so a run that would cross one waits until it has passed and says so.
+
 ## The database's settings: ductus doctor
 
 The bench says how fast; [`ductus doctor`](cli.md#check-every-connection-ductus-doctor) says
