@@ -15,6 +15,7 @@ ductus sink [OPTIONS]
 | `--http <HTTP>` | Be an HTTP server on this port: print each request's body (and keep it in --dir). |  |  |
 | `--dir <DIR>` | Also write each mail or request to a file of its own here. |  |  |
 | `--reject <REJECT>` | Answer AR (application reject) to messages that contain this text, as a receiver that refuses them would (repeat for several). The engine quarantines them. |  |  |
+| `--delay <TIME>` | Wait this long before each ACK (`40ms`), as a receiver that takes that long per message would: what a destination's round trip costs, for measuring `workers`. MLLP waits for each ACK, so each connection is held that long per message; several connections are answered side by side. Default: at once. |  |  |
 | `--tls` | Take MLLP over TLS only, presenting --cert and --key (as the engine's `tls:` on a listener). |  |  |
 | `--cert <CERT>` | The certificate to present (PEM, ours first, then intermediates). |  |  |
 | `--key <KEY>` | The certificate's private key (PEM). |  |  |

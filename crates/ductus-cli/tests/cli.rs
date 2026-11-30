@@ -4581,7 +4581,11 @@ fn sink_delay_holds_each_ack() {
     let started = std::time::Instant::now();
     let (ok, out) = ductus(root, &["gen", "--to", &format!("127.0.0.1:{port}"), "--count", "8", "--patients", "2"]);
     assert!(ok && out.contains("sent 8 messages over 1 connection(s)"), "{out}");
-    assert!(started.elapsed() >= std::time::Duration::from_millis(800), "8 ACKs at 100 ms each: {:?}", started.elapsed());
+    assert!(
+        started.elapsed() >= std::time::Duration::from_millis(800),
+        "8 ACKs at 100 ms each: {:?}",
+        started.elapsed()
+    );
     assert!(wait_for_log(&log, "received 8 | unique 8 | duplicates 0 | out of order 0", 10));
 }
 

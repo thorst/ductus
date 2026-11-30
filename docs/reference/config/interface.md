@@ -392,7 +392,7 @@ Use `dedicated` for a busy interface that needs more than one worker (with an or
 
 How many workers a dedicated interface has, each a thread with its own JavaScript engine, taking a share of the lanes (`ordering.partitions`). Only with `isolation: dedicated`.
 
-More workers help only with an ordering `key` (without one there's a single lane, and one worker does everything). Up to about the number of cores helps; past that they wait for each other. Default: `4`. Example: `workers: 8`.
+More workers help only with an ordering `key` (without one there's a single lane, and one worker does everything), and only up to the number of lanes (64 by default). How many help depends on what limits a message: when it's your code's CPU time, up to about the number of cores (past that they wait for each other); when it's the receiver's answer, each worker waits on its own connection, so N workers deliver about N times one worker's rate, past the number of cores too (measured with a receiver taking 40 ms: 23 messages a second with 1 worker, 188 with 8, 1,466 with 64 on 8 cores), at about 6 MB of memory each. Default: `4`. Example: `workers: 8`.
 
 ### `dedicated_pools`
 

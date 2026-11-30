@@ -32,6 +32,9 @@ ordering:
   ([nuance](../nuances/ordering.md#an-empty-ordering-key-is-a-lane-of-its-own-level-2)).
 - **More workers help only with a key**: with one lane, one worker does everything
   ([nuance](../nuances/ordering.md#without-an-ordering-key-more-workers-dont-help-level-3)).
+- **Order is arrival order, whatever a message says**: there's no priority, so after a
+  receiver's outage a STAT order waits behind the backlog ahead of it in its lanes
+  ([nuance](../nuances/ordering.md#theres-no-priority-a-stat-message-waits-behind-everything-before-it-level-3)).
 - **Change `partitions` or `key` when you need to**, with messages waiting or not: new messages
   go to new lanes at once, the waiting ones are sent first, and a patient's new messages wait
   behind their older ones, so nothing is refused, sent twice or reordered. `ductus validate`
@@ -250,7 +253,14 @@ dedicated_pools: { patient_db: 4 }
 
 - **[`workers`](../reference/config/interface.md#workers)** (default 4, dedicated only): its
   threads, each with its own isolate, sharing the lanes. More help only with an ordering key,
-  up to about the number of cores.
+  and only up to the number of lanes. For code that's busy computing, up to about the number of
+  cores; for a **receiver that's slow to answer**, each worker waits on a connection of its own,
+  so the rate grows with them past the number of cores too: measured against a receiver taking
+  40 ms per message, 23 a second with 1 worker, 188 with 8, 1,466 with 64 on an 8-core machine,
+  each worker about 6 MB of memory
+  ([nuance](../nuances/delivery.md#a-slow-receiver-is-answered-one-message-at-a-time-per-worker-level-3)).
+  Size it as your peak × the receiver's time per message (200 a second at 40 ms: 8 workers), and
+  check the receiver accepts that many connections.
 - **[`dedicated_pools`](../reference/config/interface.md#dedicated_pools)** (dedicated only):
   connections of its own to resources.yaml databases, so a busy interface can't take every
   connection of the shared pool from the others, nor theirs from it

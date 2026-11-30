@@ -123,8 +123,9 @@ What that means when you run it:
   workers' lanes go on ([nuance](../nuances/ordering.md#order-is-per-key-and-one-stuck-message-holds-up-its-key-level-3)).
   `ductus hotspots` shows which message. For receivers that refuse a message for good with errors
   that look temporary, `retry.max_attempts` quarantines it so its lane moves.
-- **More workers help only with a key**, and only up to about the number of cores; they need
-  `isolation: dedicated` ([dedicated threads](../configure/delivery.md#dedicated-threads-and-connections)).
+- **More workers help only with a key**, and only up to the number of lanes: up to about the
+  number of cores for busy code, past it for a slow receiver (each waits on its own connection);
+  they need `isolation: dedicated` ([dedicated threads](../configure/delivery.md#dedicated-threads-and-connections)).
 - **One hot patient** (a batch load sent as one patient's updates) goes as fast as one worker,
   whatever the number of workers: that's what order per patient costs.
 - **Change `partitions` (or the key) whenever you need to**, by a restart or a handover: new

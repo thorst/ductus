@@ -169,7 +169,10 @@ pub async fn sink(port: u16, reject: Vec<String>, delay: Option<Duration>, tls: 
     if reject.is_empty() {
         println!("sink listening on {port}{over}{waits}; Ctrl-C to stop");
     } else {
-        println!("sink listening on {port}{over}{waits}, rejecting messages with {}; Ctrl-C to stop", reject.join(" or "));
+        println!(
+            "sink listening on {port}{over}{waits}, rejecting messages with {}; Ctrl-C to stop",
+            reject.join(" or ")
+        );
     }
 
     let handler_stats = stats.clone();

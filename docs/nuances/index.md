@@ -17,12 +17,12 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 <!-- nuances: written by `ductus reference docs` from the pages; edit them, not these lists -->
 ## By subject
 
-- [Messages and delivery](delivery.md) (5)
+- [Messages and delivery](delivery.md) (6)
 - [The store (Postgres)](store.md) (7)
 - [Several engines on one database](engines.md) (5)
 - [Retention](retention.md) (7)
 - [Several destinations](destinations.md) (8)
-- [Order, retries and durability](ordering.md) (11)
+- [Order, retries and durability](ordering.md) (12)
 - [Resending and correcting messages](resend.md) (3)
 - [Routing between interfaces](routes.md) (6)
 - [Writing transforms](transforms.md) (22)
@@ -248,11 +248,12 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [What goes to the Event Log, and what only to the files](windows.md#what-goes-to-the-event-log-and-what-only-to-the-files-level-2) (Windows)
 - [The Windows service can only touch what you give it](windows.md#the-windows-service-can-only-touch-what-you-give-it-level-2) (Windows)
 
-## Level 3: Professional (109)
+## Level 3: Professional (111)
 
 - [A message can be delivered twice](delivery.md#a-message-can-be-delivered-twice-level-3) (Messages and delivery)
 - [Your transform can run more than once for the same message](delivery.md#your-transform-can-run-more-than-once-for-the-same-message-level-3) (Messages and delivery)
 - [Only the original is stored; outputs are recomputed](delivery.md#only-the-original-is-stored-outputs-are-recomputed-level-3) (Messages and delivery)
+- [A slow receiver is answered one message at a time per worker](delivery.md#a-slow-receiver-is-answered-one-message-at-a-time-per-worker-level-3) (Messages and delivery)
 - [Each strict ACK waits for one round trip to the database and its flush](store.md#each-strict-ack-waits-for-one-round-trip-to-the-database-and-its-flush-level-3) (The store (Postgres))
 - [Postgres's tuning settings barely move what the engine gets; the disk and the distance do](store.md#postgress-tuning-settings-barely-move-what-the-engine-gets-the-disk-and-the-distance-do-level-3) (The store (Postgres))
 - [`started` comes before the audit row, retention and alerts are in place](engines.md#started-comes-before-the-audit-row-retention-and-alerts-are-in-place-level-3) (Several engines on one database)
@@ -266,6 +267,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [Order is per key, and one stuck message holds up its key](ordering.md#order-is-per-key-and-one-stuck-message-holds-up-its-key-level-3) (Order, retries and durability)
 - [A key function runs while the sender waits, and its failure quarantines the message](ordering.md#a-key-function-runs-while-the-sender-waits-and-its-failure-quarantines-the-message-level-3) (Order, retries and durability)
 - [Without an ordering key, more workers don't help](ordering.md#without-an-ordering-key-more-workers-dont-help-level-3) (Order, retries and durability)
+- [There's no priority: a STAT message waits behind everything before it](ordering.md#theres-no-priority-a-stat-message-waits-behind-everything-before-it-level-3) (Order, retries and durability)
 - [Temporary failures retry forever by default](ordering.md#temporary-failures-retry-forever-by-default-level-3) (Order, retries and durability)
 - [Database login failures make messages wait, not fail](ordering.md#database-login-failures-make-messages-wait-not-fail-level-3) (Order, retries and durability)
 - [Respond-mode HTTP requests aren't stored](ordering.md#respond-mode-http-requests-arent-stored-level-3) (Order, retries and durability)
