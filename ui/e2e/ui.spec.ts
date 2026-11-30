@@ -250,7 +250,7 @@ test("moving an owner's interfaces is previewed as a patch for the repository", 
   for (const owner of ["ADT team", "Finance", "Orders team"]) await expect(owners).toContainText(owner);
 
   const move = page.getByRole("region", { name: "Move ownership" });
-  await move.locator("select").selectOption("ADT team");
+  await move.getByRole("combobox", { name: "From" }).fill("ADT team");
   await move.getByRole("combobox", { name: "To" }).fill("Integration team");
   await move.getByRole("button", { name: "Preview" }).click();
   const preview = page.getByRole("region", { name: "Preview" });

@@ -1,10 +1,11 @@
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { CircleAlert, CircleCheck, CirclePause } from "lucide-react";
 import { useState } from "react";
 import type { Schemas } from "@/api/client";
-import { hotspots } from "@/api/queries";
+import { hotspots, loaded } from "@/api/queries";
 import { Loaded, PageHeader } from "@/components/page";
+import { LoadMore } from "@/components/paged";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, Td, Th } from "@/components/ui/table";
@@ -21,8 +22,18 @@ const route = getRouteApi("/app/hotspots");
 export function HotspotsPage() {
   const search = route.useSearch();
   const [allLanes, setAllLanes] = useState(false);
-  const query = useQuery({ ...hotspots(search.interface, allLanes ? 1000 : 20), placeholderData: keepPreviousData });
-  const shown = (query.data ?? []).filter((d) => !search.destination || d.destination === search.destination);
+  const query = useInfiniteQuery({
+    ...hotspots(search.interface, allLanes ? 1000 : 20),
+    placeholderData: keepPreviousData,
+  });
+  // Most waiting first: one whose backlog changed between two pages can come in both (it stays where it came first).
+  const seen = new Set<string>();
+  const shown = loaded(query.data, (p) => p.destinations).filter((d) => {
+    const key = `${d.interface}/${d.destination}`;
+    if (seen.has(key) || (search.destination && d.destination !== search.destination)) return false;
+    seen.add(key);
+    return true;
+  });
   const what = search.interface ? `${search.interface}${search.destination ? ` → ${search.destination}` : ""}` : null;
   return (
     <>
@@ -60,6 +71,7 @@ export function HotspotsPage() {
                   onAllLanes={allLanes ? undefined : () => setAllLanes(true)}
                 />
               ))}
+              <LoadMore query={query} shown={shown.length} of={query.data?.pages[0]?.matched} />
             </div>
           )
         }

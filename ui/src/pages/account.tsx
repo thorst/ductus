@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { Palette, Plus, Trash2 } from "lucide-react";
 import { useState, type FormEvent } from "react";
@@ -12,10 +12,11 @@ import {
   useRefresh,
 } from "@/api/actions";
 import { ApiError, type Schemas } from "@/api/client";
-import { account, myActivity, myTokens, mySessions, session } from "@/api/queries";
+import { account, loaded, myActivity, myTokens, mySessions, session } from "@/api/queries";
 import { ActionDialog } from "@/components/action-dialog";
 import { AuditTable } from "@/components/audit-table";
 import { Loaded, PageHeader } from "@/components/page";
+import { LoadMore } from "@/components/paged";
 import { PERMISSION_HELP, PermissionPicker, RolePicker, ROLES, type Role } from "@/components/permissions";
 import { TokenSecret } from "@/components/token-secret";
 import { Button } from "@/components/ui/button";
@@ -313,7 +314,9 @@ function PermissionsCard({ me, directory }: { me: Schemas["Session"]; directory:
 }
 
 function SessionsCard() {
-  const query = useQuery(mySessions);
+  const query = useInfiniteQuery(mySessions);
+  const list = loaded(query.data, (p) => p.sessions);
+  const total = query.data?.pages[0]?.total ?? 0;
   const refresh = useRefresh();
   const [error, setError] = useState<string | null>(null);
   const run = async (action: () => Promise<unknown>) => {
@@ -331,7 +334,7 @@ function SessionsCard() {
         <CardTitle>Signed-in browsers</CardTitle>
       </CardHeader>
       <Loaded query={query}>
-        {(list) => (
+        {() => (
           <>
             <Table aria-label="Sessions">
               <thead>
@@ -363,14 +366,16 @@ function SessionsCard() {
               </tbody>
             </Table>
             <CardBody>
+              <LoadMore query={query} shown={list.length} of={total} />
               {error && (
-                <p role="alert" className="mb-3 rounded-md border border-bad/40 bg-bad/10 p-3 text-sm text-bad">
+                <p role="alert" className="my-3 rounded-md border border-bad/40 bg-bad/10 p-3 text-sm text-bad">
                   {error}
                 </p>
               )}
               <Button
                 variant="outline"
-                disabled={list.length < 2}
+                className="mt-3"
+                disabled={total < 2}
                 onClick={() => void run(endOtherSessions)}
                 title="Ends every session of yours but this one"
               >
@@ -385,7 +390,8 @@ function SessionsCard() {
 }
 
 function TokensCard({ me }: { me: Schemas["Session"] }) {
-  const query = useQuery(myTokens);
+  const query = useInfiniteQuery(myTokens);
+  const list = loaded(query.data, (p) => p.tokens);
   const refresh = useRefresh();
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
@@ -400,7 +406,7 @@ function TokensCard({ me }: { me: Schemas["Session"] }) {
         <CardTitle>Your tokens</CardTitle>
       </CardHeader>
       <Loaded query={query}>
-        {(list) => (
+        {() => (
           <>
             {list.length > 0 && (
               <Table aria-label="Tokens">
@@ -433,7 +439,8 @@ function TokensCard({ me }: { me: Schemas["Session"] }) {
               </Table>
             )}
             <CardBody>
-              <p className="mb-3 text-sm text-muted">
+              <LoadMore query={query} shown={list.length} of={query.data?.pages[0]?.total} />
+              <p className="my-3 text-sm text-muted">
                 For your scripts. A token acts as you at most: never above your role or permissions, and it stops
                 working if you are disabled.
               </p>

@@ -304,6 +304,31 @@ impl Remote {
         self.send(self.client.get(format!("{}{path}", self.base)).query(query)).await
     }
 
+    /// Every page of a paged list (`limit`, `before` → `next_before`): the first page whole
+    /// (its counts and other fields), with `list` holding every page's items.
+    pub async fn every(&self, path: &str, query: &[(&str, &str)], list: &str) -> Result<Value> {
+        let (mut first, mut before) = (None::<Value>, None::<String>);
+        loop {
+            let mut asked = query.to_vec();
+            asked.push(("limit", "1000"));
+            asked.extend(before.as_deref().map(|b| ("before", b)));
+            let page = self.get_with(path, &asked).await?;
+            before = page["next_before"].as_str().map(String::from);
+            match &mut first {
+                None => first = Some(page),
+                Some(first) => {
+                    let more = page[list].as_array().cloned().unwrap_or_default();
+                    if let Some(items) = first[list].as_array_mut() {
+                        items.extend(more);
+                    }
+                }
+            }
+            if before.is_none() {
+                return Ok(first.unwrap_or(Value::Null));
+            }
+        }
+    }
+
     async fn call(&self, method: reqwest::Method, path: &str, body: Option<Value>) -> Result<Value> {
         let mut request = self.client.request(method, format!("{}{path}", self.base));
         if let Some(body) = body {
@@ -329,17 +354,8 @@ impl Remote {
 /// Each interface's and destination's state from the running engine (`ductus status`).
 pub async fn health(remote: &Remote) -> Result<String> {
     // Every interface, by name: the name order's cursor can't skip one whose health changes.
-    let (mut out, mut before) = (String::new(), None::<String>);
-    loop {
-        let mut query = vec![("sort", "name"), ("limit", "1000")];
-        query.extend(before.as_deref().map(|b| ("before", b)));
-        let page = remote.get_with("/interfaces", &query).await?;
-        out += &health_text(&page["interfaces"]);
-        match page["next_before"].as_str() {
-            Some(next) => before = Some(next.into()),
-            None => return Ok(out),
-        }
-    }
+    let all = remote.every("/interfaces", &[("sort", "name")], "interfaces").await?;
+    Ok(health_text(&all["interfaces"]))
 }
 
 /// `GET /interfaces`' interfaces as `ductus status` prints them.
@@ -515,7 +531,7 @@ fn retention_line(i: &Value) -> String {
 
 /// `ductus retention`: each interface's retention and what's in progress.
 pub async fn retention(remote: Remote) -> Result<()> {
-    let report = remote.call(reqwest::Method::GET, "/retention", None).await?;
+    let report = remote.every("/retention", &[], "interfaces").await?;
     for i in report["interfaces"].as_array().into_iter().flatten() {
         println!("{}", retention_line(i));
     }
@@ -573,16 +589,12 @@ expired partitions kept:"
 
 /// `ductus hotspots [interface]`: where each destination's backlog sits, lane by lane.
 pub async fn hotspots(remote: Remote, interface: Option<&str>, lanes: Option<usize>) -> Result<()> {
+    let lanes = lanes.map(|n| n.to_string());
     let mut query = Vec::new();
-    if let Some(i) = interface {
-        query.push(format!("interface={}", urlencoding(i)));
-    }
-    if let Some(n) = lanes {
-        query.push(format!("lanes={n}"));
-    }
-    let path = if query.is_empty() { "/hotspots".to_string() } else { format!("/hotspots?{}", query.join("&")) };
-    let report = remote.call(reqwest::Method::GET, &path, None).await?;
-    let destinations = report.as_array().cloned().unwrap_or_default();
+    query.extend(interface.map(|i| ("interface", i)));
+    query.extend(lanes.as_deref().map(|n| ("lanes", n)));
+    let report = remote.every("/hotspots", &query, "destinations").await?;
+    let destinations = report["destinations"].as_array().cloned().unwrap_or_default();
     if destinations.is_empty() {
         println!("nothing waiting{}", interface.map(|i| format!(" for `{i}`")).unwrap_or_default());
         return Ok(());
@@ -653,19 +665,20 @@ pub async fn hotspots(remote: Remote, interface: Option<&str>, lanes: Option<usi
 
 /// `ductus alerts`: open alerts, worst first, and what is silenced.
 pub async fn alerts(remote: Remote) -> Result<()> {
-    let report = remote.call(reqwest::Method::GET, "/alerts", None).await?;
+    // Only what's printed: the open ones, then the silenced fine ones (not every watched one).
+    let report = remote.every("/alerts", &[("open", "true")], "alerts").await?;
     if report["configured"].as_bool() != Some(true) {
         println!("alerts aren't set up: add `alerts:` to ductus.yaml (channels and rules)");
         return Ok(());
     }
-    let all = report["alerts"].as_array().cloned().unwrap_or_default();
+    let open = report["alerts"].as_array().cloned().unwrap_or_default();
+    let silenced = remote.every("/alerts", &[("silenced", "true")], "alerts").await?;
     let name = |a: &Value| match a["destination"].as_str() {
         Some(d) => format!("{} → {d}", a["interface"].as_str().unwrap_or("?")),
         None => a["interface"].as_str().unwrap_or("?").to_string(),
     };
-    let open: Vec<&Value> = all.iter().filter(|a| a["state"] != "ok").collect();
     if open.is_empty() {
-        println!("no open alerts ({} interfaces and destinations watched)", all.len());
+        println!("no open alerts ({} interfaces and destinations watched)", report["total"]);
     }
     for a in &open {
         let since = a["since"].as_str().map(|_| format!(" since {}", local_time(&a["since"]))).unwrap_or_default();
@@ -691,7 +704,10 @@ pub async fn alerts(remote: Remote) -> Result<()> {
             println!("          {summary}");
         }
     }
-    for a in all.iter().filter(|a| a["silenced_until"].is_string()) {
+    // Every silence: the open alerts' (listed above too) and the fine ones' (planned work).
+    let silenced_open = open.iter().filter(|a| a["silenced_until"].is_string());
+    let silenced_fine = silenced["alerts"].as_array().into_iter().flatten();
+    for a in silenced_open.chain(silenced_fine) {
         let reason = a["silence_reason"].as_str().map(|r| format!(": {r}")).unwrap_or_default();
         println!(
             "silenced: {} until {} by {}{reason}",

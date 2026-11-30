@@ -1156,7 +1156,8 @@ pub struct InterfacesQuery {
     /// `name` can't.
     sort: Option<String>,
     /// The previous page's `next_before`.
-    before: Option<String>,
+    #[param(value_type = Option<String>)]
+    before: Option<super::page::Before>,
     /// Page size, at most 1,000 (default 100); 0 for only `matched` and `totals`.
     limit: Option<usize>,
 }
@@ -1263,7 +1264,7 @@ async fn interfaces(
     };
     matched.sort_by_cached_key(&key);
     let count = matched.len();
-    let (interfaces, next_before) = super::page::of(matched, key, q.before.as_deref(), super::page::limit(q.limit));
+    let (interfaces, next_before) = super::page::of(matched, key, q.before.as_ref(), super::page::limit(q.limit));
     Ok(Json(InterfacePage { interfaces, next_before, matched: count, totals }))
 }
 

@@ -63,7 +63,7 @@ test("the Owners page says who has an account, and the interface page too", asyn
 
   // Moving the directory's ownership to a person with an account: resources.yaml changes.
   const move = page.getByRole("region", { name: "Move ownership" });
-  await move.locator("select").selectOption("Directory Services");
+  await move.getByRole("combobox", { name: "From" }).fill("Directory Services");
   const to = move.getByRole("combobox", { name: "To" });
   await to.fill("olaf@example.org");
   await move.getByRole("button", { name: "Preview" }).click();
@@ -116,7 +116,7 @@ test("owners by a former name: renamed and reused, each with an Update", async (
   // Update: the move, filled in and previewed.
   await rita.getByRole("button", { name: "Update Rita Lab to rita@example.org" }).click();
   const move = page.getByRole("region", { name: "Move ownership" });
-  await expect(move.locator("select")).toHaveValue("Rita Lab");
+  await expect(move.getByRole("combobox", { name: "From" })).toHaveValue("Rita Lab");
   await expect(move.getByRole("combobox", { name: "To" })).toHaveValue("rita@example.org");
   const preview = page.getByRole("region", { name: "Preview" });
   await expect(preview).toContainText("1 owner value in 1 file would change.");
@@ -124,7 +124,7 @@ test("owners by a former name: renamed and reused, each with an Update", async (
   await expect(preview).toContainText("The new owner is Rita Lab-Jones (rita@example.org), who has an account.");
 
   await rex.getByRole("button", { name: "Update Rex Night to rex@example.org" }).click();
-  await expect(move.locator("select")).toHaveValue("Rex Night");
+  await expect(move.getByRole("combobox", { name: "From" })).toHaveValue("Rex Night");
   await expect(preview).toContainText("ductus owners reassign --from 'Rex Night' --to rex@example.org");
 });
 

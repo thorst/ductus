@@ -93,11 +93,38 @@ fn bad(e: anyhow::Error) -> ApiError {
     ApiError::bad_request(format!("{e:#}"))
 }
 
-/// All users. Admin.
-#[utoipa::path(get, path = "/users", tag = "users", operation_id = "list_users", responses((status = 200, body = Vec<UserInfo>), (status = 403, body = super::ErrorBody)))]
-async fn list(engine: Eng, caller: Caller) -> ApiResult<Vec<UserInfo>> {
+/// One page of accounts.
+#[derive(Serialize, ToSchema)]
+pub struct UserPage {
+    /// By username (ignoring case).
+    pub users: Vec<UserInfo>,
+    /// Pass as `before` for the next page; absent on the last page.
+    pub next_before: Option<String>,
+    /// How many match `q`, on every page.
+    pub matched: usize,
+    /// Every account, disabled ones included.
+    pub total: usize,
+}
+
+/// The accounts, by username, a page at a time; `q` searches username, name, email, role and
+/// where the password is checked (`ldap`). Admin.
+#[utoipa::path(
+    get, path = "/users", tag = "users", operation_id = "list_users", params(super::page::Search),
+    responses((status = 200, body = UserPage), (status = 403, body = super::ErrorBody))
+)]
+async fn list(
+    engine: Eng,
+    caller: Caller,
+    axum::extract::Query(search): axum::extract::Query<super::page::Search>,
+) -> ApiResult<UserPage> {
     caller.require(Role::Admin)?;
-    Ok(Json(engine.store.users().await?.into_iter().map(Into::into).collect()))
+    let mut all: Vec<UserInfo> = engine.store.users().await?.into_iter().map(Into::into).collect();
+    let key = |u: &UserInfo| format!("{}\0{}", u.username.to_lowercase(), super::page::ascending(u.id as u64));
+    all.sort_by_cached_key(key);
+    let total = all.len();
+    let (users, next_before, matched) =
+        search.page(all, key, |u| vec![u.username.as_str(), &u.display_name, &u.email, u.role, &u.source]);
+    Ok(Json(UserPage { users, next_before, matched, total }))
 }
 
 #[derive(Deserialize, ToSchema)]

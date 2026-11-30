@@ -17,36 +17,13 @@ export function texts(value: unknown): string[] {
   return [];
 }
 
-export const hasValue = (entry: DocsEntry, key: string) => texts(entry.custom[key]).length > 0;
-
 /** The fields that apply at a level (an entry's `level`), in the order the file lists them. */
 export const fieldsFor = (report: DocsReport, level: string) =>
   report.fields.filter((f) => f.applies_to.includes(level));
 
-/** Does the entry match "this field has this value" (or has no value)? Other levels never do. */
-export function matches(entry: DocsEntry, field: DocsField, value: string): boolean {
-  if (!field.applies_to.includes(entry.level)) return false;
-  if (value === NO_VALUE) return !hasValue(entry, field.key);
-  return texts(entry.custom[field.key]).includes(value);
-}
-
-/** What to offer when filtering on a field: the declared values of an enum, else what's in use. */
-export function valuesFor(field: DocsField, entries: DocsEntry[]): string[] {
-  if (field.values.length > 0) return field.values;
-  const used = new Set(
-    entries.filter((e) => field.applies_to.includes(e.level)).flatMap((e) => texts(e.custom[field.key])),
-  );
-  return [...used].sort((a, b) => a.localeCompare(b));
-}
-
-/** Per required field: how many of the entries it applies to lack it. */
-export function missingCounts(report: DocsReport) {
-  return report.fields
-    .filter((f) => f.required)
-    .map((field) => {
-      const applicable = report.entries.filter((e) => field.applies_to.includes(e.level));
-      return { field, missing: applicable.filter((e) => e.missing.includes(field.key)).length, of: applicable.length };
-    });
+/** Per required field: how many of the entries it applies to lack it (the engine counts over all of them). */
+export function missingCounts(fields: DocsField[]) {
+  return fields.filter((f) => f.required).map((field) => ({ field, missing: field.missing, of: field.of }));
 }
 
 /** The entry for an interface, a destination (`interface.destination`) or a resource name. */

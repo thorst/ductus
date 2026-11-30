@@ -4,13 +4,20 @@ Releases made by `ductus release`: stored here, and checked against this engine'
 
 ## `GET /api/v1/deployments`
 
-The releases this engine's project ran in its environment, newest first, one entry per run: what runs now, what ran before, and which one a rollback without a release named goes back to. Empty in folder mode.
+The releases this engine's project ran in its environment, newest first, one entry per run, a page at a time: what runs now, what ran before, and which one a rollback without a release named goes back to. Empty in folder mode.
 
 **Who may call it:** anyone signed in (a person or a token).
 
+**Parameters**
+
+| | In | Type | |
+|---|---|---|---|
+| `before` | query | text | The previous page's `next_before`. |
+| `limit` | query | number | Page size, at most 1,000 (default 100); 0 for only the count. |
+
 **Answers**
 
-- `200` (application/json): list of [`RunInfo`](#runinfo)
+- `200` (application/json): [`RunPage`](#runpage)
 
 ## `POST /api/v1/deployments`
 
@@ -385,6 +392,16 @@ One run of a release in this environment: a deploy (or rollback), and the restar
 | `rollback_target` | true or false | What `ductus deploy --rollback` (no release named) would go back to. |
 | `running` | true or false | It runs now (the newest run). |
 | `short` | text |  |
+
+### `RunPage`
+
+One page of runs.
+
+| Field | Type | |
+|---|---|---|
+| `next_before` (optional) | text or null | Pass as `before` for the next page; absent on the last page. |
+| `runs` | list of [`RunInfo`](#runinfo) | Newest first. |
+| `total` | number | Every run in this environment. |
 
 ### `Stored`
 

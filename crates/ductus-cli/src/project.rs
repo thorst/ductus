@@ -2064,9 +2064,34 @@ pub(crate) fn code_uses(root: &Path, interfaces: &[InterfaceDir]) -> Result<duct
     ductus_runtime::project::code_uses(root, &dirs, &configs)
 }
 
+/// `--limit N` on a report printed for a terminal: the first N things, then a line saying how many
+/// more there are; 0 lists all (the default). Counts and the exit code stay over all of them.
+#[derive(Clone, Copy, Default)]
+pub struct Limit(pub usize);
+
+impl Limit {
+    /// Is the `n`th thing (from 0) printed?
+    pub fn shows(self, n: usize) -> bool {
+        self.0 == 0 || n < self.0
+    }
+
+    /// After the list: how many of `total` weren't printed, if any.
+    pub fn more(self, total: usize, what: &str) {
+        if self.0 != 0 && total > self.0 {
+            println!("\n… and {} more {what} (--limit 0 lists them all)", total - self.0);
+        }
+    }
+}
+
 /// `ductus impact`: every interface a vendor, application or host touches, how, and where to
 /// look. Returns false if some interfaces couldn't be checked (their config doesn't load).
-pub async fn impact(root: &Path, env: &str, query: ductus_core::impact::Query, resolve: bool) -> Result<bool> {
+pub async fn impact(
+    root: &Path,
+    env: &str,
+    query: ductus_core::impact::Query,
+    resolve: bool,
+    limit: Limit,
+) -> Result<bool> {
     use ductus_core::impact::{self, Query};
     let environment = Environment::load(root, env)?;
     let interfaces = interface_dirs(root, &environment)?;
@@ -2098,9 +2123,14 @@ pub async fn impact(root: &Path, env: &str, query: ductus_core::impact::Query, r
     println!("{query}: {} interface(s) affected, of {}\n", affected.len(), configs.len());
     let width = hits.iter().map(|h| h.role.chars().count()).max().unwrap_or(0);
     let owned = |owner: &str| if owner.is_empty() { String::new() } else { format!("  (owner: {owner})") };
-    let (mut last, mut heading_owner) = ("", "");
+    let (mut last, mut heading_owner, mut listed) = ("", "", 0);
     for h in &hits {
         if h.interface != last {
+            // Each interface's hits come together: the limit counts interfaces.
+            if !limit.shows(listed) {
+                break;
+            }
+            listed += 1;
             if !last.is_empty() {
                 println!();
             }
@@ -2114,6 +2144,7 @@ pub async fn impact(root: &Path, env: &str, query: ductus_core::impact::Query, r
             println!("  {:<width$}  → {e}", "");
         }
     }
+    limit.more(affected.len(), "interfaces");
     if hits.is_empty() {
         match &query {
             Query::Vendor(_) | Query::Application(_) => {
@@ -2147,7 +2178,7 @@ pub async fn impact(root: &Path, env: &str, query: ductus_core::impact::Query, r
 /// `ductus docs`: the company-defined documentation fields (docs-schema.yaml) and their values
 /// for every interface, destination and resources.yaml entry. Returns false when `missing`
 /// finds required values that aren't there (or something doesn't load).
-pub fn docs(root: &Path, env: &str, only_missing: bool, json: bool) -> Result<bool> {
+pub fn docs(root: &Path, env: &str, only_missing: bool, json: bool, limit: Limit) -> Result<bool> {
     use ductus_core::docs;
     let environment = Environment::load(root, env)?;
     let interfaces = interface_dirs(root, &environment)?;
@@ -2177,11 +2208,13 @@ pub fn docs(root: &Path, env: &str, only_missing: bool, json: bool) -> Result<bo
         println!("no fields are declared (docs-schema.yaml)");
         return Ok(complete);
     }
-    for (entry, missing) in &rows {
-        let fields: Vec<_> = schema.for_level(entry.level).collect();
-        if fields.is_empty() {
-            continue;
+    // Only entries with fields at their level are printed; the limit counts those.
+    let printed: Vec<_> = rows.iter().filter(|(e, _)| schema.for_level(e.level).next().is_some()).collect();
+    for (n, (entry, missing)) in printed.iter().enumerate() {
+        if !limit.shows(n) {
+            break;
         }
+        let fields: Vec<_> = schema.for_level(entry.level).collect();
         println!("\n{} ({})", entry.name, entry.level.label());
         let width = fields.iter().map(|d| d.title().chars().count()).max().unwrap_or(0);
         for d in fields {
@@ -2201,6 +2234,7 @@ pub fn docs(root: &Path, env: &str, only_missing: bool, json: bool) -> Result<bo
             }
         }
     }
+    limit.more(printed.len(), "entries");
     if only_missing && rows.is_empty() {
         println!("every required field has a value");
     }

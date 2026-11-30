@@ -380,6 +380,18 @@ saying what kind: 400 a request that can't be done as asked, 401 not signed in, 
 allowed, 404 nothing there, 409 not now (it changed meanwhile), 503 the engine can't do it now \
 (the database is unreachable, or it couldn't write the audit row first).
 
+**Long lists come a page at a time**: interfaces, messages, the quarantine, the audit log, \
+accounts, tokens, sessions, alerts, certificates, owners, documentation, impact, ports, \
+retention, hotspots, deployments and connection checks. Each takes `limit` (100 by default, at \
+most 1,000; `0` for only the counts) and `before`, and answers with the page, `next_before` (pass \
+it back as `before` for the next page; absent on the last) and counts over every item, whatever \
+the page holds (`matched` for those the filters chose, `total` for all). Treat `next_before` as \
+opaque: what it holds can change between versions. Most also take `q`: only those with every \
+word of it, ignoring case. A list ordered by something that changes (interfaces worst first, \
+hotspots most waiting first, alerts open first) can show an item twice or skip it once if it \
+moves between two pages ([the nuance](../../nuances/monitoring.md#a-list-ordered-by-health-or-backlog-can-move-while-you-page-it-level-3)); \
+`ductus status` and the other commands read every page for you.
+
 | Part | What it covers |
 |---|---|
 {list}",

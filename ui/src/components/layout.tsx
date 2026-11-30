@@ -159,9 +159,9 @@ function NavLinks({ wide }: { wide?: boolean }) {
             {count(quarantined)}
           </span>
         )}
-        {to === "/alerts" && open.length > 0 && (
+        {to === "/alerts" && open > 0 && (
           <span className="ml-auto rounded-full border border-bad/40 bg-bad/10 px-1.5 text-xs text-bad tabular-nums">
-            {count(open.length)}
+            {count(open)}
           </span>
         )}
       </Link>
@@ -189,8 +189,8 @@ function NavLinks({ wide }: { wide?: boolean }) {
 /** Open alerts, in the header on every page: the count and how many are critical, as words. */
 function AlertsBadge() {
   const { open, critical } = useOpenAlerts();
-  if (open.length === 0) return null;
-  const label = `${count(open.length)} open alert${open.length === 1 ? "" : "s"}`;
+  if (open === 0) return null;
+  const label = `${count(open)} open alert${open === 1 ? "" : "s"}`;
   return (
     <Link
       to="/alerts"

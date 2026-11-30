@@ -4,13 +4,21 @@ People who sign in (admin).
 
 ## `GET /api/v1/users`
 
-All users. Admin.
+The accounts, by username, a page at a time; `q` searches username, name, email, role and where the password is checked (`ldap`). Admin.
 
 **Who may call it:** an admin.
 
+**Parameters**
+
+| | In | Type | |
+|---|---|---|---|
+| `q` | query | text | Only those with every word of this in them (ignoring case). |
+| `before` | query | text | The previous page's `next_before`. |
+| `limit` | query | number | Page size, at most 1,000 (default 100); 0 for only the counts. |
+
 **Answers**
 
-- `200` (application/json): list of [`UserInfo`](#userinfo)
+- `200` (application/json): [`UserPage`](#userpage)
 - `403` (application/json): [`ErrorBody`](#errorbody)
 
 ## `POST /api/v1/users`
@@ -133,6 +141,17 @@ The JSON bodies the operations above take and return.
 | `role` | text | `viewer`, `operator` or `admin`. |
 | `source` | text | Where the password is checked: `local`, or a directory. |
 | `username` | text |  |
+
+### `UserPage`
+
+One page of accounts.
+
+| Field | Type | |
+|---|---|---|
+| `matched` | number | How many match `q`, on every page. |
+| `next_before` (optional) | text or null | Pass as `before` for the next page; absent on the last page. |
+| `total` | number | Every account, disabled ones included. |
+| `users` | list of [`UserInfo`](#userinfo) | By username (ignoring case). |
 
 ### `UserUpdate`
 

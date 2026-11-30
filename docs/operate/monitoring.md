@@ -246,7 +246,7 @@ journey aren't sent yet.
   name, description, owner, source or connector), `attention=true`, `quarantined=true`,
   `mine=true`, a documentation `field` and `value`. `sort=name` lists by name, which a script
   reading every page wants (worst first, an interface whose health changes between two pages can
-  come twice or not at all: [the nuance](../nuances/monitoring.md#a-list-sorted-worst-first-can-move-while-you-page-it-level-3)).
+  come twice or not at all: [the nuance](../nuances/monitoring.md#a-list-ordered-by-health-or-backlog-can-move-while-you-page-it-level-3)).
   Pass `next_before` back as `before` for the next page:
 
   ```console

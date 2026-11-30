@@ -1,14 +1,15 @@
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { CircleAlert, CircleCheck, Download, RotateCcw, Upload } from "lucide-react";
 import { useRef, useState } from "react";
 import { pullRelease, uploadRelease, useCanDeploy, useRefresh } from "@/api/actions";
 import { ApiError, type Schemas } from "@/api/client";
-import { engine, releases, runs, upstream } from "@/api/queries";
+import { engine, loaded, releases, runs, upstream } from "@/api/queries";
 import { Badge, Environments } from "@/components/badge";
 import { Composed } from "@/components/composed";
 import { DeployDialog } from "@/components/deploy-dialog";
 import { Loaded, PageHeader } from "@/components/page";
+import { LoadMore } from "@/components/paged";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, Td, Th } from "@/components/ui/table";
@@ -303,7 +304,8 @@ function Upstream({ environment }: { environment: string }) {
 
 /** What ran in this environment, newest first, and a rollback to any of it. */
 function Ran({ mode, environment }: { mode: Schemas["ReleaseMode"]; environment: string }) {
-  const query = useQuery(runs);
+  const query = useInfiniteQuery(runs);
+  const list = loaded(query.data, (p) => p.runs);
   const canDeploy = useCanDeploy();
   const [back, setBack] = useState<Schemas["RunInfo"] | null>(null);
   return (
@@ -312,7 +314,7 @@ function Ran({ mode, environment }: { mode: Schemas["ReleaseMode"]; environment:
         <CardTitle>What ran in {environment}</CardTitle>
       </CardHeader>
       <Loaded query={query}>
-        {(list) =>
+        {() =>
           list.length === 0 ? (
             <CardBody>
               <p className="text-sm text-muted">Nothing was deployed to {environment} yet.</p>
@@ -362,6 +364,11 @@ function Ran({ mode, environment }: { mode: Schemas["ReleaseMode"]; environment:
           )
         }
       </Loaded>
+      {query.hasNextPage && (
+        <CardBody>
+          <LoadMore query={query} shown={list.length} of={query.data?.pages[0]?.total} />
+        </CardBody>
+      )}
       {back && (
         <DeployDialog
           open

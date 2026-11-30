@@ -24,10 +24,3 @@ export function countdown(c: Countdown): { text: string; tone: Tone } {
 export function place(c: { side: string; host: string; port: number }): string {
   return c.side === "ours" ? `ours, on ${c.host}` : `${c.host}:${c.port}`;
 }
-
-/** Certificates that need someone: expired or within the first step, worst first. */
-export function needingRenewal<T extends Countdown>(all: T[]): T[] {
-  return all
-    .filter((c) => c.state === "expired" || c.state === "expiring")
-    .sort((a, b) => (a.days_left ?? 0) - (b.days_left ?? 0));
-}

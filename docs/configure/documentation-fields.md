@@ -7,7 +7,9 @@ instead of in a spreadsheet nobody updates.
 
 **What you get:** `ductus validate` reports a missing or wrong value; the web UI shows the fields
 on each interface, destination and resource's page and filters the interface list by them;
-`ductus docs` lists them (`--missing` for what's not filled in, `--json` for a report). **What you
+`ductus docs` lists them (`--missing` for what's not filled in, `--json` for a report, `--limit 20`
+for the first 20 entries of a long project and how many more; the exit code is still over every
+entry). **What you
 don't:** the engine ignores them entirely; a wrong value never stops anything running.
 
 ## Declare them: `docs-schema.yaml`

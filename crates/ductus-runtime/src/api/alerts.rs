@@ -4,7 +4,7 @@
 
 use super::{ApiError, ApiResult, Caller, Eng, Shared};
 use axum::Json;
-use axum::extract::Path;
+use axum::extract::{Path, Query};
 use axum::http::StatusCode;
 use chrono::{DateTime, Utc};
 use ductus_core::alerts::OWNER;
@@ -130,10 +130,44 @@ impl From<AlertEventRow> for AlertEvent {
 pub struct AlertsOverview {
     /// `alerts:` is in ductus.yaml. Without it nothing is judged or sent.
     pub configured: bool,
-    /// Every interface and destination, open alerts first (critical, then oldest).
+    /// A page of every interface's, destination's and certificate's alert: open ones first
+    /// (critical, then oldest), then the rest by key.
     pub alerts: Vec<AlertInfo>,
-    /// The latest events, newest first.
+    /// Pass as `before` for the next page; absent on the last page.
+    pub next_before: Option<String>,
+    /// How many match the filters, on every page.
+    pub matched: usize,
+    /// Every alert of this engine's, whatever the filters.
+    pub total: usize,
+    /// Open now, over all of them (what the header counts).
+    pub open: usize,
+    /// Of those, critical.
+    pub critical: usize,
+    /// The latest events (of the alerts of `interface`, when given; whatever the other filters),
+    /// newest first, at most 50.
     pub recent: Vec<AlertEvent>,
+}
+
+/// Which alerts `GET /alerts` lists, besides `q`.
+#[derive(Deserialize, utoipa::IntoParams, Default)]
+#[into_params(parameter_in = Query)]
+pub struct AlertsParams {
+    /// Only this interface's own and its destinations' (a certificate's: its resource).
+    interface: Option<String>,
+    /// Only open ones.
+    open: Option<bool>,
+    /// Only fine ones that are silenced (planned work: worth seeing, so a forgotten silence ends).
+    silenced: Option<bool>,
+}
+
+/// Open first (critical, then oldest), then the rest, each by key (which is unique).
+fn alert_key(a: &AlertInfo) -> String {
+    if a.state == "ok" {
+        return format!("1{}", a.key);
+    }
+    let critical = a.severity.as_deref() == Some("critical");
+    let since = a.since.map_or(0, |s| s.timestamp_millis().max(0) as u64);
+    format!("0{}{}{}", u8::from(!critical), super::page::ascending(since), a.key)
 }
 
 /// An alert of this engine's interfaces and certificates (the database may hold others': another
@@ -157,21 +191,47 @@ fn info(engine: &Shared, row: AlertRow) -> AlertInfo {
     AlertInfo::new(row, muted)
 }
 
-/// Alerts: open ones first, and what happened lately.
-#[utoipa::path(get, path = "/alerts", tag = "alerts", operation_id = "list_alerts", responses((status = 200, body = AlertsOverview)))]
-async fn list(engine: Eng, _caller: Caller) -> ApiResult<AlertsOverview> {
+/// Alerts, a page at a time: open ones first, with counts over all of them, and what happened
+/// lately. `q` searches the key, interface, destination, state and summary.
+#[utoipa::path(
+    get, path = "/alerts", tag = "alerts", operation_id = "list_alerts",
+    params(super::page::Search, AlertsParams), responses((status = 200, body = AlertsOverview))
+)]
+async fn list(
+    engine: Eng,
+    _caller: Caller,
+    Query(search): Query<super::page::Search>,
+    Query(filter): Query<AlertsParams>,
+) -> ApiResult<AlertsOverview> {
     let configured = engine.alerts.is_some();
-    let (alerts, recent) = if configured {
+    let (all, events) = if configured {
         let rows = engine.store.alerts().await?;
         let events = engine.store.alert_events(None, 200).await?;
-        let rows: Vec<_> = rows.into_iter().filter(|r| ours(&engine, r)).collect();
-        let ids: std::collections::HashSet<i32> = rows.iter().map(|r| r.id).collect();
-        let events = events.into_iter().filter(|e| ids.contains(&e.alert_id)).take(50);
-        (rows.into_iter().map(|r| info(&engine, r)).collect(), events.map(Into::into).collect())
+        let all: Vec<AlertInfo> = rows.into_iter().filter(|r| ours(&engine, r)).map(|r| info(&engine, r)).collect();
+        (all, events)
     } else {
         (Vec::new(), Vec::new())
     };
-    Ok(Json(AlertsOverview { configured, alerts, recent }))
+    let open = |a: &AlertInfo| a.state != "ok";
+    let (total, open_now) = (all.len(), all.iter().filter(|a| open(a)).count());
+    let critical = all.iter().filter(|a| open(a) && a.severity.as_deref() == Some("critical")).count();
+    let about: Vec<AlertInfo> =
+        all.into_iter().filter(|a| filter.interface.as_ref().is_none_or(|i| a.interface == *i)).collect();
+    let ids: std::collections::HashSet<i32> = about.iter().map(|a| a.id).collect();
+    let recent = events.into_iter().filter(|e| ids.contains(&e.alert_id)).take(50).map(Into::into).collect();
+    let mut chosen: Vec<AlertInfo> = about
+        .into_iter()
+        .filter(|a| !filter.open.unwrap_or(false) || open(a))
+        .filter(|a| !filter.silenced.unwrap_or(false) || (!open(a) && a.silenced_until.is_some()))
+        .collect();
+    chosen.sort_by_cached_key(alert_key);
+    let (alerts, next_before, matched) = search.page(chosen, alert_key, |a| {
+        let mut fields = vec![a.key.as_str(), &a.interface, &a.state];
+        fields.extend(a.destination.as_deref());
+        fields.extend(a.summary.as_deref());
+        fields
+    });
+    Ok(Json(AlertsOverview { configured, alerts, next_before, matched, total, open: open_now, critical, recent }))
 }
 
 #[derive(Serialize, ToSchema)]

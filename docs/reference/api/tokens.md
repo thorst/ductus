@@ -4,13 +4,21 @@ API tokens (admin).
 
 ## `GET /api/v1/tokens`
 
-Live tokens, everyone's (never their secrets). Admin.
+Live tokens, everyone's (never their secrets), by name, a page at a time. Admin.
 
 **Who may call it:** an admin.
 
+**Parameters**
+
+| | In | Type | |
+|---|---|---|---|
+| `q` | query | text | Only those with every word of this in them (ignoring case). |
+| `before` | query | text | The previous page's `next_before`. |
+| `limit` | query | number | Page size, at most 1,000 (default 100); 0 for only the counts. |
+
 **Answers**
 
-- `200` (application/json): list of [`TokenInfo`](#tokeninfo)
+- `200` (application/json): [`TokenPage`](#tokenpage)
 - `403` (application/json): [`ErrorBody`](#errorbody)
 
 ## `POST /api/v1/tokens`
@@ -80,4 +88,15 @@ The JSON bodies the operations above take and return.
 | `owner` (optional) | text or null | The user it belongs to; none for a service token made by an admin. |
 | `permissions` | list of text | `payloads`, `audit` (admins' tokens have all). |
 | `role` | text | `viewer`, `operator` or `admin`. |
+
+### `TokenPage`
+
+One page of tokens.
+
+| Field | Type | |
+|---|---|---|
+| `matched` | number | How many match `q`, on every page. |
+| `next_before` (optional) | text or null | Pass as `before` for the next page; absent on the last page. |
+| `tokens` | list of [`TokenInfo`](#tokeninfo) | By name. |
+| `total` | number | Every live token listed here, whatever `q`. |
 

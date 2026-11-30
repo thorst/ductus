@@ -1,17 +1,19 @@
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { KeyRound, Lock, LockOpen, Network, Pencil, Plus, UserRoundX, UserRoundCheck } from "lucide-react";
 import { useState } from "react";
 import { createUser, resetPassword, unlockUser, updateUser, useIsAdmin, useRefresh } from "@/api/actions";
 import type { Schemas } from "@/api/client";
-import { session, users } from "@/api/queries";
+import { loaded, session, users } from "@/api/queries";
 import { ActionDialog } from "@/components/action-dialog";
 import { Loaded, PageHeader } from "@/components/page";
+import { ListSearch, LoadMore } from "@/components/paged";
 import { PermissionPicker, RolePicker, type Role } from "@/components/permissions";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Table, Td, Th } from "@/components/ui/table";
-import { ago, timestamp } from "@/lib/format";
+import { ago, count, timestamp } from "@/lib/format";
+import { useDebounced } from "@/lib/use-debounced";
 
 /**
  * The people who sign in: admins make accounts (with a temporary password the person changes at
@@ -38,113 +40,140 @@ type Dialog =
   | { kind: "disable"; user: Schemas["UserInfo"] };
 
 function Users() {
-  const query = useQuery(users);
+  const [text, setText] = useState("");
+  const query = useInfiniteQuery(users(useDebounced(text.trim())));
+  const list = loaded(query.data, (p) => p.users);
+  const first = query.data?.pages[0];
   const me = useQuery(session);
   const refresh = useRefresh();
   const [dialog, setDialog] = useState<Dialog | null>(null);
   return (
     <>
-      <div className="mb-4 flex justify-end">
-        <Button onClick={() => setDialog({ kind: "new" })}>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-4">
+        <ListSearch
+          label="Filter users"
+          placeholder="Filter by username, name, email, role…"
+          value={text}
+          onChange={setText}
+        />
+        {first && (
+          <span className="text-sm text-muted">
+            {first.matched === first.total
+              ? `${count(first.total)} accounts`
+              : `${count(first.matched)} of ${count(first.total)} match`}
+          </span>
+        )}
+        <Button className="ml-auto" onClick={() => setDialog({ kind: "new" })}>
           <Plus aria-hidden />
           New user
         </Button>
       </div>
       <Loaded query={query}>
-        {(list) => (
-          <Card>
-            <Table aria-label="Users">
-              <thead>
-                <tr>
-                  <Th>User</Th>
-                  <Th>Role</Th>
-                  <Th>State</Th>
-                  <Th>Last sign-in</Th>
-                  <Th className="w-0">Actions</Th>
-                </tr>
-              </thead>
-              <tbody>
-                {list.map((u) => (
-                  <tr key={u.id}>
-                    <Td>
-                      <span className="font-medium">{u.username}</span>
-                      {u.username.toLowerCase() === me.data?.name.toLowerCase() && (
-                        <span className="ml-2 text-xs text-muted">(you)</span>
-                      )}
-                      {(u.display_name || u.email) && (
-                        <div className="text-xs text-muted">
-                          {[u.display_name, u.email].filter(Boolean).join(" · ")}
-                        </div>
-                      )}
-                      <div className="text-xs text-muted">
-                        {u.source === "ldap" ? (
-                          <span className="inline-flex items-center gap-1">
-                            <Network aria-hidden className="size-3" />
-                            Directory account
-                            {u.made_for_owner && <>, made because they own something</>}
-                            {u.directory_checked_at && <>, checked {ago(u.directory_checked_at)}</>}
-                          </span>
-                        ) : (
-                          "Local account"
-                        )}
-                      </div>
-                    </Td>
-                    <Td>
-                      {u.role}
-                      {u.permissions.length > 0 && u.role !== "admin" && (
-                        <div className="text-xs text-muted">+ {u.permissions.join(", ")}</div>
-                      )}
-                    </Td>
-                    <Td>
-                      <State user={u} />
-                    </Td>
-                    <Td>{u.last_sign_in_at ? ago(u.last_sign_in_at) : "Never signed in"}</Td>
-                    <Td>
-                      <div className="flex flex-wrap gap-1">
-                        {/* A directory account's role, name and email are the directory's: nothing to edit here. */}
-                        {u.source === "local" && (
-                          <>
-                            <Button size="sm" variant="ghost" onClick={() => setDialog({ kind: "edit", user: u })}>
-                              <Pencil aria-hidden />
-                              Edit<span className="sr-only"> {u.username}</span>
+        {() => (
+          <>
+            {list.length === 0 ? (
+              <p className="text-sm text-muted">No account matches.</p>
+            ) : (
+              <Card>
+                <Table aria-label="Users">
+                  <thead>
+                    <tr>
+                      <Th>User</Th>
+                      <Th>Role</Th>
+                      <Th>State</Th>
+                      <Th>Last sign-in</Th>
+                      <Th className="w-0">Actions</Th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {list.map((u) => (
+                      <tr key={u.id}>
+                        <Td>
+                          <span className="font-medium">{u.username}</span>
+                          {u.username.toLowerCase() === me.data?.name.toLowerCase() && (
+                            <span className="ml-2 text-xs text-muted">(you)</span>
+                          )}
+                          {(u.display_name || u.email) && (
+                            <div className="text-xs text-muted">
+                              {[u.display_name, u.email].filter(Boolean).join(" · ")}
+                            </div>
+                          )}
+                          <div className="text-xs text-muted">
+                            {u.source === "ldap" ? (
+                              <span className="inline-flex items-center gap-1">
+                                <Network aria-hidden className="size-3" />
+                                Directory account
+                                {u.made_for_owner && <>, made because they own something</>}
+                                {u.directory_checked_at && <>, checked {ago(u.directory_checked_at)}</>}
+                              </span>
+                            ) : (
+                              "Local account"
+                            )}
+                          </div>
+                        </Td>
+                        <Td>
+                          {u.role}
+                          {u.permissions.length > 0 && u.role !== "admin" && (
+                            <div className="text-xs text-muted">+ {u.permissions.join(", ")}</div>
+                          )}
+                        </Td>
+                        <Td>
+                          <State user={u} />
+                        </Td>
+                        <Td>{u.last_sign_in_at ? ago(u.last_sign_in_at) : "Never signed in"}</Td>
+                        <Td>
+                          <div className="flex flex-wrap gap-1">
+                            {/* A directory account's role, name and email are the directory's: nothing to edit here. */}
+                            {u.source === "local" && (
+                              <>
+                                <Button size="sm" variant="ghost" onClick={() => setDialog({ kind: "edit", user: u })}>
+                                  <Pencil aria-hidden />
+                                  Edit<span className="sr-only"> {u.username}</span>
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  onClick={() => setDialog({ kind: "password", user: u })}
+                                >
+                                  <KeyRound aria-hidden />
+                                  Reset password<span className="sr-only"> for {u.username}</span>
+                                </Button>
+                              </>
+                            )}
+                            {u.locked_until && (
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => void unlockUser(u.id).then(refresh)}
+                                title="Let them try again"
+                              >
+                                <LockOpen aria-hidden />
+                                Unlock<span className="sr-only"> {u.username}</span>
+                              </Button>
+                            )}
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() =>
+                                u.disabled
+                                  ? void updateUser(u.id, { disabled: false }).then(refresh)
+                                  : setDialog({ kind: "disable", user: u })
+                              }
+                            >
+                              {u.disabled ? <UserRoundCheck aria-hidden /> : <UserRoundX aria-hidden />}
+                              {u.disabled ? "Enable" : "Disable"}
+                              <span className="sr-only"> {u.username}</span>
                             </Button>
-                            <Button size="sm" variant="ghost" onClick={() => setDialog({ kind: "password", user: u })}>
-                              <KeyRound aria-hidden />
-                              Reset password<span className="sr-only"> for {u.username}</span>
-                            </Button>
-                          </>
-                        )}
-                        {u.locked_until && (
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => void unlockUser(u.id).then(refresh)}
-                            title="Let them try again"
-                          >
-                            <LockOpen aria-hidden />
-                            Unlock<span className="sr-only"> {u.username}</span>
-                          </Button>
-                        )}
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={() =>
-                            u.disabled
-                              ? void updateUser(u.id, { disabled: false }).then(refresh)
-                              : setDialog({ kind: "disable", user: u })
-                          }
-                        >
-                          {u.disabled ? <UserRoundCheck aria-hidden /> : <UserRoundX aria-hidden />}
-                          {u.disabled ? "Enable" : "Disable"}
-                          <span className="sr-only"> {u.username}</span>
-                        </Button>
-                      </div>
-                    </Td>
-                  </tr>
-                ))}
-              </tbody>
-            </Table>
-          </Card>
+                          </div>
+                        </Td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </Table>
+              </Card>
+            )}
+            <LoadMore query={query} shown={list.length} of={first?.matched} />
+          </>
         )}
       </Loaded>
       {dialog?.kind === "new" && <NewUser onClose={() => setDialog(null)} />}

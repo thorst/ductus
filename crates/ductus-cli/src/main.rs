@@ -680,6 +680,10 @@ enum Command {
         /// Look host names up in DNS, so names in the config match addresses (and the other way round).
         #[arg(long)]
         resolve: bool,
+        /// Print only the first N interfaces affected, then how many more (the counts stay over
+        /// all of them); 0 prints all.
+        #[arg(long, value_name = "N", default_value_t = 0)]
+        limit: usize,
         /// The project folder: the one with `interfaces/` and ductus.yaml.
         #[arg(long, default_value = ".")]
         root: PathBuf,
@@ -719,9 +723,13 @@ enum Command {
         /// Only what's missing.
         #[arg(long)]
         missing: bool,
-        /// As JSON, for a report or another tool.
+        /// As JSON, for a report or another tool (always every entry: `--limit` is for a terminal).
         #[arg(long)]
         json: bool,
+        /// Print only the first N entries, then how many more (whether something is missing,
+        /// and the exit code, stay over all of them); 0 prints all.
+        #[arg(long, value_name = "N", default_value_t = 0)]
+        limit: usize,
         /// The project folder: the one with `interfaces/` and ductus.yaml.
         #[arg(long, default_value = ".")]
         root: PathBuf,
@@ -741,6 +749,10 @@ enum Command {
         /// several accounts. Needs the database.
         #[arg(long)]
         check: bool,
+        /// Print only the first N owners, then how many more (`--check` and the counts stay over
+        /// all of them); 0 prints all.
+        #[arg(long, value_name = "N", default_value_t = 0)]
+        limit: usize,
         /// The project folder: the one with `interfaces/` and ductus.yaml.
         #[arg(long, default_value = ".")]
         root: PathBuf,
@@ -1813,7 +1825,7 @@ async fn run(cli: Cli) -> Result<()> {
             new::interface(new::NewInterface { root, name, source, format, port, server })
         }
         Command::Ports { root, env } => exit_on_failure(project::ports(&root, &env)),
-        Command::Impact { vendor, application, host, resolve, root, env } => {
+        Command::Impact { vendor, application, host, resolve, limit, root, env } => {
             use ductus_core::impact::Query;
             let query = match (vendor, application, host) {
                 (Some(v), _, _) => Query::Vendor(v),
@@ -1821,7 +1833,7 @@ async fn run(cli: Cli) -> Result<()> {
                 (_, _, Some(h)) => Query::Host(ductus_core::about::HostQuery::parse(&h)?),
                 _ => unreachable!("clap requires one"),
             };
-            exit_on_failure(project::impact(&root, &env, query, resolve).await)
+            exit_on_failure(project::impact(&root, &env, query, resolve, project::Limit(limit)).await)
         }
         Command::Doctor { interface, timeout, report, root, env, database_url } => {
             let options = doctor::Options {
@@ -1834,9 +1846,11 @@ async fn run(cli: Cli) -> Result<()> {
             };
             exit_on_failure(doctor::run(options).await)
         }
-        Command::Docs { missing, json, root, env } => exit_on_failure(project::docs(&root, &env, missing, json)),
-        Command::Owners { action: None, check, root, env, database_url } => {
-            exit_on_failure(owners::report(&root, &env, database_url, check).await)
+        Command::Docs { missing, json, limit, root, env } => {
+            exit_on_failure(project::docs(&root, &env, missing, json, project::Limit(limit)))
+        }
+        Command::Owners { action: None, check, limit, root, env, database_url } => {
+            exit_on_failure(owners::report(&root, &env, database_url, check, project::Limit(limit)).await)
         }
         Command::Owners {
             action: Some(OwnersAction::Reassign { from, to, interface, resource, dry_run, root, env }),

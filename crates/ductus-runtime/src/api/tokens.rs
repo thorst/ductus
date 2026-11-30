@@ -44,11 +44,48 @@ impl From<Token> for TokenInfo {
     }
 }
 
-/// Live tokens, everyone's (never their secrets). Admin.
-#[utoipa::path(get, path = "/tokens", tag = "tokens", operation_id = "list_tokens", responses((status = 200, body = Vec<TokenInfo>), (status = 403, body = super::ErrorBody)))]
-async fn list(engine: Eng, caller: Caller) -> ApiResult<Vec<TokenInfo>> {
+/// One page of tokens.
+#[derive(Serialize, ToSchema)]
+pub struct TokenPage {
+    /// By name.
+    pub tokens: Vec<TokenInfo>,
+    /// Pass as `before` for the next page; absent on the last page.
+    pub next_before: Option<String>,
+    /// How many match `q`, on every page.
+    pub matched: usize,
+    /// Every live token listed here, whatever `q`.
+    pub total: usize,
+}
+
+/// A page of `tokens`, by name (a user's are `<username>/<name>`), searched in name, owner, role
+/// and permissions.
+pub fn token_page(tokens: Vec<Token>, search: &super::page::Search) -> TokenPage {
+    let mut all: Vec<TokenInfo> = tokens.into_iter().map(Into::into).collect();
+    // A name is unique among live tokens; the owner keeps the key unique if that ever changes.
+    let key = |t: &TokenInfo| format!("{}\0{}", t.name, t.owner.as_deref().unwrap_or_default());
+    all.sort_by_cached_key(key);
+    let total = all.len();
+    let (tokens, next_before, matched) = search.page(all, key, |t| {
+        let mut fields = vec![t.name.as_str(), t.role];
+        fields.extend(t.owner.as_deref());
+        fields.extend(t.permissions.iter().map(String::as_str));
+        fields
+    });
+    TokenPage { tokens, next_before, matched, total }
+}
+
+/// Live tokens, everyone's (never their secrets), by name, a page at a time. Admin.
+#[utoipa::path(
+    get, path = "/tokens", tag = "tokens", operation_id = "list_tokens", params(super::page::Search),
+    responses((status = 200, body = TokenPage), (status = 403, body = super::ErrorBody))
+)]
+async fn list(
+    engine: Eng,
+    caller: Caller,
+    axum::extract::Query(search): axum::extract::Query<super::page::Search>,
+) -> ApiResult<TokenPage> {
     caller.require(Role::Admin)?;
-    Ok(Json(engine.store.tokens(false, None).await?.into_iter().map(Into::into).collect()))
+    Ok(Json(token_page(engine.store.tokens(false, None).await?, &search)))
 }
 
 #[derive(Deserialize, ToSchema)]

@@ -1,7 +1,7 @@
 //! `ductus owners`: who owns which interface, destination and resources.yaml entry, whether each
 //! owner is an account, and moving ownership in place.
 
-use crate::project::{first_line, interface_dirs};
+use crate::project::{Limit, first_line, interface_dirs};
 use anyhow::{Context, Result};
 use ductus_core::owners::{self, Owned, Person, Reach};
 use ductus_core::{Environment, InterfaceConfig, Resources};
@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 /// Owner → interfaces, destinations and resources, the unowned last; with a database, each owner
 /// marked as an account or not. Returns false if some interfaces couldn't be read, or (`check`)
 /// if an owner is nobody the engine knows, a disabled account or several accounts.
-pub async fn report(root: &Path, env: &str, database_url: Option<String>, check: bool) -> Result<bool> {
+pub async fn report(root: &Path, env: &str, database_url: Option<String>, check: bool, limit: Limit) -> Result<bool> {
     let environment = Environment::load(root, env)?;
     let interfaces = interface_dirs(root, &environment)?;
     let resources = Resources::load(root, &environment)?;
@@ -41,12 +41,19 @@ pub async fn report(root: &Path, env: &str, database_url: Option<String>, check:
     }
     let (mut unowned, mut problems, mut warnings) = (0, 0, 0);
     for (n, (owner, items)) in groups.iter().enumerate() {
+        // Past the limit, owners are still judged (the counts below are over all of them).
+        let shown = limit.shows(n);
+        let say = |line: String| {
+            if shown {
+                println!("{line}");
+            }
+        };
         if n > 0 {
-            println!();
+            say(String::new());
         }
         if owner.is_empty() {
             unowned = items.len();
-            println!("no owner ({})", items.len());
+            say(format!("no owner ({})", items.len()));
         } else if let Some(people) = &people {
             let reach = owners::reach(owner, people, &settings.owners);
             let advice = owners::advice(owner, &reach, people);
@@ -61,20 +68,21 @@ pub async fn report(root: &Path, env: &str, database_url: Option<String>, check:
                 }
                 (true, None) => "✓",
             };
-            println!("{mark} {owner} ({}): {}", items.len(), said(&reach, people));
+            say(format!("{mark} {owner} ({}): {}", items.len(), said(&reach, people)));
             if let Some(advice) = advice {
-                println!("  {}", advice.text);
+                say(format!("  {}", advice.text));
                 if let Some(to) = &advice.to {
-                    println!("  fix: {}", owners::fix(owner, to));
+                    say(format!("  fix: {}", owners::fix(owner, to)));
                 }
             }
         } else {
-            println!("{owner} ({})", items.len());
+            say(format!("{owner} ({})", items.len()));
         }
         for item in items {
-            println!("  {}", label(item));
+            say(format!("  {}", label(item)));
         }
     }
+    limit.more(groups.len(), "owners");
     if unowned > 0 {
         println!("\nnote: name an owner with `about: {{ owner: ... }}` in interface.yaml");
     }

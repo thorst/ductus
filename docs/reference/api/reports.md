@@ -4,23 +4,48 @@ Impact, owners and connection checks.
 
 ## `GET /api/v1/certificates`
 
-Every certificate the engine connects to, as its last check saw it (read even when this server doesn't trust them), every one it presents and every OpenPGP key interfaces use (`side: ours`, as loaded), and when the engine checks next by itself.
+Every certificate the engine connects to, as its last check saw it (read even when this server doesn't trust them), every one it presents and every OpenPGP key interfaces use (`side: ours`, as loaded), a page at a time with counts over all of them, and when the engine checks next by itself. `q` searches the resource, host, subject and issuer.
 
 **Who may call it:** anyone signed in (a person or a token).
+
+**Parameters**
+
+| | In | Type | |
+|---|---|---|---|
+| `q` | query | text | Only those with every word of this in them (ignoring case). |
+| `before` | query | text | The previous page's `next_before`. |
+| `limit` | query | number | Page size, at most 1,000 (default 100); 0 for only the counts. |
+| `side` | query | text | Only `remote` ones (servers the engine connects to) or only `ours`. |
+| `renew` | query | true or false | Only those that need renewing: expired, or within the first warn day. |
 
 **Answers**
 
 - `200` (application/json): [`CertificatesOverview`](#certificatesoverview)
+- `400` (application/json): [`ErrorBody`](#errorbody)
 
 ## `GET /api/v1/docs`
 
-The company-defined documentation fields and every interface's, destination's and resource's values. Read-only: the project's files are the source of truth.
+The company-defined documentation fields and every interface's, destination's and resource's values, a page at a time. Read-only: the project's files are the source of truth.
 
 **Who may call it:** anyone signed in (a person or a token).
+
+**Parameters**
+
+| | In | Type | |
+|---|---|---|---|
+| `q` | query | text | Only those with every word of this in them (ignoring case). |
+| `before` | query | text | The previous page's `next_before`. |
+| `limit` | query | number | Page size, at most 1,000 (default 100); 0 for only the counts. |
+| `level` | query | text | Only this level: `interface`, `destination` or `resource`. |
+| `interface` | query | text | Only this interface's own entry and its destinations'. |
+| `field` | query | text | With `value`: only entries whose field of this key has `value` (`__no_value__` for none). |
+| `value` | query | text |  |
+| `missing` | query | true or false | Only entries missing a required value. |
 
 **Answers**
 
 - `200` (application/json): [`DocsReport`](#docsreport)
+- `400` (application/json): [`ErrorBody`](#errorbody)
 
 ## `POST /api/v1/doctor`
 
@@ -38,13 +63,20 @@ Check every connection the engine needs, from its server: DNS, TCP (with the add
 
 ## `GET /api/v1/doctor/runs`
 
-The connection checks kept (the last 30), newest first. Operator.
+The connection checks kept (the last 30), newest first, a page at a time (`limit=1`: the latest). Operator.
 
 **Who may call it:** an operator or admin.
 
+**Parameters**
+
+| | In | Type | |
+|---|---|---|---|
+| `before` | query | text | The previous page's `next_before`. |
+| `limit` | query | number | Page size, at most 1,000 (default 100); 0 for only the count. |
+
 **Answers**
 
-- `200` (application/json): list of [`DoctorRun`](#doctorrun)
+- `200` (application/json): [`DoctorRunPage`](#doctorrunpage)
 - `403` (application/json): [`ErrorBody`](#errorbody)
 
 ## `GET /api/v1/doctor/runs/{id}`
@@ -67,7 +99,7 @@ One kept connection check's report, as `POST /doctor` returned it. Operator.
 
 ## `GET /api/v1/impact`
 
-Which interfaces a vendor, application or host touches, how, and who owns them (for a vendor breach or a VPN/IP change). Exactly one of `vendor`, `application`, `host`.
+Which interfaces a vendor, application or host touches, how, and who owns them (for a vendor breach or a VPN/IP change), a page of hits at a time with counts over all of them. Exactly one of `vendor`, `application`, `host`; `q` then searches the hits (interface, owner, role, reason).
 
 **Who may call it:** anyone signed in (a person or a token).
 
@@ -79,6 +111,9 @@ Which interfaces a vendor, application or host touches, how, and who owns them (
 | `application` | query | text | e.g. `Sunquest Lab` (ignores case). |
 | `host` | query | text | An address, subnet (`10.20.30.0/24`) or host name. |
 | `resolve` | query | true or false | Look host names up in DNS (from the engine's server), so names and addresses match. |
+| `q` | query | text | Only those with every word of this in them (ignoring case). |
+| `before` | query | text | The previous page's `next_before`. |
+| `limit` | query | number | Page size, at most 1,000 (default 100); 0 for only the counts. |
 
 **Answers**
 
@@ -87,23 +122,42 @@ Which interfaces a vendor, application or host touches, how, and who owns them (
 
 ## `GET /api/v1/owners`
 
-Who owns which interface (`about.owner`), destination (`owner` on one someone else owns) and resources.yaml entry, and whether each owner is an account (username, email or display name, ignoring case, or one it had before), a team in `owners:`, or nobody the engine knows.
+Who owns which interface (`about.owner`), destination (`owner` on one someone else owns) and resources.yaml entry, and whether each owner is an account (username, email or display name, ignoring case, or one it had before), a team in `owners:`, or nobody the engine knows. By owner, a page at a time; `q` searches the owner, their account's name and email, and what they own.
 
 **Who may call it:** anyone signed in (a person or a token).
 
+**Parameters**
+
+| | In | Type | |
+|---|---|---|---|
+| `q` | query | text | Only those with every word of this in them (ignoring case). |
+| `before` | query | text | The previous page's `next_before`. |
+| `limit` | query | number | Page size, at most 1,000 (default 100); 0 for only the counts. |
+| `owner` | query | text | Only the owner written exactly so (ignoring case): what moving ownership starts from. |
+| `interface` | query | text | Only the owners of this interface or one of its destinations. |
+| `unreachable` | query | true or false | Only owners that reach nobody or the wrong person (`disabled`, `several`, `nobody`): what `ductus owners --check` refuses. |
+
 **Answers**
 
-- `200` (application/json): list of [`OwnerGroup`](#ownergroup)
+- `200` (application/json): [`OwnersPage`](#ownerspage)
 
 ## `GET /api/v1/owners/people`
 
-The accounts that can own things (enabled ones), for choosing a new owner: name and email.
+The accounts that can own things (enabled ones), for choosing a new owner: name and email, by name, a page at a time; `q` searches username, name and email (the picker asks as you type).
 
 **Who may call it:** anyone signed in (a person or a token).
 
+**Parameters**
+
+| | In | Type | |
+|---|---|---|---|
+| `q` | query | text | Only those with every word of this in them (ignoring case). |
+| `before` | query | text | The previous page's `next_before`. |
+| `limit` | query | number | Page size, at most 1,000 (default 100); 0 for only the counts. |
+
 **Answers**
 
-- `200` (application/json): list of [`OwnerPerson`](#ownerperson)
+- `200` (application/json): [`OwnerPeoplePage`](#ownerpeoplepage)
 
 ## `POST /api/v1/owners/reassign/preview`
 
@@ -120,13 +174,39 @@ What moving ownership from one owner to another would change, as `ductus owners 
 
 ## `GET /api/v1/ports`
 
-What the engine listens on and connects to, with TLS in and out: the same report as `ductus ports`.
+What the engine listens on (its interfaces and the API), with TLS and who may connect, by port, a page at a time: the first half of `ductus ports` (`/ports/outbound` is the other). `q` searches the port, host, protocol, interface and route.
 
 **Who may call it:** anyone signed in (a person or a token).
 
+**Parameters**
+
+| | In | Type | |
+|---|---|---|---|
+| `q` | query | text | Only those with every word of this in them (ignoring case). |
+| `before` | query | text | The previous page's `next_before`. |
+| `limit` | query | number | Page size, at most 1,000 (default 100); 0 for only the counts. |
+
 **Answers**
 
-- `200` (application/json): [`PortsReport`](#portsreport)
+- `200` (application/json): [`ListeningPage`](#listeningpage)
+
+## `GET /api/v1/ports/outbound`
+
+What the engine connects to (destinations and resources.yaml, its own database first), with TLS, by host, a page at a time: the second half of `ductus ports`. `q` searches the host, port, protocol and what uses it.
+
+**Who may call it:** anyone signed in (a person or a token).
+
+**Parameters**
+
+| | In | Type | |
+|---|---|---|---|
+| `q` | query | text | Only those with every word of this in them (ignoring case). |
+| `before` | query | text | The previous page's `next_before`. |
+| `limit` | query | number | Page size, at most 1,000 (default 100); 0 for only the counts. |
+
+**Answers**
+
+- `200` (application/json): [`OutboundPage`](#outboundpage)
 
 ## Shapes
 
@@ -172,11 +252,17 @@ The JSON bodies the operations above take and return.
 | Field | Type | |
 |---|---|---|
 | `alerting` | true or false | A rule names `certificate` (alerts are sent about them). |
-| `certificates` | list of [`CertificateInfo`](#certificateinfo) | Earliest expiry first; never read ones last. |
+| `certificates` | list of [`CertificateInfo`](#certificateinfo) | A page of them: earliest expiry first; never read ones last. |
+| `expired` | number | Over all of them: expired, expiring (within the first warn day) and never read. |
+| `expiring` | number |  |
 | `last_run` (optional) | [`DoctorRun`](#doctorrun) or null |  |
 | `last_scheduled` (optional) | [`DoctorRun`](#doctorrun) or null |  |
+| `matched` | number | How many match the filters, on every page. |
 | `mode` | text | What those checks cover: `certificates` or `full`. |
+| `next_before` (optional) | text or null | Pass as `before` for the next page; absent on the last page. |
 | `schedule_seconds` (optional) | number or null | How often the engine checks by itself, in seconds; none when `doctor.schedule: off`. |
+| `total` | number | Every certificate and key listed here, whatever the filters. |
+| `unknown` | number |  |
 | `warn_days` | list of number | The steps of the countdown (`alerts.certificates.warn_days`). |
 
 ### `Check`
@@ -214,6 +300,9 @@ A field the company declared in `docs-schema.yaml`.
 | `applies_to` | list of text | `interface`, `destination`, `resource`. |
 | `help` (optional) | text or null |  |
 | `key` | text |  |
+| `missing` | number | Of those, how many lack it (only a required field can). |
+| `of` | number | Entries it applies to, over all of them. |
+| `offered` | list of text | What to offer when filtering on it: the declared values of an enum (or list), else the values in use where it applies, sorted (over every entry, not the page). |
 | `required` | true or false |  |
 | `title` | text | The label, else the key. |
 | `type` | text | `text`, `enum`, `date`, `url`, `person` or `list`. |
@@ -223,9 +312,13 @@ A field the company declared in `docs-schema.yaml`.
 
 | Field | Type | |
 |---|---|---|
-| `entries` | list of [`DocsEntry`](#docsentry) |  |
-| `fields` | list of [`DocsField`](#docsfield) | In the order the file lists them. |
-| `problems` | list of text | What `ductus validate` would reject (wrong or undeclared values, missing required ones). |
+| `entries` | list of [`DocsEntry`](#docsentry) | A page of the entries that match: interfaces, then destinations, then resources, each by name. |
+| `fields` | list of [`DocsField`](#docsfield) | In the order the file lists them, with counts over every entry. |
+| `matched` | number | How many entries match the filters, on every page. |
+| `next_before` (optional) | text or null | Pass as `before` for the next page; absent on the last page. |
+| `problem_count` | number | How many there are in all. |
+| `problems` | list of text | What `ductus validate` would reject (wrong or undeclared values, missing required ones): the first 100. |
+| `total` | number | Every entry, whatever the filters. |
 
 ### `DoctorRequest`
 
@@ -251,6 +344,16 @@ A field the company declared in `docs-schema.yaml`.
 
 `full`, `certificates`
 
+### `DoctorRunPage`
+
+One page of kept connection checks.
+
+| Field | Type | |
+|---|---|---|
+| `next_before` (optional) | text or null | Pass as `before` for the next page; absent on the last page. |
+| `runs` | list of [`DoctorRun`](#doctorrun) | Newest first. |
+| `total` | number | All kept (the last 30). |
+
 ### `ErrorBody`
 
 | Field | Type | |
@@ -272,11 +375,26 @@ A field the company declared in `docs-schema.yaml`.
 | Field | Type | |
 |---|---|---|
 | `affected` | number | Interfaces affected, of `interfaces`. |
-| `hits` | list of [`ImpactHit`](#impacthit) |  |
-| `incomplete` | list of text | Interfaces that don't name every system they connect (they may be missing here). |
+| `hits` | list of [`ImpactHit`](#impacthit) | A page of the hits, by interface (each interface's together, in the report's order). |
+| `incomplete` | list of text | Interfaces that don't name every system they connect (they may be missing here): the first 100, by name. |
+| `incomplete_count` | number | How many there are in all. |
 | `interfaces` | number |  |
 | `known` | list of text | With no hits for a vendor or application: the names that are known. |
+| `matched` | number | How many hits match `q`, on every page. |
+| `next_before` (optional) | text or null | Pass as `before` for the next page; absent on the last page. |
 | `query` | text | What was looked for, e.g. `vendor "Epic Systems"`. |
+| `total` | number | Every hit. |
+
+### `ListeningPage`
+
+One page of what the engine listens on.
+
+| Field | Type | |
+|---|---|---|
+| `listening` | list of [`ListeningPort`](#listeningport) | By port (the API among its interfaces). |
+| `matched` | number | How many match `q`, on every page. |
+| `next_before` (optional) | text or null | Pass as `before` for the next page; absent on the last page. |
+| `total` | number | Every listener. |
 
 ### `ListeningPort`
 
@@ -290,6 +408,17 @@ A field the company declared in `docs-schema.yaml`.
 | `protocol` | text | `MLLP`, `MLLP over TLS`, `HTTP` or `HTTPS`. |
 | `route` (optional) | text or null | HTTP only: `GET /patients/{mrn} (respond)`. |
 | `tls` | text | `none`, or what it presents and asks for (`presents ductus-mllp, clients need a certificate from hospital-ca`). |
+
+### `OutboundPage`
+
+One page of what the engine connects to.
+
+| Field | Type | |
+|---|---|---|
+| `connects_to` | list of [`OutboundPort`](#outboundport) | The engine's own database first, then by host: what a firewall request lists. |
+| `matched` | number | How many match `q`, on every page. |
+| `next_before` (optional) | text or null | Pass as `before` for the next page; absent on the last page. |
+| `total` | number | Every connection. |
 
 ### `OutboundPort`
 
@@ -333,6 +462,17 @@ A field the company declared in `docs-schema.yaml`.
 | `was` (optional) | [`OwnerWas`](#ownerwas) or null |  |
 | `you` | true or false | The owner is the caller (or the person whose token calls). |
 
+### `OwnerPeoplePage`
+
+One page of the people who can own things.
+
+| Field | Type | |
+|---|---|---|
+| `matched` | number | How many match `q`, on every page. |
+| `next_before` (optional) | text or null | Pass as `before` for the next page; absent on the last page. |
+| `people` | list of [`OwnerPerson`](#ownerperson) | By name (else username), ignoring case. |
+| `total` | number | Every enabled account. |
+
 ### `OwnerPerson`
 
 An account, as an owner.
@@ -355,12 +495,17 @@ A name an account had before.
 | `value` | text |  |
 | `whose` | text | The account that had it (its username now). |
 
-### `PortsReport`
+### `OwnersPage`
+
+One page of owners.
 
 | Field | Type | |
 |---|---|---|
-| `connects_to` | list of [`OutboundPort`](#outboundport) | What it connects to (destinations and resources.yaml), by host: what a firewall request lists. |
-| `listening` | list of [`ListeningPort`](#listeningport) | What the engine listens on (its interfaces and the API), by port. |
+| `groups` | list of [`OwnerGroup`](#ownergroup) | By owner (ignoring case); what nobody owns last. |
+| `matched` | number | How many match the filters, on every page. |
+| `next_before` (optional) | text or null | Pass as `before` for the next page; absent on the last page. |
+| `total` | number | Every owner, and the unowned group if there is one. |
+| `unreachable` | number | Owners that reach nobody or the wrong person, over all of them. |
 
 ### `ReassignFile`
 

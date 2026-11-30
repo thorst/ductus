@@ -2091,6 +2091,11 @@ results  (owner: Lab team)
 "#
     );
 
+    // `--limit`: the first interfaces only, then how many more; the count line is over all.
+    let (ok, out) = ductus(dir.path(), &["impact", "--vendor", "epic systems", "--limit", "1"]);
+    assert!(ok && out.contains("2 interface(s) affected, of 2") && out.contains("adt-in  (owner"), "{out}");
+    assert!(!out.contains("results  (owner") && out.contains("… and 1 more interfaces (--limit 0"), "{out}");
+
     // The EMPI is only used from a library adt-in's code imports.
     let (_, out) = ductus(dir.path(), &["impact", "--application", "EMPI"]);
     assert!(out.contains("1 interface(s) affected") && out.contains("api empi"), "{out}");
@@ -2382,6 +2387,13 @@ fn owners_are_matched_to_accounts() {
     assert!(out.contains("✓ lab systems (1): team (`owners:` in ductus.yaml)\n  c"), "{out}");
     assert!(out.contains(&format!("✗ {nobody} (1): not a user, not in `owners:`, not an address\n  d")), "{out}");
     assert!(out.contains("2 owner(s) reach nobody or the wrong person"), "{out}");
+    // `--limit`: the first owners only, how many more, and the counts still over all of them.
+    let (ok, short) = run(&["owners", "--limit", "1"], "");
+    let printed = short.lines().filter(|l| l.starts_with(['✓', '⚠', '✗'])).count();
+    assert!(ok && printed == 1, "{short}");
+    assert!(short.contains("… and 3 more owners (--limit 0 lists them all)"), "{short}");
+    assert!(short.contains("2 owner(s) reach nobody or the wrong person"), "{short}");
+    assert!(!run(&["owners", "--check", "--limit", "1"], "").0, "--check judges every owner");
     let (ok, _) = run(&["owners", "--check"], "");
     assert!(!ok);
 
@@ -3086,6 +3098,176 @@ async fn interfaces_are_paged_searched_and_counted_by_the_engine() {
     assert_eq!(shown, names, "{health}");
 }
 
+/// The people lists (tokens, accounts, owners to pick) and the reports (owners, docs, impact,
+/// ports, retention, hotspots, certificates, alerts, runs) are pages too: searched by the engine,
+/// with counts over all of them.
+#[tokio::test(flavor = "multi_thread")]
+async fn people_and_reports_are_paged_and_searched_by_the_engine() {
+    let Ok(db) = std::env::var("DUCTUS_TEST_DATABASE_URL") else { return };
+    let (receiver, api) = (free_port(), free_port());
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+    let prefix = format!("lists-{nanos}");
+    let names: Vec<String> = ["a", "b", "c"].iter().map(|x| format!("{prefix}-{x}")).collect();
+    let ports: Vec<u16> = names.iter().map(|_| free_port()).collect();
+    let yaml = |n: usize, more: &str| {
+        format!(
+            "name: {}\nsource: {{ mllp: {{ host: 127.0.0.1, port: {} }} }}\n{more}destinations:\n  out: {{ mllp: {{ host: 127.0.0.1, port: {receiver}, timeout_ms: 300 }} }}\n",
+            names[n], ports[n]
+        )
+    };
+    let files = [
+        yaml(
+            0,
+            "about: { owner: Team A, from: { application: Epic, vendor: Epic Systems } }\ncustom: { tier: gold }\n",
+        ),
+        yaml(1, "about: { owner: Team B, from: { application: Epic, vendor: Epic Systems } }\n"),
+        yaml(2, "about: { owner: Team B }\ncustom: { tier: silver }\n"),
+    ];
+    let paths: Vec<String> = names.iter().map(|n| format!("interfaces/{n}/interface.yaml")).collect();
+    let mut entries: Vec<(&str, &str)> =
+        paths.iter().map(String::as_str).zip(files.iter().map(String::as_str)).collect();
+    let schema = "fields:\n  tier: { type: text, required: true, applies_to: [interface] }\n";
+    entries.push(("docs-schema.yaml", schema));
+    let dir = project(&entries);
+    let token_names: Vec<String> = ["admin", "t1", "t2", "t3"].iter().map(|t| format!("{prefix}-{t}")).collect();
+    let _tokens = Tokens::new(token_names.clone());
+    let make = |name: &str, role: &str| {
+        let out = Command::new(env!("CARGO_BIN_EXE_ductus"))
+            .args(["token", "create", name, "--role", role])
+            .env("DUCTUS_DATABASE_URL", &db)
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&out.stdout).lines().next().unwrap().to_string()
+    };
+    let admin = make(&token_names[0], "admin");
+    for t in &token_names[1..] {
+        make(t, "viewer");
+    }
+    let _engine = Child(
+        Command::new(env!("CARGO_BIN_EXE_ductus"))
+            .args(["run", "--root", &dir.path().to_string_lossy(), "--threads", "1"])
+            .args(["--api-listen", &format!("127.0.0.1:{api}")])
+            .env("DUCTUS_DATABASE_URL", &db)
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
+    let api_url = format!("http://127.0.0.1:{api}");
+    let http = reqwest::Client::new();
+    let get = async |path: &str| {
+        let r = http.get(format!("{api_url}/api/v1{path}")).bearer_auth(&admin).send().await.unwrap();
+        (r.status().as_u16(), r.json::<serde_json::Value>().await.unwrap())
+    };
+    let json = async |path: &str| {
+        let (status, body) = get(path).await;
+        assert_eq!(status, 200, "{path}: {body}");
+        body
+    };
+    let up = within(15.0, async || {
+        http.get(format!("{api_url}/api/v1/health")).send().await.is_ok_and(|r| r.status().is_success())
+    });
+    assert!(up.await, "the API never came up");
+    let strings = |v: &serde_json::Value, field: &str| -> Vec<String> {
+        v.as_array().unwrap().iter().map(|i| i[field].as_str().unwrap().to_string()).collect()
+    };
+
+    // Tokens: by name, a page at a time, searched; the counts over all of them.
+    let first = json(&format!("/tokens?q={prefix}-t&limit=2")).await;
+    assert_eq!(strings(&first["tokens"], "name"), token_names[1..3], "{first}");
+    assert_eq!(first["matched"], 3, "{first}");
+    assert!(first["total"].as_u64().unwrap() >= 4, "every live token: {first}");
+    let cursor = first["next_before"].as_str().unwrap();
+    let last = json(&format!("/tokens?q={prefix}-t&limit=2&before={cursor}")).await;
+    assert_eq!(
+        (strings(&last["tokens"], "name"), &last["next_before"]),
+        (token_names[3..].to_vec(), &serde_json::Value::Null)
+    );
+    let refused = http.get(format!("{api_url}/api/v1/tokens?before=not%20a%20cursor")).bearer_auth(&admin);
+    let refused = refused.send().await.unwrap();
+    assert_eq!(refused.status(), 400);
+    assert!(refused.text().await.unwrap().contains("a `next_before` this list gave"));
+    assert_eq!(json(&format!("/tokens?q={prefix}-t viewer&limit=0")).await["matched"], 3, "every word: name and role");
+    assert_eq!(json(&format!("/tokens?q={prefix}-t admin")).await["matched"], 0);
+    // Accounts and the people who can own things: searched the same way (nobody here has these words).
+    let (users, people) =
+        (json(&format!("/users?q={prefix}")).await, json(&format!("/owners/people?q={prefix}")).await);
+    assert_eq!((&users["matched"], &users["users"]), (&0.into(), &serde_json::json!([])), "{users}");
+    assert_eq!(people["matched"], 0, "{people}");
+
+    // Owners: by owner, a page at a time; one interface's owners.
+    let owners = json(&format!("/owners?q={prefix}&limit=1")).await;
+    assert_eq!((&owners["matched"], &owners["groups"][0]["owner"]), (&2.into(), &"Team A".into()), "{owners}");
+    let rest = json(&format!("/owners?q={prefix}&before={}", owners["next_before"].as_str().unwrap())).await;
+    assert_eq!(rest["groups"][0]["owner"], "Team B", "{rest}");
+    assert_eq!(rest["groups"][0]["owns"].as_array().unwrap().len(), 2);
+    assert_eq!(json(&format!("/owners?interface={}", names[2])).await["groups"][0]["owner"], "Team B");
+    assert_eq!(json("/owners?owner=team b").await["matched"], 1, "exactly so, ignoring case");
+
+    // Documentation: the fields carry their counts and offered values over every entry; entries
+    // are paged and filtered (a field only matches where it applies).
+    let fields = json(&format!("/docs?q={prefix}&limit=0")).await;
+    let tier = &fields["fields"][0];
+    assert!(tier["of"].as_u64().unwrap() >= 3 && tier["missing"].as_u64().unwrap() >= 1, "{fields}");
+    assert!(tier["offered"].as_array().unwrap().contains(&"gold".into()), "values in use: {fields}");
+    assert_eq!(
+        (&fields["entries"], &fields["matched"]),
+        (&serde_json::json!([]), &6.into()),
+        "3 interfaces + 3 destinations"
+    );
+    let gold = json(&format!("/docs?q={prefix}&field=tier&value=gold")).await;
+    assert_eq!(strings(&gold["entries"], "name"), names[..1], "{gold}");
+    let none = json(&format!("/docs?q={prefix}&field=tier&value=__no_value__")).await;
+    assert_eq!(strings(&none["entries"], "name"), names[1..2], "not the destinations: tier doesn't apply to them");
+    assert_eq!(json(&format!("/docs?interface={}&level=destination", names[0])).await["matched"], 1);
+    for (query, says) in
+        [("level=nope", "`level` is"), ("field=tier", "go together"), ("field=x&value=y", "no documentation field `x`")]
+    {
+        let (status, body) = get(&format!("/docs?{query}")).await;
+        assert!(status == 400 && body["error"].as_str().unwrap().contains(says), "{query}: {body}");
+    }
+
+    // Impact: a page of hits, the counts over all of them.
+    let hit = json("/impact?vendor=epic systems&limit=1").await;
+    assert_eq!(
+        (&hit["affected"], &hit["total"], &hit["hits"][0]["interface"]),
+        (&2.into(), &2.into(), &names[0].as_str().into()),
+        "{hit}"
+    );
+    assert!(hit["next_before"].is_string(), "{hit}");
+
+    // Ports: what it listens on, searched by port; what it connects to, its database first.
+    // (The port and the name: another port, the API's, could hold these digits.)
+    let listening = json(&format!("/ports?q={} {}", ports[1], names[1])).await;
+    assert_eq!(
+        (&listening["matched"], &listening["listening"][0]["interface"]),
+        (&1.into(), &names[1].as_str().into())
+    );
+    assert_eq!(json(&format!("/ports?q={prefix}&limit=0")).await["matched"], 3);
+    let outbound = json("/ports/outbound?limit=1").await;
+    assert_eq!(outbound["connects_to"][0]["protocol"], "Postgres", "{outbound}");
+    assert!(outbound["total"].as_u64().unwrap() >= 2 && outbound["next_before"].is_string(), "{outbound}");
+
+    // Retention, by name, paged; hotspots once messages wait (the receiver is down).
+    let retention = json(&format!("/retention?q={prefix}&limit=2")).await;
+    assert_eq!((strings(&retention["interfaces"], "name"), &retention["matched"]), (names[..2].to_vec(), &3.into()));
+    let mut sender = ductus_mllp::Client::new(format!("127.0.0.1:{}", ports[1]), std::time::Duration::from_secs(5));
+    let msg = "MSH|^~\\&|EPIC|H|LAB|H|20260101||ADT^A01|P1|P|2.5\rPID|1||MRN1\r";
+    assert!(String::from_utf8_lossy(&sender.send(msg.as_bytes()).await.unwrap()).contains("MSA|AA"));
+    let waiting = within(10.0, async || json(&format!("/hotspots?q={prefix}")).await["matched"] == 1);
+    assert!(waiting.await, "the backlog is listed");
+    let hot = json(&format!("/hotspots?q={prefix}")).await;
+    assert_eq!(hot["destinations"][0]["interface"], names[1].as_str(), "{hot}");
+
+    // Nothing here uses TLS, alerts aren't set up, folder mode ran no release: empty pages, not errors.
+    let certificates = json("/certificates?side=remote").await;
+    assert_eq!((&certificates["certificates"], &certificates["expired"]), (&serde_json::json!([]), &0.into()));
+    assert_eq!(get("/certificates?side=both").await.0, 400);
+    let alerts = json("/alerts").await;
+    assert_eq!((&alerts["configured"], &alerts["total"], &alerts["open"]), (&false.into(), &0.into(), &0.into()));
+    assert_eq!(json("/deployments").await["total"], 0);
+    assert!(json("/doctor/runs?limit=1").await["runs"].as_array().unwrap().len() <= 1);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn the_api_shows_the_engine_and_drains_it() {
     let Ok(db) = std::env::var("DUCTUS_TEST_DATABASE_URL") else { return };
@@ -3248,6 +3430,8 @@ async fn the_api_shows_the_engine_and_drains_it() {
     assert_eq!(get("/interfaces/nope", &viewer).await.unwrap().status(), 404);
 
     let hot = json(&format!("/hotspots?interface={name}"), &viewer).await;
+    assert_eq!(hot["matched"], 1, "{hot}");
+    let hot = &hot["destinations"];
     assert_eq!((&hot[0]["destination"], &hot[0]["waiting"]), (&"lab".into(), &3.into()), "{hot}");
     assert_eq!(hot[0]["lanes"].as_array().map(Vec::len), hot[0]["lanes_waiting"].as_u64().map(|n| n as usize));
     assert_eq!(get("/hotspots?interface=nope", &viewer).await.unwrap().status(), 404);
@@ -3255,9 +3439,13 @@ async fn the_api_shows_the_engine_and_drains_it() {
     assert!(ok && out.contains("3 waiting in"), "{out}");
 
     let owners = json("/owners", &viewer).await;
+    assert_eq!((&owners["unreachable"], &owners["matched"]), (&1.into(), &owners["total"]), "{owners}");
+    let owners = &owners["groups"];
     assert!(owners.to_string().contains("Lab team"), "{owners}");
     assert_eq!((&owners[0]["reach"], &owners[0]["you"]), (&"nobody".into(), &false.into()), "not an account: {owners}");
-    assert!(json("/owners/people", &viewer).await.is_array());
+    assert_eq!(json(&format!("/owners?interface={name}"), &viewer).await["groups"][0]["owner"], "Lab team");
+    assert_eq!(json("/owners?interface=nope", &viewer).await["matched"], 0);
+    assert!(json("/owners/people", &viewer).await["people"].is_array());
     // Reassigning is previewed, as a patch for the project's repository: nothing is written.
     let file = dir.path().join(format!("interfaces/{name}/interface.yaml"));
     let preview = async |body: serde_json::Value| -> (u16, serde_json::Value) {
@@ -4126,8 +4314,9 @@ async fn people_sign_in_with_passwords_and_are_kept_in_check() {
     let locked = password(&viewer, "a brand new phrase").await.unwrap();
     assert_eq!(locked.status(), 429, "even the right password waits");
     assert!(locked.text().await.unwrap().contains("try again in"));
-    let listed: serde_json::Value = call(M::GET, &cookie, "/users", None).await.unwrap().json().await.unwrap();
-    let row = listed.as_array().unwrap().iter().find(|u| u["username"] == viewer.as_str()).unwrap();
+    let listed: serde_json::Value =
+        call(M::GET, &cookie, &format!("/users?q={viewer}"), None).await.unwrap().json().await.unwrap();
+    let row = listed["users"].as_array().unwrap().iter().find(|u| u["username"] == viewer.as_str()).unwrap();
     assert!(row["locked_until"].is_string(), "{row}");
     assert_eq!(call(M::POST, &cookie, &format!("/users/{viewer_id}/unlock"), None).await.unwrap().status(), 204);
     let back = password(&viewer, "a brand new phrase").await.unwrap();
@@ -4150,8 +4339,10 @@ async fn people_sign_in_with_passwords_and_are_kept_in_check() {
     // Sessions: list, and sign out everywhere else.
     let second = cookie_of(&password(&admin, "tulip river lantern").await.unwrap());
     let sessions: serde_json::Value = call(M::GET, &cookie, "/me/sessions", None).await.unwrap().json().await.unwrap();
-    assert!(sessions.as_array().unwrap().len() >= 2, "{sessions}");
-    assert_eq!(sessions.as_array().unwrap().iter().filter(|s| s["current"] == true).count(), 1);
+    assert!(sessions["total"].as_u64().unwrap() >= 2, "{sessions}");
+    let sessions = sessions["sessions"].as_array().unwrap();
+    assert_eq!(sessions.iter().filter(|s| s["current"] == true).count(), 1);
+    assert_eq!(sessions[0]["current"], true, "this one first: {sessions:?}");
     assert_eq!(call(M::DELETE, &cookie, "/me/sessions", None).await.unwrap().status(), 204);
     assert_eq!(call(M::GET, &second, "/interfaces", None).await.unwrap().status(), 401, "the other one ended");
     assert_eq!(call(M::GET, &cookie, "/interfaces", None).await.unwrap().status(), 200, "this one stays");
@@ -4380,6 +4571,9 @@ fn validate_checks_company_defined_fields_and_docs_lists_them() {
         !ok && out.contains("results (interface)") && out.contains("⚠ missing") && !out.contains("adt-in"),
         "{out}"
     );
+    // `--limit`: the first entries, how many more, and the exit code still over all of them.
+    let (ok, out) = ductus(root, &["docs", "--limit", "1"]);
+    assert!(!ok && out.matches(" (interface)").count() == 1 && out.contains("more entries (--limit 0"), "{out}");
     let (ok, out) = ductus(root, &["docs", "--json"]);
     assert!(!ok);
     let rows: serde_json::Value = serde_json::from_str(&out).unwrap();
@@ -8291,7 +8485,7 @@ async fn a_release_is_promoted_by_its_record_and_rolled_back() {
     assert_eq!(mode["branches"], serde_json::json!(["main", "release/*"]), "{mode}");
     assert_eq!((mode["promote_from"].as_str(), mode["running"].as_str()), (Some(test_url.as_str()), None), "{mode}");
     assert_eq!(mode["reuse_check_seconds"], 3600, "{mode}");
-    assert_eq!(get(format!("{prod_url}/api/v1/deployments"), &ann).await, serde_json::json!([]));
+    assert_eq!(get(format!("{prod_url}/api/v1/deployments"), &ann).await["runs"], serde_json::json!([]));
 
     // To test: the file gets test's record.
     let a = release_json(dir.path(), &["-m", "first"]);
@@ -8402,7 +8596,7 @@ async fn a_release_is_promoted_by_its_record_and_rolled_back() {
     // no rollback target left (C was left by a rollback); A running, with what it changes here
     // (nothing) and its manifest only when asked.
     let ran = get(format!("{prod_url}/api/v1/deployments"), &ann).await;
-    let ran: Vec<(&str, bool, bool, bool)> = ran
+    let ran: Vec<(&str, bool, bool, bool)> = ran["runs"]
         .as_array()
         .unwrap()
         .iter()

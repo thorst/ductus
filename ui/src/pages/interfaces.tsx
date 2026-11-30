@@ -1,14 +1,12 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
-import { Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { Schemas } from "@/api/client";
-import { docs, interfaces, interfaceTotals, loadedInterfaces, session } from "@/api/queries";
+import { docsFields, interfaces, interfaceTotals, loadedInterfaces, session } from "@/api/queries";
 import { DocsFilter } from "@/components/docs-values";
 import { HealthBadge } from "@/components/health-badge";
 import { Loaded, PageHeader } from "@/components/page";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { ListSearch, LoadMore } from "@/components/paged";
 import { Table, Td, Th } from "@/components/ui/table";
 import { ago, count } from "@/lib/format";
 import { useDebounced } from "@/lib/use-debounced";
@@ -19,7 +17,7 @@ type Row = Schemas["InterfaceStatus"] & { waiting: number; quarantined: number }
 const route = getRouteApi("/app/interfaces");
 
 export function InterfacesPage() {
-  const { data: report } = useQuery(docs);
+  const { data: report } = useQuery(docsFields);
   const { data: totals } = useQuery(interfaceTotals);
   const { data: me } = useQuery(session);
   const { field, value, mine: chosen } = route.useSearch();
@@ -77,17 +75,12 @@ export function InterfacesPage() {
             ))}
           </div>
         )}
-        <div className="relative w-full max-w-sm">
-          <Search aria-hidden className="pointer-events-none absolute top-2.5 left-3 size-4 text-muted" />
-          <Input
-            type="search"
-            aria-label="Filter interfaces"
-            placeholder="Filter by name, owner, host, port…"
-            className="pl-9"
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-          />
-        </div>
+        <ListSearch
+          label="Filter interfaces"
+          placeholder="Filter by name, owner, host, port…"
+          value={text}
+          onChange={setText}
+        />
         <label className="flex items-center gap-2 text-sm">
           <input
             type="checkbox"
@@ -99,7 +92,7 @@ export function InterfacesPage() {
         </label>
         {report && report.fields.some((f) => f.applies_to.includes("interface")) && (
           <DocsFilter
-            report={{ ...report, fields: report.fields.filter((f) => f.applies_to.includes("interface")) }}
+            fields={report.fields.filter((f) => f.applies_to.includes("interface"))}
             field={field}
             value={value}
             onChange={(f, v) => void navigate({ search: (s) => ({ ...s, field: f, value: v }) })}
@@ -110,23 +103,7 @@ export function InterfacesPage() {
         {() => (
           <>
             <InterfaceTable rows={rows} />
-            {query.hasNextPage && (
-              <div className="mt-3 flex items-center gap-3">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={query.isFetchingNextPage}
-                  onClick={() => void query.fetchNextPage()}
-                >
-                  {query.isFetchingNextPage ? "Loading…" : "Load more"}
-                </Button>
-                {matched !== undefined && (
-                  <span className="text-sm text-muted">
-                    {count(rows.length)} of {count(matched)} listed
-                  </span>
-                )}
-              </div>
-            )}
+            <LoadMore query={query} shown={rows.length} of={matched} />
           </>
         )}
       </Loaded>

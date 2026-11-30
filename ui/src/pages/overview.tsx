@@ -2,7 +2,7 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { CircleCheck, Server } from "lucide-react";
 import type { Schemas } from "@/api/client";
-import { certificates, engine, interfaces } from "@/api/queries";
+import { certificatesToRenew, engine, interfaces } from "@/api/queries";
 import { AlertItem, useOpenAlerts } from "@/components/alerts";
 import { CertificateDays } from "@/components/certificates";
 import { HealthBadge } from "@/components/health-badge";
@@ -10,7 +10,7 @@ import { Loaded, PageHeader } from "@/components/page";
 import { Card, CardBody, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, Td, Th } from "@/components/ui/table";
 import { count, duration, ms, timestamp } from "@/lib/format";
-import { needingRenewal, place } from "@/lib/certificates";
+import { place } from "@/lib/certificates";
 import { deployedBy } from "@/lib/deployment";
 import { describe, problems } from "@/lib/health";
 import { cn } from "@/lib/utils";
@@ -117,8 +117,8 @@ function OtherEngines({ others }: { others: Schemas["OtherEngine"][] }) {
 
 /** Open alerts, worst first (only when alerts are set up and something is open). */
 function OpenAlerts() {
-  const { open } = useOpenAlerts();
-  if (open.length === 0) return null;
+  const { open, worst } = useOpenAlerts();
+  if (open === 0) return null;
   return (
     <Card aria-label="Open alerts">
       <CardHeader>
@@ -128,20 +128,21 @@ function OpenAlerts() {
         </Link>
       </CardHeader>
       <ul className="divide-y">
-        {open.slice(0, 5).map((a) => (
+        {worst.map((a) => (
           <AlertItem key={a.id} alert={a} />
         ))}
       </ul>
-      {open.length > 5 && <CardBody className="text-sm text-muted">and {count(open.length - 5)} more</CardBody>}
+      {open > worst.length && <CardBody className="text-sm text-muted">and {count(open - worst.length)} more</CardBody>}
     </Card>
   );
 }
 
 /** Certificates expired or within the first warning step (only when there are any). */
 function ExpiringCertificates() {
-  const { data } = useQuery(certificates);
-  const expiring = needingRenewal(data?.certificates ?? []);
-  if (expiring.length === 0) return null;
+  const { data } = useQuery(certificatesToRenew);
+  const expiring = data?.certificates ?? [];
+  const all = data?.matched ?? 0;
+  if (all === 0) return null;
   return (
     <Card aria-label="Certificates expiring">
       <CardHeader>
@@ -151,7 +152,7 @@ function ExpiringCertificates() {
         </Link>
       </CardHeader>
       <ul className="divide-y">
-        {expiring.slice(0, 5).map((c) => (
+        {expiring.map((c) => (
           <li
             key={`${c.resource}/${c.host}/${c.port}`}
             className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 text-sm"
@@ -165,7 +166,9 @@ function ExpiringCertificates() {
           </li>
         ))}
       </ul>
-      {expiring.length > 5 && <CardBody className="text-sm text-muted">and {count(expiring.length - 5)} more</CardBody>}
+      {all > expiring.length && (
+        <CardBody className="text-sm text-muted">and {count(all - expiring.length)} more</CardBody>
+      )}
     </Card>
   );
 }

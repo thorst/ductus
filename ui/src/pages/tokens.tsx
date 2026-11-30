@@ -1,18 +1,20 @@
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { createToken, revokeToken, useIsAdmin, useRefresh } from "@/api/actions";
 import type { Schemas } from "@/api/client";
-import { session, tokens } from "@/api/queries";
+import { loaded, session, tokens } from "@/api/queries";
 import { ActionDialog } from "@/components/action-dialog";
 import { Loaded, PageHeader } from "@/components/page";
+import { ListSearch, LoadMore } from "@/components/paged";
 import { PermissionPicker, RolePicker, type Role } from "@/components/permissions";
 import { TokenSecret } from "@/components/token-secret";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Table, Td, Th } from "@/components/ui/table";
-import { ago, timestamp } from "@/lib/format";
+import { ago, count, timestamp } from "@/lib/format";
+import { useDebounced } from "@/lib/use-debounced";
 
 /**
  * API tokens, for scripts and monitoring (and signing in here when `auth.token_sign_in` allows).
@@ -34,7 +36,10 @@ export function TokensPage() {
 }
 
 function Tokens() {
-  const query = useQuery(tokens);
+  const [text, setText] = useState("");
+  const query = useInfiniteQuery(tokens(useDebounced(text.trim())));
+  const list = loaded(query.data, (p) => p.tokens);
+  const first = query.data?.pages[0];
   const me = useQuery(session);
   const refresh = useRefresh();
   const [creating, setCreating] = useState(false);
@@ -45,53 +50,68 @@ function Tokens() {
   const [revoking, setRevoking] = useState<Schemas["TokenInfo"] | null>(null);
   return (
     <>
-      <div className="mb-4 flex justify-end">
-        <Button onClick={() => setCreating(true)}>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-4">
+        <ListSearch label="Filter tokens" placeholder="Filter by name, owner, role…" value={text} onChange={setText} />
+        {first && (
+          <span className="text-sm text-muted">
+            {first.matched === first.total
+              ? `${count(first.total)} tokens`
+              : `${count(first.matched)} of ${count(first.total)} match`}
+          </span>
+        )}
+        <Button className="ml-auto" onClick={() => setCreating(true)}>
           <Plus aria-hidden />
           New token
         </Button>
       </div>
       <Loaded query={query}>
-        {(list) => (
-          <Card>
-            <Table aria-label="Tokens">
-              <thead>
-                <tr>
-                  <Th>Name</Th>
-                  <Th>Role</Th>
-                  <Th>Belongs to</Th>
-                  <Th>Created</Th>
-                  <Th>Last used</Th>
-                  <Th className="w-0" />
-                </tr>
-              </thead>
-              <tbody>
-                {list.map((t) => (
-                  <tr key={t.name}>
-                    <Td className="font-medium">
-                      {t.name}
-                      {t.name === me.data?.name && <span className="ml-2 text-xs text-muted">(you)</span>}
-                    </Td>
-                    <Td>
-                      {t.role}
-                      {t.permissions.length > 0 && t.role !== "admin" && (
-                        <div className="text-xs text-muted">+ {t.permissions.join(", ")}</div>
-                      )}
-                    </Td>
-                    <Td>{t.owner ?? <span className="text-muted">nobody (service)</span>}</Td>
-                    <Td className="tabular-nums">{timestamp(t.created_at)}</Td>
-                    <Td>{t.last_used_at ? ago(t.last_used_at) : "never"}</Td>
-                    <Td>
-                      <Button size="sm" variant="ghost" onClick={() => setRevoking(t)}>
-                        <Trash2 aria-hidden />
-                        Revoke<span className="sr-only"> {t.name}</span>
-                      </Button>
-                    </Td>
-                  </tr>
-                ))}
-              </tbody>
-            </Table>
-          </Card>
+        {() => (
+          <>
+            {list.length === 0 ? (
+              <p className="text-sm text-muted">{first?.total ? "No token matches." : "No tokens yet."}</p>
+            ) : (
+              <Card>
+                <Table aria-label="Tokens">
+                  <thead>
+                    <tr>
+                      <Th>Name</Th>
+                      <Th>Role</Th>
+                      <Th>Belongs to</Th>
+                      <Th>Created</Th>
+                      <Th>Last used</Th>
+                      <Th className="w-0" />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {list.map((t) => (
+                      <tr key={t.name}>
+                        <Td className="font-medium">
+                          {t.name}
+                          {t.name === me.data?.name && <span className="ml-2 text-xs text-muted">(you)</span>}
+                        </Td>
+                        <Td>
+                          {t.role}
+                          {t.permissions.length > 0 && t.role !== "admin" && (
+                            <div className="text-xs text-muted">+ {t.permissions.join(", ")}</div>
+                          )}
+                        </Td>
+                        <Td>{t.owner ?? <span className="text-muted">nobody (service)</span>}</Td>
+                        <Td className="tabular-nums">{timestamp(t.created_at)}</Td>
+                        <Td>{t.last_used_at ? ago(t.last_used_at) : "never"}</Td>
+                        <Td>
+                          <Button size="sm" variant="ghost" onClick={() => setRevoking(t)}>
+                            <Trash2 aria-hidden />
+                            Revoke<span className="sr-only"> {t.name}</span>
+                          </Button>
+                        </Td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </Table>
+              </Card>
+            )}
+            <LoadMore query={query} shown={list.length} of={first?.matched} />
+          </>
         )}
       </Loaded>
       <ActionDialog

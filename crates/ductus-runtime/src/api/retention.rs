@@ -4,11 +4,11 @@
 use super::{ApiError, ApiResult, Caller, Eng};
 use crate::retention::Retention;
 use axum::Json;
-use axum::extract::Path;
+use axum::extract::{Path, Query};
 use chrono::{DateTime, Utc};
 use ductus_store::{RetentionState, Role};
-use serde::Serialize;
-use utoipa::ToSchema;
+use serde::{Deserialize, Serialize};
+use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
@@ -18,7 +18,17 @@ pub fn routes() -> OpenApiRouter<super::Shared> {
 
 #[derive(Serialize, ToSchema)]
 pub struct RetentionReport {
+    /// A page of the interfaces, by name.
     interfaces: Vec<InterfaceRetention>,
+    /// Pass as `before` for the next page; absent on the last page.
+    next_before: Option<String>,
+    /// How many match the filters, on every page.
+    matched: usize,
+    /// Every interface that stores messages here.
+    total: usize,
+    /// Over all of them: shorter values waiting for a confirmation, and changes in progress.
+    needs_confirmation: usize,
+    changing: usize,
     /// When expired partitions were last dropped (hourly).
     last_drop_at: Option<DateTime<Utc>>,
     /// Expired partitions kept at the last drop, and why.
@@ -152,17 +162,51 @@ async fn describe(retention: &Retention, state: RetentionState) -> anyhow::Resul
     })
 }
 
-/// Every interface's retention, expired partitions that had to stay, and the held area.
-#[utoipa::path(get, path = "/retention", tag = "retention", responses((status = 200, body = RetentionReport)))]
-async fn retention(engine: Eng, _caller: Caller) -> ApiResult<RetentionReport> {
+/// Which interfaces `GET /retention` lists, besides `q` (which searches their names).
+#[derive(Deserialize, IntoParams, Default)]
+#[into_params(parameter_in = Query)]
+pub struct RetentionParams {
+    /// Only those with something going on: a change in progress, or a value waiting (for the
+    /// running change, or for a confirmation).
+    busy: Option<bool>,
+}
+
+/// Every interface's retention, by name, a page at a time; expired partitions that had to stay,
+/// and the held area.
+#[utoipa::path(
+    get, path = "/retention", tag = "retention", params(super::page::Search, RetentionParams),
+    responses((status = 200, body = RetentionReport))
+)]
+async fn retention(
+    engine: Eng,
+    _caller: Caller,
+    Query(search): Query<super::page::Search>,
+    Query(filter): Query<RetentionParams>,
+) -> ApiResult<RetentionReport> {
     let r = &engine.retention;
+    let mut states = r.states().await?;
+    let total = states.len();
+    let needs_confirmation = states.iter().filter(|s| s.needs_confirmation()).count();
+    let changing = states.iter().filter(|s| s.changing_from.is_some()).count();
+    if filter.busy.unwrap_or(false) {
+        states.retain(|s| s.changing_from.is_some() || s.waiting.is_some());
+    }
+    let key = |s: &RetentionState| s.interface.clone();
+    states.sort_by_cached_key(key);
+    // Described after paging: a value waiting for a confirmation counts what it would delete.
+    let (page, next_before, matched) = search.page(states, key, |s| vec![s.interface.as_str()]);
     let mut interfaces = Vec::new();
-    for state in r.states().await? {
+    for state in page {
         interfaces.push(describe(r, state).await?);
     }
     let last = r.last_drop();
     Ok(Json(RetentionReport {
         interfaces,
+        next_before,
+        matched,
+        total,
+        needs_confirmation,
+        changing,
         last_drop_at: last.as_ref().map(|l| l.at),
         kept: last
             .as_ref()

@@ -1,15 +1,6 @@
 import { ExternalLink, TriangleAlert } from "lucide-react";
 import { Field } from "@/components/page";
-import {
-  dateText,
-  isWebUrl,
-  NO_VALUE,
-  texts,
-  valuesFor,
-  type DocsEntry,
-  type DocsField,
-  type DocsReport,
-} from "@/lib/docs";
+import { dateText, isWebUrl, NO_VALUE, texts, type DocsEntry, type DocsField } from "@/lib/docs";
 import { cn } from "@/lib/utils";
 
 const chip = "inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium";
@@ -79,17 +70,17 @@ const select = "h-9 rounded-md border bg-panel px-2 text-sm focus-visible:border
 
 /** "Show those where <field> is <value>": built from the company's fields. */
 export function DocsFilter({
-  report,
+  fields,
   field,
   value,
   onChange,
 }: {
-  report: DocsReport;
+  fields: DocsField[];
   field?: string;
   value?: string;
   onChange: (field?: string, value?: string) => void;
 }) {
-  const chosen = report.fields.find((f) => f.key === field);
+  const chosen = fields.find((f) => f.key === field);
   return (
     <div className="flex flex-wrap items-center gap-2 text-sm">
       <label className="flex items-center gap-2">
@@ -101,7 +92,7 @@ export function DocsFilter({
           onChange={(e) => onChange(e.target.value || undefined, undefined)}
         >
           <option value="">Any</option>
-          {report.fields.map((f) => (
+          {fields.map((f) => (
             <option key={f.key} value={f.key}>
               {f.title}
             </option>
@@ -119,7 +110,7 @@ export function DocsFilter({
           >
             <option value="">Anything</option>
             <option value={NO_VALUE}>No value</option>
-            {valuesFor(chosen, report.entries).map((v) => (
+            {chosen.offered.map((v) => (
               <option key={v} value={v}>
                 {v}
               </option>

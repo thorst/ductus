@@ -1,17 +1,19 @@
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, type InfiniteData, type UseInfiniteQueryResult } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { CircleAlert, Download, Eye, PencilLine, UserCheck } from "lucide-react";
 import { useRef, useState, type FormEvent } from "react";
 import { previewReassign } from "@/api/actions";
 import { ApiError, type Schemas } from "@/api/client";
-import { ownerPeople, owners } from "@/api/queries";
+import { loaded, ownerNamed, ownerPeople, owners, ownersLike } from "@/api/queries";
 import { CopyButton } from "@/components/copy-button";
-import { OwnerReach, unreachable } from "@/components/owner";
+import { OwnerReach } from "@/components/owner";
 import { Loaded, PageHeader } from "@/components/page";
+import { ListSearch, LoadMore } from "@/components/paged";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { count } from "@/lib/format";
+import { useDebounced } from "@/lib/use-debounced";
 
 /**
  * Who to call about what (and whether each owner is a person with an account), and moving
@@ -20,25 +22,40 @@ import { count } from "@/lib/format";
  * resources.yaml: the engine doesn't edit its own project.
  */
 export function OwnersPage() {
-  const query = useQuery(owners);
+  const [text, setText] = useState("");
+  const [onlyLost, setOnlyLost] = useState(false);
+  const query = useInfiniteQuery(owners({ q: useDebounced(text.trim()), unreachable: onlyLost || undefined }));
+  const move = useMove();
   return (
     <>
       <PageHeader title="Owners">
         Who owns each interface (<code>about.owner</code>), destinations someone else owns, and resources.yaml entries;
         and whether each owner is a person with an account.
       </PageHeader>
-      <Loaded query={query}>{(groups) => <OwnersAndMove groups={groups} />}</Loaded>
+      <div className="grid items-start gap-6 xl:grid-cols-[1fr_1fr]">
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center gap-4">
+            <ListSearch
+              label="Filter owners"
+              placeholder="Filter by owner, interface, resource…"
+              value={text}
+              onChange={setText}
+            />
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                className="size-4 accent-(--accent)"
+                checked={onlyLost}
+                onChange={(e) => setOnlyLost(e.target.checked)}
+              />
+              Only those reaching nobody
+            </label>
+          </div>
+          <Loaded query={query}>{() => <Groups query={query} onUpdate={move.update} />}</Loaded>
+        </div>
+        <Reassign move={move} />
+      </div>
     </>
-  );
-}
-
-function OwnersAndMove({ groups }: { groups: Schemas["OwnerGroup"][] }) {
-  const move = useMove(groups);
-  return (
-    <div className="grid items-start gap-6 xl:grid-cols-[1fr_1fr]">
-      <Groups groups={groups} onUpdate={move.update} />
-      <Reassign groups={groups} move={move} />
-    </div>
   );
 }
 
@@ -57,9 +74,9 @@ function todo(g: Schemas["OwnerGroup"]): string {
 }
 
 /** The move's form and preview, kept here so an owner's "Update" can fill it in and preview it. */
-function useMove(groups: Schemas["OwnerGroup"][]) {
+function useMove() {
   const card = useRef<HTMLElement>(null);
-  const [from, setFrom] = useState(groups.find((g) => g.owner)?.owner ?? "");
+  const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   // Things left out (all move by default): splitting one person's work between two. Keys are
   // `i:<interface>` and `r:<resource>`.
@@ -94,13 +111,16 @@ function useMove(groups: Schemas["OwnerGroup"][]) {
 }
 
 function Groups({
-  groups,
+  query,
   onUpdate,
 }: {
-  groups: Schemas["OwnerGroup"][];
+  query: UseInfiniteQueryResult<InfiniteData<Schemas["OwnersPage"]>>;
   onUpdate: (from: string, to: string) => void;
 }) {
-  const lost = groups.filter(unreachable).length;
+  const groups = loaded(query.data, (p) => p.groups);
+  const first = query.data?.pages[0];
+  const lost = first?.unreachable ?? 0;
+  if (groups.length === 0) return <p className="text-sm text-muted">No owner matches.</p>;
   return (
     <Card aria-label="Owners">
       {lost > 0 && (
@@ -160,22 +180,31 @@ function Groups({
           </li>
         ))}
       </ul>
+      {query.hasNextPage && (
+        <CardBody>
+          <LoadMore query={query} shown={groups.length} of={first?.matched} />
+        </CardBody>
+      )}
     </Card>
   );
 }
 
-function Reassign({ groups, move }: { groups: Schemas["OwnerGroup"][]; move: ReturnType<typeof useMove> }) {
-  const named = groups.filter((g) => g.owner);
+function Reassign({ move }: { move: ReturnType<typeof useMove> }) {
   const { card, from, setFrom, to, setTo, leftOut, setLeftOut, preview, setPreview, error, busy, run } = move;
-  const { data: people } = useQuery(ownerPeople);
-  const group = named.find((g) => g.owner === from);
+  // The owners whose names have what's typed (the engine searches), and the one written exactly so.
+  const typed = useDebounced(from.trim());
+  const { data: offered } = useQuery(ownersLike(typed));
+  const named = (offered?.groups ?? []).filter((g) => g.owner);
+  const { data: group } = useQuery(ownerNamed(typed));
+  // The engine searches the accounts as you type: a picker of every account would be a thousand long.
+  const { data: people } = useQuery(ownerPeople(useDebounced(to.trim())));
   const theirs = [
     ...[...new Set(group?.owns.map((o) => o.interface) ?? [])].map((i) => ({ key: `i:${i}`, name: i, label: i })),
     ...(group?.resources ?? []).map((r) => ({ key: `r:${r.name}`, name: r.name, label: `${r.kind} ${r.name}` })),
   ];
   const moving = theirs.filter((t) => !leftOut.has(t.key));
   // Offered as the new owner: the email (owners are written as emails), else the username.
-  const targets = (people ?? []).map((p) => ({
+  const targets = (people?.people ?? []).map((p) => ({
     value: p.email ?? p.username,
     label: [p.display_name, p.username].filter(Boolean).join(" · "),
   }));
@@ -200,23 +229,26 @@ function Reassign({ groups, move }: { groups: Schemas["OwnerGroup"][]; move: Ret
         </p>
         <form onSubmit={submit} className="space-y-3">
           <div className="flex flex-wrap items-end gap-3">
-            <label className="text-sm">
+            <label className="min-w-48 flex-1 text-sm">
               <span className="block text-xs text-muted">From</span>
-              <select
-                className="mt-1 h-9 rounded-md border bg-panel px-2 text-sm"
+              <Input
+                className="mt-1"
                 value={from}
+                required
+                list="owner-names"
+                autoComplete="off"
+                placeholder="An owner, as written"
                 onChange={(e) => {
                   setFrom(e.target.value);
                   setLeftOut(new Set());
                   setPreview(null);
                 }}
-              >
+              />
+              <datalist id="owner-names">
                 {named.map((g) => (
-                  <option key={g.owner} value={g.owner ?? ""}>
-                    {g.owner}
-                  </option>
+                  <option key={g.owner} value={g.owner ?? ""} />
                 ))}
-              </select>
+              </datalist>
             </label>
             <label className="min-w-48 flex-1 text-sm">
               <span className="block text-xs text-muted">To</span>

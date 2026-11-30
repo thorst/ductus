@@ -1,10 +1,11 @@
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, type InfiniteData, type UseInfiniteQueryResult } from "@tanstack/react-query";
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
 import { CircleCheck, Search } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import type { Schemas } from "@/api/client";
-import { impact, type ImpactSearch } from "@/api/queries";
+import { impact, loaded, type ImpactSearch } from "@/api/queries";
 import { Loaded, PageHeader } from "@/components/page";
+import { LoadMore } from "@/components/paged";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -33,7 +34,7 @@ export function ImpactPage() {
   const [kind, setKind] = useState<Kind>(kindOf(search));
   const [value, setValue] = useState(search[kindOf(search)] ?? "");
   const [resolve, setResolve] = useState(search.resolve ?? false);
-  const query = useQuery(impact(search));
+  const query = useInfiniteQuery(impact(search));
   const asked = Boolean(search.vendor || search.application || search.host);
 
   const submit = (e: FormEvent) => {
@@ -86,12 +87,22 @@ export function ImpactPage() {
           Find
         </Button>
       </form>
-      {asked && <Loaded query={query}>{(report) => <Report report={report} onKnown={lookFor} />}</Loaded>}
+      {asked && <Loaded query={query}>{() => <Report query={query} onKnown={lookFor} />}</Loaded>}
     </>
   );
 }
 
-function Report({ report, onKnown }: { report: Schemas["ImpactReport"]; onKnown: (name: string) => void }) {
+function Report({
+  query,
+  onKnown,
+}: {
+  query: UseInfiniteQueryResult<InfiniteData<Schemas["ImpactReport"]>>;
+  onKnown: (name: string) => void;
+}) {
+  const report = query.data?.pages[0];
+  const hits = loaded(query.data, (p) => p.hits);
+  if (!report) return null;
+  const more = report.incomplete_count - report.incomplete.length;
   return (
     <div className="space-y-4">
       <p role="status" className="text-sm">
@@ -123,7 +134,7 @@ function Report({ report, onKnown }: { report: Schemas["ImpactReport"]; onKnown:
           </ul>
         </div>
       )}
-      {report.hits.length > 0 && (
+      {hits.length > 0 && (
         <Card>
           <Table aria-label="Affected interfaces">
             <thead>
@@ -136,7 +147,7 @@ function Report({ report, onKnown }: { report: Schemas["ImpactReport"]; onKnown:
               </tr>
             </thead>
             <tbody>
-              {report.hits.map((h, n) => (
+              {hits.map((h, n) => (
                 <tr key={n}>
                   <Td>
                     <Link to="/interfaces/$name" params={{ name: h.interface }} className="font-medium">
@@ -157,12 +168,13 @@ function Report({ report, onKnown }: { report: Schemas["ImpactReport"]; onKnown:
           </Table>
         </Card>
       )}
-      {report.incomplete.length > 0 && (
+      <LoadMore query={query} shown={hits.length} of={report.total} />
+      {report.incomplete_count > 0 && (
         <p className="rounded-md border border-warn/40 bg-warn/10 p-3 text-sm">
-          <strong>May be missing here:</strong> {report.incomplete.join(", ")}{" "}
-          {report.incomplete.length === 1 ? "doesn't" : "don't"} name every system{" "}
-          {report.incomplete.length === 1 ? "it connects" : "they connect"} (<code>about:</code> in interface.yaml, or{" "}
-          <code>application</code>/<code>vendor</code> in resources.yaml).
+          <strong>May be missing here:</strong> {report.incomplete.join(", ")}
+          {more > 0 && ` and ${count(more)} more`} {report.incomplete_count === 1 ? "doesn't" : "don't"} name every
+          system {report.incomplete_count === 1 ? "it connects" : "they connect"} (<code>about:</code> in
+          interface.yaml, or <code>application</code>/<code>vendor</code> in resources.yaml).
         </p>
       )}
     </div>

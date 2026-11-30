@@ -12,10 +12,11 @@ import {
 import { useState, type FormEvent } from "react";
 import { runDoctor, useCanOperate, useRefresh } from "@/api/actions";
 import { ApiError, type Schemas } from "@/api/client";
-import { certificates, interfaces, lastDoctorRun, ports } from "@/api/queries";
+import { certificates, interfaces, lastDoctorRun, listening, loaded, outbound } from "@/api/queries";
 import { AllowList } from "@/components/allow-list";
 import { CertificateDays } from "@/components/certificates";
 import { Loaded, PageHeader } from "@/components/page";
+import { ListSearch, LoadMore } from "@/components/paged";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, Td, Th } from "@/components/ui/table";
@@ -138,7 +139,8 @@ export function DoctorPage() {
 
 /** Every certificate the engine connects to, soonest expiry first, with the engine's own schedule. */
 function Certificates() {
-  const query = useQuery(certificates);
+  const query = useInfiniteQuery(certificates("remote"));
+  const remote = loaded(query.data, (p) => p.certificates);
   const canOperate = useCanOperate();
   const refresh = useRefresh();
   const [busy, setBusy] = useState(false);
@@ -169,9 +171,8 @@ function Certificates() {
         )}
       </CardHeader>
       <Loaded query={query}>
-        {(data) => {
-          const remote = data.certificates.filter((c) => c.side !== "ours");
-          const ours = data.certificates.filter((c) => c.side === "ours");
+        {({ pages: [data] }) => {
+          if (!data) return null;
           return (
             <>
               <CardBody className="space-y-1 text-sm text-muted">
@@ -246,7 +247,12 @@ function Certificates() {
                   </tbody>
                 </Table>
               )}
-              {ours.length > 0 && <Ours certificates={ours} />}
+              {query.hasNextPage && (
+                <CardBody>
+                  <LoadMore query={query} shown={remote.length} of={data.matched} />
+                </CardBody>
+              )}
+              <Ours />
             </>
           );
         }}
@@ -259,7 +265,10 @@ function Certificates() {
  * The certificates the engine presents (to senders on its TLS listeners, or as its client certificate), and the
  * OpenPGP keys file and SFTP connectors use, as it loaded them: no check needed, and a renewal shows within a minute.
  */
-function Ours({ certificates }: { certificates: Schemas["CertificateInfo"][] }) {
+function Ours() {
+  const query = useInfiniteQuery(certificates("ours"));
+  const ours = loaded(query.data, (p) => p.certificates);
+  if (ours.length === 0) return null;
   return (
     <section aria-label="Ours" className="border-t">
       <h3 className="px-4 pt-4 text-sm font-semibold">Ours</h3>
@@ -278,7 +287,7 @@ function Ours({ certificates }: { certificates: Schemas["CertificateInfo"][] }) 
           </tr>
         </thead>
         <tbody>
-          {certificates.map((c) => (
+          {ours.map((c) => (
             <tr key={c.resource}>
               <Td>
                 <CertificateDays certificate={c} />
@@ -328,20 +337,36 @@ function Ours({ certificates }: { certificates: Schemas["CertificateInfo"][] }) 
           ))}
         </tbody>
       </Table>
+      {query.hasNextPage && (
+        <div className="px-4 pb-4">
+          <LoadMore query={query} shown={ours.length} of={query.data?.pages[0]?.matched} />
+        </div>
+      )}
     </section>
   );
 }
 
 /** What the engine listens on and connects to, with TLS in and out: the same report as `ductus ports`. */
 function Ports() {
-  const query = useQuery(ports);
+  const [text, setText] = useState("");
+  const q = useDebounced(text.trim());
+  const listens = useInfiniteQuery(listening(q));
+  const connects = useInfiniteQuery(outbound(q));
+  const listeners = loaded(listens.data, (p) => p.listening);
+  const connections = loaded(connects.data, (p) => p.connects_to);
   return (
     <Card aria-label="Ports" className="mt-6">
       <CardHeader>
         <CardTitle>Ports</CardTitle>
+        <ListSearch
+          label="Filter ports"
+          placeholder="Filter by port, host, interface…"
+          value={text}
+          onChange={setText}
+        />
       </CardHeader>
-      <Loaded query={query}>
-        {(data) => (
+      <Loaded query={listens}>
+        {() => (
           <>
             <h3 className="px-4 pt-1 text-sm font-semibold">Listening</h3>
             <Table aria-label="Listening">
@@ -355,7 +380,7 @@ function Ports() {
                 </tr>
               </thead>
               <tbody>
-                {data.listening.map((l) => (
+                {listeners.map((l) => (
                   <tr key={`${l.port}/${l.interface}`}>
                     <Td className="font-mono text-xs">
                       {l.host}:{l.port}
@@ -380,6 +405,17 @@ function Ports() {
                 ))}
               </tbody>
             </Table>
+            {listens.hasNextPage && (
+              <CardBody>
+                <LoadMore query={listens} shown={listeners.length} of={listens.data?.pages[0]?.matched} />
+              </CardBody>
+            )}
+          </>
+        )}
+      </Loaded>
+      <Loaded query={connects}>
+        {() => (
+          <>
             <h3 className="border-t px-4 pt-4 text-sm font-semibold">Connects to</h3>
             <Table aria-label="Connects to">
               <thead>
@@ -391,7 +427,7 @@ function Ports() {
                 </tr>
               </thead>
               <tbody>
-                {data.connects_to.map((o, n) => (
+                {connections.map((o, n) => (
                   <tr key={n}>
                     <Td className="font-mono text-xs break-all">
                       {o.host}:{o.port}
@@ -406,6 +442,11 @@ function Ports() {
                 ))}
               </tbody>
             </Table>
+            {connects.hasNextPage && (
+              <CardBody>
+                <LoadMore query={connects} shown={connections.length} of={connects.data?.pages[0]?.matched} />
+              </CardBody>
+            )}
           </>
         )}
       </Loaded>

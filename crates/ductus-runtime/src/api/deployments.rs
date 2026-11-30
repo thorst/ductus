@@ -80,39 +80,59 @@ pub struct RunInfo {
     rollback_target: bool,
 }
 
-/// The releases this engine's project ran in its environment, newest first, one entry per run:
-/// what runs now, what ran before, and which one a rollback without a release named goes back
-/// to. Empty in folder mode.
+/// One page of runs.
+#[derive(Serialize, ToSchema)]
+pub struct RunPage {
+    /// Newest first.
+    runs: Vec<RunInfo>,
+    /// Pass as `before` for the next page; absent on the last page.
+    next_before: Option<String>,
+    /// Every run in this environment.
+    total: usize,
+}
+
+/// The releases this engine's project ran in its environment, newest first, one entry per run,
+/// a page at a time: what runs now, what ran before, and which one a rollback without a release
+/// named goes back to. Empty in folder mode.
 #[utoipa::path(
-    get, path = "/deployments", operation_id = "list_deployments", tag = "releases",
-    responses((status = 200, body = Vec<RunInfo>))
+    get, path = "/deployments", operation_id = "list_deployments", tag = "releases", params(super::page::Cursor),
+    responses((status = 200, body = RunPage))
 )]
-async fn runs(engine: Eng, _caller: Caller) -> Result<Json<Vec<RunInfo>>, ApiError> {
-    let Some(project) = engine.releases.as_ref().and_then(|r| r.project()) else { return Ok(Json(Vec::new())) };
+async fn runs(
+    engine: Eng,
+    _caller: Caller,
+    axum::extract::Query(cursor): axum::extract::Query<super::page::Cursor>,
+) -> Result<Json<RunPage>, ApiError> {
+    let Some(project) = engine.releases.as_ref().and_then(|r| r.project()) else {
+        return Ok(Json(RunPage { runs: Vec::new(), next_before: None, total: 0 }));
+    };
     let runs = engine.store.release_runs(&engine.environment, &project).await?;
     let current = engine.releases.as_ref().and_then(|r| r.running()).map(|r| r.id.clone());
     let target = current.as_deref().and_then(|c| deploy::rollback_target(&runs, c)).map(|r| r.deployment);
     let last = runs.len().checked_sub(1);
-    Ok(Json(
-        runs.iter()
-            .enumerate()
-            .rev()
-            .map(|(n, r)| {
-                let hex = crate::code::hex(&r.release);
-                RunInfo {
-                    short: release::short(&hex).to_string(),
-                    release: hex,
-                    deployment: r.deployment,
-                    at: r.at,
-                    by: r.by.clone(),
-                    reason: r.reason.clone(),
-                    rollback: r.rollback,
-                    running: Some(n) == last && current.as_deref() == Some(r.release.as_slice()),
-                    rollback_target: target == Some(r.deployment),
-                }
-            })
-            .collect(),
-    ))
+    let all: Vec<RunInfo> = runs
+        .iter()
+        .enumerate()
+        .rev()
+        .map(|(n, r)| {
+            let hex = crate::code::hex(&r.release);
+            RunInfo {
+                short: release::short(&hex).to_string(),
+                release: hex,
+                deployment: r.deployment,
+                at: r.at,
+                by: r.by.clone(),
+                reason: r.reason.clone(),
+                rollback: r.rollback,
+                running: Some(n) == last && current.as_deref() == Some(r.release.as_slice()),
+                rollback_target: target == Some(r.deployment),
+            }
+        })
+        .collect();
+    let total = all.len();
+    // A deployment's id is unique and grows: newest first is largest first.
+    let (runs, next_before) = cursor.page(all, |r| super::page::descending(r.deployment.max(0) as u64));
+    Ok(Json(RunPage { runs, next_before, total }))
 }
 
 #[derive(Deserialize, ToSchema)]

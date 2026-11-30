@@ -23,7 +23,8 @@ about:
 - **`ductus impact`** answers "what does this touch?": `ductus impact --vendor "Epic Systems"`
   for a vendor's outage or breach, `ductus impact --host 10.20.30.0/24` for a network change, with how
   each interface is affected (it sends to them, receives from them, queries their database) and
-  who owns it. It knows only what's named
+  who owns it (`--limit 20` prints the first 20 interfaces of a long answer, then how many more;
+  the count at the top is over all of them). It knows only what's named
   ([nuance](../nuances/impact.md#ductus-impact-only-knows-whats-named-level-2)): the application and
   vendor on each side, the hosts senders connect from, and the same on resources.yaml entries.
 - **On call**, the web UI shows the description and owner on the interface's page, and alert
@@ -65,7 +66,9 @@ survives a change of name, where a name might match two people or nobody.
 Alert rules with `to: owner` mail whoever owns the interface or destination
 ([Alerts and owners](alerts.md)). `ductus owners` lists who owns what; with the database it marks
 which owners are people with an account, and `--check` fails on an owner that reaches nobody
-(run it in CI). When someone leaves, `ductus owners reassign --from old@hospital.org --to
+(run it in CI; `--limit 20` prints only the first 20 owners, while `--check` and the counts still
+judge every one). In the web UI the Owners page is searched by the engine (an owner, their name or
+email, or what they own), and moving ownership finds the people to move to as you type. When someone leaves, `ductus owners reassign --from old@hospital.org --to
 new@hospital.org` moves everything they owned, in interface.yaml and resources.yaml alike: a
 change to commit, like any other
 ([nuance](../nuances/impact.md#moving-an-owner-moves-their-resourcesyaml-entries-too-level-2)).

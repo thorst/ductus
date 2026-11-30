@@ -1,17 +1,19 @@
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, type InfiniteData, type UseInfiniteQueryResult } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import { confirmRetention, useCanOperate, useRefresh } from "@/api/actions";
 import type { Schemas } from "@/api/client";
-import { retention } from "@/api/queries";
+import { loaded, retention } from "@/api/queries";
 import { ActionDialog } from "@/components/action-dialog";
 import { Loaded, PageHeader } from "@/components/page";
+import { ListSearch, LoadMore } from "@/components/paged";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Table, Td, Th } from "@/components/ui/table";
 import { ago, bytes, count, timestamp } from "@/lib/format";
+import { useDebounced } from "@/lib/use-debounced";
 
 /** "7 days" as the engine's windows are written in interface.yaml: 1w, 3w, 7w. */
 const weeks = (days: number) => (days % 7 === 0 ? `${days / 7}w (${days} days)` : `${days} days`);
@@ -21,78 +23,102 @@ const weeks = (days: number) => (days % 7 === 0 ? `${days / 7}w (${days} days)` 
  * for someone to confirm it (it deletes messages), and what retention had to keep anyway.
  */
 export function RetentionPage() {
-  const query = useQuery(retention);
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const query = useInfiniteQuery(retention({ q: useDebounced(text.trim()), busy: busy || undefined }));
   return (
     <>
       <PageHeader title="Retention">
         Each interface keeps its messages for 1, 3 or 7 weeks (<code>retention:</code> in interface.yaml). A shorter
         window deletes messages, so it waits until someone confirms it.
       </PageHeader>
+      <div className="mb-4 flex flex-wrap items-center gap-4">
+        <ListSearch label="Filter interfaces" placeholder="Filter by interface…" value={text} onChange={setText} />
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            className="size-4 accent-(--accent)"
+            checked={busy}
+            onChange={(e) => setBusy(e.target.checked)}
+          />
+          Only those changing or waiting
+        </label>
+      </div>
       <Loaded query={query}>
-        {(r) => (
-          <div className="space-y-6">
-            <Interfaces interfaces={r.interfaces} />
-            <HeldArea held={r.held} lastDrop={r.last_drop_at} />
-            {r.kept.length > 0 && <Kept kept={r.kept} />}
-          </div>
-        )}
+        {({ pages: [r] }) =>
+          r && (
+            <div className="space-y-6">
+              <Interfaces query={query} />
+              <HeldArea held={r.held} lastDrop={r.last_drop_at} />
+              {r.kept.length > 0 && <Kept kept={r.kept} />}
+            </div>
+          )
+        }
       </Loaded>
     </>
   );
 }
 
-function Interfaces({ interfaces }: { interfaces: Schemas["InterfaceRetention"][] }) {
+function Interfaces({ query }: { query: UseInfiniteQueryResult<InfiniteData<Schemas["RetentionReport"]>> }) {
   const canOperate = useCanOperate();
   const [confirming, setConfirming] = useState<Schemas["InterfaceRetention"] | null>(null);
-  const waiting = interfaces.filter((i) => i.needs_confirmation);
+  const interfaces = loaded(query.data, (p) => p.interfaces);
+  const first = query.data?.pages[0];
+  const waiting = first?.needs_confirmation ?? 0;
+  const one = interfaces.find((i) => i.needs_confirmation);
   return (
     <>
-      {waiting.length > 0 && (
+      {waiting > 0 && (
         <p role="status" className="flex gap-2 rounded-md border border-warn/40 bg-warn/10 p-3 text-sm">
           <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0 text-warn" />
-          {waiting.length === 1
-            ? `${waiting[0]?.name} has a shorter retention waiting for a confirmation.`
-            : `${waiting.length} interfaces have a shorter retention waiting for a confirmation.`}
+          {waiting === 1 && one
+            ? `${one.name} has a shorter retention waiting for a confirmation.`
+            : `${count(waiting)} interfaces have a shorter retention waiting for a confirmation.`}
         </p>
       )}
-      <Card>
-        <Table aria-label="Retention by interface">
-          <thead>
-            <tr>
-              <Th>Interface</Th>
-              <Th>Keeps</Th>
-              <Th>Configured</Th>
-              <Th>Change</Th>
-              {canOperate && <Th className="w-0" />}
-            </tr>
-          </thead>
-          <tbody>
-            {interfaces.map((i) => (
-              <tr key={i.name}>
-                <Td>
-                  <Link to="/interfaces/$name" params={{ name: i.name }} className="font-medium">
-                    {i.name}
-                  </Link>
-                </Td>
-                <Td className="tabular-nums">{weeks(i.days)}</Td>
-                <Td className="tabular-nums">{weeks(i.configured)}</Td>
-                <Td className="text-sm">
-                  <ChangeText i={i} />
-                </Td>
-                {canOperate && (
-                  <Td>
-                    {i.needs_confirmation && (
-                      <Button size="sm" onClick={() => setConfirming(i)}>
-                        Confirm<span className="sr-only"> {i.name}'s shorter retention</span>
-                      </Button>
-                    )}
-                  </Td>
-                )}
+      {interfaces.length === 0 ? (
+        <p className="text-sm text-muted">No interface matches.</p>
+      ) : (
+        <Card>
+          <Table aria-label="Retention by interface">
+            <thead>
+              <tr>
+                <Th>Interface</Th>
+                <Th>Keeps</Th>
+                <Th>Configured</Th>
+                <Th>Change</Th>
+                {canOperate && <Th className="w-0" />}
               </tr>
-            ))}
-          </tbody>
-        </Table>
-      </Card>
+            </thead>
+            <tbody>
+              {interfaces.map((i) => (
+                <tr key={i.name}>
+                  <Td>
+                    <Link to="/interfaces/$name" params={{ name: i.name }} className="font-medium">
+                      {i.name}
+                    </Link>
+                  </Td>
+                  <Td className="tabular-nums">{weeks(i.days)}</Td>
+                  <Td className="tabular-nums">{weeks(i.configured)}</Td>
+                  <Td className="text-sm">
+                    <ChangeText i={i} />
+                  </Td>
+                  {canOperate && (
+                    <Td>
+                      {i.needs_confirmation && (
+                        <Button size="sm" onClick={() => setConfirming(i)}>
+                          Confirm<span className="sr-only"> {i.name}'s shorter retention</span>
+                        </Button>
+                      )}
+                    </Td>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </Table>
+        </Card>
+      )}
+      <LoadMore query={query} shown={interfaces.length} of={first?.matched} />
       {confirming && <ConfirmShorter key={confirming.name} i={confirming} onClose={() => setConfirming(null)} />}
     </>
   );

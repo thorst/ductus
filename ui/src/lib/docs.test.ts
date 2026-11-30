@@ -4,11 +4,8 @@ import {
   isWebUrl,
   entryNamed,
   fieldsFor,
-  matches,
   missingCounts,
-  NO_VALUE,
   texts,
-  valuesFor,
   type DocsEntry,
   type DocsField,
   type DocsReport,
@@ -21,6 +18,9 @@ const field = (key: string, over: Partial<DocsField> = {}): DocsField => ({
   values: [],
   required: false,
   applies_to: ["interface"],
+  offered: [],
+  of: 0,
+  missing: 0,
   ...over,
 });
 const entry = (
@@ -41,6 +41,8 @@ const baa = field("baa_signed", {
   values: ["yes", "no", "n/a"],
   required: true,
   applies_to: ["interface", "resource"],
+  of: 4,
+  missing: 2,
 });
 const downstream = field("downstream", { type: "list" });
 const report: DocsReport = {
@@ -52,7 +54,10 @@ const report: DocsReport = {
     entry("adt.lab", { runbook: "https://w/x" }, [], "destination"),
     entry("api empi", {}, ["baa_signed"], "resource"),
   ],
+  matched: 5,
+  total: 5,
   problems: [],
+  problem_count: 0,
 };
 
 describe("documentation values", () => {
@@ -64,20 +69,8 @@ describe("documentation values", () => {
     expect(texts(5)).toEqual([]);
   });
 
-  it("filters by a value, a list item, or no value, only where the field applies", () => {
-    expect(report.entries.filter((e) => matches(e, baa, "no")).map((e) => e.name)).toEqual(["orders"]);
-    expect(report.entries.filter((e) => matches(e, downstream, "lab")).map((e) => e.name)).toEqual(["adt"]);
-    // "No BAA value": the blank one and the resource, not the destination (the field doesn't apply to it).
-    expect(report.entries.filter((e) => matches(e, baa, NO_VALUE)).map((e) => e.name)).toEqual(["results", "api empi"]);
-  });
-
-  it("offers an enum's declared values, else the values in use", () => {
-    expect(valuesFor(baa, report.entries)).toEqual(["yes", "no", "n/a"]);
-    expect(valuesFor(downstream, report.entries)).toEqual(["billing", "lab"]);
-  });
-
-  it("counts what is missing per required field, among the entries it applies to", () => {
-    expect(missingCounts(report)).toEqual([{ field: baa, missing: 2, of: 4 }]);
+  it("lists only required fields' gaps, as the engine counted them", () => {
+    expect(missingCounts(report.fields)).toEqual([{ field: baa, missing: 2, of: 4 }]);
   });
 
   it("finds fields and entries by level and name", () => {

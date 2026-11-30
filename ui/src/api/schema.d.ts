@@ -11,7 +11,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Alerts: open ones first, and what happened lately. */
+        /**
+         * Alerts, a page at a time: open ones first, with counts over all of them, and what happened
+         *     lately. `q` searches the key, interface, destination, state and summary.
+         */
         get: operations["list_alerts"];
         put?: never;
         post?: never;
@@ -144,7 +147,8 @@ export interface paths {
         /**
          * Every certificate the engine connects to, as its last check saw it (read even when this
          *     server doesn't trust them), every one it presents and every OpenPGP key interfaces use
-         *     (`side: ours`, as loaded), and when the engine checks next by itself.
+         *     (`side: ours`, as loaded), a page at a time with counts over all of them, and when the engine
+         *     checks next by itself. `q` searches the resource, host, subject and issuer.
          */
         get: operations["list_certificates"];
         put?: never;
@@ -163,9 +167,9 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * The releases this engine's project ran in its environment, newest first, one entry per run:
-         *     what runs now, what ran before, and which one a rollback without a release named goes back
-         *     to. Empty in folder mode.
+         * The releases this engine's project ran in its environment, newest first, one entry per run,
+         *     a page at a time: what runs now, what ran before, and which one a rollback without a release
+         *     named goes back to. Empty in folder mode.
          */
         get: operations["list_deployments"];
         put?: never;
@@ -205,7 +209,7 @@ export interface paths {
         };
         /**
          * The company-defined documentation fields and every interface's, destination's and resource's
-         *     values. Read-only: the project's files are the source of truth.
+         *     values, a page at a time. Read-only: the project's files are the source of truth.
          */
         get: operations["docs_report"];
         put?: never;
@@ -246,7 +250,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The connection checks kept (the last 30), newest first. Operator. */
+        /**
+         * The connection checks kept (the last 30), newest first, a page at a time (`limit=1`: the
+         *     latest). Operator.
+         */
         get: operations["list_doctor_runs"];
         put?: never;
         post?: never;
@@ -389,7 +396,9 @@ export interface paths {
         /**
          * Where each destination's backlog sits: the lanes messages wait in (the ordering key's
          *     hash), the first message of each, and which worker a failing message holds up. Only
-         *     destinations with messages waiting are listed.
+         *     destinations with messages waiting are listed, most waiting first, a page at a time (each
+         *     one listed reads its lanes from the database; those not on the page aren't read). `q`
+         *     searches the interface and destination names.
          */
         get: operations["hotspots"];
         put?: never;
@@ -409,7 +418,9 @@ export interface paths {
         };
         /**
          * Which interfaces a vendor, application or host touches, how, and who owns them (for a
-         *     vendor breach or a VPN/IP change). Exactly one of `vendor`, `application`, `host`.
+         *     vendor breach or a VPN/IP change), a page of hits at a time with counts over all of them.
+         *     Exactly one of `vendor`, `application`, `host`; `q` then searches the hits (interface, owner,
+         *     role, reason).
          */
         get: operations["impact_report"];
         put?: never;
@@ -581,7 +592,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Your signed-in browsers. */
+        /** Your signed-in browsers: this one first, then the newest, a page at a time. */
         get: operations["my_sessions"];
         put?: never;
         post?: never;
@@ -634,7 +645,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Your own tokens (live ones). */
+        /** Your own tokens (live ones), by name, a page at a time. */
         get: operations["my_tokens"];
         put?: never;
         /**
@@ -818,7 +829,9 @@ export interface paths {
         /**
          * Who owns which interface (`about.owner`), destination (`owner` on one someone else owns) and
          *     resources.yaml entry, and whether each owner is an account (username, email or display name,
-         *     ignoring case, or one it had before), a team in `owners:`, or nobody the engine knows.
+         *     ignoring case, or one it had before), a team in `owners:`, or nobody the engine knows. By
+         *     owner, a page at a time; `q` searches the owner, their account's name and email, and what
+         *     they own.
          */
         get: operations["owners"];
         put?: never;
@@ -836,7 +849,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The accounts that can own things (enabled ones), for choosing a new owner: name and email. */
+        /**
+         * The accounts that can own things (enabled ones), for choosing a new owner: name and email,
+         *     by name, a page at a time; `q` searches username, name and email (the picker asks as you type).
+         */
         get: operations["owner_people"];
         put?: never;
         post?: never;
@@ -876,10 +892,32 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * What the engine listens on and connects to, with TLS in and out: the same report as
-         *     `ductus ports`.
+         * What the engine listens on (its interfaces and the API), with TLS and who may connect, by
+         *     port, a page at a time: the first half of `ductus ports` (`/ports/outbound` is the other).
+         *     `q` searches the port, host, protocol, interface and route.
          */
         get: operations["ports"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ports/outbound": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What the engine connects to (destinations and resources.yaml, its own database first), with
+         *     TLS, by host, a page at a time: the second half of `ductus ports`. `q` searches the host,
+         *     port, protocol and what uses it.
+         */
+        get: operations["outbound_ports"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1027,7 +1065,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Every interface's retention, expired partitions that had to stay, and the held area. */
+        /**
+         * Every interface's retention, by name, a page at a time; expired partitions that had to stay,
+         *     and the held area.
+         */
         get: operations["retention"];
         put?: never;
         post?: never;
@@ -1087,7 +1128,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Live tokens, everyone's (never their secrets). Admin. */
+        /** Live tokens, everyone's (never their secrets), by name, a page at a time. Admin. */
         get: operations["list_tokens"];
         put?: never;
         /** Create a service token (it belongs to nobody). Its secret is in this answer only. Admin. */
@@ -1165,7 +1206,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** All users. Admin. */
+        /**
+         * The accounts, by username, a page at a time; `q` searches username, name, email, role and
+         *     where the password is checked (`ldap`). Admin.
+         */
         get: operations["list_users"];
         put?: never;
         /** Make an account with a temporary password (the person changes it at their first sign-in). Admin. */
@@ -1349,12 +1393,28 @@ export interface components {
             summary?: string | null;
         };
         AlertsOverview: {
-            /** @description Every interface and destination, open alerts first (critical, then oldest). */
+            /**
+             * @description A page of every interface's, destination's and certificate's alert: open ones first
+             *     (critical, then oldest), then the rest by key.
+             */
             alerts: components["schemas"]["AlertInfo"][];
             /** @description `alerts:` is in ductus.yaml. Without it nothing is judged or sent. */
             configured: boolean;
-            /** @description The latest events, newest first. */
+            /** @description Of those, critical. */
+            critical: number;
+            /** @description How many match the filters, on every page. */
+            matched: number;
+            /** @description Pass as `before` for the next page; absent on the last page. */
+            next_before?: string | null;
+            /** @description Open now, over all of them (what the header counts). */
+            open: number;
+            /**
+             * @description The latest events (of the alerts of `interface`, when given; whatever the other filters),
+             *     newest first, at most 50.
+             */
             recent: components["schemas"]["AlertEvent"][];
+            /** @description Every alert of this engine's, whatever the filters. */
+            total: number;
         };
         AllowedName: {
             /** @description The addresses let in for it: the last lookup that found some (kept when a later one fails). */
@@ -1541,17 +1601,27 @@ export interface components {
         CertificatesOverview: {
             /** @description A rule names `certificate` (alerts are sent about them). */
             alerting: boolean;
-            /** @description Earliest expiry first; never read ones last. */
+            /** @description A page of them: earliest expiry first; never read ones last. */
             certificates: components["schemas"]["CertificateInfo"][];
+            /** @description Over all of them: expired, expiring (within the first warn day) and never read. */
+            expired: number;
+            expiring: number;
             last_run?: components["schemas"]["DoctorRun"] | null;
             last_scheduled?: components["schemas"]["DoctorRun"] | null;
+            /** @description How many match the filters, on every page. */
+            matched: number;
             /** @description What those checks cover: `certificates` or `full`. */
             mode: string;
+            /** @description Pass as `before` for the next page; absent on the last page. */
+            next_before?: string | null;
             /**
              * Format: int64
              * @description How often the engine checks by itself, in seconds; none when `doctor.schedule: off`.
              */
             schedule_seconds?: number | null;
+            /** @description Every certificate and key listed here, whatever the filters. */
+            total: number;
+            unknown: number;
             /** @description The steps of the countdown (`alerts.certificates.warn_days`). */
             warn_days: number[];
         };
@@ -2032,6 +2102,15 @@ export interface components {
             applies_to: string[];
             help?: string | null;
             key: string;
+            /** @description Of those, how many lack it (only a required field can). */
+            missing: number;
+            /** @description Entries it applies to, over all of them. */
+            of: number;
+            /**
+             * @description What to offer when filtering on it: the declared values of an enum (or list), else the
+             *     values in use where it applies, sorted (over every entry, not the page).
+             */
+            offered: string[];
             required: boolean;
             /** @description The label, else the key. */
             title: string;
@@ -2041,11 +2120,26 @@ export interface components {
             values: string[];
         };
         DocsReport: {
+            /**
+             * @description A page of the entries that match: interfaces, then destinations, then resources, each by
+             *     name.
+             */
             entries: components["schemas"]["DocsEntry"][];
-            /** @description In the order the file lists them. */
+            /** @description In the order the file lists them, with counts over every entry. */
             fields: components["schemas"]["DocsField"][];
-            /** @description What `ductus validate` would reject (wrong or undeclared values, missing required ones). */
+            /** @description How many entries match the filters, on every page. */
+            matched: number;
+            /** @description Pass as `before` for the next page; absent on the last page. */
+            next_before?: string | null;
+            /** @description How many there are in all. */
+            problem_count: number;
+            /**
+             * @description What `ductus validate` would reject (wrong or undeclared values, missing required ones):
+             *     the first 100.
+             */
             problems: string[];
+            /** @description Every entry, whatever the filters. */
+            total: number;
         };
         DoctorRequest: {
             /** @description Only what these interfaces use (the engine's database is always checked). */
@@ -2079,6 +2173,15 @@ export interface components {
         };
         /** @enum {string} */
         DoctorRunMode: "full" | "certificates";
+        /** @description One page of kept connection checks. */
+        DoctorRunPage: {
+            /** @description Pass as `before` for the next page; absent on the last page. */
+            next_before?: string | null;
+            /** @description Newest first. */
+            runs: components["schemas"]["DoctorRun"][];
+            /** @description All kept (the last 30). */
+            total: number;
+        };
         DrainRequest: {
             /** @description Exit the engine once drained (for an upgrade or a server move). */
             stop?: boolean;
@@ -2539,6 +2642,18 @@ export interface components {
             before?: string | null;
             name: string;
         };
+        /** @description One page of destinations with a backlog. */
+        HotspotPage: {
+            /** @description Most waiting first (then by interface and destination). */
+            destinations: components["schemas"]["DestinationHotspots"][];
+            /** @description How many destinations with a backlog match `interface` and `q`, on every page. */
+            matched: number;
+            /**
+             * @description Pass as `before` for the next page; absent on the last page. A destination whose backlog
+             *     changes between two pages can be listed twice or missed once.
+             */
+            next_before?: string | null;
+        };
         ImpactHit: {
             /** @description Hosts and ports, listening ports, folders to look at. */
             endpoints: string[];
@@ -2552,14 +2667,26 @@ export interface components {
         ImpactReport: {
             /** @description Interfaces affected, of `interfaces`. */
             affected: number;
+            /** @description A page of the hits, by interface (each interface's together, in the report's order). */
             hits: components["schemas"]["ImpactHit"][];
-            /** @description Interfaces that don't name every system they connect (they may be missing here). */
+            /**
+             * @description Interfaces that don't name every system they connect (they may be missing here): the
+             *     first 100, by name.
+             */
             incomplete: string[];
+            /** @description How many there are in all. */
+            incomplete_count: number;
             interfaces: number;
             /** @description With no hits for a vendor or application: the names that are known. */
             known: string[];
+            /** @description How many hits match `q`, on every page. */
+            matched: number;
+            /** @description Pass as `before` for the next page; absent on the last page. */
+            next_before?: string | null;
             /** @description What was looked for, e.g. `vendor "Epic Systems"`. */
             query: string;
+            /** @description Every hit. */
+            total: number;
         };
         InterfaceCounts: {
             /**
@@ -2826,6 +2953,17 @@ export interface components {
             at: string;
             error: string;
         };
+        /** @description One page of what the engine listens on. */
+        ListeningPage: {
+            /** @description By port (the API among its interfaces). */
+            listening: components["schemas"]["ListeningPort"][];
+            /** @description How many match `q`, on every page. */
+            matched: number;
+            /** @description Pass as `before` for the next page; absent on the last page. */
+            next_before?: string | null;
+            /** @description Every listener. */
+            total: number;
+        };
         ListeningPort: {
             /** @description Who may connect: the `allow:` list (`10.1.20.0/24, epic-bridge01`), or `anyone`. */
             allow: string;
@@ -2979,6 +3117,17 @@ export interface components {
             started_at: string;
             version: string;
         };
+        /** @description One page of what the engine connects to. */
+        OutboundPage: {
+            /** @description The engine's own database first, then by host: what a firewall request lists. */
+            connects_to: components["schemas"]["OutboundPort"][];
+            /** @description How many match `q`, on every page. */
+            matched: number;
+            /** @description Pass as `before` for the next page; absent on the last page. */
+            next_before?: string | null;
+            /** @description Every connection. */
+            total: number;
+        };
         OutboundPort: {
             host: string;
             /** Format: int32 */
@@ -3035,6 +3184,17 @@ export interface components {
             /** @description The owner is the caller (or the person whose token calls). */
             you: boolean;
         };
+        /** @description One page of the people who can own things. */
+        OwnerPeoplePage: {
+            /** @description How many match `q`, on every page. */
+            matched: number;
+            /** @description Pass as `before` for the next page; absent on the last page. */
+            next_before?: string | null;
+            /** @description By name (else username), ignoring case. */
+            people: components["schemas"]["OwnerPerson"][];
+            /** @description Every enabled account. */
+            total: number;
+        };
         /** @description An account, as an owner. */
         OwnerPerson: {
             /** @description Disabled, or refused by the directory. */
@@ -3063,6 +3223,19 @@ export interface components {
             value: string;
             /** @description The account that had it (its username now). */
             whose: string;
+        };
+        /** @description One page of owners. */
+        OwnersPage: {
+            /** @description By owner (ignoring case); what nobody owns last. */
+            groups: components["schemas"]["OwnerGroup"][];
+            /** @description How many match the filters, on every page. */
+            matched: number;
+            /** @description Pass as `before` for the next page; absent on the last page. */
+            next_before?: string | null;
+            /** @description Every owner, and the unowned group if there is one. */
+            total: number;
+            /** @description Owners that reach nobody or the wrong person, over all of them. */
+            unreachable: number;
         };
         PasswordChange: {
             /** @description The password you have now. */
@@ -3157,12 +3330,6 @@ export interface components {
              *     (reloaded for a variable its code names), `added`, `removed`, ...
              */
             what: string[];
-        };
-        PortsReport: {
-            /** @description What it connects to (destinations and resources.yaml), by host: what a firewall request lists. */
-            connects_to: components["schemas"]["OutboundPort"][];
-            /** @description What the engine listens on (its interfaces and the API), by port. */
-            listening: components["schemas"]["ListeningPort"][];
         };
         ProfileUpdate: {
             display_name?: string | null;
@@ -3484,11 +3651,13 @@ export interface components {
             name: string;
         };
         RetentionReport: {
+            changing: number;
             /**
              * @description The held area as of the last drop: messages past their retention that someone still
              *     needs (pending for a destination, or quarantined and kept until resolved).
              */
             held: components["schemas"]["Held"];
+            /** @description A page of the interfaces, by name. */
             interfaces: components["schemas"]["InterfaceRetention"][];
             /** @description Expired partitions kept at the last drop, and why. */
             kept: components["schemas"]["KeptPartition"][];
@@ -3497,6 +3666,14 @@ export interface components {
              * @description When expired partitions were last dropped (hourly).
              */
             last_drop_at?: string | null;
+            /** @description How many match the filters, on every page. */
+            matched: number;
+            /** @description Over all of them: shorter values waiting for a confirmation, and changes in progress. */
+            needs_confirmation: number;
+            /** @description Pass as `before` for the next page; absent on the last page. */
+            next_before?: string | null;
+            /** @description Every interface that stores messages here. */
+            total: number;
         };
         /**
          * @description One run of a release in this environment: a deploy (or rollback), and the restarts that ran
@@ -3521,6 +3698,15 @@ export interface components {
             /** @description It runs now (the newest run). */
             running: boolean;
             short: string;
+        };
+        /** @description One page of runs. */
+        RunPage: {
+            /** @description Pass as `before` for the next page; absent on the last page. */
+            next_before?: string | null;
+            /** @description Newest first. */
+            runs: components["schemas"]["RunInfo"][];
+            /** @description Every run in this environment. */
+            total: number;
         };
         /** @description A server's certificate as a check saw it. */
         SeenCertificate: {
@@ -3582,6 +3768,15 @@ export interface components {
             id: number;
             /** Format: date-time */
             last_seen_at: string;
+        };
+        /** @description One page of your sessions. */
+        SessionPage: {
+            /** @description Pass as `before` for the next page; absent on the last page. */
+            next_before?: string | null;
+            /** @description This one first, then the newest. */
+            sessions: components["schemas"]["SessionInfo"][];
+            /** @description All of your live sessions. */
+            total: number;
         };
         SignIn: {
             password?: string | null;
@@ -3690,6 +3885,17 @@ export interface components {
             /** @description `viewer`, `operator` or `admin`. */
             role: string;
         };
+        /** @description One page of tokens. */
+        TokenPage: {
+            /** @description How many match `q`, on every page. */
+            matched: number;
+            /** @description Pass as `before` for the next page; absent on the last page. */
+            next_before?: string | null;
+            /** @description By name. */
+            tokens: components["schemas"]["TokenInfo"][];
+            /** @description Every live token listed here, whatever `q`. */
+            total: number;
+        };
         UpstreamCheck: {
             /** Format: date-time */
             at: string;
@@ -3777,6 +3983,17 @@ export interface components {
             source: string;
             username: string;
         };
+        /** @description One page of accounts. */
+        UserPage: {
+            /** @description How many match `q`, on every page. */
+            matched: number;
+            /** @description Pass as `before` for the next page; absent on the last page. */
+            next_before?: string | null;
+            /** @description Every account, disabled ones included. */
+            total: number;
+            /** @description By username (ignoring case). */
+            users: components["schemas"]["UserInfo"][];
+        };
         UserUpdate: {
             /** @description Disabled users can't sign in, and their sessions and tokens stop at once. */
             disabled?: boolean | null;
@@ -3808,7 +4025,20 @@ export type $defs = Record<string, never>;
 export interface operations {
     list_alerts: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Only those with every word of this in them (ignoring case). */
+                q?: string;
+                /** @description The previous page's `next_before`. */
+                before?: string;
+                /** @description Page size, at most 1,000 (default 100); 0 for only the counts. */
+                limit?: number;
+                /** @description Only this interface's own and its destinations' (a certificate's: its resource). */
+                interface?: string;
+                /** @description Only open ones. */
+                open?: boolean;
+                /** @description Only fine ones that are silenced (planned work: worth seeing, so a forgotten silence ends). */
+                silenced?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -4124,7 +4354,18 @@ export interface operations {
     };
     list_certificates: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Only those with every word of this in them (ignoring case). */
+                q?: string;
+                /** @description The previous page's `next_before`. */
+                before?: string;
+                /** @description Page size, at most 1,000 (default 100); 0 for only the counts. */
+                limit?: number;
+                /** @description Only `remote` ones (servers the engine connects to) or only `ours`. */
+                side?: string;
+                /** @description Only those that need renewing: expired, or within the first warn day. */
+                renew?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -4139,11 +4380,24 @@ export interface operations {
                     "application/json": components["schemas"]["CertificatesOverview"];
                 };
             };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
         };
     };
     list_deployments: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The previous page's `next_before`. */
+                before?: string;
+                /** @description Page size, at most 1,000 (default 100); 0 for only the count. */
+                limit?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -4155,7 +4409,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RunInfo"][];
+                    "application/json": components["schemas"]["RunPage"];
                 };
             };
         };
@@ -4230,7 +4484,23 @@ export interface operations {
     };
     docs_report: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Only those with every word of this in them (ignoring case). */
+                q?: string;
+                /** @description The previous page's `next_before`. */
+                before?: string;
+                /** @description Page size, at most 1,000 (default 100); 0 for only the counts. */
+                limit?: number;
+                /** @description Only this level: `interface`, `destination` or `resource`. */
+                level?: string;
+                /** @description Only this interface's own entry and its destinations'. */
+                interface?: string;
+                /** @description With `value`: only entries whose field of this key has `value` (`__no_value__` for none). */
+                field?: string;
+                value?: string;
+                /** @description Only entries missing a required value. */
+                missing?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -4243,6 +4513,14 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DocsReport"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
         };
@@ -4288,7 +4566,12 @@ export interface operations {
     };
     list_doctor_runs: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The previous page's `next_before`. */
+                before?: string;
+                /** @description Page size, at most 1,000 (default 100); 0 for only the count. */
+                limit?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -4300,7 +4583,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["DoctorRun"][];
+                    "application/json": components["schemas"]["DoctorRunPage"];
                 };
             };
             403: {
@@ -4547,6 +4830,12 @@ export interface operations {
                  *     While `ordering` changes, old lanes count among them.
                  */
                 lanes?: number;
+                /** @description Only those with every word of this in them (ignoring case). */
+                q?: string;
+                /** @description The previous page's `next_before`. */
+                before?: string;
+                /** @description Page size, at most 1,000 (default 100); 0 for only the counts. */
+                limit?: number;
             };
             header?: never;
             path?: never;
@@ -4559,7 +4848,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["DestinationHotspots"][];
+                    "application/json": components["schemas"]["HotspotPage"];
                 };
             };
             404: {
@@ -4583,6 +4872,12 @@ export interface operations {
                 host?: string;
                 /** @description Look host names up in DNS (from the engine's server), so names and addresses match. */
                 resolve?: boolean;
+                /** @description Only those with every word of this in them (ignoring case). */
+                q?: string;
+                /** @description The previous page's `next_before`. */
+                before?: string;
+                /** @description Page size, at most 1,000 (default 100); 0 for only the counts. */
+                limit?: number;
             };
             header?: never;
             path?: never;
@@ -5014,7 +5309,12 @@ export interface operations {
     };
     my_sessions: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The previous page's `next_before`. */
+                before?: string;
+                /** @description Page size, at most 1,000 (default 100); 0 for only the count. */
+                limit?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -5026,7 +5326,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SessionInfo"][];
+                    "application/json": components["schemas"]["SessionPage"];
                 };
             };
             403: {
@@ -5168,7 +5468,14 @@ export interface operations {
     };
     my_tokens: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Only those with every word of this in them (ignoring case). */
+                q?: string;
+                /** @description The previous page's `next_before`. */
+                before?: string;
+                /** @description Page size, at most 1,000 (default 100); 0 for only the counts. */
+                limit?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -5180,7 +5487,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TokenInfo"][];
+                    "application/json": components["schemas"]["TokenPage"];
                 };
             };
             403: {
@@ -5575,7 +5882,23 @@ export interface operations {
     };
     owners: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Only those with every word of this in them (ignoring case). */
+                q?: string;
+                /** @description The previous page's `next_before`. */
+                before?: string;
+                /** @description Page size, at most 1,000 (default 100); 0 for only the counts. */
+                limit?: number;
+                /** @description Only the owner written exactly so (ignoring case): what moving ownership starts from. */
+                owner?: string;
+                /** @description Only the owners of this interface or one of its destinations. */
+                interface?: string;
+                /**
+                 * @description Only owners that reach nobody or the wrong person (`disabled`, `several`, `nobody`): what
+                 *     `ductus owners --check` refuses.
+                 */
+                unreachable?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -5587,14 +5910,21 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["OwnerGroup"][];
+                    "application/json": components["schemas"]["OwnersPage"];
                 };
             };
         };
     };
     owner_people: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Only those with every word of this in them (ignoring case). */
+                q?: string;
+                /** @description The previous page's `next_before`. */
+                before?: string;
+                /** @description Page size, at most 1,000 (default 100); 0 for only the counts. */
+                limit?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -5606,7 +5936,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["OwnerPerson"][];
+                    "application/json": components["schemas"]["OwnerPeoplePage"];
                 };
             };
         };
@@ -5644,7 +5974,14 @@ export interface operations {
     };
     ports: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Only those with every word of this in them (ignoring case). */
+                q?: string;
+                /** @description The previous page's `next_before`. */
+                before?: string;
+                /** @description Page size, at most 1,000 (default 100); 0 for only the counts. */
+                limit?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -5656,7 +5993,33 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PortsReport"];
+                    "application/json": components["schemas"]["ListeningPage"];
+                };
+            };
+        };
+    };
+    outbound_ports: {
+        parameters: {
+            query?: {
+                /** @description Only those with every word of this in them (ignoring case). */
+                q?: string;
+                /** @description The previous page's `next_before`. */
+                before?: string;
+                /** @description Page size, at most 1,000 (default 100); 0 for only the counts. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OutboundPage"];
                 };
             };
         };
@@ -5951,7 +6314,19 @@ export interface operations {
     };
     retention: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Only those with every word of this in them (ignoring case). */
+                q?: string;
+                /** @description The previous page's `next_before`. */
+                before?: string;
+                /** @description Page size, at most 1,000 (default 100); 0 for only the counts. */
+                limit?: number;
+                /**
+                 * @description Only those with something going on: a change in progress, or a value waiting (for the
+                 *     running change, or for a confirmation).
+                 */
+                busy?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -6099,7 +6474,14 @@ export interface operations {
     };
     list_tokens: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Only those with every word of this in them (ignoring case). */
+                q?: string;
+                /** @description The previous page's `next_before`. */
+                before?: string;
+                /** @description Page size, at most 1,000 (default 100); 0 for only the counts. */
+                limit?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -6111,7 +6493,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TokenInfo"][];
+                    "application/json": components["schemas"]["TokenPage"];
                 };
             };
             403: {
@@ -6306,7 +6688,14 @@ export interface operations {
     };
     list_users: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Only those with every word of this in them (ignoring case). */
+                q?: string;
+                /** @description The previous page's `next_before`. */
+                before?: string;
+                /** @description Page size, at most 1,000 (default 100); 0 for only the counts. */
+                limit?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -6318,7 +6707,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["UserInfo"][];
+                    "application/json": components["schemas"]["UserPage"];
                 };
             };
             403: {

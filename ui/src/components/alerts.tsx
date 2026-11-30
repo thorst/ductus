@@ -4,7 +4,7 @@ import { BellOff, CircleAlert, CircleCheck, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import { acknowledgeAlert, silenceAlert, unsilenceAlert, useCanOperate, useRefresh } from "@/api/actions";
 import { ApiError, type Schemas } from "@/api/client";
-import { alerts } from "@/api/queries";
+import { openAlerts } from "@/api/queries";
 import { ActionDialog } from "@/components/action-dialog";
 import { Button } from "@/components/ui/button";
 import { ago, timestamp } from "@/lib/format";
@@ -12,15 +12,32 @@ import { cn } from "@/lib/utils";
 
 export type Alert = Schemas["AlertInfo"];
 
-/** Open alerts of this engine (and how many are critical), from the shared query. */
+/** How many alerts of this engine are open (and critical), and the worst few, from the shared query. */
 export function useOpenAlerts() {
-  const { data } = useQuery(alerts);
-  const open = (data?.alerts ?? []).filter((a) => a.state !== "ok");
+  const { data } = useQuery(openAlerts);
   return {
     configured: data?.configured ?? false,
-    open,
-    critical: open.filter((a) => a.severity === "critical").length,
+    open: data?.open ?? 0,
+    worst: data?.alerts ?? [],
+    critical: data?.critical ?? 0,
   };
+}
+
+/** What an alert's key names (`iface:<interface>`, `dest:<interface>/<destination>`, `cert:<resource>:<host>:<port>`), for one known only by an event. */
+export function aboutKey(key: string): { key: string; interface: string; destination?: string } {
+  const [kind, ...rest] = key.split(":");
+  const body = rest.join(":");
+  if (kind === "dest") {
+    const slash = body.indexOf("/");
+    return { key, interface: body.slice(0, slash), destination: body.slice(slash + 1) };
+  }
+  if (kind === "cert") {
+    const [resource = "", ...place] = body.split(":");
+    // Ours (port 0) are named by the engine's server alone.
+    const ours = place.at(-1) === "0";
+    return { key, interface: resource, destination: (ours ? place.slice(0, -1) : place).join(":") };
+  }
+  return { key, interface: body };
 }
 
 /**
@@ -39,7 +56,13 @@ export function alertName(a: { key: string; interface: string; destination?: str
 }
 
 /** The alert's name, linking to where it's about: the interface, or the Connections page for a certificate. */
-export function AlertLink({ alert, className }: { alert: Alert; className?: string }) {
+export function AlertLink({
+  alert,
+  className,
+}: {
+  alert: { key: string; interface: string; destination?: string | null };
+  className?: string;
+}) {
   return isCertificate(alert) ? (
     <Link to="/connections" className={className}>
       {alertName(alert)}

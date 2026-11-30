@@ -6,6 +6,14 @@ import { api, unwrap, type Schemas } from "./client";
 /** Health words change with time even when no count does ("silent for 47 min"). */
 const HEALTH_REFRESH_MS = 15_000;
 
+/** The cursor for a list's next page: absent on the last. */
+const nextPage = (page: { next_before?: string | null }) => page.next_before ?? null;
+
+/** Every loaded page's items in order (for lists whose order can't move between pages). */
+export function loaded<P, T>(data: { pages: P[] } | undefined, items: (page: P) => T[]): T[] {
+  return (data?.pages ?? []).flatMap(items);
+}
+
 export const session = queryOptions({
   queryKey: ["session"],
   queryFn: async () => unwrap(await api.GET("/session")),
@@ -137,43 +145,102 @@ export const message = (id: number) =>
     queryFn: async () => unwrap(await api.GET("/messages/{id}", { params: { path: { id } } })),
   });
 
-/** Where each backlog sits (on demand: it counts every lane's queue). */
-export const hotspots = (name?: string, lanes = 20) =>
-  queryOptions({
-    queryKey: ["hotspots", name ?? "", lanes],
-    queryFn: async () => unwrap(await api.GET("/hotspots", { params: { query: { interface: name, lanes } } })),
+/** Where each backlog sits, most waiting first, a page at a time (each destination listed reads its lanes). */
+export const hotspots = (name?: string, lanes = 20, q = "") =>
+  infiniteQueryOptions({
+    queryKey: ["hotspots", name ?? "", lanes, q],
+    queryFn: async ({ pageParam }) =>
+      unwrap(
+        await api.GET("/hotspots", {
+          params: { query: { interface: name, lanes, q: q || undefined, before: pageParam ?? undefined, limit: 20 } },
+        }),
+      ),
+    initialPageParam: null as string | null,
+    getNextPageParam: nextPage,
     refetchInterval: HEALTH_REFRESH_MS,
   });
 
 export type ImpactSearch = { vendor?: string; application?: string; host?: string; resolve?: boolean };
 
-/** Which interfaces a vendor, application or host touches (exactly one of the three). */
+/** Which interfaces a vendor, application or host touches (exactly one of the three), a page of hits at a time. */
 export const impact = (search: ImpactSearch) =>
-  queryOptions({
+  infiniteQueryOptions({
     queryKey: ["impact", search],
-    queryFn: async () => unwrap(await api.GET("/impact", { params: { query: search } })),
+    queryFn: async ({ pageParam }) =>
+      unwrap(
+        await api.GET("/impact", { params: { query: { ...search, before: pageParam ?? undefined, limit: PAGE } } }),
+      ),
+    initialPageParam: null as string | null,
+    getNextPageParam: nextPage,
     enabled: Boolean(search.vendor || search.application || search.host),
     staleTime: 60_000,
   });
 
-export const owners = queryOptions({
-  queryKey: ["owners"],
-  queryFn: async () => unwrap(await api.GET("/owners")),
-});
+/** Owners, by name, a page at a time, searched by the engine. */
+export const owners = (filter: { q?: string; unreachable?: boolean } = {}) =>
+  infiniteQueryOptions({
+    queryKey: ["owners", "list", filter],
+    queryFn: async ({ pageParam }) =>
+      unwrap(
+        await api.GET("/owners", {
+          params: { query: { ...filter, q: filter.q || undefined, before: pageParam ?? undefined, limit: PAGE } },
+        }),
+      ),
+    initialPageParam: null as string | null,
+    getNextPageParam: nextPage,
+  });
 
-/** The accounts that can own things, for choosing a new owner. */
-export const ownerPeople = queryOptions({
-  queryKey: ["owners", "people"],
-  queryFn: async () => unwrap(await api.GET("/owners/people")),
-  staleTime: 60_000,
-});
+/** Who owns an interface and its destinations (a group each). */
+export const ownersOf = (name: string) =>
+  queryOptions({
+    queryKey: ["owners", "of", name],
+    queryFn: async () => unwrap(await api.GET("/owners", { params: { query: { interface: name, limit: 1000 } } })),
+  });
 
-export const retention = queryOptions({
-  queryKey: ["retention"],
-  queryFn: async () => unwrap(await api.GET("/retention")),
-  // A change in progress counts down its rows.
-  refetchInterval: HEALTH_REFRESH_MS,
-});
+/** The first few owners whose names (or what they own) have `q`: a picker's choices. */
+export const ownersLike = (q: string) =>
+  queryOptions({
+    queryKey: ["owners", "like", q],
+    queryFn: async () => unwrap(await api.GET("/owners", { params: { query: { q: q || undefined, limit: PICKER } } })),
+    placeholderData: (previous) => previous,
+  });
+
+/** One owner's group, written exactly so (ignoring case): what a move starts from. */
+export const ownerNamed = (owner: string) =>
+  queryOptions({
+    queryKey: ["owners", "named", owner],
+    queryFn: async () => unwrap(await api.GET("/owners", { params: { query: { owner, limit: 1 } } })).groups[0] ?? null,
+    enabled: owner !== "",
+  });
+
+/** How many people a picker offers at once: type to find the rest. */
+export const PICKER = 20;
+
+/** The accounts that can own things whose name, username or email has `q`, for choosing a new owner. */
+export const ownerPeople = (q = "") =>
+  queryOptions({
+    queryKey: ["owners", "people", q],
+    queryFn: async () =>
+      unwrap(await api.GET("/owners/people", { params: { query: { q: q || undefined, limit: PICKER } } })),
+    staleTime: 60_000,
+    placeholderData: (previous) => previous,
+  });
+
+/** Each interface's retention, by name, a page at a time, with the partitions kept and the held area. */
+export const retention = (filter: { q?: string; busy?: boolean } = {}) =>
+  infiniteQueryOptions({
+    queryKey: ["retention", filter],
+    queryFn: async ({ pageParam }) =>
+      unwrap(
+        await api.GET("/retention", {
+          params: { query: { ...filter, q: filter.q || undefined, before: pageParam ?? undefined, limit: PAGE } },
+        }),
+      ),
+    initialPageParam: null as string | null,
+    getNextPageParam: nextPage,
+    // A change in progress counts down its rows.
+    refetchInterval: HEALTH_REFRESH_MS,
+  });
 
 /** Draining is followed closely: it's what someone waits on during an upgrade. */
 export const drain = queryOptions({
@@ -182,15 +249,33 @@ export const drain = queryOptions({
   refetchInterval: (query) => (query.state.data?.state === "draining" ? 2_000 : HEALTH_REFRESH_MS),
 });
 
-export const tokens = queryOptions({
-  queryKey: ["tokens"],
-  queryFn: async () => unwrap(await api.GET("/tokens")),
-});
+/** Everyone's tokens, by name, a page at a time, searched by the engine. */
+export const tokens = (q = "") =>
+  infiniteQueryOptions({
+    queryKey: ["tokens", q],
+    queryFn: async ({ pageParam }) =>
+      unwrap(
+        await api.GET("/tokens", {
+          params: { query: { q: q || undefined, before: pageParam ?? undefined, limit: PAGE } },
+        }),
+      ),
+    initialPageParam: null as string | null,
+    getNextPageParam: nextPage,
+  });
 
-export const users = queryOptions({
-  queryKey: ["users"],
-  queryFn: async () => unwrap(await api.GET("/users")),
-});
+/** The accounts, by username, a page at a time, searched by the engine. */
+export const users = (q = "") =>
+  infiniteQueryOptions({
+    queryKey: ["users", q],
+    queryFn: async ({ pageParam }) =>
+      unwrap(
+        await api.GET("/users", {
+          params: { query: { q: q || undefined, before: pageParam ?? undefined, limit: PAGE } },
+        }),
+      ),
+    initialPageParam: null as string | null,
+    getNextPageParam: nextPage,
+  });
 
 /** The signed-in person's own account (people only: a token has none). */
 export const account = queryOptions({
@@ -198,14 +283,22 @@ export const account = queryOptions({
   queryFn: async () => unwrap(await api.GET("/me")),
 });
 
-export const mySessions = queryOptions({
+/** Your sessions, this one first, then the newest. */
+export const mySessions = infiniteQueryOptions({
   queryKey: ["me", "sessions"],
-  queryFn: async () => unwrap(await api.GET("/me/sessions")),
+  queryFn: async ({ pageParam }) =>
+    unwrap(await api.GET("/me/sessions", { params: { query: { before: pageParam ?? undefined, limit: PAGE } } })),
+  initialPageParam: null as string | null,
+  getNextPageParam: nextPage,
 });
 
-export const myTokens = queryOptions({
+/** Your own tokens, by name. */
+export const myTokens = infiniteQueryOptions({
   queryKey: ["me", "tokens"],
-  queryFn: async () => unwrap(await api.GET("/me/tokens")),
+  queryFn: async ({ pageParam }) =>
+    unwrap(await api.GET("/me/tokens", { params: { query: { before: pageParam ?? undefined, limit: PAGE } } })),
+  initialPageParam: null as string | null,
+  getNextPageParam: nextPage,
 });
 
 /** `from` and `to` are times (ISO 8601): the page turns the days typed in the filter into them. */
@@ -246,17 +339,69 @@ export const myActivity = queryOptions({
   queryFn: async () => unwrap(await api.GET("/me/activity", { params: { query: { limit: 25 } } })),
 });
 
-/** The company-defined documentation fields and every entry's values (the project's files, so rarely changing). */
-export const docs = queryOptions({
-  queryKey: ["docs"],
-  queryFn: async () => unwrap(await api.GET("/docs")),
+export interface DocsFilter {
+  level?: "interface" | "destination" | "resource";
+  q?: string;
+  field?: string;
+  value?: string;
+}
+
+/** The company-defined documentation fields and entries' values, a page at a time (the project's files, so rarely changing). */
+export const docs = (filter: DocsFilter = {}) =>
+  infiniteQueryOptions({
+    queryKey: ["docs", "list", filter],
+    queryFn: async ({ pageParam }) =>
+      unwrap(
+        await api.GET("/docs", {
+          params: { query: { ...filter, q: filter.q || undefined, before: pageParam ?? undefined, limit: PAGE } },
+        }),
+      ),
+    initialPageParam: null as string | null,
+    getNextPageParam: nextPage,
+    staleTime: 60_000,
+  });
+
+/** Only the fields, with the values in use and what's missing over every entry (no entries). */
+export const docsFields = queryOptions({
+  queryKey: ["docs", "fields"],
+  queryFn: async () => unwrap(await api.GET("/docs", { params: { query: { limit: 0 } } })),
   staleTime: 60_000,
 });
 
-/** Alerts: every interface's and destination's, open ones first, and what happened lately. */
-export const alerts = queryOptions({
-  queryKey: ["alerts"],
-  queryFn: async () => unwrap(await api.GET("/alerts")),
+/** An interface's own entry and its destinations'. */
+export const docsOf = (name: string) =>
+  queryOptions({
+    queryKey: ["docs", "of", name],
+    queryFn: async () => unwrap(await api.GET("/docs", { params: { query: { interface: name, limit: 1000 } } })),
+    staleTime: 60_000,
+  });
+
+export interface AlertFilter {
+  q?: string;
+  interface?: string;
+  open?: boolean;
+  silenced?: boolean;
+}
+
+/** Alerts, open ones first, a page at a time, with counts over all of them and what happened lately. */
+export const alerts = (filter: AlertFilter = {}) =>
+  infiniteQueryOptions({
+    queryKey: ["alerts", "list", filter],
+    queryFn: async ({ pageParam }) =>
+      unwrap(
+        await api.GET("/alerts", {
+          params: { query: { ...filter, q: filter.q || undefined, before: pageParam ?? undefined, limit: PAGE } },
+        }),
+      ),
+    initialPageParam: null as string | null,
+    getNextPageParam: nextPage,
+    refetchInterval: HEALTH_REFRESH_MS,
+  });
+
+/** The open alerts' counts and the worst few (the header's and the overview's). */
+export const openAlerts = queryOptions({
+  queryKey: ["alerts", "open"],
+  queryFn: async () => unwrap(await api.GET("/alerts", { params: { query: { open: true, limit: 5 } } })),
   refetchInterval: HEALTH_REFRESH_MS,
 });
 
@@ -267,27 +412,63 @@ export const alertChannels = queryOptions({
   refetchInterval: HEALTH_REFRESH_MS,
 });
 
-/** Every certificate the engine connects to, as its last check saw it, and its schedule. */
-export const certificates = queryOptions({
-  queryKey: ["certificates"],
-  queryFn: async () => unwrap(await api.GET("/certificates")),
-  // Days left change at midnight UTC, not by the second.
+/** Certificates the engine connects to (`remote`) or presents (`ours`), soonest expiry first, a page at a time, and its schedule. */
+export const certificates = (side: "remote" | "ours") =>
+  infiniteQueryOptions({
+    queryKey: ["certificates", side],
+    queryFn: async ({ pageParam }) =>
+      unwrap(
+        await api.GET("/certificates", { params: { query: { side, before: pageParam ?? undefined, limit: PAGE } } }),
+      ),
+    initialPageParam: null as string | null,
+    getNextPageParam: nextPage,
+    // Days left change at midnight UTC, not by the second.
+    refetchInterval: 60_000,
+  });
+
+/** The certificates that need renewing, soonest first: the overview's few and the counts. */
+export const certificatesToRenew = queryOptions({
+  queryKey: ["certificates", "renew"],
+  queryFn: async () => unwrap(await api.GET("/certificates", { params: { query: { renew: true, limit: 5 } } })),
   refetchInterval: 60_000,
 });
 
-/** What the engine listens on and connects to, with TLS in and out (`ductus ports`). */
-export const ports = queryOptions({
-  queryKey: ["ports"],
-  queryFn: async () => unwrap(await api.GET("/ports")),
-  // The project doesn't change while the engine runs.
-  staleTime: Infinity,
-});
+/** What the engine listens on, by port, a page at a time (`ductus ports`). */
+export const listening = (q = "") =>
+  infiniteQueryOptions({
+    queryKey: ["ports", "listening", q],
+    queryFn: async ({ pageParam }) =>
+      unwrap(
+        await api.GET("/ports", {
+          params: { query: { q: q || undefined, before: pageParam ?? undefined, limit: PAGE } },
+        }),
+      ),
+    initialPageParam: null as string | null,
+    getNextPageParam: nextPage,
+    // The project doesn't change while the engine runs.
+    staleTime: Infinity,
+  });
+
+/** What the engine connects to, its database first, a page at a time (`ductus ports`). */
+export const outbound = (q = "") =>
+  infiniteQueryOptions({
+    queryKey: ["ports", "outbound", q],
+    queryFn: async ({ pageParam }) =>
+      unwrap(
+        await api.GET("/ports/outbound", {
+          params: { query: { q: q || undefined, before: pageParam ?? undefined, limit: PAGE } },
+        }),
+      ),
+    initialPageParam: null as string | null,
+    getNextPageParam: nextPage,
+    staleTime: Infinity,
+  });
 
 /** The latest kept connection check and its report (operators). */
 export const lastDoctorRun = queryOptions({
   queryKey: ["doctor", "last"],
   queryFn: async () => {
-    const [last] = unwrap(await api.GET("/doctor/runs"));
+    const [last] = unwrap(await api.GET("/doctor/runs", { params: { query: { limit: 1 } } })).runs;
     if (!last) return null;
     const report = unwrap(await api.GET("/doctor/runs/{id}", { params: { path: { id: last.id } } }));
     return { run: last, report };
@@ -324,10 +505,13 @@ export const releaseCheck = (id: string, check: number) =>
     staleTime: Infinity,
   });
 
-/** What ran in this environment, newest first, one entry per run (release mode). */
-export const runs = queryOptions({
+/** What ran in this environment, newest first, one entry per run, a page at a time (release mode). */
+export const runs = infiniteQueryOptions({
   queryKey: ["deployments"],
-  queryFn: async () => unwrap(await api.GET("/deployments")),
+  queryFn: async ({ pageParam }) =>
+    unwrap(await api.GET("/deployments", { params: { query: { before: pageParam ?? undefined, limit: PAGE } } })),
+  initialPageParam: null as string | null,
+  getNextPageParam: nextPage,
 });
 
 /** The engine this one pulls releases from, and its releases (only when one is set). */

@@ -4,9 +4,20 @@ Alerts: what is wrong, acknowledging and silencing, and where notifications go.
 
 ## `GET /api/v1/alerts`
 
-Alerts: open ones first, and what happened lately.
+Alerts, a page at a time: open ones first, with counts over all of them, and what happened lately. `q` searches the key, interface, destination, state and summary.
 
 **Who may call it:** anyone signed in (a person or a token).
+
+**Parameters**
+
+| | In | Type | |
+|---|---|---|---|
+| `q` | query | text | Only those with every word of this in them (ignoring case). |
+| `before` | query | text | The previous page's `next_before`. |
+| `limit` | query | number | Page size, at most 1,000 (default 100); 0 for only the counts. |
+| `interface` | query | text | Only this interface's own and its destinations' (a certificate's: its resource). |
+| `open` | query | true or false | Only open ones. |
+| `silenced` | query | true or false | Only fine ones that are silenced (planned work: worth seeing, so a forgotten silence ends). |
 
 **Answers**
 
@@ -171,9 +182,14 @@ The JSON bodies the operations above take and return.
 
 | Field | Type | |
 |---|---|---|
-| `alerts` | list of [`AlertInfo`](#alertinfo) | Every interface and destination, open alerts first (critical, then oldest). |
+| `alerts` | list of [`AlertInfo`](#alertinfo) | A page of every interface's, destination's and certificate's alert: open ones first (critical, then oldest), then the rest by key. |
 | `configured` | true or false | `alerts:` is in ductus.yaml. Without it nothing is judged or sent. |
-| `recent` | list of [`AlertEvent`](#alertevent) | The latest events, newest first. |
+| `critical` | number | Of those, critical. |
+| `matched` | number | How many match the filters, on every page. |
+| `next_before` (optional) | text or null | Pass as `before` for the next page; absent on the last page. |
+| `open` | number | Open now, over all of them (what the header counts). |
+| `recent` | list of [`AlertEvent`](#alertevent) | The latest events (of the alerts of `interface`, when given; whatever the other filters), newest first, at most 50. |
+| `total` | number | Every alert of this engine's, whatever the filters. |
 
 ### `ChannelCounts`
 

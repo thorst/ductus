@@ -49,7 +49,7 @@ Is the engine up? Needs no token (for load balancers and monitoring).
 
 ## `GET /api/v1/hotspots`
 
-Where each destination's backlog sits: the lanes messages wait in (the ordering key's hash), the first message of each, and which worker a failing message holds up. Only destinations with messages waiting are listed.
+Where each destination's backlog sits: the lanes messages wait in (the ordering key's hash), the first message of each, and which worker a failing message holds up. Only destinations with messages waiting are listed, most waiting first, a page at a time (each one listed reads its lanes from the database; those not on the page aren't read). `q` searches the interface and destination names.
 
 **Who may call it:** anyone signed in (a person or a token).
 
@@ -59,21 +59,39 @@ Where each destination's backlog sits: the lanes messages wait in (the ordering 
 |---|---|---|---|
 | `interface` | query | text | Only this interface's destinations. |
 | `lanes` | query | number | Lanes to list per destination, most waiting first (default 10, at most 1000). Lanes whose first message is failing, and lanes no worker reads, are always listed. While `ordering` changes, old lanes count among them. |
+| `q` | query | text | Only those with every word of this in them (ignoring case). |
+| `before` | query | text | The previous page's `next_before`. |
+| `limit` | query | number | Page size, at most 1,000 (default 100); 0 for only the counts. |
 
 **Answers**
 
-- `200` (application/json): list of [`DestinationHotspots`](#destinationhotspots)
+- `200` (application/json): [`HotspotPage`](#hotspotpage)
 - `404` (application/json): [`ErrorBody`](#errorbody)
 
 ## `GET /api/v1/interfaces`
 
-Every interface with its state and each destination's queue.
+The engine's interfaces with their state and each destination's queue, a page at a time: worst first (or by name), searched and filtered here, with counts over all of them.
 
 **Who may call it:** anyone signed in (a person or a token).
 
+**Parameters**
+
+| | In | Type | |
+|---|---|---|---|
+| `q` | query | text | Only those with every word of this (ignoring case) in their name, description, owner, source or a destination's connector: `adt 6661`. |
+| `mine` | query | true or false | Only those the caller owns, or owns a destination of (`GET /owners`' `you`; a token owns none). |
+| `attention` | query | true or false | Only those needing attention: their worst state is `keyless`, `behind`, `silent` or worse. |
+| `quarantined` | query | true or false | Only those with quarantined messages. |
+| `field` | query | text | With `value`: only those whose documentation field of this key (`docs-schema.yaml`, one that applies to interfaces) has `value`. |
+| `value` | query | text | The value `field` must have, exactly; `__no_value__` for none. |
+| `sort` | query | text | `worst` (the default: worst state first, then by name) or `name`. Paging a list sorted worst first can show an interface twice or skip it once if its health changes meanwhile; `name` can't. |
+| `before` | query | text | The previous page's `next_before`. |
+| `limit` | query | number | Page size, at most 1,000 (default 100); 0 for only `matched` and `totals`. |
+
 **Answers**
 
-- `200` (application/json): list of [`InterfaceStatus`](#interfacestatus)
+- `200` (application/json): [`InterfacePage`](#interfacepage)
+- `400` (application/json): [`ErrorBody`](#errorbody)
 
 ## `GET /api/v1/interfaces/{name}`
 
@@ -490,6 +508,16 @@ A variable of the engine's environment file whose value a deploy changes (0.7.5.
 | `before` (optional) | text or null | As text (how code reads it); None: the variable is new. |
 | `name` | text |  |
 
+### `HotspotPage`
+
+One page of destinations with a backlog.
+
+| Field | Type | |
+|---|---|---|
+| `destinations` | list of [`DestinationHotspots`](#destinationhotspots) | Most waiting first (then by interface and destination). |
+| `matched` | number | How many destinations with a backlog match `interface` and `q`, on every page. |
+| `next_before` (optional) | text or null | Pass as `before` for the next page; absent on the last page. A destination whose backlog changes between two pages can be listed twice or missed once. |
+
 ### `InterfaceCounts`
 
 | Field | Type | |
@@ -518,6 +546,17 @@ An interface's isolate (`GET /interfaces/{name}` `isolates`).
 
 [`HeapNumbers`](#heapnumbers) or object
 
+### `InterfacePage`
+
+One page of interfaces.
+
+| Field | Type | |
+|---|---|---|
+| `interfaces` | list of [`InterfaceStatus`](#interfacestatus) | In the order asked for (`sort`). |
+| `matched` | number | How many match the filters, on every page. |
+| `next_before` (optional) | text or null | Pass as `before` for the next page; absent on the last page. |
+| `totals` | [`InterfaceTotals`](#interfacetotals) | Over all of this engine's interfaces, whatever the filters. |
+
 ### `InterfaceStatus`
 
 | Field | Type | |
@@ -536,6 +575,21 @@ An interface's isolate (`GET /interfaces/{name}` `isolates`).
 | `state` | text | `running`, or `stopped` (its code ran away: its messages wait until it's fixed and the engine restarted). |
 | `stopped_reason` (optional) | text or null |  |
 | `workers` | number | Parallel workers (dedicated) or 1 (shared). |
+| `worst` | text | Its worst state, its destinations' included (what the list sorts by): `ok`, `paused`, `keyless`, `behind`, `silent`, `error`, `missed`, `stalled`, `stopped` (best to worst; `keyless` to `silent` rank the same). |
+
+### `InterfaceTotals`
+
+Counts over every interface (what the overview's tiles show).
+
+| Field | Type | |
+|---|---|---|
+| `attention` | number | Needing attention (as `attention=true` lists them). |
+| `interfaces` | number |  |
+| `mine` (optional) | number or null | How many the caller owns (as `mine=true` lists them); none for a token. |
+| `oldest_waiting_s` | number | Seconds the oldest of them has waited (0 when none waits). |
+| `quarantined` | number |  |
+| `stopped` | number |  |
+| `waiting` | number | Messages waiting for a destination. |
 
 ### `IsolateInfo`
 

@@ -1,10 +1,10 @@
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
 import { ArrowRight, CirclePause, CirclePlay, Flame, Lock, MessageSquareText } from "lucide-react";
 import { useState } from "react";
 import { pause, resume, useCanOperate, useRefresh } from "@/api/actions";
 import type { Schemas } from "@/api/client";
-import { alerts, docs, iface, owners } from "@/api/queries";
+import { alerts, docsOf, iface, loaded, ownersOf } from "@/api/queries";
 import { ActionDialog } from "@/components/action-dialog";
 import { AlertItem, isCertificate } from "@/components/alerts";
 import { AllowList } from "@/components/allow-list";
@@ -80,8 +80,8 @@ export function InterfacePage() {
 function Overview({ i }: { i: Schemas["InterfaceDetail"] }) {
   const system = (s: Schemas["SystemInfo"]) =>
     [s.application, s.vendor && `(${s.vendor})`].filter(Boolean).join(" ") || "–";
-  const { data: groups } = useQuery(owners);
-  const owner = i.owner ? ownerGroup(groups, i.name) : undefined;
+  const { data: groups } = useQuery(ownersOf(i.name));
+  const owner = i.owner ? ownerGroup(groups?.groups, i.name) : undefined;
   return (
     <div className="space-y-6">
       {i.state === "stopped" && (
@@ -221,9 +221,10 @@ function TlsSource({ tls }: { tls: Schemas["SourceTls"] }) {
  * and silencing for planned work before anything fires.
  */
 function AlertsCard({ name }: { name: string }) {
-  const { data } = useQuery(alerts);
-  if (!data?.configured) return null;
-  const mine = data.alerts.filter((a) => a.interface === name && !isCertificate(a));
+  // Its own alert and its destinations': one page holds them unless it has a hundred destinations.
+  const { data } = useInfiniteQuery(alerts({ interface: name }));
+  if (!data?.pages[0]?.configured) return null;
+  const mine = loaded(data, (p) => p.alerts).filter((a) => !isCertificate(a));
   const open = mine.filter((a) => a.state !== "ok").length;
   return (
     <Card aria-label="Alerts">
@@ -393,7 +394,7 @@ function PauseControls({ interfaceName, d }: { interfaceName: string; d: Schemas
 
 /** The company's documentation fields for this interface (nothing when none are defined). */
 function DocumentationCard({ name }: { name: string }) {
-  const { data: report } = useQuery(docs);
+  const { data: report } = useQuery(docsOf(name));
   const entry = report && entryNamed(report, "interface", name);
   const fields = report ? fieldsFor(report, "interface") : [];
   if (!report || !entry || fields.length === 0) return null;
@@ -414,7 +415,7 @@ function DocumentationCard({ name }: { name: string }) {
 
 /** A destination's own documentation fields, if the company defined any for destinations. */
 function DestinationDocs({ interfaceName, name }: { interfaceName: string; name: string }) {
-  const { data: report } = useQuery(docs);
+  const { data: report } = useQuery(docsOf(interfaceName));
   const entry = report && entryNamed(report, "destination", `${interfaceName}.${name}`);
   const fields = report ? fieldsFor(report, "destination") : [];
   if (!report || !entry || fields.length === 0) return null;

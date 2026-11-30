@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { countdown, needingRenewal, place } from "./certificates";
+import { countdown, place } from "./certificates";
 
 describe("a certificate's countdown", () => {
   it("says how long is left, in words", () => {
@@ -18,17 +18,6 @@ describe("a certificate's countdown", () => {
 
   it("says an OpenPGP key that never expires does so", () => {
     expect(countdown({ state: "ok", days_left: null })).toEqual({ text: "Never expires", tone: "ok" });
-  });
-
-  it("lists the ones needing renewal, worst first", () => {
-    const all = [
-      { state: "ok", days_left: 90 },
-      { state: "expiring", days_left: 20 },
-      { state: "expired", days_left: -3 },
-      { state: "unknown", days_left: null },
-      { state: "expiring", days_left: 3 },
-    ];
-    expect(needingRenewal(all).map((c) => c.days_left)).toEqual([-3, 3, 20]);
   });
 
   it("names a server by its address, and ours by the engine's server", () => {

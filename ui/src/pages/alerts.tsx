@@ -1,11 +1,12 @@
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, type InfiniteData, type UseInfiniteQueryResult } from "@tanstack/react-query";
 import { CircleCheck, Send } from "lucide-react";
 import { useState } from "react";
 import { testChannel, useCanOperate, useRefresh } from "@/api/actions";
 import { ApiError, type Schemas } from "@/api/client";
-import { alertChannels, alerts } from "@/api/queries";
-import { AlertItem, AlertLink, SeverityBadge } from "@/components/alerts";
+import { alertChannels, alerts, loaded } from "@/api/queries";
+import { aboutKey, AlertItem, AlertLink, SeverityBadge } from "@/components/alerts";
 import { Loaded, PageHeader } from "@/components/page";
+import { LoadMore } from "@/components/paged";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, Td, Th } from "@/components/ui/table";
@@ -24,7 +25,7 @@ const KINDS: Record<string, string> = {
 
 /** What is wrong, what happened, and where notifications go. */
 export function AlertsPage() {
-  const query = useQuery(alerts);
+  const query = useInfiniteQuery(alerts({ open: true }));
   const canOperate = useCanOperate();
   return (
     <>
@@ -33,14 +34,14 @@ export function AlertsPage() {
         one to stop its reminders; silence one for planned work.
       </PageHeader>
       <Loaded query={query}>
-        {(overview) =>
-          !overview.configured ? (
+        {(data) =>
+          !data.pages[0]?.configured ? (
             <NotConfigured />
           ) : (
             <div className="space-y-6">
-              <Open all={overview.alerts} />
-              <Silenced all={overview.alerts} />
-              <History events={overview.recent} all={overview.alerts} />
+              <Open query={query} />
+              <Silenced />
+              <History events={data.pages[0].recent} known={loaded(data, (p) => p.alerts)} />
               {canOperate && <Channels />}
             </div>
           )
@@ -69,13 +70,16 @@ function NotConfigured() {
   );
 }
 
-function Open({ all }: { all: Schemas["AlertInfo"][] }) {
-  const open = all.filter((a) => a.state !== "ok");
+type AlertsQuery = UseInfiniteQueryResult<InfiniteData<Schemas["AlertsOverview"]>>;
+
+function Open({ query }: { query: AlertsQuery }) {
+  const open = loaded(query.data, (p) => p.alerts);
+  const first = query.data?.pages[0];
   return (
     <Card aria-label="Open alerts">
       <CardHeader>
         <CardTitle>Open</CardTitle>
-        <span className="text-xs text-muted">{count(all.length)} interfaces and destinations watched</span>
+        <span className="text-xs text-muted">{count(first?.total ?? 0)} interfaces and destinations watched</span>
       </CardHeader>
       {open.length === 0 ? (
         <CardBody className="flex items-center gap-2 text-sm text-ok">
@@ -89,13 +93,19 @@ function Open({ all }: { all: Schemas["AlertInfo"][] }) {
           ))}
         </ul>
       )}
+      {query.hasNextPage && (
+        <CardBody>
+          <LoadMore query={query} shown={open.length} of={first?.matched} />
+        </CardBody>
+      )}
     </Card>
   );
 }
 
 /** Fine but silenced (planned work): worth seeing, so a forgotten silence ends. */
-function Silenced({ all }: { all: Schemas["AlertInfo"][] }) {
-  const silenced = all.filter((a) => a.state === "ok" && a.silenced_until);
+function Silenced() {
+  const query = useInfiniteQuery(alerts({ silenced: true }));
+  const silenced = loaded(query.data, (p) => p.alerts);
   if (silenced.length === 0) return null;
   return (
     <Card aria-label="Silenced">
@@ -107,12 +117,18 @@ function Silenced({ all }: { all: Schemas["AlertInfo"][] }) {
           <AlertItem key={a.id} alert={a} />
         ))}
       </ul>
+      {query.hasNextPage && (
+        <CardBody>
+          <LoadMore query={query} shown={silenced.length} of={query.data?.pages[0]?.matched} />
+        </CardBody>
+      )}
     </Card>
   );
 }
 
-function History({ events, all }: { events: Schemas["AlertEvent"][]; all: Schemas["AlertInfo"][] }) {
-  const byId = new Map(all.map((a) => [a.id, a]));
+/** What happened lately; an alert not loaded here is named from its key. */
+function History({ events, known }: { events: Schemas["AlertEvent"][]; known: Schemas["AlertInfo"][] }) {
+  const byId = new Map(known.map((a) => [a.id, a]));
   return (
     <Card aria-label="Alert history">
       <CardHeader>
@@ -145,7 +161,9 @@ function History({ events, all }: { events: Schemas["AlertEvent"][]; all: Schema
                 <tr key={e.id} className="hover:bg-hover">
                   <Td className="tabular-nums">{timestamp(e.at)}</Td>
                   <Td>{KINDS[e.kind] ?? e.kind}</Td>
-                  <Td className="break-words">{a ? <AlertLink alert={a} /> : e.key}</Td>
+                  <Td className="break-words">
+                    <AlertLink alert={a ?? aboutKey(e.key)} />
+                  </Td>
                   <Td>
                     <span className="flex flex-wrap items-center gap-2">
                       {e.severity && <SeverityBadge severity={e.severity} />}

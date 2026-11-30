@@ -20,8 +20,65 @@
         "tags": [
           "alerts"
         ],
-        "summary": "Alerts: open ones first, and what happened lately.",
+        "summary": "Alerts, a page at a time: open ones first, with counts over all of them, and what happened\nlately. `q` searches the key, interface, destination, state and summary.",
         "operationId": "list_alerts",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Only those with every word of this in them (ignoring case).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "description": "The previous page's `next_before`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, at most 1,000 (default 100); 0 for only the counts.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "interface",
+            "in": "query",
+            "description": "Only this interface's own and its destinations' (a certificate's: its resource).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "open",
+            "in": "query",
+            "description": "Only open ones.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "silenced",
+            "in": "query",
+            "description": "Only fine ones that are silenced (planned work: worth seeing, so a forgotten silence ends).",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -480,14 +537,71 @@
         "tags": [
           "reports"
         ],
-        "summary": "Every certificate the engine connects to, as its last check saw it (read even when this\nserver doesn't trust them), every one it presents and every OpenPGP key interfaces use\n(`side: ours`, as loaded), and when the engine checks next by itself.",
+        "summary": "Every certificate the engine connects to, as its last check saw it (read even when this\nserver doesn't trust them), every one it presents and every OpenPGP key interfaces use\n(`side: ours`, as loaded), a page at a time with counts over all of them, and when the engine\nchecks next by itself. `q` searches the resource, host, subject and issuer.",
         "operationId": "list_certificates",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Only those with every word of this in them (ignoring case).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "description": "The previous page's `next_before`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, at most 1,000 (default 100); 0 for only the counts.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "side",
+            "in": "query",
+            "description": "Only `remote` ones (servers the engine connects to) or only `ours`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "renew",
+            "in": "query",
+            "description": "Only those that need renewing: expired, or within the first warn day.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/CertificatesOverview"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -500,17 +614,35 @@
         "tags": [
           "releases"
         ],
-        "summary": "The releases this engine's project ran in its environment, newest first, one entry per run:\nwhat runs now, what ran before, and which one a rollback without a release named goes back\nto. Empty in folder mode.",
+        "summary": "The releases this engine's project ran in its environment, newest first, one entry per run,\na page at a time: what runs now, what ran before, and which one a rollback without a release\nnamed goes back to. Empty in folder mode.",
         "operationId": "list_deployments",
+        "parameters": [
+          {
+            "name": "before",
+            "in": "query",
+            "description": "The previous page's `next_before`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, at most 1,000 (default 100); 0 for only the count.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/RunInfo"
-                  }
+                  "$ref": "#/components/schemas/RunPage"
                 }
               }
             }
@@ -601,14 +733,97 @@
         "tags": [
           "reports"
         ],
-        "summary": "The company-defined documentation fields and every interface's, destination's and resource's\nvalues. Read-only: the project's files are the source of truth.",
+        "summary": "The company-defined documentation fields and every interface's, destination's and resource's\nvalues, a page at a time. Read-only: the project's files are the source of truth.",
         "operationId": "docs_report",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Only those with every word of this in them (ignoring case).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "description": "The previous page's `next_before`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, at most 1,000 (default 100); 0 for only the counts.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "level",
+            "in": "query",
+            "description": "Only this level: `interface`, `destination` or `resource`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "interface",
+            "in": "query",
+            "description": "Only this interface's own entry and its destinations'.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "field",
+            "in": "query",
+            "description": "With `value`: only entries whose field of this key has `value` (`__no_value__` for none).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "value",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "missing",
+            "in": "query",
+            "description": "Only entries missing a required value.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/DocsReport"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -669,17 +884,35 @@
         "tags": [
           "reports"
         ],
-        "summary": "The connection checks kept (the last 30), newest first. Operator.",
+        "summary": "The connection checks kept (the last 30), newest first, a page at a time (`limit=1`: the\nlatest). Operator.",
         "operationId": "list_doctor_runs",
+        "parameters": [
+          {
+            "name": "before",
+            "in": "query",
+            "description": "The previous page's `next_before`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, at most 1,000 (default 100); 0 for only the count.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/DoctorRun"
-                  }
+                  "$ref": "#/components/schemas/DoctorRunPage"
                 }
               }
             }
@@ -959,7 +1192,7 @@
         "tags": [
           "engine"
         ],
-        "summary": "Where each destination's backlog sits: the lanes messages wait in (the ordering key's\nhash), the first message of each, and which worker a failing message holds up. Only\ndestinations with messages waiting are listed.",
+        "summary": "Where each destination's backlog sits: the lanes messages wait in (the ordering key's\nhash), the first message of each, and which worker a failing message holds up. Only\ndestinations with messages waiting are listed, most waiting first, a page at a time (each\none listed reads its lanes from the database; those not on the page aren't read). `q`\nsearches the interface and destination names.",
         "operationId": "hotspots",
         "parameters": [
           {
@@ -980,6 +1213,34 @@
               "type": "integer",
               "minimum": 0
             }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Only those with every word of this in them (ignoring case).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "description": "The previous page's `next_before`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, at most 1,000 (default 100); 0 for only the counts.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
           }
         ],
         "responses": {
@@ -987,10 +1248,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/DestinationHotspots"
-                  }
+                  "$ref": "#/components/schemas/HotspotPage"
                 }
               }
             }
@@ -1012,7 +1270,7 @@
         "tags": [
           "reports"
         ],
-        "summary": "Which interfaces a vendor, application or host touches, how, and who owns them (for a\nvendor breach or a VPN/IP change). Exactly one of `vendor`, `application`, `host`.",
+        "summary": "Which interfaces a vendor, application or host touches, how, and who owns them (for a\nvendor breach or a VPN/IP change), a page of hits at a time with counts over all of them.\nExactly one of `vendor`, `application`, `host`; `q` then searches the hits (interface, owner,\nrole, reason).",
         "operationId": "impact_report",
         "parameters": [
           {
@@ -1049,6 +1307,34 @@
             "required": false,
             "schema": {
               "type": "boolean"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Only those with every word of this in them (ignoring case).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "description": "The previous page's `next_before`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, at most 1,000 (default 100); 0 for only the counts.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
             }
           }
         ],
@@ -1686,17 +1972,35 @@
         "tags": [
           "me"
         ],
-        "summary": "Your signed-in browsers.",
+        "summary": "Your signed-in browsers: this one first, then the newest, a page at a time.",
         "operationId": "my_sessions",
+        "parameters": [
+          {
+            "name": "before",
+            "in": "query",
+            "description": "The previous page's `next_before`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, at most 1,000 (default 100); 0 for only the count.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/SessionInfo"
-                  }
+                  "$ref": "#/components/schemas/SessionPage"
                 }
               }
             }
@@ -1854,17 +2158,44 @@
         "tags": [
           "me"
         ],
-        "summary": "Your own tokens (live ones).",
+        "summary": "Your own tokens (live ones), by name, a page at a time.",
         "operationId": "my_tokens",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Only those with every word of this in them (ignoring case).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "description": "The previous page's `next_before`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, at most 1,000 (default 100); 0 for only the counts.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/TokenInfo"
-                  }
+                  "$ref": "#/components/schemas/TokenPage"
                 }
               }
             }
@@ -2368,17 +2699,71 @@
         "tags": [
           "reports"
         ],
-        "summary": "Who owns which interface (`about.owner`), destination (`owner` on one someone else owns) and\nresources.yaml entry, and whether each owner is an account (username, email or display name,\nignoring case, or one it had before), a team in `owners:`, or nobody the engine knows.",
+        "summary": "Who owns which interface (`about.owner`), destination (`owner` on one someone else owns) and\nresources.yaml entry, and whether each owner is an account (username, email or display name,\nignoring case, or one it had before), a team in `owners:`, or nobody the engine knows. By\nowner, a page at a time; `q` searches the owner, their account's name and email, and what\nthey own.",
         "operationId": "owners",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Only those with every word of this in them (ignoring case).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "description": "The previous page's `next_before`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, at most 1,000 (default 100); 0 for only the counts.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "owner",
+            "in": "query",
+            "description": "Only the owner written exactly so (ignoring case): what moving ownership starts from.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "interface",
+            "in": "query",
+            "description": "Only the owners of this interface or one of its destinations.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "unreachable",
+            "in": "query",
+            "description": "Only owners that reach nobody or the wrong person (`disabled`, `several`, `nobody`): what\n`ductus owners --check` refuses.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/OwnerGroup"
-                  }
+                  "$ref": "#/components/schemas/OwnersPage"
                 }
               }
             }
@@ -2391,17 +2776,44 @@
         "tags": [
           "reports"
         ],
-        "summary": "The accounts that can own things (enabled ones), for choosing a new owner: name and email.",
+        "summary": "The accounts that can own things (enabled ones), for choosing a new owner: name and email,\nby name, a page at a time; `q` searches username, name and email (the picker asks as you type).",
         "operationId": "owner_people",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Only those with every word of this in them (ignoring case).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "description": "The previous page's `next_before`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, at most 1,000 (default 100); 0 for only the counts.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/OwnerPerson"
-                  }
+                  "$ref": "#/components/schemas/OwnerPeoplePage"
                 }
               }
             }
@@ -2453,14 +2865,94 @@
         "tags": [
           "reports"
         ],
-        "summary": "What the engine listens on and connects to, with TLS in and out: the same report as\n`ductus ports`.",
+        "summary": "What the engine listens on (its interfaces and the API), with TLS and who may connect, by\nport, a page at a time: the first half of `ductus ports` (`/ports/outbound` is the other).\n`q` searches the port, host, protocol, interface and route.",
         "operationId": "ports",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Only those with every word of this in them (ignoring case).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "description": "The previous page's `next_before`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, at most 1,000 (default 100); 0 for only the counts.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PortsReport"
+                  "$ref": "#/components/schemas/ListeningPage"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ports/outbound": {
+      "get": {
+        "tags": [
+          "reports"
+        ],
+        "summary": "What the engine connects to (destinations and resources.yaml, its own database first), with\nTLS, by host, a page at a time: the second half of `ductus ports`. `q` searches the host,\nport, protocol and what uses it.",
+        "operationId": "outbound_ports",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Only those with every word of this in them (ignoring case).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "description": "The previous page's `next_before`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, at most 1,000 (default 100); 0 for only the counts.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutboundPage"
                 }
               }
             }
@@ -2881,8 +3373,47 @@
         "tags": [
           "retention"
         ],
-        "summary": "Every interface's retention, expired partitions that had to stay, and the held area.",
+        "summary": "Every interface's retention, by name, a page at a time; expired partitions that had to stay,\nand the held area.",
         "operationId": "retention",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Only those with every word of this in them (ignoring case).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "description": "The previous page's `next_before`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, at most 1,000 (default 100); 0 for only the counts.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "busy",
+            "in": "query",
+            "description": "Only those with something going on: a change in progress, or a value waiting (for the\nrunning change, or for a confirmation).",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -3050,17 +3581,44 @@
         "tags": [
           "tokens"
         ],
-        "summary": "Live tokens, everyone's (never their secrets). Admin.",
+        "summary": "Live tokens, everyone's (never their secrets), by name, a page at a time. Admin.",
         "operationId": "list_tokens",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Only those with every word of this in them (ignoring case).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "description": "The previous page's `next_before`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, at most 1,000 (default 100); 0 for only the counts.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/TokenInfo"
-                  }
+                  "$ref": "#/components/schemas/TokenPage"
                 }
               }
             }
@@ -3292,17 +3850,44 @@
         "tags": [
           "users"
         ],
-        "summary": "All users. Admin.",
+        "summary": "The accounts, by username, a page at a time; `q` searches username, name, email, role and\nwhere the password is checked (`ldap`). Admin.",
         "operationId": "list_users",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Only those with every word of this in them (ignoring case).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "description": "The previous page's `next_before`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, at most 1,000 (default 100); 0 for only the counts.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/UserInfo"
-                  }
+                  "$ref": "#/components/schemas/UserPage"
                 }
               }
             }
@@ -3820,6 +4405,10 @@
         "required": [
           "configured",
           "alerts",
+          "matched",
+          "total",
+          "open",
+          "critical",
           "recent"
         ],
         "properties": {
@@ -3828,18 +4417,45 @@
             "items": {
               "$ref": "#/components/schemas/AlertInfo"
             },
-            "description": "Every interface and destination, open alerts first (critical, then oldest)."
+            "description": "A page of every interface's, destination's and certificate's alert: open ones first\n(critical, then oldest), then the rest by key."
           },
           "configured": {
             "type": "boolean",
             "description": "`alerts:` is in ductus.yaml. Without it nothing is judged or sent."
+          },
+          "critical": {
+            "type": "integer",
+            "description": "Of those, critical.",
+            "minimum": 0
+          },
+          "matched": {
+            "type": "integer",
+            "description": "How many match the filters, on every page.",
+            "minimum": 0
+          },
+          "next_before": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Pass as `before` for the next page; absent on the last page."
+          },
+          "open": {
+            "type": "integer",
+            "description": "Open now, over all of them (what the header counts).",
+            "minimum": 0
           },
           "recent": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/AlertEvent"
             },
-            "description": "The latest events, newest first."
+            "description": "The latest events (of the alerts of `interface`, when given; whatever the other filters),\nnewest first, at most 50."
+          },
+          "total": {
+            "type": "integer",
+            "description": "Every alert of this engine's, whatever the filters.",
+            "minimum": 0
           }
         }
       },
@@ -4244,6 +4860,11 @@
         "type": "object",
         "required": [
           "certificates",
+          "matched",
+          "total",
+          "expired",
+          "expiring",
+          "unknown",
           "warn_days",
           "mode",
           "alerting"
@@ -4258,7 +4879,16 @@
             "items": {
               "$ref": "#/components/schemas/CertificateInfo"
             },
-            "description": "Earliest expiry first; never read ones last."
+            "description": "A page of them: earliest expiry first; never read ones last."
+          },
+          "expired": {
+            "type": "integer",
+            "description": "Over all of them: expired, expiring (within the first warn day) and never read.",
+            "minimum": 0
+          },
+          "expiring": {
+            "type": "integer",
+            "minimum": 0
           },
           "last_run": {
             "oneOf": [
@@ -4282,9 +4912,21 @@
               }
             ]
           },
+          "matched": {
+            "type": "integer",
+            "description": "How many match the filters, on every page.",
+            "minimum": 0
+          },
           "mode": {
             "type": "string",
             "description": "What those checks cover: `certificates` or `full`."
+          },
+          "next_before": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Pass as `before` for the next page; absent on the last page."
           },
           "schedule_seconds": {
             "type": [
@@ -4293,6 +4935,15 @@
             ],
             "format": "int64",
             "description": "How often the engine checks by itself, in seconds; none when `doctor.schedule: off`.",
+            "minimum": 0
+          },
+          "total": {
+            "type": "integer",
+            "description": "Every certificate and key listed here, whatever the filters.",
+            "minimum": 0
+          },
+          "unknown": {
+            "type": "integer",
             "minimum": 0
           },
           "warn_days": {
@@ -5492,7 +6143,10 @@
           "type",
           "values",
           "required",
-          "applies_to"
+          "applies_to",
+          "offered",
+          "of",
+          "missing"
         ],
         "properties": {
           "applies_to": {
@@ -5510,6 +6164,23 @@
           },
           "key": {
             "type": "string"
+          },
+          "missing": {
+            "type": "integer",
+            "description": "Of those, how many lack it (only a required field can).",
+            "minimum": 0
+          },
+          "of": {
+            "type": "integer",
+            "description": "Entries it applies to, over all of them.",
+            "minimum": 0
+          },
+          "offered": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What to offer when filtering on it: the declared values of an enum (or list), else the\nvalues in use where it applies, sorted (over every entry, not the page)."
           },
           "required": {
             "type": "boolean"
@@ -5536,28 +6207,54 @@
         "required": [
           "fields",
           "entries",
-          "problems"
+          "matched",
+          "total",
+          "problems",
+          "problem_count"
         ],
         "properties": {
           "entries": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/DocsEntry"
-            }
+            },
+            "description": "A page of the entries that match: interfaces, then destinations, then resources, each by\nname."
           },
           "fields": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/DocsField"
             },
-            "description": "In the order the file lists them."
+            "description": "In the order the file lists them, with counts over every entry."
+          },
+          "matched": {
+            "type": "integer",
+            "description": "How many entries match the filters, on every page.",
+            "minimum": 0
+          },
+          "next_before": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Pass as `before` for the next page; absent on the last page."
+          },
+          "problem_count": {
+            "type": "integer",
+            "description": "How many there are in all.",
+            "minimum": 0
           },
           "problems": {
             "type": "array",
             "items": {
               "type": "string"
             },
-            "description": "What `ductus validate` would reject (wrong or undeclared values, missing required ones)."
+            "description": "What `ductus validate` would reject (wrong or undeclared values, missing required ones):\nthe first 100."
+          },
+          "total": {
+            "type": "integer",
+            "description": "Every entry, whatever the filters.",
+            "minimum": 0
           }
         }
       },
@@ -5634,6 +6331,35 @@
           "full",
           "certificates"
         ]
+      },
+      "DoctorRunPage": {
+        "type": "object",
+        "description": "One page of kept connection checks.",
+        "required": [
+          "runs",
+          "total"
+        ],
+        "properties": {
+          "next_before": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Pass as `before` for the next page; absent on the last page."
+          },
+          "runs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DoctorRun"
+            },
+            "description": "Newest first."
+          },
+          "total": {
+            "type": "integer",
+            "description": "All kept (the last 30).",
+            "minimum": 0
+          }
+        }
       },
       "DrainRequest": {
         "type": "object",
@@ -6724,6 +7450,35 @@
           }
         }
       },
+      "HotspotPage": {
+        "type": "object",
+        "description": "One page of destinations with a backlog.",
+        "required": [
+          "destinations",
+          "matched"
+        ],
+        "properties": {
+          "destinations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DestinationHotspots"
+            },
+            "description": "Most waiting first (then by interface and destination)."
+          },
+          "matched": {
+            "type": "integer",
+            "description": "How many destinations with a backlog match `interface` and `q`, on every page.",
+            "minimum": 0
+          },
+          "next_before": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Pass as `before` for the next page; absent on the last page. A destination whose backlog\nchanges between two pages can be listed twice or missed once."
+          }
+        }
+      },
       "ImpactHit": {
         "type": "object",
         "required": [
@@ -6766,8 +7521,11 @@
           "affected",
           "interfaces",
           "hits",
+          "matched",
+          "total",
           "known",
-          "incomplete"
+          "incomplete",
+          "incomplete_count"
         ],
         "properties": {
           "affected": {
@@ -6779,14 +7537,20 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/ImpactHit"
-            }
+            },
+            "description": "A page of the hits, by interface (each interface's together, in the report's order)."
           },
           "incomplete": {
             "type": "array",
             "items": {
               "type": "string"
             },
-            "description": "Interfaces that don't name every system they connect (they may be missing here)."
+            "description": "Interfaces that don't name every system they connect (they may be missing here): the\nfirst 100, by name."
+          },
+          "incomplete_count": {
+            "type": "integer",
+            "description": "How many there are in all.",
+            "minimum": 0
           },
           "interfaces": {
             "type": "integer",
@@ -6799,9 +7563,26 @@
             },
             "description": "With no hits for a vendor or application: the names that are known."
           },
+          "matched": {
+            "type": "integer",
+            "description": "How many hits match `q`, on every page.",
+            "minimum": 0
+          },
+          "next_before": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Pass as `before` for the next page; absent on the last page."
+          },
           "query": {
             "type": "string",
             "description": "What was looked for, e.g. `vendor \"Epic Systems\"`."
+          },
+          "total": {
+            "type": "integer",
+            "description": "Every hit.",
+            "minimum": 0
           }
         }
       },
@@ -7428,6 +8209,41 @@
           }
         }
       },
+      "ListeningPage": {
+        "type": "object",
+        "description": "One page of what the engine listens on.",
+        "required": [
+          "listening",
+          "matched",
+          "total"
+        ],
+        "properties": {
+          "listening": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ListeningPort"
+            },
+            "description": "By port (the API among its interfaces)."
+          },
+          "matched": {
+            "type": "integer",
+            "description": "How many match `q`, on every page.",
+            "minimum": 0
+          },
+          "next_before": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Pass as `before` for the next page; absent on the last page."
+          },
+          "total": {
+            "type": "integer",
+            "description": "Every listener.",
+            "minimum": 0
+          }
+        }
+      },
       "ListeningPort": {
         "type": "object",
         "required": [
@@ -7878,6 +8694,41 @@
           }
         }
       },
+      "OutboundPage": {
+        "type": "object",
+        "description": "One page of what the engine connects to.",
+        "required": [
+          "connects_to",
+          "matched",
+          "total"
+        ],
+        "properties": {
+          "connects_to": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OutboundPort"
+            },
+            "description": "The engine's own database first, then by host: what a firewall request lists."
+          },
+          "matched": {
+            "type": "integer",
+            "description": "How many match `q`, on every page.",
+            "minimum": 0
+          },
+          "next_before": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Pass as `before` for the next page; absent on the last page."
+          },
+          "total": {
+            "type": "integer",
+            "description": "Every connection.",
+            "minimum": 0
+          }
+        }
+      },
       "OutboundPort": {
         "type": "object",
         "required": [
@@ -8029,6 +8880,41 @@
           }
         }
       },
+      "OwnerPeoplePage": {
+        "type": "object",
+        "description": "One page of the people who can own things.",
+        "required": [
+          "people",
+          "matched",
+          "total"
+        ],
+        "properties": {
+          "matched": {
+            "type": "integer",
+            "description": "How many match `q`, on every page.",
+            "minimum": 0
+          },
+          "next_before": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Pass as `before` for the next page; absent on the last page."
+          },
+          "people": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OwnerPerson"
+            },
+            "description": "By name (else username), ignoring case."
+          },
+          "total": {
+            "type": "integer",
+            "description": "Every enabled account.",
+            "minimum": 0
+          }
+        }
+      },
       "OwnerPerson": {
         "type": "object",
         "description": "An account, as an owner.",
@@ -8102,6 +8988,47 @@
           "whose": {
             "type": "string",
             "description": "The account that had it (its username now)."
+          }
+        }
+      },
+      "OwnersPage": {
+        "type": "object",
+        "description": "One page of owners.",
+        "required": [
+          "groups",
+          "matched",
+          "total",
+          "unreachable"
+        ],
+        "properties": {
+          "groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OwnerGroup"
+            },
+            "description": "By owner (ignoring case); what nobody owns last."
+          },
+          "matched": {
+            "type": "integer",
+            "description": "How many match the filters, on every page.",
+            "minimum": 0
+          },
+          "next_before": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Pass as `before` for the next page; absent on the last page."
+          },
+          "total": {
+            "type": "integer",
+            "description": "Every owner, and the unowned group if there is one.",
+            "minimum": 0
+          },
+          "unreachable": {
+            "type": "integer",
+            "description": "Owners that reach nobody or the wrong person, over all of them.",
+            "minimum": 0
           }
         }
       },
@@ -8324,29 +9251,6 @@
               "type": "string"
             },
             "description": "What changed, in words: `code`, `destinations.lab`, `destination lab added`, `retry`,\n`source`, `source (MLLP_PORT)` (a variable's new value moved it), `code reads EMPI_URL`\n(reloaded for a variable its code names), `added`, `removed`, ..."
-          }
-        }
-      },
-      "PortsReport": {
-        "type": "object",
-        "required": [
-          "listening",
-          "connects_to"
-        ],
-        "properties": {
-          "connects_to": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/OutboundPort"
-            },
-            "description": "What it connects to (destinations and resources.yaml), by host: what a firewall request lists."
-          },
-          "listening": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ListeningPort"
-            },
-            "description": "What the engine listens on (its interfaces and the API), by port."
           }
         }
       },
@@ -9157,10 +10061,18 @@
         "type": "object",
         "required": [
           "interfaces",
+          "matched",
+          "total",
+          "needs_confirmation",
+          "changing",
           "kept",
           "held"
         ],
         "properties": {
+          "changing": {
+            "type": "integer",
+            "minimum": 0
+          },
           "held": {
             "$ref": "#/components/schemas/Held",
             "description": "The held area as of the last drop: messages past their retention that someone still\nneeds (pending for a destination, or quarantined and kept until resolved)."
@@ -9169,7 +10081,8 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/InterfaceRetention"
-            }
+            },
+            "description": "A page of the interfaces, by name."
           },
           "kept": {
             "type": "array",
@@ -9185,6 +10098,28 @@
             ],
             "format": "date-time",
             "description": "When expired partitions were last dropped (hourly)."
+          },
+          "matched": {
+            "type": "integer",
+            "description": "How many match the filters, on every page.",
+            "minimum": 0
+          },
+          "needs_confirmation": {
+            "type": "integer",
+            "description": "Over all of them: shorter values waiting for a confirmation, and changes in progress.",
+            "minimum": 0
+          },
+          "next_before": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Pass as `before` for the next page; absent on the last page."
+          },
+          "total": {
+            "type": "integer",
+            "description": "Every interface that stores messages here.",
+            "minimum": 0
           }
         }
       },
@@ -9238,6 +10173,35 @@
           },
           "short": {
             "type": "string"
+          }
+        }
+      },
+      "RunPage": {
+        "type": "object",
+        "description": "One page of runs.",
+        "required": [
+          "runs",
+          "total"
+        ],
+        "properties": {
+          "next_before": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Pass as `before` for the next page; absent on the last page."
+          },
+          "runs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RunInfo"
+            },
+            "description": "Newest first."
+          },
+          "total": {
+            "type": "integer",
+            "description": "Every run in this environment.",
+            "minimum": 0
           }
         }
       },
@@ -9397,6 +10361,35 @@
           "last_seen_at": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "SessionPage": {
+        "type": "object",
+        "description": "One page of your sessions.",
+        "required": [
+          "sessions",
+          "total"
+        ],
+        "properties": {
+          "next_before": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Pass as `before` for the next page; absent on the last page."
+          },
+          "sessions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SessionInfo"
+            },
+            "description": "This one first, then the newest."
+          },
+          "total": {
+            "type": "integer",
+            "description": "All of your live sessions.",
+            "minimum": 0
           }
         }
       },
@@ -9726,6 +10719,41 @@
           }
         }
       },
+      "TokenPage": {
+        "type": "object",
+        "description": "One page of tokens.",
+        "required": [
+          "tokens",
+          "matched",
+          "total"
+        ],
+        "properties": {
+          "matched": {
+            "type": "integer",
+            "description": "How many match `q`, on every page.",
+            "minimum": 0
+          },
+          "next_before": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Pass as `before` for the next page; absent on the last page."
+          },
+          "tokens": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TokenInfo"
+            },
+            "description": "By name."
+          },
+          "total": {
+            "type": "integer",
+            "description": "Every live token listed here, whatever `q`.",
+            "minimum": 0
+          }
+        }
+      },
       "UpstreamCheck": {
         "type": "object",
         "required": [
@@ -9937,6 +10965,41 @@
           },
           "username": {
             "type": "string"
+          }
+        }
+      },
+      "UserPage": {
+        "type": "object",
+        "description": "One page of accounts.",
+        "required": [
+          "users",
+          "matched",
+          "total"
+        ],
+        "properties": {
+          "matched": {
+            "type": "integer",
+            "description": "How many match `q`, on every page.",
+            "minimum": 0
+          },
+          "next_before": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Pass as `before` for the next page; absent on the last page."
+          },
+          "total": {
+            "type": "integer",
+            "description": "Every account, disabled ones included.",
+            "minimum": 0
+          },
+          "users": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UserInfo"
+            },
+            "description": "By username (ignoring case)."
           }
         }
       },

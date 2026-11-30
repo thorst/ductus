@@ -121,14 +121,33 @@ fn finding(f: hotspots::Finding) -> FindingInfo {
     FindingInfo { kind, worker, lane, share: share.map(|s| (s * 1000.0).round() / 1000.0), text: f.text }
 }
 
+/// One page of destinations with a backlog.
+#[derive(Serialize, ToSchema)]
+pub struct HotspotPage {
+    /// Most waiting first (then by interface and destination).
+    destinations: Vec<DestinationHotspots>,
+    /// Pass as `before` for the next page; absent on the last page. A destination whose backlog
+    /// changes between two pages can be listed twice or missed once.
+    next_before: Option<String>,
+    /// How many destinations with a backlog match `interface` and `q`, on every page.
+    matched: usize,
+}
+
 /// Where each destination's backlog sits: the lanes messages wait in (the ordering key's
 /// hash), the first message of each, and which worker a failing message holds up. Only
-/// destinations with messages waiting are listed.
+/// destinations with messages waiting are listed, most waiting first, a page at a time (each
+/// one listed reads its lanes from the database; those not on the page aren't read). `q`
+/// searches the interface and destination names.
 #[utoipa::path(
-    get, path = "/hotspots", tag = "engine", params(HotspotQuery),
-    responses((status = 200, body = Vec<DestinationHotspots>), (status = 404, body = super::ErrorBody))
+    get, path = "/hotspots", tag = "engine", params(HotspotQuery, super::page::Search),
+    responses((status = 200, body = HotspotPage), (status = 404, body = super::ErrorBody))
 )]
-async fn hotspots(engine: Eng, _caller: Caller, Query(q): Query<HotspotQuery>) -> ApiResult<Vec<DestinationHotspots>> {
+async fn hotspots(
+    engine: Eng,
+    _caller: Caller,
+    Query(q): Query<HotspotQuery>,
+    Query(search): Query<super::page::Search>,
+) -> ApiResult<HotspotPage> {
     if let Some(name) = &q.interface
         && engine.interface(name).is_none()
     {
@@ -137,97 +156,104 @@ async fn hotspots(engine: Eng, _caller: Caller, Query(q): Query<HotspotQuery>) -
     let listed = q.lanes.unwrap_or(LANES).min(MAX_LANES);
     let snapshot = engine.snapshot().await?;
     let now = Utc::now();
-    let mut out = Vec::new();
-    for i in engine.interfaces().iter().filter(|i| q.interface.as_ref().is_none_or(|n| *n == i.config.name)) {
-        let generations = i.lanes.layout.generations.iter().map(|g| (g.first, g.lanes as u32)).collect();
-        let layout = Layout { generations, workers: i.config.slots() };
+    let interfaces = engine.interfaces();
+    // Which destinations, from the snapshot alone (no database read per destination yet).
+    type Waiting<'a> = (u64, &'a crate::control::Running, usize);
+    let mut backlog: Vec<Waiting> = Vec::new();
+    for i in interfaces.iter().filter(|i| q.interface.as_ref().is_none_or(|n| *n == i.config.name)) {
         for (n, d) in i.destinations.iter().enumerate() {
-            let (name, id) = (&d.name, &d.id);
-            if snapshot.queue(*id).pending == 0 {
-                continue;
+            let pending = snapshot.queue(d.id).pending.max(0) as u64;
+            if pending > 0 {
+                backlog.push((pending, i.as_ref(), n));
             }
-            let lanes: Vec<Lane> = engine
-                .store
-                .lanes(*id)
-                .await?
-                .into_iter()
-                .map(|r| Lane {
-                    lane: r.lane,
-                    waiting: r.waiting.max(0) as u64,
-                    head: Head {
-                        id: r.head_id,
-                        key: r.ordering_key,
-                        received_at: r.received_at,
-                        attempts: r.attempts,
-                        last_error: r.last_error,
-                        last_attempt: (r.attempts > 0).then_some(r.updated_at),
-                    },
-                })
-                .collect();
-            let paused = engine.paused(*id).is_some();
-            let last_sent = d.stats.last_sent.get();
-            let held = i.lanes.holding(n);
-            let h = hotspots::analyze(&lanes, &layout, &held, paused, last_sent, now);
-            let blocked: Vec<i32> = h.workers.iter().filter_map(|w| w.blocked_by).collect();
-            let held_by =
-                |lane: i32| held.iter().find(|(l, _)| *l == lane).map(|(_, by)| by.clone()).unwrap_or_default();
-            // Most waiting first (as stored), then anything that must be seen.
-            let shown = lanes
-                .iter()
-                .enumerate()
-                .filter(|(n, l)| *n < listed || blocked.contains(&l.lane) || layout.worker_of(l.lane).is_none());
-            out.push(DestinationHotspots {
-                interface: i.config.name.clone(),
-                destination: name.clone(),
-                paused,
-                lanes_total: layout.lanes(),
-                workers_total: layout.workers,
-                waiting: h.waiting,
-                lanes_waiting: h.lanes_waiting,
-                summary: h.summary,
-                findings: h.findings.into_iter().map(finding).collect(),
-                workers: h
-                    .workers
-                    .iter()
-                    .map(|w| WorkerInfo {
-                        worker: w.worker,
-                        lanes_waiting: w.lanes_waiting,
-                        waiting: w.waiting,
-                        blocked_by: w.blocked_by,
-                    })
-                    .collect(),
-                lanes: shown
-                    .map(|(_, l)| LaneInfo {
-                        lane: l.lane,
-                        name: layout.name(l.lane),
-                        old: layout.is_old(l.lane),
-                        worker: layout.worker_of(l.lane),
-                        waiting: l.waiting,
-                        held: Some(held_by(l.lane)).filter(|by| !by.is_empty()).map(|by| {
-                            let names: Vec<String> = by
-                                .iter()
-                                .map(|&b| layout.name(b).trim_start_matches("old lane ").to_string())
-                                .collect();
-                            format!(
-                                "waits for old lane{} {}",
-                                if names.len() == 1 { "" } else { "s" },
-                                names.join(", ")
-                            )
-                        }),
-                        held_by: held_by(l.lane),
-                        head: HeadInfo {
-                            id: l.head.id,
-                            ordering_key: l.head.key.clone(),
-                            received_at: l.head.received_at,
-                            waiting_s: (now - l.head.received_at).num_seconds().max(0) as u64,
-                            attempts: l.head.attempts,
-                            last_error: l.head.last_error.clone(),
-                            last_attempt_at: l.head.last_attempt,
-                        },
-                    })
-                    .collect(),
-            });
         }
     }
-    Ok(Json(out))
+    let key = |(pending, i, n): &Waiting| {
+        format!("{}{}\0{}", super::page::descending(*pending), i.config.name, i.destinations[*n].name)
+    };
+    backlog.sort_by_cached_key(key);
+    let (page, next_before, matched) =
+        search.page(backlog, key, |(_, i, n)| vec![i.config.name.as_str(), &i.destinations[*n].name]);
+    let mut out = Vec::new();
+    for (_, i, n) in page {
+        let generations = i.lanes.layout.generations.iter().map(|g| (g.first, g.lanes as u32)).collect();
+        let layout = Layout { generations, workers: i.config.slots() };
+        let d = &i.destinations[n];
+        let (name, id) = (&d.name, &d.id);
+        let lanes: Vec<Lane> = engine
+            .store
+            .lanes(*id)
+            .await?
+            .into_iter()
+            .map(|r| Lane {
+                lane: r.lane,
+                waiting: r.waiting.max(0) as u64,
+                head: Head {
+                    id: r.head_id,
+                    key: r.ordering_key,
+                    received_at: r.received_at,
+                    attempts: r.attempts,
+                    last_error: r.last_error,
+                    last_attempt: (r.attempts > 0).then_some(r.updated_at),
+                },
+            })
+            .collect();
+        let paused = engine.paused(*id).is_some();
+        let last_sent = d.stats.last_sent.get();
+        let held = i.lanes.holding(n);
+        let h = hotspots::analyze(&lanes, &layout, &held, paused, last_sent, now);
+        let blocked: Vec<i32> = h.workers.iter().filter_map(|w| w.blocked_by).collect();
+        let held_by = |lane: i32| held.iter().find(|(l, _)| *l == lane).map(|(_, by)| by.clone()).unwrap_or_default();
+        // Most waiting first (as stored), then anything that must be seen.
+        let shown = lanes
+            .iter()
+            .enumerate()
+            .filter(|(n, l)| *n < listed || blocked.contains(&l.lane) || layout.worker_of(l.lane).is_none());
+        out.push(DestinationHotspots {
+            interface: i.config.name.clone(),
+            destination: name.clone(),
+            paused,
+            lanes_total: layout.lanes(),
+            workers_total: layout.workers,
+            waiting: h.waiting,
+            lanes_waiting: h.lanes_waiting,
+            summary: h.summary,
+            findings: h.findings.into_iter().map(finding).collect(),
+            workers: h
+                .workers
+                .iter()
+                .map(|w| WorkerInfo {
+                    worker: w.worker,
+                    lanes_waiting: w.lanes_waiting,
+                    waiting: w.waiting,
+                    blocked_by: w.blocked_by,
+                })
+                .collect(),
+            lanes: shown
+                .map(|(_, l)| LaneInfo {
+                    lane: l.lane,
+                    name: layout.name(l.lane),
+                    old: layout.is_old(l.lane),
+                    worker: layout.worker_of(l.lane),
+                    waiting: l.waiting,
+                    held: Some(held_by(l.lane)).filter(|by| !by.is_empty()).map(|by| {
+                        let names: Vec<String> =
+                            by.iter().map(|&b| layout.name(b).trim_start_matches("old lane ").to_string()).collect();
+                        format!("waits for old lane{} {}", if names.len() == 1 { "" } else { "s" }, names.join(", "))
+                    }),
+                    held_by: held_by(l.lane),
+                    head: HeadInfo {
+                        id: l.head.id,
+                        ordering_key: l.head.key.clone(),
+                        received_at: l.head.received_at,
+                        waiting_s: (now - l.head.received_at).num_seconds().max(0) as u64,
+                        attempts: l.head.attempts,
+                        last_error: l.head.last_error.clone(),
+                        last_attempt_at: l.head.last_attempt,
+                    },
+                })
+                .collect(),
+        });
+    }
+    Ok(Json(HotspotPage { destinations: out, next_before, matched }))
 }

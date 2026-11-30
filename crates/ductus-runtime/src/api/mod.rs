@@ -139,6 +139,7 @@ pub const ACCESS: &[(&str, &str, &str)] = &[
     ("GET", "/hotspots", "signed"),
     ("GET", "/impact", "signed"),
     ("GET", "/ports", "signed"),
+    ("GET", "/ports/outbound", "signed"),
     ("GET", "/owners", "signed"),
     ("GET", "/owners/people", "signed"),
     ("POST", "/owners/reassign/preview", "signed"),

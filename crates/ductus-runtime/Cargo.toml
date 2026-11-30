@@ -9,6 +9,9 @@ repository.workspace = true
 anyhow = "1.0.104"
 # ws: the inspector server's WebSocket per debugger (`inspect.rs`; adds tokio-tungstenite).
 axum = { version = "0.8.9", features = ["ws"] }
+# Already in the tree (ductus-core's): a paged list's cursor, base64url of its sort key, so a key
+# with any character in it travels in a URL (`api/page.rs`).
+base64 = "0.23.1"
 bytes = "1.12.1"
 chrono = { version = "0.4.45", features = ["serde"] }
 csv = "1.4.0"

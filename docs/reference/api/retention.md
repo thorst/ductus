@@ -4,9 +4,18 @@ How long messages are kept, and changes to it.
 
 ## `GET /api/v1/retention`
 
-Every interface's retention, expired partitions that had to stay, and the held area.
+Every interface's retention, by name, a page at a time; expired partitions that had to stay, and the held area.
 
 **Who may call it:** anyone signed in (a person or a token).
+
+**Parameters**
+
+| | In | Type | |
+|---|---|---|---|
+| `q` | query | text | Only those with every word of this in them (ignoring case). |
+| `before` | query | text | The previous page's `next_before`. |
+| `limit` | query | number | Page size, at most 1,000 (default 100); 0 for only the counts. |
+| `busy` | query | true or false | Only those with something going on: a change in progress, or a value waiting (for the running change, or for a confirmation). |
 
 **Answers**
 
@@ -105,8 +114,13 @@ The JSON bodies the operations above take and return.
 
 | Field | Type | |
 |---|---|---|
+| `changing` | number |  |
 | `held` | [`Held`](#held) | The held area as of the last drop: messages past their retention that someone still needs (pending for a destination, or quarantined and kept until resolved). |
-| `interfaces` | list of [`InterfaceRetention`](#interfaceretention) |  |
+| `interfaces` | list of [`InterfaceRetention`](#interfaceretention) | A page of the interfaces, by name. |
 | `kept` | list of [`KeptPartition`](#keptpartition) | Expired partitions kept at the last drop, and why. |
 | `last_drop_at` (optional) | time (RFC 3339) or null | When expired partitions were last dropped (hourly). |
+| `matched` | number | How many match the filters, on every page. |
+| `needs_confirmation` | number | Over all of them: shorter values waiting for a confirmation, and changes in progress. |
+| `next_before` (optional) | text or null | Pass as `before` for the next page; absent on the last page. |
+| `total` | number | Every interface that stores messages here. |
 

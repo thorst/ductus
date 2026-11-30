@@ -60,13 +60,20 @@ Change your own password. Your other sessions end. Works while a change is requi
 
 ## `GET /api/v1/me/sessions`
 
-Your signed-in browsers.
+Your signed-in browsers: this one first, then the newest, a page at a time.
 
 **Who may call it:** a person signed in with a password.
 
+**Parameters**
+
+| | In | Type | |
+|---|---|---|---|
+| `before` | query | text | The previous page's `next_before`. |
+| `limit` | query | number | Page size, at most 1,000 (default 100); 0 for only the count. |
+
 **Answers**
 
-- `200` (application/json): list of [`SessionInfo`](#sessioninfo)
+- `200` (application/json): [`SessionPage`](#sessionpage)
 - `403` (application/json): [`ErrorBody`](#errorbody)
 
 ## `DELETE /api/v1/me/sessions`
@@ -125,13 +132,21 @@ Save your appearance.
 
 ## `GET /api/v1/me/tokens`
 
-Your own tokens (live ones).
+Your own tokens (live ones), by name, a page at a time.
 
 **Who may call it:** a person signed in with a password.
 
+**Parameters**
+
+| | In | Type | |
+|---|---|---|---|
+| `q` | query | text | Only those with every word of this in them (ignoring case). |
+| `before` | query | text | The previous page's `next_before`. |
+| `limit` | query | number | Page size, at most 1,000 (default 100); 0 for only the counts. |
+
 **Answers**
 
-- `200` (application/json): list of [`TokenInfo`](#tokeninfo)
+- `200` (application/json): [`TokenPage`](#tokenpage)
 - `403` (application/json): [`ErrorBody`](#errorbody)
 
 ## `POST /api/v1/me/tokens`
@@ -247,6 +262,16 @@ The JSON bodies the operations above take and return.
 | `id` | number |  |
 | `last_seen_at` | time (RFC 3339) |  |
 
+### `SessionPage`
+
+One page of your sessions.
+
+| Field | Type | |
+|---|---|---|
+| `next_before` (optional) | text or null | Pass as `before` for the next page; absent on the last page. |
+| `sessions` | list of [`SessionInfo`](#sessioninfo) | This one first, then the newest. |
+| `total` | number | All of your live sessions. |
+
 ### `TokenInfo`
 
 | Field | Type | |
@@ -257,6 +282,17 @@ The JSON bodies the operations above take and return.
 | `owner` (optional) | text or null | The user it belongs to; none for a service token made by an admin. |
 | `permissions` | list of text | `payloads`, `audit` (admins' tokens have all). |
 | `role` | text | `viewer`, `operator` or `admin`. |
+
+### `TokenPage`
+
+One page of tokens.
+
+| Field | Type | |
+|---|---|---|
+| `matched` | number | How many match `q`, on every page. |
+| `next_before` (optional) | text or null | Pass as `before` for the next page; absent on the last page. |
+| `tokens` | list of [`TokenInfo`](#tokeninfo) | By name. |
+| `total` | number | Every live token listed here, whatever `q`. |
 
 ### `UserInfo`
 

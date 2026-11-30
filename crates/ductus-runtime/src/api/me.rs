@@ -2,11 +2,11 @@
 //! For people signed in with a username and password; a token has no account to look after.
 
 use super::session::hash_password;
-use super::tokens::{CreatedToken, TokenInfo};
+use super::tokens::{CreatedToken, TokenPage};
 use super::users::{UserInfo, current_password_is};
 use super::{ApiError, ApiResult, Caller, Eng, MustChange, Shared};
 use axum::Json;
-use axum::extract::Path;
+use axum::extract::{Path, Query};
 use axum::http::StatusCode;
 use chrono::{DateTime, Utc};
 use ductus_store::{Role, UserChange};
@@ -104,22 +104,40 @@ pub struct SessionInfo {
     pub current: bool,
 }
 
-/// Your signed-in browsers.
-#[utoipa::path(get, path = "/me/sessions", tag = "me", operation_id = "my_sessions", responses((status = 200, body = Vec<SessionInfo>), (status = 403, body = super::ErrorBody)))]
-async fn sessions(engine: Eng, caller: Caller) -> ApiResult<Vec<SessionInfo>> {
+/// One page of your sessions.
+#[derive(Serialize, ToSchema)]
+pub struct SessionPage {
+    /// This one first, then the newest.
+    pub sessions: Vec<SessionInfo>,
+    /// Pass as `before` for the next page; absent on the last page.
+    pub next_before: Option<String>,
+    /// All of your live sessions.
+    pub total: usize,
+}
+
+/// Your signed-in browsers: this one first, then the newest, a page at a time.
+#[utoipa::path(
+    get, path = "/me/sessions", tag = "me", operation_id = "my_sessions", params(super::page::Cursor),
+    responses((status = 200, body = SessionPage), (status = 403, body = super::ErrorBody))
+)]
+async fn sessions(engine: Eng, caller: Caller, Query(cursor): Query<super::page::Cursor>) -> ApiResult<SessionPage> {
     let id = caller.user_id()?;
     let rows = engine.store.user_sessions(id, caller.cookie.as_deref(), engine.auth.session.idle).await?;
-    Ok(Json(
-        rows.into_iter()
-            .map(|s| SessionInfo {
-                id: s.id,
-                created_at: s.created_at,
-                last_seen_at: s.last_seen_at,
-                expires_at: s.expires_at,
-                current: s.current,
-            })
-            .collect(),
-    ))
+    let mut all: Vec<SessionInfo> = rows
+        .into_iter()
+        .map(|s| SessionInfo {
+            id: s.id,
+            created_at: s.created_at,
+            last_seen_at: s.last_seen_at,
+            expires_at: s.expires_at,
+            current: s.current,
+        })
+        .collect();
+    let key = |s: &SessionInfo| format!("{}{}", u8::from(!s.current), super::page::descending(s.id as u64));
+    all.sort_by_cached_key(key);
+    let total = all.len();
+    let (sessions, next_before) = cursor.page(all, key);
+    Ok(Json(SessionPage { sessions, next_before, total }))
 }
 
 /// Sign out everywhere else: every session of yours but this one ends.
@@ -194,11 +212,14 @@ async fn save_settings(engine: Eng, caller: Caller, Json(a): Json<Appearance>) -
     Ok(Json(Appearance { theme: a.theme, colors: a.colors.filter(|c| !c.is_null()), saved: true }))
 }
 
-/// Your own tokens (live ones).
-#[utoipa::path(get, path = "/me/tokens", tag = "me", operation_id = "my_tokens", responses((status = 200, body = Vec<TokenInfo>), (status = 403, body = super::ErrorBody)))]
-async fn my_tokens(engine: Eng, caller: Caller) -> ApiResult<Vec<TokenInfo>> {
+/// Your own tokens (live ones), by name, a page at a time.
+#[utoipa::path(
+    get, path = "/me/tokens", tag = "me", operation_id = "my_tokens", params(super::page::Search),
+    responses((status = 200, body = TokenPage), (status = 403, body = super::ErrorBody))
+)]
+async fn my_tokens(engine: Eng, caller: Caller, Query(search): Query<super::page::Search>) -> ApiResult<TokenPage> {
     let id = caller.user_id()?;
-    Ok(Json(engine.store.tokens(false, Some(id)).await?.into_iter().map(Into::into).collect()))
+    Ok(Json(super::tokens::token_page(engine.store.tokens(false, Some(id)).await?, &search)))
 }
 
 #[derive(Deserialize, ToSchema)]

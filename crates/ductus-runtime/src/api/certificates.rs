@@ -3,12 +3,12 @@
 
 use super::{ApiError, ApiResult, Caller, Eng, Shared};
 use axum::Json;
-use axum::extract::Path;
+use axum::extract::{Path, Query};
 use chrono::{DateTime, Utc};
 use ductus_core::alerts::{self, CertificateSettings};
 use ductus_store::{DoctorRunRow, Role};
-use serde::Serialize;
-use utoipa::ToSchema;
+use serde::{Deserialize, Serialize};
+use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
@@ -98,8 +98,18 @@ impl From<DoctorRunRow> for DoctorRun {
 
 #[derive(Serialize, ToSchema)]
 pub struct CertificatesOverview {
-    /// Earliest expiry first; never read ones last.
+    /// A page of them: earliest expiry first; never read ones last.
     pub certificates: Vec<CertificateInfo>,
+    /// Pass as `before` for the next page; absent on the last page.
+    pub next_before: Option<String>,
+    /// How many match the filters, on every page.
+    pub matched: usize,
+    /// Every certificate and key listed here, whatever the filters.
+    pub total: usize,
+    /// Over all of them: expired, expiring (within the first warn day) and never read.
+    pub expired: usize,
+    pub expiring: usize,
+    pub unknown: usize,
     /// The steps of the countdown (`alerts.certificates.warn_days`).
     pub warn_days: Vec<u32>,
     /// How often the engine checks by itself, in seconds; none when `doctor.schedule: off`.
@@ -114,14 +124,49 @@ pub struct CertificatesOverview {
     pub alerting: bool,
 }
 
+/// Which certificates `GET /certificates` lists, besides `q`.
+#[derive(Deserialize, IntoParams, Default)]
+#[into_params(parameter_in = Query)]
+pub struct CertificatesParams {
+    /// Only `remote` ones (servers the engine connects to) or only `ours`.
+    side: Option<String>,
+    /// Only those that need renewing: expired, or within the first warn day.
+    renew: Option<bool>,
+}
+
+/// Earliest expiry first, never read ones last; then by resource, host and port (unique).
+fn certificate_key(c: &CertificateInfo) -> String {
+    let ends = c.chain_not_after.map(|e| super::page::ascending(e.timestamp_millis().max(0) as u64));
+    format!(
+        "{}{}{}\0{}\0{}",
+        u8::from(ends.is_none()),
+        ends.unwrap_or_default(),
+        c.resource,
+        c.host,
+        super::page::ascending(c.port.into())
+    )
+}
+
 /// Every certificate the engine connects to, as its last check saw it (read even when this
 /// server doesn't trust them), every one it presents and every OpenPGP key interfaces use
-/// (`side: ours`, as loaded), and when the engine checks next by itself.
+/// (`side: ours`, as loaded), a page at a time with counts over all of them, and when the engine
+/// checks next by itself. `q` searches the resource, host, subject and issuer.
 #[utoipa::path(
     get, path = "/certificates", tag = "reports", operation_id = "list_certificates",
-    responses((status = 200, body = CertificatesOverview))
+    params(super::page::Search, CertificatesParams),
+    responses((status = 200, body = CertificatesOverview), (status = 400, body = super::ErrorBody))
 )]
-async fn list(engine: Eng, _caller: Caller) -> ApiResult<CertificatesOverview> {
+async fn list(
+    engine: Eng,
+    _caller: Caller,
+    Query(search): Query<super::page::Search>,
+    Query(filter): Query<CertificatesParams>,
+) -> ApiResult<CertificatesOverview> {
+    let side = match filter.side.as_deref() {
+        None | Some("") => None,
+        Some(s @ ("remote" | "ours")) => Some(s),
+        Some(other) => return Err(ApiError::bad_request(format!("`side` is `remote` or `ours` (got `{other}`)"))),
+    };
     let warn_days = engine
         .alerts
         .as_ref()
@@ -177,13 +222,31 @@ async fn list(engine: Eng, _caller: Caller) -> ApiResult<CertificatesOverview> {
             }
         })
         .collect();
-    certificates.sort_by_key(|c| (c.chain_not_after.is_none(), c.chain_not_after, c.resource.clone()));
+    let tally = |state: &str| certificates.iter().filter(|c| c.state == state).count();
+    let (total, expired, expiring, unknown) =
+        (certificates.len(), tally("expired"), tally("expiring"), tally("unknown"));
+    let renew = filter.renew.unwrap_or(false);
+    certificates
+        .retain(|c| side.is_none_or(|s| c.side == s) && (!renew || c.state == "expired" || c.state == "expiring"));
+    certificates.sort_by_cached_key(certificate_key);
+    let (certificates, next_before, matched) = search.page(certificates, certificate_key, |c| {
+        let mut fields = vec![c.resource.as_str(), &c.host];
+        fields.extend(c.subject.as_deref());
+        fields.extend(c.issuer.as_deref());
+        fields
+    });
     let last_scheduled = engine.store.doctor_runs(true, 1).await?.into_iter().next().map(Into::into);
     let last_run = engine.store.doctor_runs(false, 1).await?.into_iter().next().map(Into::into);
     let alerting =
         engine.alerts.as_ref().is_some_and(|a| a.settings.rule_for(alerts::Condition::Certificate).is_some());
     Ok(Json(CertificatesOverview {
         certificates,
+        next_before,
+        matched,
+        total,
+        expired,
+        expiring,
+        unknown,
         warn_days,
         schedule_seconds: engine.doctor.schedule.map(|s| s.as_secs()),
         mode: engine.doctor.mode.label().into(),
@@ -193,15 +256,30 @@ async fn list(engine: Eng, _caller: Caller) -> ApiResult<CertificatesOverview> {
     }))
 }
 
-/// The connection checks kept (the last 30), newest first. Operator.
+/// One page of kept connection checks.
+#[derive(Serialize, ToSchema)]
+pub struct DoctorRunPage {
+    /// Newest first.
+    pub runs: Vec<DoctorRun>,
+    /// Pass as `before` for the next page; absent on the last page.
+    pub next_before: Option<String>,
+    /// All kept (the last 30).
+    pub total: usize,
+}
+
+/// The connection checks kept (the last 30), newest first, a page at a time (`limit=1`: the
+/// latest). Operator.
 #[utoipa::path(
-    get, path = "/doctor/runs", tag = "reports", operation_id = "list_doctor_runs",
-    responses((status = 200, body = Vec<DoctorRun>), (status = 403, body = super::ErrorBody))
+    get, path = "/doctor/runs", tag = "reports", operation_id = "list_doctor_runs", params(super::page::Cursor),
+    responses((status = 200, body = DoctorRunPage), (status = 403, body = super::ErrorBody))
 )]
-async fn runs(engine: Eng, caller: Caller) -> ApiResult<Vec<DoctorRun>> {
+async fn runs(engine: Eng, caller: Caller, Query(cursor): Query<super::page::Cursor>) -> ApiResult<DoctorRunPage> {
     caller.require(Role::Operator)?;
-    let runs = engine.store.doctor_runs(false, ductus_store::DOCTOR_RUNS_KEPT).await?;
-    Ok(Json(runs.into_iter().map(Into::into).collect()))
+    let all: Vec<DoctorRun> =
+        engine.store.doctor_runs(false, ductus_store::DOCTOR_RUNS_KEPT).await?.into_iter().map(Into::into).collect();
+    let total = all.len();
+    let (runs, next_before) = cursor.page(all, |r| super::page::descending(r.id.max(0) as u64));
+    Ok(Json(DoctorRunPage { runs, next_before, total }))
 }
 
 /// One kept connection check's report, as `POST /doctor` returned it. Operator.

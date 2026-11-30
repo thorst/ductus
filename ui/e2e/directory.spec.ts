@@ -87,7 +87,9 @@ test("on the Users page a directory account is read-only and can still be disabl
   await expect(page.getByRole("button", { name: `Edit ${admin.user}` })).toBeVisible();
   await expect(table.getByRole("row", { name: new RegExp(admin.user) })).toContainText("Local account");
   // The API refuses the change too.
-  const users = (await (await page.request.get("/api/v1/users")).json()) as { id: number; username: string }[];
+  const { users } = (await (await page.request.get("/api/v1/users", { params: { q: olaf.user } })).json()) as {
+    users: { id: number; username: string }[];
+  };
   const id = users.find((u) => u.username === olaf.user)?.id;
   const changed = await page.request.patch(`/api/v1/users/${id}`, {
     headers: { "X-Ductus": "1" },
