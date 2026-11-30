@@ -1,9 +1,9 @@
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
 import { CircleX, RotateCcw } from "lucide-react";
 import { useState } from "react";
 import { dismissQuarantined, resendQuarantined, useCanOperate, useRefresh, type Picked } from "@/api/actions";
-import { interfaces, quarantine } from "@/api/queries";
+import { interfaces, loadedInterfaces, quarantine } from "@/api/queries";
 import { ActionDialog } from "@/components/action-dialog";
 import { Loaded, PageHeader } from "@/components/page";
 import { Button } from "@/components/ui/button";
@@ -21,7 +21,9 @@ const key = (p: Picked) => `${p.id}.${p.destination}`;
 export function QuarantinePage() {
   const search = route.useSearch();
   const navigate = useNavigate({ from: "/quarantine" });
-  const all = useQuery(interfaces);
+  // Only the interfaces with something quarantined, by name: the picker's choices (a page holds
+  // up to 1,000, the API's most).
+  const all = useInfiniteQuery(interfaces({ quarantined: true, sort: "name" }, 1000));
   const query = useInfiniteQuery(quarantine(search));
   const rows = query.data?.pages.flatMap((p) => p.deliveries) ?? [];
   const canOperate = useCanOperate();
@@ -42,11 +44,11 @@ export function QuarantinePage() {
     setPicked(next);
   };
 
-  const withQuarantine = (all.data ?? []).filter((i) => i.destinations.some((d) => d.quarantined > 0));
-  const total = (all.data ?? []).flatMap((i) => i.destinations).reduce((n, d) => n + d.quarantined, 0);
+  const withQuarantine = loadedInterfaces(all.data);
+  const total = all.data?.pages[0]?.totals.quarantined ?? 0;
   const destinations = [
     ...new Set(
-      (all.data ?? [])
+      withQuarantine
         .filter((i) => !search.interface || i.name === search.interface)
         .flatMap((i) => i.destinations.filter((d) => d.quarantined > 0).map((d) => d.name)),
     ),

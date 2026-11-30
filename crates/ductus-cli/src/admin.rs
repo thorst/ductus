@@ -299,11 +299,21 @@ impl Remote {
         self.call(reqwest::Method::GET, path, None).await
     }
 
+    /// `GET path?query` (the values encoded), its JSON.
+    pub async fn get_with(&self, path: &str, query: &[(&str, &str)]) -> Result<Value> {
+        self.send(self.client.get(format!("{}{path}", self.base)).query(query)).await
+    }
+
     async fn call(&self, method: reqwest::Method, path: &str, body: Option<Value>) -> Result<Value> {
-        let mut request = self.client.request(method, format!("{}{path}", self.base)).bearer_auth(&self.token);
+        let mut request = self.client.request(method, format!("{}{path}", self.base));
         if let Some(body) = body {
             request = request.json(&body);
         }
+        self.send(request).await
+    }
+
+    async fn send(&self, request: reqwest::RequestBuilder) -> Result<Value> {
+        let request = request.bearer_auth(&self.token);
         let response = request.send().await.with_context(|| {
             format!("can't reach the engine's API at {} (is it running? `api.listen` in ductus.yaml)", self.base)
         })?;
@@ -318,10 +328,21 @@ impl Remote {
 
 /// Each interface's and destination's state from the running engine (`ductus status`).
 pub async fn health(remote: &Remote) -> Result<String> {
-    Ok(health_text(&remote.call(reqwest::Method::GET, "/interfaces", None).await?))
+    // Every interface, by name: the name order's cursor can't skip one whose health changes.
+    let (mut out, mut before) = (String::new(), None::<String>);
+    loop {
+        let mut query = vec![("sort", "name"), ("limit", "1000")];
+        query.extend(before.as_deref().map(|b| ("before", b)));
+        let page = remote.get_with("/interfaces", &query).await?;
+        out += &health_text(&page["interfaces"]);
+        match page["next_before"].as_str() {
+            Some(next) => before = Some(next.into()),
+            None => return Ok(out),
+        }
+    }
 }
 
-/// `GET /interfaces`'s answer as `ductus status` prints it.
+/// `GET /interfaces`' interfaces as `ductus status` prints them.
 fn health_text(interfaces: &Value) -> String {
     let mut out = String::new();
     for i in interfaces.as_array().into_iter().flatten() {

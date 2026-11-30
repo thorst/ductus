@@ -22,6 +22,7 @@ mod hotspots;
 mod me;
 mod messages;
 pub(crate) mod metrics;
+mod page;
 mod releases;
 mod reload;
 mod reports;

@@ -1079,17 +1079,107 @@
         "tags": [
           "engine"
         ],
-        "summary": "Every interface with its state and each destination's queue.",
+        "summary": "The engine's interfaces with their state and each destination's queue, a page at a time:\nworst first (or by name), searched and filtered here, with counts over all of them.",
         "operationId": "interfaces",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Only those with every word of this (ignoring case) in their name, description, owner,\nsource or a destination's connector: `adt 6661`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "mine",
+            "in": "query",
+            "description": "Only those the caller owns, or owns a destination of (`GET /owners`' `you`; a token owns\nnone).",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "attention",
+            "in": "query",
+            "description": "Only those needing attention: their worst state is `keyless`, `behind`, `silent` or worse.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "quarantined",
+            "in": "query",
+            "description": "Only those with quarantined messages.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "field",
+            "in": "query",
+            "description": "With `value`: only those whose documentation field of this key (`docs-schema.yaml`, one that\napplies to interfaces) has `value`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "value",
+            "in": "query",
+            "description": "The value `field` must have, exactly; `__no_value__` for none.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "description": "`worst` (the default: worst state first, then by name) or `name`. Paging a list sorted\nworst first can show an interface twice or skip it once if its health changes meanwhile;\n`name` can't.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "description": "The previous page's `next_before`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, at most 1,000 (default 100); 0 for only `matched` and `totals`.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/InterfaceStatus"
-                  }
+                  "$ref": "#/components/schemas/InterfacePage"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -6916,6 +7006,40 @@
         ],
         "description": "An interface's isolate (`GET /interfaces/{name}` `isolates`)."
       },
+      "InterfacePage": {
+        "type": "object",
+        "description": "One page of interfaces.",
+        "required": [
+          "interfaces",
+          "matched",
+          "totals"
+        ],
+        "properties": {
+          "interfaces": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InterfaceStatus"
+            },
+            "description": "In the order asked for (`sort`)."
+          },
+          "matched": {
+            "type": "integer",
+            "description": "How many match the filters, on every page.",
+            "minimum": 0
+          },
+          "next_before": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Pass as `before` for the next page; absent on the last page."
+          },
+          "totals": {
+            "$ref": "#/components/schemas/InterfaceTotals",
+            "description": "Over all of this engine's interfaces, whatever the filters."
+          }
+        }
+      },
       "InterfaceRetention": {
         "type": "object",
         "required": [
@@ -6981,6 +7105,7 @@
           "isolation",
           "workers",
           "health",
+          "worst",
           "since_start",
           "destinations"
         ],
@@ -7056,6 +7181,60 @@
             "format": "int32",
             "description": "Parallel workers (dedicated) or 1 (shared).",
             "minimum": 0
+          },
+          "worst": {
+            "type": "string",
+            "description": "Its worst state, its destinations' included (what the list sorts by): `ok`, `paused`,\n`keyless`, `behind`, `silent`, `error`, `missed`, `stalled`, `stopped` (best to worst;\n`keyless` to `silent` rank the same)."
+          }
+        }
+      },
+      "InterfaceTotals": {
+        "type": "object",
+        "description": "Counts over every interface (what the overview's tiles show).",
+        "required": [
+          "interfaces",
+          "stopped",
+          "attention",
+          "waiting",
+          "oldest_waiting_s",
+          "quarantined"
+        ],
+        "properties": {
+          "attention": {
+            "type": "integer",
+            "description": "Needing attention (as `attention=true` lists them).",
+            "minimum": 0
+          },
+          "interfaces": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "mine": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "How many the caller owns (as `mine=true` lists them); none for a token.",
+            "minimum": 0
+          },
+          "oldest_waiting_s": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Seconds the oldest of them has waited (0 when none waits).",
+            "minimum": 0
+          },
+          "quarantined": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "stopped": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "waiting": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Messages waiting for a destination."
           }
         }
       },

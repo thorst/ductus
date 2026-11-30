@@ -7,6 +7,11 @@ What could surprise you here, why it is so, and what to do. Each entry has a lev
 - **Why:** counting in memory costs nothing per message; writing every count to the database would cost a write per message. Prometheus expects counters to reset and its `rate()` handles it.
 - **What to do:** graph rates (`rate(ductus_deliveries_total[5m])`), not raw totals. For "how many today", use the message browser or the database, which keep everything for the retention window.
 
+## A list sorted worst first can move while you page it (level 3)
+- **What:** `GET /api/v1/interfaces` lists 100 interfaces at a time, worst state first. If an interface's health changes between your reading one page and the next (a destination falls behind, or catches up), it moves in the order: it can come again on the next page, or be passed over once. The web UI shows each interface once (where it came first) and refreshes every page it has loaded every 15 seconds, so it catches up by itself; a script reading pages doesn't. The counts in `totals` and `matched` are over every interface at that moment, never only the page.
+- **Why:** the order is what someone on call needs (the worst on top), and health changes by the second; holding a snapshot open between pages would cost the engine memory per caller, for a list that is stale seconds later anyway.
+- **What to do:** a script that needs every interface exactly once asks with `sort=name` (as `ductus status` does): names don't move. Ask worst first for "what's wrong now", and read `totals` for counts rather than adding up pages.
+
 ## Timings are estimates to a bucket, averages are exact (level 4)
 - **What:** p50/p95 (half / 95% of the messages were faster than this) are estimated from histogram buckets (1, 2.5 and 5 per decade from 0.5 ms to 10 s, then 1 min, 5 min, 1 h), so they're good to about a bucket's width: a p50 of "3.5 ms" means somewhere between 2.5 and 5 ms. `mean_ms` is exact (the total time divided by the count).
 - **What to do:** use p95 to spot slow outliers and changes over time, the mean to compare against a measurement.

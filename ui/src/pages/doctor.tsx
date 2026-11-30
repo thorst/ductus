@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import {
   CircleAlert,
   CircleCheck,
@@ -20,6 +20,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, Td, Th } from "@/components/ui/table";
 import { ago, count, duration, timestamp } from "@/lib/format";
+import { useDebounced } from "@/lib/use-debounced";
 import { cn } from "@/lib/utils";
 
 const OUTCOMES = {
@@ -37,9 +38,16 @@ const OUTCOMES = {
 export function DoctorPage() {
   const canOperate = useCanOperate();
   const refresh = useRefresh();
-  const all = useQuery(interfaces);
   const last = useQuery({ ...lastDoctorRun, enabled: canOperate });
   const [only, setOnly] = useState("");
+  // Suggestions as you type: the engine searches (there may be a thousand interfaces).
+  const typed = useDebounced(only);
+  const matching = useInfiniteQuery({
+    ...interfaces({ q: typed, sort: "name" }, 20),
+    enabled: canOperate,
+    refetchInterval: false,
+    select: (d) => d.pages[0],
+  });
   const [wait, setWait] = useState(5000);
   const [report, setReport] = useState<Schemas["Report"] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -77,19 +85,20 @@ export function DoctorPage() {
       ) : (
         <form onSubmit={run} className="mb-6 flex flex-wrap items-end gap-3">
           <label className="text-sm">
-            <span className="block text-xs text-muted">Check</span>
-            <select
-              className="mt-1 h-9 rounded-md border bg-panel px-2 text-sm"
+            <span className="block text-xs text-muted">Only what this interface uses (empty: everything)</span>
+            <input
+              type="search"
+              list="doctor-interfaces"
+              placeholder="Everything"
+              className="mt-1 h-9 w-64 rounded-md border bg-panel px-2 text-sm"
               value={only}
-              onChange={(e) => setOnly(e.target.value)}
-            >
-              <option value="">Everything</option>
-              {(all.data ?? []).map((i) => (
-                <option key={i.name} value={i.name}>
-                  What {i.name} uses
-                </option>
+              onChange={(e) => setOnly(e.target.value.trim())}
+            />
+            <datalist id="doctor-interfaces">
+              {(matching.data?.interfaces ?? []).map((i) => (
+                <option key={i.name} value={i.name} />
               ))}
-            </select>
+            </datalist>
           </label>
           <label className="text-sm">
             <span className="block text-xs text-muted">Wait per step</span>

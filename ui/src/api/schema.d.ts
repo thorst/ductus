@@ -427,7 +427,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Every interface with its state and each destination's queue. */
+        /**
+         * The engine's interfaces with their state and each destination's queue, a page at a time:
+         *     worst first (or by name), searched and filtered here, with counts over all of them.
+         */
         get: operations["interfaces"];
         put?: never;
         post?: never;
@@ -2632,6 +2635,17 @@ export interface components {
              */
             thread: string;
         };
+        /** @description One page of interfaces. */
+        InterfacePage: {
+            /** @description In the order asked for (`sort`). */
+            interfaces: components["schemas"]["InterfaceStatus"][];
+            /** @description How many match the filters, on every page. */
+            matched: number;
+            /** @description Pass as `before` for the next page; absent on the last page. */
+            next_before?: string | null;
+            /** @description Over all of this engine's interfaces, whatever the filters. */
+            totals: components["schemas"]["InterfaceTotals"];
+        };
         InterfaceRetention: {
             change?: components["schemas"]["Change"] | null;
             /**
@@ -2698,6 +2712,33 @@ export interface components {
              * @description Parallel workers (dedicated) or 1 (shared).
              */
             workers: number;
+            /**
+             * @description Its worst state, its destinations' included (what the list sorts by): `ok`, `paused`,
+             *     `keyless`, `behind`, `silent`, `error`, `missed`, `stalled`, `stopped` (best to worst;
+             *     `keyless` to `silent` rank the same).
+             */
+            worst: string;
+        };
+        /** @description Counts over every interface (what the overview's tiles show). */
+        InterfaceTotals: {
+            /** @description Needing attention (as `attention=true` lists them). */
+            attention: number;
+            interfaces: number;
+            /** @description How many the caller owns (as `mine=true` lists them); none for a token. */
+            mine?: number | null;
+            /**
+             * Format: int64
+             * @description Seconds the oldest of them has waited (0 when none waits).
+             */
+            oldest_waiting_s: number;
+            /** Format: int64 */
+            quarantined: number;
+            stopped: number;
+            /**
+             * Format: int64
+             * @description Messages waiting for a destination.
+             */
+            waiting: number;
         };
         /** @description A worker thread's isolate (`GET /engine` `isolates`). */
         IsolateInfo: components["schemas"]["HeapNumbers"] & {
@@ -4569,7 +4610,39 @@ export interface operations {
     };
     interfaces: {
         parameters: {
-            query?: never;
+            query?: {
+                /**
+                 * @description Only those with every word of this (ignoring case) in their name, description, owner,
+                 *     source or a destination's connector: `adt 6661`.
+                 */
+                q?: string;
+                /**
+                 * @description Only those the caller owns, or owns a destination of (`GET /owners`' `you`; a token owns
+                 *     none).
+                 */
+                mine?: boolean;
+                /** @description Only those needing attention: their worst state is `keyless`, `behind`, `silent` or worse. */
+                attention?: boolean;
+                /** @description Only those with quarantined messages. */
+                quarantined?: boolean;
+                /**
+                 * @description With `value`: only those whose documentation field of this key (`docs-schema.yaml`, one that
+                 *     applies to interfaces) has `value`.
+                 */
+                field?: string;
+                /** @description The value `field` must have, exactly; `__no_value__` for none. */
+                value?: string;
+                /**
+                 * @description `worst` (the default: worst state first, then by name) or `name`. Paging a list sorted
+                 *     worst first can show an interface twice or skip it once if its health changes meanwhile;
+                 *     `name` can't.
+                 */
+                sort?: string;
+                /** @description The previous page's `next_before`. */
+                before?: string;
+                /** @description Page size, at most 1,000 (default 100); 0 for only `matched` and `totals`. */
+                limit?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -4581,7 +4654,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["InterfaceStatus"][];
+                    "application/json": components["schemas"]["InterfacePage"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
         };

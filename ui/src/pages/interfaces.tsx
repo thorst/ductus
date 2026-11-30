@@ -1,69 +1,65 @@
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
 import { Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { Schemas } from "@/api/client";
-import { docs, interfaces, owners, session } from "@/api/queries";
+import { docs, interfaces, interfaceTotals, loadedInterfaces, session } from "@/api/queries";
 import { DocsFilter } from "@/components/docs-values";
-import { myInterfaces } from "@/components/owner";
 import { HealthBadge } from "@/components/health-badge";
 import { Loaded, PageHeader } from "@/components/page";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Table, Td, Th } from "@/components/ui/table";
-import { entryNamed, matches } from "@/lib/docs";
 import { ago, count } from "@/lib/format";
-import { describe, worst } from "@/lib/health";
+import { useDebounced } from "@/lib/use-debounced";
 import { cn } from "@/lib/utils";
 
-type Row = Schemas["InterfaceStatus"] & { worst: string; waiting: number; quarantined: number };
+type Row = Schemas["InterfaceStatus"] & { waiting: number; quarantined: number };
 
 const route = getRouteApi("/app/interfaces");
 
 export function InterfacesPage() {
-  const query = useQuery(interfaces);
   const { data: report } = useQuery(docs);
-  const { data: groups } = useQuery(owners);
+  const { data: totals } = useQuery(interfaceTotals);
   const { data: me } = useQuery(session);
   const { field, value, mine: chosen } = route.useSearch();
   const navigate = useNavigate({ from: "/interfaces" });
   const [text, setText] = useState("");
   const [onlyProblems, setOnlyProblems] = useState(false);
-  const own = useMemo(() => myInterfaces(groups), [groups]);
+  const own = totals?.mine ?? 0;
   // Operators start on their own interfaces, when they own any; everyone else on all of them.
-  const mine = own.size > 0 && (chosen ?? me?.role === "operator");
-  const rows = useMemo(() => {
-    const words = text.toLowerCase().split(/\s+/).filter(Boolean);
-    return (query.data ?? [])
-      .map((i): Row => ({
+  const mine = own > 0 && (chosen ?? me?.role === "operator");
+  // The engine searches and filters (a long list paged without search wouldn't help anyone).
+  const q = useDebounced(text.trim());
+  const query = useInfiniteQuery(
+    interfaces({ q, mine, attention: onlyProblems || undefined, ...(field && value ? { field, value } : {}) }),
+  );
+  const rows = useMemo(
+    () =>
+      loadedInterfaces(query.data).map((i): Row => ({
         ...i,
-        worst: worst(i),
         waiting: i.destinations.reduce((n, d) => n + d.pending, 0),
         quarantined: i.destinations.reduce((n, d) => n + d.quarantined, 0),
-      }))
-      .filter((i) => !mine || own.has(i.name))
-      .filter((i) => !onlyProblems || describe(i.worst).rank >= 2)
-      .filter((i) => {
-        const chosen = report?.fields.find((f) => f.key === field);
-        const entry = report && entryNamed(report, "interface", i.name);
-        return !chosen || !value || (entry !== undefined && matches(entry, chosen, value));
-      })
-      .filter((i) => {
-        const haystack = [i.name, i.description, i.owner, i.source, ...i.destinations.map((d) => d.connector)]
-          .join(" ")
-          .toLowerCase();
-        return words.every((w) => haystack.includes(w));
-      })
-      .sort((a, b) => describe(b.worst).rank - describe(a.worst).rank || a.name.localeCompare(b.name));
-  }, [query.data, text, onlyProblems, report, field, value, mine, own]);
+      })),
+    [query.data],
+  );
+  const matched = query.data?.pages[0]?.matched;
 
   return (
     <>
-      <PageHeader title="Interfaces">Worst first; then by name.</PageHeader>
+      <PageHeader title="Interfaces">
+        Worst first; then by name.
+        {matched !== undefined &&
+          totals &&
+          (matched === totals.interfaces
+            ? ` ${count(matched)} interfaces.`
+            : ` ${count(matched)} of ${count(totals.interfaces)} match.`)}
+      </PageHeader>
       <div className="mb-4 flex flex-wrap items-center gap-4">
-        {own.size > 0 && (
+        {own > 0 && (
           <div role="group" aria-label="Whose interfaces" className="inline-flex rounded-md border">
             {[
-              { label: `Mine (${own.size})`, on: true },
+              { label: `Mine (${count(own)})`, on: true },
               { label: "All", on: false },
             ].map((b) => (
               <button
@@ -110,7 +106,30 @@ export function InterfacesPage() {
           />
         )}
       </div>
-      <Loaded query={query}>{() => <InterfaceTable rows={rows} />}</Loaded>
+      <Loaded query={query}>
+        {() => (
+          <>
+            <InterfaceTable rows={rows} />
+            {query.hasNextPage && (
+              <div className="mt-3 flex items-center gap-3">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={query.isFetchingNextPage}
+                  onClick={() => void query.fetchNextPage()}
+                >
+                  {query.isFetchingNextPage ? "Loading…" : "Load more"}
+                </Button>
+                {matched !== undefined && (
+                  <span className="text-sm text-muted">
+                    {count(rows.length)} of {count(matched)} listed
+                  </span>
+                )}
+              </div>
+            )}
+          </>
+        )}
+      </Loaded>
     </>
   );
 }

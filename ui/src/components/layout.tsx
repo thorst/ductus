@@ -30,7 +30,7 @@ import { useCanAudit, useIsAdmin } from "@/api/actions";
 import { api } from "@/api/client";
 import { useLiveUpdates, type LiveState } from "@/api/live";
 import { forgetSync } from "@/api/appearance";
-import { engine, interfaces, session } from "@/api/queries";
+import { engine, interfaceTotals, session } from "@/api/queries";
 import { useOpenAlerts } from "@/components/alerts";
 import { Logo } from "@/components/logo";
 import { count } from "@/lib/format";
@@ -137,10 +137,10 @@ export function Layout() {
 
 /** Narrow screens: one wrapping row of links. Wide: the sections with their headings. */
 function NavLinks({ wide }: { wide?: boolean }) {
-  const { data: all } = useQuery(interfaces);
+  const { data: totals } = useQuery(interfaceTotals);
   const isAdmin = useIsAdmin();
   const canAudit = useCanAudit();
-  const quarantined = (all ?? []).flatMap((i) => i.destinations).reduce((n, d) => n + d.quarantined, 0);
+  const quarantined = totals?.quarantined ?? 0;
   const { open } = useOpenAlerts();
   const item = ({ to, label, icon: Icon, exact }: NavLink) => (
     <li key={to}>

@@ -316,6 +316,26 @@ pub fn is_blank(value: &serde_json::Value) -> bool {
     }
 }
 
+/// The filter value meaning "this field has no value" (the API's `value=__no_value__`).
+pub const NO_VALUE: &str = "__no_value__";
+
+/// What a value says, as texts, the way the web UI shows and filters them: a text is one
+/// (trimmed; blank is none), a list is its items, anything else is none.
+pub fn texts(value: &serde_json::Value) -> Vec<&str> {
+    match value {
+        serde_json::Value::String(s) if !s.trim().is_empty() => vec![s.trim()],
+        serde_json::Value::Array(items) => items.iter().flat_map(texts).collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// Does `custom` say `value` for `key` (exactly, case included), or nothing at all when `value`
+/// is [`NO_VALUE`]? The documentation filter's rule, for the API's lists.
+pub fn says(custom: &Custom, key: &str, value: &str) -> bool {
+    let said = custom.get(key).map(texts).unwrap_or_default();
+    if value == NO_VALUE { said.is_empty() } else { said.contains(&value) }
+}
+
 /// One edit away or a different case: a typo of a declared key.
 fn close(declared: &str, typed: &str) -> bool {
     if declared.eq_ignore_ascii_case(typed) {
@@ -446,6 +466,17 @@ fields:
 
     fn custom(v: serde_json::Value) -> Custom {
         serde_json::from_value(v).unwrap()
+    }
+
+    #[test]
+    fn the_filter_reads_values_as_the_ui_shows_them() {
+        let c = custom(json!({"baa_signed": " yes ", "downstream": ["lab", "billing"], "notes": "  ", "go_live": 3}));
+        assert!(says(&c, "baa_signed", "yes"), "trimmed");
+        assert!(!says(&c, "baa_signed", "Yes"), "case matters, as validate's");
+        assert!(says(&c, "downstream", "billing"), "a list's item");
+        assert!(says(&c, "notes", NO_VALUE) && says(&c, "runbook", NO_VALUE), "blank and absent are no value");
+        assert!(says(&c, "go_live", NO_VALUE), "a number isn't text (validate rejects it)");
+        assert!(!says(&c, "downstream", NO_VALUE));
     }
 
     #[test]

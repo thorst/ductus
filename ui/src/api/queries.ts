@@ -1,7 +1,7 @@
 // What each screen reads, as TanStack Query options (cached, shared, refreshed live).
 
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
-import { api, unwrap } from "./client";
+import { api, unwrap, type Schemas } from "./client";
 
 /** Health words change with time even when no count does ("silent for 47 min"). */
 const HEALTH_REFRESH_MS = 15_000;
@@ -19,9 +19,46 @@ export const engine = queryOptions({
   refetchInterval: HEALTH_REFRESH_MS,
 });
 
-export const interfaces = queryOptions({
-  queryKey: ["interfaces"],
-  queryFn: async () => unwrap(await api.GET("/interfaces")),
+/** Which interfaces a list shows: searched and filtered by the engine (`GET /interfaces`). */
+export interface InterfaceFilter {
+  q?: string;
+  mine?: boolean;
+  attention?: boolean;
+  quarantined?: boolean;
+  field?: string;
+  value?: string;
+  sort?: "worst" | "name";
+}
+
+/** Interfaces, worst first (or by name), a page at a time, with counts over all of them. */
+export const interfaces = (filter: InterfaceFilter = {}, limit = PAGE) =>
+  infiniteQueryOptions({
+    queryKey: ["interfaces", "list", filter, limit],
+    queryFn: async ({ pageParam }) =>
+      unwrap(
+        await api.GET("/interfaces", {
+          params: { query: { ...filter, q: filter.q || undefined, before: pageParam ?? undefined, limit } },
+        }),
+      ),
+    initialPageParam: null as string | null,
+    getNextPageParam: (page) => page.next_before ?? null,
+    refetchInterval: HEALTH_REFRESH_MS,
+  });
+
+/**
+ * The interfaces loaded so far, each once: worst first, one whose health changed between two
+ * pages can come in both: it stays where it came first.
+ */
+export function loadedInterfaces(data: { pages: { interfaces: Schemas["InterfaceStatus"][] }[] } | undefined) {
+  const seen = new Map<string, Schemas["InterfaceStatus"]>();
+  for (const i of (data?.pages ?? []).flatMap((p) => p.interfaces)) if (!seen.has(i.name)) seen.set(i.name, i);
+  return [...seen.values()];
+}
+
+/** Only the counts over every interface (the navigation's and the overview's), no page. */
+export const interfaceTotals = queryOptions({
+  queryKey: ["interfaces", "totals"],
+  queryFn: async () => unwrap(await api.GET("/interfaces", { params: { query: { limit: 0 } } })).totals,
   refetchInterval: HEALTH_REFRESH_MS,
 });
 

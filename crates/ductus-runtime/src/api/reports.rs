@@ -363,6 +363,42 @@ async fn owners(engine: Eng, caller: Caller) -> ApiResult<Vec<OwnerGroup>> {
     ))
 }
 
+/// The interfaces the caller owns, or owns a destination of (the groups `/owners` marks `you`);
+/// none for a token, which is nobody's account.
+pub(super) async fn owned_by_caller(
+    engine: &Shared,
+    caller: &Caller,
+) -> Result<Option<std::collections::HashSet<String>>, ApiError> {
+    use ductus_core::owners::{self, Reach, What};
+    let Some(id) = caller.who.user_id else { return Ok(None) };
+    let accounts = engine.store.accounts().await?;
+    let Some(me) = accounts.users.iter().find(|u| u.id == id).map(|u| u.username.as_str()) else {
+        return Ok(None);
+    };
+    let people = crate::alerts::people(&accounts.users, &accounts.former);
+    let interfaces = engine.interfaces();
+    let items = owners::owned(interfaces.iter().map(|i| &*i.config), &engine.resources);
+    let mut mine = std::collections::HashSet::new();
+    for (owner, items) in owners::by_owner(items) {
+        let person = match (!owner.is_empty()).then(|| owners::reach(&owner, &people, &engine.teams)) {
+            Some(Reach::Team) | None => None,
+            Some(_) => owners::find(&owner, &people).person(),
+        };
+        if person.map(|p| p.username) != Some(me) {
+            continue;
+        }
+        for item in items {
+            match item.what {
+                What::Interface(interface) | What::Destination { interface, .. } => {
+                    mine.insert(interface);
+                }
+                What::Resource { .. } => {}
+            }
+        }
+    }
+    Ok(Some(mine))
+}
+
 /// The accounts that can own things (enabled ones), for choosing a new owner: name and email.
 #[utoipa::path(
     get, path = "/owners/people", tag = "reports", operation_id = "owner_people",

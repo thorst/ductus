@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { CircleCheck, Server } from "lucide-react";
 import type { Schemas } from "@/api/client";
@@ -17,7 +17,8 @@ import { cn } from "@/lib/utils";
 
 export function OverviewPage() {
   const info = useQuery(engine);
-  const list = useQuery(interfaces);
+  // Worst first: everything not ok is at the top of the first page.
+  const list = useInfiniteQuery({ ...interfaces({}, ATTENTION_ROWS), select: (d) => d.pages[0] });
   return (
     <>
       <PageHeader title="Overview">
@@ -40,15 +41,15 @@ export function OverviewPage() {
         )}
       </PageHeader>
       <Loaded query={list}>
-        {(all) => (
+        {(page) => (
           <div className="space-y-6">
             {info.data && <DrainBanner drain={info.data.drain} />}
             {info.data && !info.data.holds_interfaces && <LostLockBanner />}
             <OpenAlerts />
             {info.data && <OtherEngines others={info.data.others} />}
             <ExpiringCertificates />
-            <Totals all={all} />
-            <Attention all={all} />
+            <Totals totals={page.totals} />
+            <Attention page={page} />
             {info.data && <Resources resources={info.data.resources.filter((r) => r.calls.count + r.errors > 0)} />}
           </div>
         )}
@@ -169,16 +170,18 @@ function ExpiringCertificates() {
   );
 }
 
-function Totals({ all }: { all: Schemas["InterfaceStatus"][] }) {
-  const destinations = all.flatMap((i) => i.destinations);
-  const waiting = destinations.reduce((n, d) => n + d.pending, 0);
-  const oldest = Math.max(0, ...destinations.map((d) => d.health.oldest_waiting_s ?? 0));
-  const quarantined = destinations.reduce((n, d) => n + d.quarantined, 0);
-  const attention = all.filter((i) => problems(i).some((p) => describe(p.state).rank >= 2)).length;
-  const stopped = all.filter((i) => i.state === "stopped").length;
+/** The interfaces the overview reads to list what isn't ok (more: "and N more", linked). */
+const ATTENTION_ROWS = 100;
+
+function Totals({ totals }: { totals: Schemas["InterfaceTotals"] }) {
+  const { waiting, oldest_waiting_s: oldest, quarantined, attention, stopped } = totals;
   return (
     <dl className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-      <Tile label="Interfaces" value={count(all.length)} note={stopped ? `${stopped} stopped` : "all running"} />
+      <Tile
+        label="Interfaces"
+        value={count(totals.interfaces)}
+        note={stopped ? `${count(stopped)} stopped` : "all running"}
+      />
       <Tile label="Need attention" value={count(attention)} tone={attention ? "bad" : "ok"} />
       <Tile label="Waiting" value={count(waiting)} note={waiting ? `oldest ${duration(oldest)}` : "nothing waiting"} />
       <Tile label="Quarantined" value={count(quarantined)} tone={quarantined ? "bad" : undefined} />
@@ -204,19 +207,27 @@ function Tile({ label, value, note, tone }: { label: string; value: string; note
   );
 }
 
-function Attention({ all }: { all: Schemas["InterfaceStatus"][] }) {
-  const rows = all
+function Attention({ page }: { page: Schemas["InterfacePage"] }) {
+  const notOk = page.interfaces.filter((i) => i.worst !== "ok");
+  // A full page of problems may go on past it.
+  const more = notOk.length === page.interfaces.length && page.next_before;
+  const rows = notOk
     .flatMap((i) => problems(i).map((p) => ({ ...p, iface: i.name })))
     .sort((a, b) => describe(b.state).rank - describe(a.state).rank || a.iface.localeCompare(b.iface));
   return (
     <Card aria-label="Needs attention">
       <CardHeader>
         <CardTitle>Needs attention</CardTitle>
+        {more && (
+          <Link to="/interfaces" search={{ mine: false }} className="text-sm">
+            All interfaces, worst first
+          </Link>
+        )}
       </CardHeader>
       {rows.length === 0 ? (
         <CardBody className="flex items-center gap-2 text-sm text-ok">
           <CircleCheck aria-hidden className="size-5" />
-          All {count(all.length)} interfaces are ok.
+          All {count(page.totals.interfaces)} interfaces are ok.
         </CardBody>
       ) : (
         <ul className="divide-y">

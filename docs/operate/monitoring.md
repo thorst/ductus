@@ -239,8 +239,22 @@ journey aren't sent yet.
 
 ## In the API
 
-- `GET /api/v1/interfaces`: every interface and destination with its health, counts since the
-  start, and timings (what the console's lists show).
+- `GET /api/v1/interfaces`: the interfaces and their destinations with health, counts since the
+  start, and timings (what the console's lists show), 100 at a time, worst first. `totals` counts
+  over all of them (interfaces, stopped, needing attention, waiting, quarantined), whatever the
+  page holds; `limit=0` returns only those. The engine searches and filters: `q` (every word in a
+  name, description, owner, source or connector), `attention=true`, `quarantined=true`,
+  `mine=true`, a documentation `field` and `value`. `sort=name` lists by name, which a script
+  reading every page wants (worst first, an interface whose health changes between two pages can
+  come twice or not at all: [the nuance](../nuances/monitoring.md#a-list-sorted-worst-first-can-move-while-you-page-it-level-3)).
+  Pass `next_before` back as `before` for the next page:
+
+  ```console
+  $ curl -s -H "Authorization: Bearer $DUCTUS_API_TOKEN" "$DUCTUS_API_URL/api/v1/interfaces?limit=0"
+  {"interfaces":[],"next_before":null,"matched":1001,"totals":{"interfaces":1001,"stopped":0,"attention":0,"waiting":0,"oldest_waiting_s":0,"quarantined":0,"mine":null}}
+  ```
+
+  `ductus status` reads every page by name.
 - `GET /api/v1/engine`: the engine itself: version, start, database, other engines on the
   database, and each database's and API's call times (`resources`), to see which lookup is slow.
 - `GET /api/v1/events`: the same changes as they happen (what keeps the console live).

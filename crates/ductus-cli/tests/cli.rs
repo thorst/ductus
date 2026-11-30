@@ -2642,7 +2642,7 @@ async fn an_ordering_key_that_reads_empty_makes_the_interface_keyless() {
     let health = async |name: &str| -> serde_json::Value {
         let interfaces: serde_json::Value =
             http.get(format!("{base}/interfaces")).bearer_auth(&viewer).send().await.unwrap().json().await.unwrap();
-        interfaces.as_array().unwrap().iter().find(|i| i["name"] == name).unwrap()["health"].clone()
+        interfaces["interfaces"].as_array().unwrap().iter().find(|i| i["name"] == name).unwrap()["health"].clone()
     };
     let keyless = health(&wrong).await;
     assert_eq!(keyless["state"], "keyless", "{keyless}");
@@ -2962,6 +2962,130 @@ export function key(msg: Message): string {
     );
 }
 
+/// `GET /interfaces` is a page: worst first (or by name), searched and filtered by the engine,
+/// with counts over every interface; `ductus status` reads every page.
+#[tokio::test(flavor = "multi_thread")]
+async fn interfaces_are_paged_searched_and_counted_by_the_engine() {
+    let Ok(db) = std::env::var("DUCTUS_TEST_DATABASE_URL") else { return };
+    let (receiver, api) = (free_port(), free_port());
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+    let prefix = format!("page-{nanos}");
+    let names: Vec<String> = ["a", "b", "c", "d", "e"].iter().map(|x| format!("{prefix}-{x}")).collect();
+    let ports: Vec<u16> = names.iter().map(|_| free_port()).collect();
+    let yaml = |n: usize, more: &str| {
+        format!(
+            "name: {}\nsource: {{ mllp: {{ host: 127.0.0.1, port: {} }} }}\n{more}destinations:\n  out: {{ mllp: {{ host: 127.0.0.1, port: {receiver}, timeout_ms: 300 }} }}\n",
+            names[n], ports[n]
+        )
+    };
+    let files = [
+        yaml(0, "custom: { tier: gold }\n"),
+        yaml(1, "custom: { tier: gold }\n"),
+        // The receiver is down and `behind: 1`: this one needs attention once two messages wait.
+        yaml(2, "monitor: { behind: 1 }\n"),
+        yaml(3, "about: { description: Pharmacy orders }\n"),
+        yaml(4, ""),
+    ];
+    let paths: Vec<String> = names.iter().map(|n| format!("interfaces/{n}/interface.yaml")).collect();
+    let mut entries: Vec<(&str, &str)> =
+        paths.iter().map(String::as_str).zip(files.iter().map(String::as_str)).collect();
+    let schema = "fields:\n  tier: { type: enum, values: [gold, silver], applies_to: [interface] }\n";
+    entries.push(("docs-schema.yaml", schema));
+    let dir = project(&entries);
+    let _tokens = Tokens::new([format!("{prefix}-viewer")]);
+    let out = Command::new(env!("CARGO_BIN_EXE_ductus"))
+        .args(["token", "create", &format!("{prefix}-viewer"), "--role", "viewer"])
+        .env("DUCTUS_DATABASE_URL", &db)
+        .output()
+        .unwrap();
+    let viewer = String::from_utf8_lossy(&out.stdout).lines().next().unwrap().to_string();
+    let _engine = Child(
+        Command::new(env!("CARGO_BIN_EXE_ductus"))
+            .args(["run", "--root", &dir.path().to_string_lossy(), "--threads", "1"])
+            .args(["--api-listen", &format!("127.0.0.1:{api}")])
+            .env("DUCTUS_DATABASE_URL", &db)
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
+    let api_url = format!("http://127.0.0.1:{api}");
+    let http = reqwest::Client::new();
+    let get = async |query: &str| {
+        let r = http.get(format!("{api_url}/api/v1/interfaces?{query}")).bearer_auth(&viewer).send().await.unwrap();
+        (r.status().as_u16(), r.json::<serde_json::Value>().await.unwrap())
+    };
+    let listed = async |query: &str| -> Vec<String> {
+        let (status, page) = get(query).await;
+        assert_eq!(status, 200, "{query}: {page}");
+        page["interfaces"].as_array().unwrap().iter().map(|i| i["name"].as_str().unwrap().to_string()).collect()
+    };
+    let up = within(15.0, async || {
+        http.get(format!("{api_url}/api/v1/health")).send().await.is_ok_and(|r| r.status().is_success())
+    });
+    assert!(up.await, "the API never came up");
+    let mut sender = ductus_mllp::Client::new(format!("127.0.0.1:{}", ports[2]), std::time::Duration::from_secs(5));
+    for n in 1..=2 {
+        let msg = format!("MSH|^~\\&|EPIC|H|LAB|H|20260101||ADT^A01|P{n}|P|2.5\rPID|1||MRN{n}\r");
+        assert!(String::from_utf8_lossy(&sender.send(msg.as_bytes()).await.unwrap()).contains("MSA|AA"));
+    }
+    let behind = within(10.0, async || get("limit=0").await.1["totals"]["attention"] == 1);
+    assert!(behind.await, "the third one falls behind");
+
+    // Counts over all of them, whatever the page holds; a token owns nothing (`mine` is none).
+    let (_, counts) = get("limit=0").await;
+    assert_eq!(counts["interfaces"], serde_json::json!([]), "{counts}");
+    assert_eq!((&counts["matched"], &counts["next_before"]), (&5.into(), &serde_json::Value::Null), "{counts}");
+    let totals = &counts["totals"];
+    assert_eq!((&totals["interfaces"], &totals["stopped"], &totals["waiting"]), (&5.into(), &0.into(), &2.into()));
+    assert_eq!((&totals["quarantined"], &totals["mine"]), (&0.into(), &serde_json::Value::Null), "{totals}");
+
+    // Worst first, then by name; by name, page after page, until the last says there's no more.
+    let n = |picked: &[usize]| -> Vec<String> { picked.iter().map(|&i| names[i].clone()).collect() };
+    assert_eq!(listed("").await, n(&[2, 0, 1, 3, 4]));
+    let (_, first) = get("sort=name&limit=2").await;
+    let cursor = first["next_before"].as_str().unwrap().to_string();
+    let (_, second) = get(&format!("sort=name&limit=2&before={cursor}")).await;
+    let (_, last) = get(&format!("sort=name&limit=2&before={}", second["next_before"].as_str().unwrap())).await;
+    let names_of = |p: &serde_json::Value| -> Vec<String> {
+        p["interfaces"].as_array().unwrap().iter().map(|i| i["name"].as_str().unwrap().to_string()).collect()
+    };
+    assert_eq!([names_of(&first), names_of(&second), names_of(&last)].concat(), names);
+    assert!(last["next_before"].is_null() && last["matched"] == 5, "{last}");
+
+    // Search and filters, done here (`matched` counts them).
+    assert_eq!(listed("q=PHARMACY").await, n(&[3]), "the description, ignoring case");
+    assert_eq!(listed(&format!("q={prefix}-e")).await, n(&[4]));
+    assert_eq!(listed(&format!("q=mllp {}", ports[1])).await, n(&[1]), "every word, in the source");
+    assert_eq!(listed("attention=true").await, n(&[2]));
+    assert!(listed("quarantined=true").await.is_empty());
+    assert_eq!(listed("field=tier&value=gold").await, n(&[0, 1]));
+    assert_eq!(listed("field=tier&value=__no_value__&sort=name").await, n(&[2, 3, 4]));
+    assert_eq!(get("q=gold&field=tier&value=gold").await.1["matched"], 0, "filters add up");
+    for (query, says) in [
+        ("sort=size", "`sort` is `worst` or `name`"),
+        ("field=tier", "`field` and `value` go together"),
+        ("field=nope&value=x", "no documentation field `nope` applies to interfaces"),
+    ] {
+        let (status, body) = get(query).await;
+        assert_eq!(status, 400, "{query}");
+        assert!(body["error"].as_str().unwrap().contains(says), "{query}: {body}");
+    }
+
+    // `ductus status` lists every interface (its health part comes from the API, by name).
+    let out = Command::new(env!("CARGO_BIN_EXE_ductus"))
+        .arg("status")
+        .env("DUCTUS_DATABASE_URL", &db)
+        .env("DUCTUS_API_URL", &api_url)
+        .env("DUCTUS_API_TOKEN", &viewer)
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    let health = text.split("\nhealth:\n").nth(1).unwrap_or_else(|| panic!("{text}"));
+    let shown: Vec<&str> =
+        health.lines().filter(|l| l.starts_with(&prefix)).map(|l| l.split(' ').next().unwrap()).collect();
+    assert_eq!(shown, names, "{health}");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn the_api_shows_the_engine_and_drains_it() {
     let Ok(db) = std::env::var("DUCTUS_TEST_DATABASE_URL") else { return };
@@ -3028,8 +3152,9 @@ async fn the_api_shows_the_engine_and_drains_it() {
     assert!(forbidden.text().await.unwrap().contains("needs operator"));
 
     let interfaces = json("/interfaces", &viewer).await;
-    let mine = interfaces.as_array().unwrap().iter().find(|i| i["name"] == name.as_str()).unwrap();
+    let mine = interfaces["interfaces"].as_array().unwrap().iter().find(|i| i["name"] == name.as_str()).unwrap();
     assert_eq!((&mine["state"], &mine["owner"]), (&"running".into(), &"Lab team".into()), "{mine}");
+    assert_eq!(mine["worst"], "behind", "its destination's state: {mine}");
     assert_eq!(mine["source"], format!("mllp 127.0.0.1:{mllp}"));
     assert_eq!(mine["destinations"][0]["connector"], format!("mllp 127.0.0.1:{receiver}"));
     assert_eq!(mine["destinations"][0]["pending"], 3);
@@ -3041,7 +3166,8 @@ async fn the_api_shows_the_engine_and_drains_it() {
     assert!(health["oldest_waiting_s"].is_u64(), "{health}");
     let failed = eventually(async || {
         let interfaces = json("/interfaces", &viewer).await;
-        let mine = interfaces.as_array().unwrap().iter().find(|i| i["name"] == name.as_str()).unwrap().clone();
+        let all = interfaces["interfaces"].as_array().unwrap();
+        let mine = all.iter().find(|i| i["name"] == name.as_str()).unwrap().clone();
         mine["destinations"][0]["health"]["last_error"]["error"].is_string()
     });
     assert!(failed.await, "the receiver is down: the last error shows");
@@ -3102,7 +3228,7 @@ async fn the_api_shows_the_engine_and_drains_it() {
     // Nothing kept rising for hours (seconds old): no advice, in either answer.
     assert!(own[0]["rising"].is_null() && pool["rising"].is_null(), "{own} {pool}");
     let listed = json("/interfaces", &viewer).await;
-    let listed = listed.as_array().unwrap().iter().find(|i| i["name"] == name).unwrap().clone();
+    let listed = listed["interfaces"].as_array().unwrap().iter().find(|i| i["name"] == name).unwrap().clone();
     assert!(listed.get("memory").is_some_and(serde_json::Value::is_null), "{listed}");
 
     // The message browser.
@@ -3207,12 +3333,14 @@ async fn the_api_shows_the_engine_and_drains_it() {
     // Counted, with how long each took since it was received (the first waited for the receiver).
     let counted = eventually(async || {
         let interfaces = json("/interfaces", &viewer).await;
-        let mine = interfaces.as_array().unwrap().iter().find(|i| i["name"] == name.as_str()).unwrap().clone();
+        let all = interfaces["interfaces"].as_array().unwrap();
+        let mine = all.iter().find(|i| i["name"] == name.as_str()).unwrap().clone();
         mine["destinations"][0]["since_start"]["sent"] == 3
     });
     assert!(counted.await, "three sent");
     let interfaces = json("/interfaces", &viewer).await;
-    let lab = &interfaces.as_array().unwrap().iter().find(|i| i["name"] == name.as_str()).unwrap()["destinations"][0];
+    let all = interfaces["interfaces"].as_array().unwrap();
+    let lab = &all.iter().find(|i| i["name"] == name.as_str()).unwrap()["destinations"][0];
     let counts = &lab["since_start"];
     assert_eq!((&counts["latency"]["count"], &counts["send"]["count"]), (&3.into(), &3.into()), "{lab}");
     assert!(counts["retries"].as_u64().unwrap() >= 1, "the receiver was down at first: {lab}");

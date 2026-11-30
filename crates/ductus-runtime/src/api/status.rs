@@ -553,6 +553,10 @@ pub struct InterfaceStatus {
     owner: Option<String>,
     /// What it should have received (`monitor:` in interface.yaml), checked now.
     health: InterfaceHealth,
+    /// Its worst state, its destinations' included (what the list sorts by): `ok`, `paused`,
+    /// `keyless`, `behind`, `silent`, `error`, `missed`, `stalled`, `stopped` (best to worst;
+    /// `keyless` to `silent` rank the same).
+    worst: &'static str,
     /// Set while a JavaScript isolate its code runs in keeps more memory each hour of steady
     /// traffic (`isolates[].rising`), in words: what rose, on which thread, and what to look for
     /// ("this code may keep something per message"). On a pool thread it says the cause may be
@@ -1057,6 +1061,39 @@ fn interface_status(
     let c = &i.config;
     let owner = given(&c.about.owner);
     let stopped = i.health.stopped();
+    let health = {
+        let (state, summary) = engine.interface_state(i, Utc::now());
+        InterfaceHealth { state: state.label(), summary, last_received: i.stats.last_received.get() }
+    };
+    let destinations: Vec<DestinationStatus> = c
+        .destinations()
+        .zip(&i.destinations)
+        .enumerate()
+        .map(|(n, ((name, d), running))| {
+            let (id, stats) = (&running.id, &running.stats);
+            let queue = snapshot.queue(*id);
+            DestinationStatus {
+                name: name.into(),
+                connector: connector_label(&d.connector),
+                owner: given(&d.owner)
+                    .filter(|o| owner.is_none_or(|i| !ductus_core::owners::same(o, i)))
+                    .map(Into::into),
+                pending: queue.pending,
+                quarantined: queue.quarantined,
+                paused: engine.paused(*id).map(Into::into),
+                health: destination_health(engine, i, n, snapshot),
+                since_start: destination_counts(stats),
+            }
+        })
+        .collect();
+    let worst = if stopped.is_some() {
+        "stopped"
+    } else {
+        // The interface's own state wins a tie, as the web UI lists its problems.
+        std::iter::once(health.state)
+            .chain(destinations.iter().map(|d| d.health.state))
+            .fold("ok", |w, s| if rank(s) > rank(w) { s } else { w })
+    };
     InterfaceStatus {
         name: c.name.clone(),
         state: if stopped.is_some() { "stopped" } else { "running" },
@@ -1068,42 +1105,166 @@ fn interface_status(
         retention_days: engine.retention.get(&c.name).map(|m| m.configured),
         description: given(&c.about.description).map(Into::into),
         owner: owner.map(Into::into),
-        health: {
-            let (state, summary) = engine.interface_state(i, Utc::now());
-            InterfaceHealth { state: state.label(), summary, last_received: i.stats.last_received.get() }
-        },
+        health,
+        worst,
         memory: memory(isolates, &c.name),
         since_start: interface_counts(&i.stats, c.responds()),
-        destinations: c
-            .destinations()
-            .zip(&i.destinations)
-            .enumerate()
-            .map(|(n, ((name, d), running))| {
-                let (id, stats) = (&running.id, &running.stats);
-                let queue = snapshot.queue(*id);
-                DestinationStatus {
-                    name: name.into(),
-                    connector: connector_label(&d.connector),
-                    owner: given(&d.owner)
-                        .filter(|o| owner.is_none_or(|i| !ductus_core::owners::same(o, i)))
-                        .map(Into::into),
-                    pending: queue.pending,
-                    quarantined: queue.quarantined,
-                    paused: engine.paused(*id).map(Into::into),
-                    health: destination_health(engine, i, n, snapshot),
-                    since_start: destination_counts(stats),
-                }
-            })
-            .collect(),
+        destinations,
     }
 }
 
-/// Every interface with its state and each destination's queue.
-#[utoipa::path(get, path = "/interfaces", tag = "engine", responses((status = 200, body = Vec<InterfaceStatus>)))]
-async fn interfaces(engine: Eng, _caller: Caller) -> ApiResult<Vec<InterfaceStatus>> {
+/// A health state's place from best (0) to worst, as the web UI ranks them (`lib/health.ts`).
+fn rank(state: &str) -> u8 {
+    match state {
+        "ok" => 0,
+        "paused" => 1,
+        "error" => 3,
+        "missed" => 4,
+        "stalled" => 5,
+        "stopped" => 6,
+        // keyless, behind, silent, and any state added later: a warning.
+        _ => 2,
+    }
+}
+
+/// Needing attention: a warning or worse (a pause was someone's choice).
+fn needs_attention(i: &InterfaceStatus) -> bool {
+    rank(i.worst) >= 2
+}
+
+/// Which interfaces, in what order, how many.
+#[derive(Deserialize, utoipa::IntoParams, Default)]
+#[into_params(parameter_in = Query)]
+pub struct InterfacesQuery {
+    /// Only those with every word of this (ignoring case) in their name, description, owner,
+    /// source or a destination's connector: `adt 6661`.
+    q: Option<String>,
+    /// Only those the caller owns, or owns a destination of (`GET /owners`' `you`; a token owns
+    /// none).
+    mine: Option<bool>,
+    /// Only those needing attention: their worst state is `keyless`, `behind`, `silent` or worse.
+    attention: Option<bool>,
+    /// Only those with quarantined messages.
+    quarantined: Option<bool>,
+    /// With `value`: only those whose documentation field of this key (`docs-schema.yaml`, one that
+    /// applies to interfaces) has `value`.
+    field: Option<String>,
+    /// The value `field` must have, exactly; `__no_value__` for none.
+    value: Option<String>,
+    /// `worst` (the default: worst state first, then by name) or `name`. Paging a list sorted
+    /// worst first can show an interface twice or skip it once if its health changes meanwhile;
+    /// `name` can't.
+    sort: Option<String>,
+    /// The previous page's `next_before`.
+    before: Option<String>,
+    /// Page size, at most 1,000 (default 100); 0 for only `matched` and `totals`.
+    limit: Option<usize>,
+}
+
+/// One page of interfaces.
+#[derive(Serialize, ToSchema)]
+pub struct InterfacePage {
+    /// In the order asked for (`sort`).
+    interfaces: Vec<InterfaceStatus>,
+    /// Pass as `before` for the next page; absent on the last page.
+    next_before: Option<String>,
+    /// How many match the filters, on every page.
+    matched: usize,
+    /// Over all of this engine's interfaces, whatever the filters.
+    totals: InterfaceTotals,
+}
+
+/// Counts over every interface (what the overview's tiles show).
+#[derive(Serialize, ToSchema)]
+pub struct InterfaceTotals {
+    interfaces: usize,
+    stopped: usize,
+    /// Needing attention (as `attention=true` lists them).
+    attention: usize,
+    /// Messages waiting for a destination.
+    waiting: i64,
+    /// Seconds the oldest of them has waited (0 when none waits).
+    oldest_waiting_s: u64,
+    quarantined: i64,
+    /// How many the caller owns (as `mine=true` lists them); none for a token.
+    mine: Option<usize>,
+}
+
+/// The engine's interfaces with their state and each destination's queue, a page at a time:
+/// worst first (or by name), searched and filtered here, with counts over all of them.
+#[utoipa::path(
+    get, path = "/interfaces", tag = "engine", params(InterfacesQuery),
+    responses((status = 200, body = InterfacePage), (status = 400, body = super::ErrorBody))
+)]
+async fn interfaces(
+    engine: Eng,
+    caller: Caller,
+    axum::extract::Query(q): axum::extract::Query<InterfacesQuery>,
+) -> ApiResult<InterfacePage> {
+    let by_name = match q.sort.as_deref().unwrap_or("worst") {
+        "worst" => false,
+        "name" => true,
+        other => return Err(ApiError::bad_request(format!("`sort` is `worst` or `name` (got `{other}`)"))),
+    };
+    let blank = |s: Option<String>| s.filter(|s| !s.trim().is_empty());
+    let docs = match (blank(q.field), blank(q.value)) {
+        (None, None) => None,
+        (Some(field), Some(value)) => {
+            let applies = engine
+                .docs
+                .fields
+                .iter()
+                .any(|d| d.key == field && d.field.applies_to.contains(&ductus_core::docs::Level::Interface));
+            if !applies {
+                return Err(ApiError::bad_request(format!(
+                    "no documentation field `{field}` applies to interfaces (docs-schema.yaml)"
+                )));
+            }
+            Some((field, value))
+        }
+        _ => return Err(ApiError::bad_request("`field` and `value` go together")),
+    };
+    let mine = super::reports::owned_by_caller(&engine, &caller).await?;
     let snapshot = engine.snapshot().await?;
     let isolates = engine.isolates.read();
-    Ok(Json(engine.interfaces().iter().map(|i| interface_status(&engine, i, &snapshot, &isolates)).collect()))
+    let running = engine.interfaces();
+    let all: Vec<(InterfaceStatus, &ductus_core::InterfaceConfig)> =
+        running.iter().map(|i| (interface_status(&engine, i, &snapshot, &isolates), &*i.config)).collect();
+
+    let destinations = || all.iter().flat_map(|(i, _)| &i.destinations);
+    let totals = InterfaceTotals {
+        interfaces: all.len(),
+        stopped: all.iter().filter(|(i, _)| i.state == "stopped").count(),
+        attention: all.iter().filter(|(i, _)| needs_attention(i)).count(),
+        waiting: destinations().map(|d| d.pending).sum(),
+        oldest_waiting_s: destinations().filter_map(|d| d.health.oldest_waiting_s).max().unwrap_or(0),
+        quarantined: destinations().map(|d| d.quarantined).sum(),
+        mine: mine.as_ref().map(|m| all.iter().filter(|(i, _)| m.contains(&i.name)).count()),
+    };
+
+    let words = q.q.unwrap_or_default();
+    let mut matched: Vec<InterfaceStatus> = all
+        .into_iter()
+        .filter(|(i, _)| !q.mine.unwrap_or(false) || mine.as_ref().is_some_and(|m| m.contains(&i.name)))
+        .filter(|(i, _)| !q.attention.unwrap_or(false) || needs_attention(i))
+        .filter(|(i, _)| !q.quarantined.unwrap_or(false) || i.destinations.iter().any(|d| d.quarantined > 0))
+        .filter(|(_, c)| docs.as_ref().is_none_or(|(f, v)| ductus_core::docs::says(&c.custom, f, v)))
+        .filter(|(i, _)| {
+            let mut fields = vec![i.name.as_str(), &i.source];
+            fields.extend(i.description.as_deref());
+            fields.extend(i.owner.as_deref());
+            fields.extend(i.destinations.iter().map(|d| d.connector.as_str()));
+            super::page::matches(&words, &fields)
+        })
+        .map(|(i, _)| i)
+        .collect();
+    let key = move |i: &InterfaceStatus| {
+        if by_name { i.name.clone() } else { format!("{}.{}", 6 - rank(i.worst), i.name) }
+    };
+    matched.sort_by_cached_key(&key);
+    let count = matched.len();
+    let (interfaces, next_before) = super::page::of(matched, key, q.before.as_deref(), super::page::limit(q.limit));
+    Ok(Json(InterfacePage { interfaces, next_before, matched: count, totals }))
 }
 
 /// One interface: its state, queues and what it connects.

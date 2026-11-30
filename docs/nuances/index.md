@@ -297,6 +297,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [Missed runs collapse to one; a run waits for the one before](files.md#missed-runs-collapse-to-one-a-run-waits-for-the-one-before-level-3) (Files, SFTP and schedules)
 - [Daylight saving: a skipped time runs at the next minute, a repeated time runs once](files.md#daylight-saving-a-skipped-time-runs-at-the-next-minute-a-repeated-time-runs-once-level-3) (Files, SFTP and schedules)
 - [Counts and timings start at zero when the engine starts](monitoring.md#counts-and-timings-start-at-zero-when-the-engine-starts-level-3) (Monitoring)
+- [A list sorted worst first can move while you page it](monitoring.md#a-list-sorted-worst-first-can-move-while-you-page-it-level-3) (Monitoring)
 - [Heap numbers are as of the last collection](monitoring.md#heap-numbers-are-as-of-the-last-collection-level-3) (Monitoring)
 - [A failed OTLP push isn't sent again](monitoring.md#a-failed-otlp-push-isnt-sent-again-level-3) (Monitoring)
 - [Burst and slow receiver need a few weeks of history](monitoring.md#burst-and-slow-receiver-need-a-few-weeks-of-history-level-3) (Monitoring)
