@@ -22,6 +22,15 @@ version from **14** on should work: the oldest feature the engine relies on is
 `DETACH PARTITION … CONCURRENTLY` (new in 14), which lets it drop old messages without blocking
 anyone. 14–17 aren't tested yet. For a new install, use 18.
 
+**Each major version is supported for five years** by the PostgreSQL project, then gets no more
+fixes, security fixes included: 14 ended on 2026-11-12, 15 ends on 2027-11-11, 16 on 2028-11-09,
+17 on 2029-11-08, 18 on 2030-11-14 (postgresql.org/support/versioning). `ductus doctor` prints
+the database's version with its date, adds a note within a year of it and warns after it
+([nuance](../nuances/doctor.md#doctor-knows-when-your-postgres-stops-getting-fixes-from-dates-it-carries-level-2)).
+A major upgrade (`pg_upgrade`, or a dump and restore onto a new server) needs nothing changed in
+the engine: stop it for the window, start it after. Minor releases (18.5 to 18.6) are a restart
+of Postgres; take them as they come.
+
 Managed services work the same: Azure Database for PostgreSQL (flexible server), Amazon RDS and
 Aurora PostgreSQL, Google Cloud SQL. They require TLS: see [TLS](#tls-to-the-database).
 

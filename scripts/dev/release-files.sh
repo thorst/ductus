@@ -10,6 +10,8 @@
 #   ductus_<v>_amd64.deb  ductus-<v>-1.x86_64.rpm  ductus-<v>-linux-x64.tar.gz      Linux x64
 #   ductus_<v>_arm64.deb  ductus-<v>-1.aarch64.rpm  ductus-<v>-linux-arm64.tar.gz   Linux arm64
 #   ductus-<v>-x64.msi  ductus-<v>-windows-x64.zip                                Windows
+#   ductus-postgres-<pg>-x64.msi  ductus-postgres-setup.sh   Postgres with Ductus (Windows, Linux);
+#                                  <pg> is its own version (scripts/dev/pg-windows.sh --version)
 #   ductus-<v>.vsix                the VS Code extension, built here from editors/vscode
 #   ductus-docs-<v>.zip            the docs as a site on disk (mdBook's search works from file://)
 #   ductus-<v>-{linux-x64,linux-arm64,windows-x64}.cdx.json  ductus-<v>-web-ui.cdx.json   SBOMs
@@ -64,6 +66,12 @@ for a in "${linux_arches[@]}"; do
   take "ductus-$version-linux-$t.tar.gz"
 done
 for f in "$msifile" "$zip"; do take "$f"; done
+# Postgres with Ductus (0.8.9): the Windows installer, with a version of its own (Postgres's and
+# our build: scripts/dev/pg-windows.sh --version), and the Linux setup script, from the source.
+pgversion=$(bash scripts/dev/pg-windows.sh --version)
+pgmsi=ductus-postgres-$pgversion-x64.msi
+take "$pgmsi"
+cp packaging/postgres/ductus-postgres-setup.sh "$out/"
 [ -z "$fail" ] || { echo "release files missing:$fail" >&2; exit 1; }
 
 # Each one says the version inside, not only in its name; each Linux one is built for the machine
@@ -98,6 +106,10 @@ for a in "${linux_arches[@]}"; do
 done
 check "$msifile is ProductVersion $msi" \
   '[ "$(msiinfo export "$out/$msifile" Property | tr -d "\r" | sed -n "s/^ProductVersion\t//p")" = "$msi" ]'
+check "$pgmsi is ProductVersion $pgversion and holds postgres.exe, psql.exe, pg_basebackup.exe" \
+  '[ "$(msiinfo export "$out/$pgmsi" Property | tr -d "\r" | sed -n "s/^ProductVersion\t//p")" = "$pgversion" ] &&
+   [ "$(msiinfo export "$out/$pgmsi" File | tr -d "\r" | grep -ciE "[\t|](postgres|psql|pg_basebackup)\.exe\t")" -ge 3 ]' # (SHORT~1.EXE|long.exe)
+check "ductus-postgres-setup.sh is a script bash reads" 'bash -n "$out/ductus-postgres-setup.sh"'
 check "$zip holds ductus-$version/ductus.exe" 'unzip -Z1 "$out/$zip" | grep -Fx "ductus-$version/ductus.exe" >/dev/null'
 check "$zip holds ductus-$version/typescript/tsc.exe and its libs" \
   '[ "$(unzip -Z1 "$out/$zip" | grep -E "^ductus-$version/typescript/(tsc\.exe|lib\.es2023\.d\.ts)$" | grep -c .)" = 2 ]'

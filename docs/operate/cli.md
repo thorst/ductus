@@ -181,7 +181,7 @@ checked 4 connection(s) in 0.2 s: 3 ok, 1 warning(s), 0 failed
     TLS      not verified (sslmode=prefer), and sslmode=verify-full would refuse it: the certificate is for DESKTOP-GCT6E6V.localdomain, not localhost; certificate for DESKTOP-GCT6E6V.localdomain, self-signed, valid until 2036-10-03 (3598 days)
     login    as `todd`, database `ductus_doclab`: PostgreSQL 18.6 (Ubuntu 18.6-0ubuntu0.26.04.1); TLS 1.3, not verified (sslmode=prefer): the server's certificate isn't checked
     commits  1.2 ms median of 20 (each waits for the disk): strict ingest ≈ 860 msg/s per sender connection, one commit per ACK; more connections share commits. A 1M/day ADT feed averages ~12 msg/s.
-    settings synchronous_commit on, fsync on, wal_sync_method fdatasync, shared_buffers 128 MB, effective_cache_size 4 GB, max_connections 100 (7 open now), random_page_cost 4, effective_io_concurrency 16, autovacuum on
+    settings Postgres 18.6 (supported until 2030-11-14), synchronous_commit on, fsync on, wal_sync_method fdatasync, shared_buffers 128 MB, effective_cache_size 4 GB, max_connections 100 (7 open now), random_page_cost 4, effective_io_concurrency 16, autovacuum on
   → DOC004 (tuning): shared_buffers is 128 MB, Postgres's default or less: on a database server of its own, about a quarter of its RAM is usual (a restart applies it).
   → DOC005 (tuning): effective_cache_size is 4 GB, Postgres's default: on a database server of its own, half to three quarters of its RAM is usual (it's the planner's guess and allocates nothing).
   → DOC008 (tuning): random_page_cost is 4, priced for hard disks: on SSD or NVMe, 1.1 is usual, so the planner uses indexes as readily as they deserve.

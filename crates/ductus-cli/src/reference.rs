@@ -904,7 +904,9 @@ Besides timing durable commits, `ductus doctor` reads the engine's Postgres sett
 decide whether a commit is durable, how much the server caches, whether there are connections \
 for an engine and a handover, and whether old rows are cleaned up (one query of `pg_settings` \
 and a count of `pg_stat_activity`, on its own connection). Its `settings` line shows each as \
-set; each finding below is said after it with its code.
+set, after the Postgres version and the day the PostgreSQL project stops supporting that major \
+version (`Postgres 18.6 (supported until 2030-11-14)`: the dates are carried in the program, \
+updated with its releases); each finding below is said after it with its code.
 
 A **warning** is a risk to messages or to a start, and makes the check a warning. A **note** is \
 tuning (marked `(tuning)`) and leaves the check passed: Postgres's defaults are sized to start on \

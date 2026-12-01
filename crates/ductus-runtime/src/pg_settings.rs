@@ -26,7 +26,33 @@ pub const NAMES: &[&str] = &[
     "random_page_cost",
     "effective_io_concurrency",
     "autovacuum",
+    "server_version",
+    "server_version_num",
 ];
+
+/// When the PostgreSQL project stops fixing each major version: its last minor release, five
+/// years after the first (postgresql.org/support/versioning, which publishes the dates). Updated
+/// as a release's work: a new major gets its row when it's released (an unknown major says
+/// nothing), and a date moves only if the project moves it. A test keeps the table in order.
+pub const SUPPORT_ENDS: &[(u32, &str)] = &[
+    (13, "2025-11-13"),
+    (14, "2026-11-12"),
+    (15, "2027-11-11"),
+    (16, "2028-11-09"),
+    (17, "2029-11-08"),
+    (18, "2030-11-14"),
+];
+
+/// How long before a major version's end doctor starts saying so (DOC013): a year is a major
+/// upgrade's planning, testing and change window at most sites.
+const SUPPORT_WARNING_DAYS: i64 = 365;
+
+/// The day a major version's support ends, if the table knows it (not for majors before the
+/// table's first, which ended earlier still, nor for ones newer than its last).
+pub fn support_ends(major: u32) -> Option<chrono::NaiveDate> {
+    let (_, date) = SUPPORT_ENDS.iter().find(|(m, _)| *m == major)?;
+    chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d").ok()
+}
 
 /// The engine's pooled connections when `--db-connections` (`DUCTUS_DB_CONNECTIONS`) isn't set.
 pub const DEFAULT_DB_CONNECTIONS: u32 = 32;
@@ -118,6 +144,18 @@ pub const CODES: &[Code] = &[
         "A Windows server's commits may stop in the drive's cache",
         "The database's server runs Windows with `wal_sync_method = open_datasync`, Postgres's default there, which doesn't flush a drive's own write cache: a commit, and so a strict ACK, can be in the drive's memory and not yet on it, and a power cut can lose the last moments' messages (measured on one workstation's SSD: commits took 0.20 ms, against 0.67 ms with `fsync`, which flushes). Unless the drives' write cache is protected against power loss (a battery or capacitors, as on most server SSDs and RAID controllers), set `wal_sync_method = fsync` (a restart applies it), or turn off write caching in each drive's Policies in Device Manager. Then bench again: strict ingest pays the real flush.",
     ),
+    code(
+        "DOC012",
+        "warning",
+        "This Postgres major version is no longer supported",
+        "The PostgreSQL project supports each major version for five years, then stops releasing fixes for it, security fixes included (the dates are on postgresql.org/support/versioning; doctor carries them). Plan the move to a supported major (18 is what Ductus is tested on): a `pg_upgrade` on the database's server, or a new server and a dump and restore, in a change window with the engine stopped; the engine needs nothing changed. A managed service (Azure, RDS, Cloud SQL) offers its own major-version upgrade.",
+    ),
+    code(
+        "DOC013",
+        "note",
+        "This Postgres major version's support ends within a year",
+        "The PostgreSQL project stops fixing this major version within a year (the date is in the note). A major upgrade takes planning, a test on a copy and a change window: start now, toward 18, what Ductus is tested on. Minor releases (18.5 to 18.6) are only a restart and need no planning.",
+    ),
 ];
 
 /// What was read: each setting as `pg_settings` gives it, and the connections open now.
@@ -131,6 +169,8 @@ pub struct Read {
     pub per_engine: u32,
     /// The database's server runs Windows (from `version()`).
     pub windows: bool,
+    /// The day it was read, to judge the version's support by.
+    pub today: Option<chrono::NaiveDate>,
 }
 
 /// A finding: its code, whether it's a warning, and what it says (the setting's value in it).
@@ -152,7 +192,13 @@ pub async fn read(connection: &mut PgConnection) -> Result<Read, sqlx::Error> {
         .fetch_one(&mut *connection)
         .await?;
     let version: String = sqlx::query_scalar("SELECT version()").fetch_one(&mut *connection).await?;
-    Ok(Read { settings, in_use, per_engine: per_engine(), windows: runs_windows(&version) })
+    Ok(Read {
+        settings,
+        in_use,
+        per_engine: per_engine(),
+        windows: runs_windows(&version),
+        today: Some(chrono::Local::now().date_naive()),
+    })
 }
 
 /// Whether `version()` names a Windows build: `… on x86_64-windows, compiled by msvc-19…` (or
@@ -204,9 +250,26 @@ impl Read {
         Some(max - reserved)
     }
 
+    /// The major version (`server_version_num` 180006 is 18; from 10 on, the number's first digits).
+    fn major(&self) -> Option<u32> {
+        let num: u32 = self.raw("server_version_num")?.parse().ok()?;
+        Some(num / 10_000)
+    }
+
+    /// `18.6`, without a distribution's suffix (`18.6 (Ubuntu 18.6-0ubuntu0.26.04.1)`).
+    fn version(&self) -> Option<&str> {
+        self.raw("server_version")?.split_whitespace().next()
+    }
+
     /// The line doctor prints: each setting that matters here, as set.
     pub fn summary(&self) -> String {
         let mut parts = Vec::new();
+        if let Some(version) = self.version() {
+            match self.major().and_then(support_ends) {
+                Some(ends) => parts.push(format!("Postgres {version} (supported until {})", ends.format("%Y-%m-%d"))),
+                None => parts.push(format!("Postgres {version}")),
+            }
+        }
         for name in ["synchronous_commit", "fsync", "wal_sync_method"] {
             if let Some(v) = self.raw(name) {
                 parts.push(format!("{name} {v}"));
@@ -287,6 +350,30 @@ pub fn judge(r: &Read) -> Vec<Finding> {
             "autovacuum is off: deliveries' and messages' old row versions aren't cleaned up, so tables and indexes grow and the engine's queries slow over days. Set `autovacuum = on`.".into(),
         );
     }
+    // The version's support: ended (a warning), or ending within a year (a note, said last).
+    let mut ending = None;
+    if let (Some(major), Some(today)) = (r.major(), r.today) {
+        let version = r.version().unwrap_or_default();
+        match support_ends(major) {
+            Some(ends) if ends < today => say(
+                "DOC012",
+                true,
+                format!(
+                    "Postgres {version}: the PostgreSQL project stopped supporting {major} on {}, so it gets no fixes, security fixes included. Plan the move to a supported major (18): `pg_upgrade`, or a new server and a dump and restore, with the engine stopped.",
+                    ends.format("%Y-%m-%d")
+                ),
+            ),
+            None if major < SUPPORT_ENDS[0].0 => say(
+                "DOC012",
+                true,
+                format!(
+                    "Postgres {version}: the PostgreSQL project stopped supporting {major} years ago, and Ductus needs 14 or later. Move to a supported major (18)."
+                ),
+            ),
+            Some(ends) if (ends - today).num_days() <= SUPPORT_WARNING_DAYS => ending = Some((major, version, ends)),
+            _ => {}
+        }
+    }
     if let Some(us) = r.number("commit_delay").filter(|us| *us > 0.0) {
         let siblings = r.raw("commit_siblings").unwrap_or("5");
         say(
@@ -327,6 +414,16 @@ pub fn judge(r: &Read) -> Vec<Finding> {
             "DOC009",
             false,
             format!("effective_io_concurrency is {n}: on SSD or NVMe, 200 is usual (Postgres 18's default is 16)."),
+        );
+    }
+    if let Some((major, version, ends)) = ending {
+        say(
+            "DOC013",
+            false,
+            format!(
+                "Postgres {version}: the PostgreSQL project stops supporting {major} on {}. A major upgrade (toward 18) takes planning, a test on a copy and a change window: start now.",
+                ends.format("%Y-%m-%d")
+            ),
         );
     }
     found
@@ -371,7 +468,57 @@ mod tests {
                 (name.to_string(), value.to_string(), unit.map(str::to_string))
             })
             .collect();
-        Read { settings, in_use, per_engine: 33, windows: false }
+        Read { settings, in_use, per_engine: 33, windows: false, today: None }
+    }
+
+    /// Postgres `version` (`18.6`, a distribution's suffix allowed) read on `today`.
+    fn on(version: &str, today: &str) -> Read {
+        let (major, minor) = version.split_whitespace().next().unwrap().split_once('.').unwrap();
+        let num = major.parse::<u32>().unwrap() * 10_000 + minor.parse::<u32>().unwrap();
+        let mut r = read(&[("random_page_cost", "1.1"), ("shared_buffers", "524288")], 6);
+        r.settings.push(("server_version".into(), version.into(), None));
+        r.settings.push(("server_version_num".into(), num.to_string(), None));
+        r.today = chrono::NaiveDate::parse_from_str(today, "%Y-%m-%d").ok();
+        r
+    }
+
+    /// An ended major is a warning naming the day it ended; one ending within a year a note (last,
+    /// as notes go); a major newer than the table, or one far from its end, says nothing.
+    #[test]
+    fn a_postgres_out_of_support_is_a_warning_and_one_ending_soon_a_note() {
+        let ended = judge(&on("14.20 (Ubuntu 14.20-0ubuntu0.22.04.1)", "2026-11-30"));
+        assert_eq!((ended[0].code, ended[0].warning), ("DOC012", true), "{ended:#?}");
+        assert!(
+            ended[0].text.starts_with("Postgres 14.20: the PostgreSQL project stopped supporting 14 on 2026-11-12"),
+            "{}",
+            ended[0].text
+        );
+        let r = on("14.20 (Ubuntu 14.20-0ubuntu0.22.04.1)", "2026-11-12");
+        assert_eq!(codes(&r).last(), Some(&"DOC013"), "the last day is still supported");
+
+        let soon = judge(&on("15.14", "2026-11-30"));
+        let note = soon.last().unwrap();
+        assert_eq!((note.code, note.warning), ("DOC013", false), "{soon:#?}");
+        assert!(note.text.contains("stops supporting 15 on 2027-11-11"), "{}", note.text);
+        assert!(!codes(&on("15.14", "2026-11-10")).contains(&"DOC013"), "366 days before: nothing yet");
+
+        let about_support = |r: &Read| codes(r).into_iter().filter(|c| ["DOC012", "DOC013"].contains(c)).count();
+        assert_eq!(about_support(&on("18.6", "2026-11-30")), 0);
+        assert_eq!(about_support(&on("19.1", "2027-12-01")), 0, "a major newer than the table");
+        let old = judge(&on("12.22", "2026-11-30"));
+        assert!(old[0].code == "DOC012" && old[0].text.contains("years ago, and Ductus needs 14"), "{old:#?}");
+
+        assert!(on("18.6", "2026-11-30").summary().starts_with("Postgres 18.6 (supported until 2030-11-14), "));
+        assert!(on("19.1", "2026-11-30").summary().starts_with("Postgres 19.1, "));
+    }
+
+    #[test]
+    fn the_support_table_is_in_order_one_major_a_year() {
+        for pair in SUPPORT_ENDS.windows(2) {
+            assert_eq!(pair[1].0, pair[0].0 + 1, "{pair:?}");
+            let (a, b) = (support_ends(pair[0].0).unwrap(), support_ends(pair[1].0).unwrap());
+            assert!((b - a).num_days().abs_diff(365) < 10, "{pair:?}: a year apart, in November");
+        }
     }
 
     /// Windows' default `open_datasync` doesn't flush a drive's cache: a warning there; the same

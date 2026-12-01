@@ -312,6 +312,9 @@ jobs:
       - name: The v0.6 demo (a new server to MLLP over TLS; upgrade --check; upgrade and downgrade under traffic)
         run: BUILD=0 bash scripts/demo-v06.sh
 
+      - name: Postgres with Ductus on Linux (the setup script on Ubuntu and Rocky, twice; the engine on its socket; a restore; TLS from another server)
+        run: BUILD=0 bash scripts/demo-postgres-setup.sh
+
       # The engine the demos tested, packaged again with the release's version: Docker reuses the
       # engine's build (dist/ is in .dockerignore, so nothing it reads changed), nfpm runs again.
       - name: The release's packages (a tag or a dry run)
@@ -448,6 +451,9 @@ jobs:
 
       - name: Linux packages (systemd in containers; install, upgrade under traffic, stop, remove; Ubuntu and Rocky; the portable archive's upgrade --check)
         run: bash scripts/demo-packages.sh
+
+      - name: Postgres with Ductus on Linux (the setup script on Ubuntu and Rocky, twice; the engine on its socket; a restore; TLS from another server)
+        run: BUILD=0 bash scripts/demo-postgres-setup.sh
 
       # The release job runs on x64 and can't start an arm64 binary: the version inside is checked here.
       - name: The release's packages (a tag or a dry run)
@@ -663,13 +669,37 @@ jobs:
           & $exe upgrade --check --root $project
           if ($LASTEXITCODE -ne 0) { throw "upgrade --check found problems" }
 
-      # The installer and the zip (the release takes these), and the demo's logs on their own.
+      # ductus-postgres (0.8.9): PostgreSQL for the engine on Windows, its own installer, from
+      # EDB's binaries (scripts/dev/pg-windows.sh; the ~390 MB zip kept between runs). Two
+      # builds of one version, so the demo's upgrade is a real one.
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/ductus/edb
+          key: ductus-pg-windows-${{ hashFiles('scripts/dev/pg-windows.sh') }}
+      - name: ductus-postgres installer (WiX)
+        shell: pwsh
+        run: |
+          $pg = Join-Path $env:RUNNER_TEMP "pg"
+          bash scripts/dev/pg-windows.sh ($pg -replace '\\', '/')
+          if ($LASTEXITCODE -ne 0) { throw "pg-windows.sh failed" }
+          $v = bash scripts/dev/pg-windows.sh --version
+          # Beside dist/, not in it: the engine's steps take dist/*.msi as the engine's installer.
+          ./packaging/postgres/windows/build.ps1 -Postgres $pg -Version $v -Out dist-pg
+          $parts = $v.Split('.')
+          ./packaging/postgres/windows/build.ps1 -Postgres $pg -Version "$($parts[0]).$($parts[1]).$([int]$parts[2] + 1)" -Out dist-pg-upgrade
+
+      - name: ductus-postgres demo (install, the service, the engine's doctor against it, an upgrade keeping the data, uninstall keeping it, install again)
+        shell: pwsh
+        run: ./scripts/demo-windows-postgres.ps1 -Msi (Get-Item dist-pg/*.msi).FullName -UpgradeMsi (Get-Item dist-pg-upgrade/*.msi).FullName -Ductus target/release/ductus.exe -LogDir "$env:RUNNER_TEMP/demo-logs/postgres"
+
+      # The installers and the zip (the release takes these), and the demo's logs on their own.
       - uses: actions/upload-artifact@v7
         with:
           name: windows-installer
           path: |
             dist/*.msi
             dist/*.zip
+            dist-pg/*.msi
           if-no-files-found: error
       - uses: actions/upload-artifact@v7
         if: always()

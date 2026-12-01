@@ -13,6 +13,7 @@
   - [Docker](install/docker.md)
   - [On your laptop: ductus dev](install/dev.md)
   - [PostgreSQL](install/postgres.md)
+    - [Postgres with Ductus, without a DBA](install/postgres-with-ductus.md)
 - [Ports and firewalls](ports.md)
 - [Your first interface](first-interface.md)
 

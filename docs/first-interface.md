@@ -492,7 +492,7 @@ checked 3 connection(s) in 0.1 s: 1 ok, 2 warning(s), 0 failed
   ⚠ TLS      none: the server doesn't offer TLS (sslmode=prefer), the connection is plain
     login    as `ductus`, database `ductus`: PostgreSQL 18.6 (Debian 18.6-1.pgdg13+2); plain, no TLS: the server doesn't offer it (sslmode=prefer)
     commits  0.9 ms median of 20 (each waits for the disk): strict ingest ≈ 1100 msg/s per sender connection, one commit per ACK; more connections share commits. A 1M/day ADT feed averages ~12 msg/s.
-    settings synchronous_commit on, fsync on, wal_sync_method fdatasync, shared_buffers 128 MB, effective_cache_size 4 GB, max_connections 100 (7 open now), random_page_cost 4, effective_io_concurrency 16, autovacuum on
+    settings Postgres 18.6 (supported until 2030-11-14), synchronous_commit on, fsync on, wal_sync_method fdatasync, shared_buffers 128 MB, effective_cache_size 4 GB, max_connections 100 (7 open now), random_page_cost 4, effective_io_concurrency 16, autovacuum on
   → Queries, their results and the login cross the network readable: ask the DBA to turn on ssl, then set sslmode=verify-full.
   → DOC004 (tuning): shared_buffers is 128 MB, Postgres's default or less: on a database server of its own, about a quarter of its RAM is usual (a restart applies it).
   → DOC005 (tuning): effective_cache_size is 4 GB, Postgres's default: on a database server of its own, half to three quarters of its RAM is usual (it's the planner's guess and allocates nothing).

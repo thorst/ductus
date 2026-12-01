@@ -18,7 +18,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 ## By subject
 
 - [Messages and delivery](delivery.md) (6)
-- [The store (Postgres)](store.md) (7)
+- [The store (Postgres)](store.md) (9)
 - [Several engines on one database](engines.md) (5)
 - [Retention](retention.md) (7)
 - [Several destinations](destinations.md) (8)
@@ -31,7 +31,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [Runaway scripts](runaway.md) (6)
 - [Databases and APIs](databases-and-apis.md) (5)
 - [Impact and `about:`](impact.md) (8)
-- [Checking connections (`ductus doctor`)](doctor.md) (7)
+- [Checking connections (`ductus doctor`)](doctor.md) (8)
 - [Measuring this machine (`ductus bench`)](bench.md) (6)
 - [Load testing an interface (`ductus bench interface`)](load-testing.md) (6)
 - [Files, SFTP and schedules](files.md) (6)
@@ -106,10 +106,11 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [The installer isn't signed yet: SmartScreen says "unknown publisher"](windows.md#the-installer-isnt-signed-yet-smartscreen-says-unknown-publisher-level-1) (Windows)
 - [Certificate files: write the drive](windows.md#certificate-files-write-the-drive-level-1) (Windows)
 
-## Level 2: Practitioner (139)
+## Level 2: Practitioner (141)
 
 - [Stopping the engine: what finishes and what waits](delivery.md#stopping-the-engine-what-finishes-and-what-waits-level-2) (Messages and delivery)
 - [A start waits 30 s for a database that refuses, then says why](store.md#a-start-waits-30-s-for-a-database-that-refuses-then-says-why-level-2) (The store (Postgres))
+- [The Postgres setup rewrites its own settings file; your changes go in one of your own](store.md#the-postgres-setup-rewrites-its-own-settings-file-your-changes-go-in-one-of-your-own-level-2) (The store (Postgres))
 - [An interface runs on one engine at a time; a second one is refused](engines.md#an-interface-runs-on-one-engine-at-a-time-a-second-one-is-refused-level-2) (Several engines on one database)
 - [Messages are kept at least their window, and gone within a period after](retention.md#messages-are-kept-at-least-their-window-and-gone-within-a-period-after-level-2) (Retention)
 - [Pending messages are never purged; past the window they're held](retention.md#pending-messages-are-never-purged-past-the-window-theyre-held-level-2) (Retention)
@@ -150,6 +151,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [Your own documentation fields are checked by `ductus validate`, not by the engine](impact.md#your-own-documentation-fields-are-checked-by-ductus-validate-not-by-the-engine-level-2) (Impact and `about:`)
 - [Doctor checks from where it runs](doctor.md#doctor-checks-from-where-it-runs-level-2) (Checking connections (`ductus doctor`))
 - [A pass means "can connect and log in", not "will accept your messages"](doctor.md#a-pass-means-can-connect-and-log-in-not-will-accept-your-messages-level-2) (Checking connections (`ductus doctor`))
+- [Doctor knows when your Postgres stops getting fixes, from dates it carries](doctor.md#doctor-knows-when-your-postgres-stops-getting-fixes-from-dates-it-carries-level-2) (Checking connections (`ductus doctor`))
 - [The bench works in a schema of its own, and shares the disk with whatever else runs](bench.md#the-bench-works-in-a-schema-of-its-own-and-shares-the-disk-with-whatever-else-runs-level-2) (Measuring this machine (`ductus bench`))
 - [The bench's messages are synthetic and its destinations are files](bench.md#the-benchs-messages-are-synthetic-and-its-destinations-are-files-level-2) (Measuring this machine (`ductus bench`))
 - [Lookups are mocks unless `--real`, and `--real` never runs against production by name](load-testing.md#lookups-are-mocks-unless---real-and---real-never-runs-against-production-by-name-level-2) (Load testing an interface (`ductus bench interface`))
@@ -256,6 +258,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [A slow receiver is answered one message at a time per worker](delivery.md#a-slow-receiver-is-answered-one-message-at-a-time-per-worker-level-3) (Messages and delivery)
 - [Each strict ACK waits for one round trip to the database and its flush](store.md#each-strict-ack-waits-for-one-round-trip-to-the-database-and-its-flush-level-3) (The store (Postgres))
 - [Postgres's tuning settings barely move what the engine gets; the disk and the distance do](store.md#postgress-tuning-settings-barely-move-what-the-engine-gets-the-disk-and-the-distance-do-level-3) (The store (Postgres))
+- [A URL with `&` in the settings file can't be read by a shell's `source`](store.md#a-url-with--in-the-settings-file-cant-be-read-by-a-shells-source-level-3) (The store (Postgres))
 - [`started` comes before the audit row, retention and alerts are in place](engines.md#started-comes-before-the-audit-row-retention-and-alerts-are-in-place-level-3) (Several engines on one database)
 - [A dead engine's interfaces are free at once; a vanished host's within ~25 s](engines.md#a-dead-engines-interfaces-are-free-at-once-a-vanished-hosts-within-25-s-level-3) (Several engines on one database)
 - [Losing the database connection pauses sending, not receiving](engines.md#losing-the-database-connection-pauses-sending-not-receiving-level-3) (Several engines on one database)

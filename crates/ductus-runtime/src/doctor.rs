@@ -2799,6 +2799,8 @@ mod tests {
         for name in ["synchronous_commit ", "fsync ", "shared_buffers ", "max_connections ", "autovacuum "] {
             assert!(settings.contains(name), "{name}: {c:#?}");
         }
+        // The version first, with its support's end (CI's and dev's Postgres is 18: in the table).
+        assert!(settings.starts_with("Postgres 1") && settings.contains("(supported until 20"), "{c:#?}");
         assert!(c.advice.iter().all(|a| a.starts_with("DOC")), "{c:#?}");
 
         // A wrong password is named as such.

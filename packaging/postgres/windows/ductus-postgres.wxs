@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ductus-postgres: PostgreSQL for the engine on Windows, for a site without a DBA. Its own installer,
+  never part of the engine's (a Postgres patch is a new ductus-postgres alone). Built by build.ps1
+  (WiX v5) from EDB's Windows binaries (scripts/dev/pg-windows.sh). Docs:
+  docs/install/postgres-with-ductus.md.
+
+  - The UpgradeCode is this product's identity for ever: never change it. ProductVersion is
+    <postgres major>.<postgres minor>.<our build> (18.7.1): a newer minor or build upgrades in
+    place (the service stopped, the program replaced, started again; the data untouched).
+  - The data (C:\ProgramData\Ductus Postgres) is made by setup.ps1, not by a component: nothing
+    here owns it, so neither an uninstall nor an upgrade can remove it.
+  - The service runs as its own virtual account, NT SERVICE\ductus-postgres (no password, no
+    rights but the data folder): Postgres refuses to run as an administrator.
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
+  <Package Name="Ductus Postgres" Manufacturer="Ductus" Version="$(Version)" UpgradeCode="6E0B5D2A-7C1E-4B8F-9E43-2D5A8C7F1B36"
+           Scope="perMachine" InstallerVersion="500" Compressed="yes">
+    <MajorUpgrade AllowSameVersionUpgrades="yes"
+                  DowngradeErrorMessage="A newer ductus-postgres is already installed. Uninstall it first to go back (the data stays)." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="Ductus Postgres">
+        <Directory Id="BINFOLDER" Name="bin" />
+        <Directory Id="LIBFOLDER" Name="lib" />
+        <Directory Id="SHAREFOLDER" Name="share" />
+      </Directory>
+    </StandardDirectory>
+    <SetProperty Id="DATAROOT" Value="[CommonAppDataFolder]Ductus Postgres" Before="CostFinalize" Sequence="both" />
+
+    <ComponentGroup Id="Server" Directory="BINFOLDER">
+      <!-- pg_ctl runs the service (runservice): the file the service is installed with. -->
+      <Component Id="PgCtl" Bitness="always64">
+        <File Id="PgCtlExe" Source="!(bindpath.Postgres)\bin\pg_ctl.exe" KeyPath="yes" />
+        <ServiceInstall Id="PostgresService" Name="ductus-postgres" DisplayName="Ductus Postgres"
+                        Description="PostgreSQL for the Ductus engine. Data and settings: C:\ProgramData\Ductus Postgres"
+                        Type="ownProcess" Start="auto" ErrorControl="normal" Account="NT SERVICE\ductus-postgres"
+                        Arguments="runservice -N ductus-postgres -D &quot;[DATAROOT]\data&quot; -w" />
+        <!-- A fast stop: sessions ended, everything committed already on disk. -->
+        <ServiceControl Id="ControlPostgres" Name="ductus-postgres" Start="install" Stop="both" Remove="uninstall" Wait="yes" />
+        <util:ServiceConfig ServiceName="ductus-postgres" FirstFailureActionType="restart" SecondFailureActionType="restart"
+                            ThirdFailureActionType="none" RestartServiceDelayInSeconds="30" ResetPeriodInDays="1" />
+        <!-- On the PATH, so psql, pg_dump and pg_basebackup work in any terminal. -->
+        <Environment Id="Path" Name="PATH" Value="[BINFOLDER]" Action="set" Part="last" System="yes" Permanent="no" />
+      </Component>
+      <Files Include="!(bindpath.Postgres)\bin\**">
+        <Exclude Files="!(bindpath.Postgres)\bin\pg_ctl.exe" />
+      </Files>
+    </ComponentGroup>
+    <ComponentGroup Id="Libraries" Directory="LIBFOLDER">
+      <Files Include="!(bindpath.Postgres)\lib\**" />
+    </ComponentGroup>
+    <ComponentGroup Id="Shared" Directory="SHAREFOLDER">
+      <Files Include="!(bindpath.Postgres)\share\**" />
+    </ComponentGroup>
+    <ComponentGroup Id="Licenses" Directory="INSTALLFOLDER">
+      <Component Id="SetupScript" Bitness="always64">
+        <File Id="SetupPs1" Source="setup.ps1" KeyPath="yes" />
+      </Component>
+      <Files Include="!(bindpath.Postgres)\*.txt" />
+    </ComponentGroup>
+
+    <!--
+      setup.ps1 (as SYSTEM): the data folder on a first install, the settings, the login. After the
+      service is registered (its virtual account is granted the data folder by name), before it
+      starts. Not on uninstall. Its log: C:\ProgramData\Ductus Postgres\setup.log.
+    -->
+    <SetProperty Id="RunSetup" Sequence="execute" Before="RunSetup"
+                 Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;[#SetupPs1]&quot; -Bin &quot;[BINFOLDER].&quot; -Root &quot;[DATAROOT]&quot;" />
+    <CustomAction Id="RunSetup" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec64" Execute="deferred" Impersonate="no" Return="check" />
+    <InstallExecuteSequence>
+      <Custom Action="RunSetup" After="InstallServices" Condition="NOT REMOVE~=&quot;ALL&quot;" />
+    </InstallExecuteSequence>
+
+    <Feature Id="Main" Title="Ductus Postgres" Level="1">
+      <ComponentGroupRef Id="Server" />
+      <ComponentGroupRef Id="Libraries" />
+      <ComponentGroupRef Id="Shared" />
+      <ComponentGroupRef Id="Licenses" />
+    </Feature>
+  </Package>
+</Wix>
