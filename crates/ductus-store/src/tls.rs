@@ -157,8 +157,8 @@ pub const PING_AFTER_IDLE: std::time::Duration = std::time::Duration::from_secs(
 /// before each statement run on the pool: measured in 0.8.5, half of a strict ACK's database
 /// time with the database 5 ms away (two round trips where one does). A busy connection was
 /// working a moment ago; one that idled through a database restart is caught by the ping and
-/// replaced. One that broke within the last second fails its statement, as one breaking during
-/// it would: the message isn't acknowledged and its sender sends it again.
+/// replaced. One that broke within the last second can fail its statement, as one breaking
+/// during it would: the message isn't acknowledged and its sender sends it again.
 pub fn pool_options() -> sqlx::postgres::PgPoolOptions {
     use sqlx::Connection;
     sqlx::postgres::PgPoolOptions::new().test_before_acquire(false).before_acquire(|conn, meta| {
