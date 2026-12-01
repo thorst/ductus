@@ -1425,10 +1425,18 @@ async fn unpause(
 pub struct LiveUpdate {
     at: DateTime<Utc>,
     drain: DrainStatus,
+    /// `true` for the first update of a stream: `interfaces` holds every interface. `false` after
+    /// it: `interfaces` holds only those that are new or changed since the previous update, and
+    /// `removed` those that are gone (a deploy took them away). At a thousand interfaces a whole
+    /// update is ~250 KB; a stream that resent it at every change sent each open page megabytes a
+    /// minute while messages flowed (0.8.7.4).
+    complete: bool,
     interfaces: Vec<LiveInterface>,
+    /// Interfaces in the previous update that the engine no longer runs (empty when `complete`).
+    removed: Vec<String>,
 }
 
-#[derive(Serialize, ToSchema)]
+#[derive(Serialize, ToSchema, Clone, PartialEq)]
 pub struct LiveInterface {
     name: String,
     state: &'static str,
@@ -1438,7 +1446,7 @@ pub struct LiveInterface {
     destinations: Vec<LiveDestination>,
 }
 
-#[derive(Serialize, ToSchema)]
+#[derive(Serialize, ToSchema, Clone, PartialEq)]
 pub struct LiveDestination {
     name: String,
     pending: i64,
@@ -1449,53 +1457,75 @@ pub struct LiveDestination {
     health: LiveHealth,
 }
 
-#[derive(Serialize, ToSchema)]
+#[derive(Serialize, ToSchema, Clone, PartialEq)]
 pub struct LiveHealth {
     state: &'static str,
     summary: String,
 }
 
-fn live_update(engine: &Engine, snapshot: &Snapshot) -> LiveUpdate {
-    let now = Utc::now();
-    LiveUpdate {
-        at: snapshot.at,
-        drain: drain_report(engine, snapshot),
-        interfaces: engine
-            .interfaces()
-            .iter()
-            .map(|i| LiveInterface {
-                name: i.config.name.clone(),
-                state: if i.health.stopped().is_some() { "stopped" } else { "running" },
-                accepting: i.gate.is_open(),
-                health: {
-                    let (state, summary) = engine.interface_state(i, now);
-                    LiveHealth { state: state.label(), summary }
-                },
-                destinations: i
-                    .destinations
-                    .iter()
-                    .enumerate()
-                    .map(|(n, running)| {
-                        let (name, id) = (&running.name, &running.id);
-                        let q = snapshot.queue(*id);
-                        let d = engine.diagnose(i, n, snapshot, now);
-                        LiveDestination {
-                            name: name.clone(),
-                            pending: q.pending,
-                            quarantined: q.quarantined,
-                            paused: engine.paused(*id).is_some(),
-                            health: LiveHealth { state: d.state.label(), summary: d.summary },
-                        }
-                    })
-                    .collect(),
-            })
-            .collect(),
+/// What one stream sent last, by interface: the next update carries only what differs from it.
+type LiveSent = std::collections::HashMap<String, LiveInterface>;
+
+/// The next update of a stream: everything when nothing was sent yet, then only the changes.
+fn live_update(engine: &Engine, snapshot: &Snapshot, sent: &mut Option<LiveSent>) -> LiveUpdate {
+    let now = snapshot_interfaces(engine, snapshot);
+    let drain = drain_report(engine, snapshot);
+    let Some(previous) = sent.as_mut() else {
+        *sent = Some(now.iter().map(|i| (i.name.clone(), i.clone())).collect());
+        return LiveUpdate { at: snapshot.at, drain, complete: true, interfaces: now, removed: Vec::new() };
+    };
+    let names: std::collections::HashSet<&str> = now.iter().map(|i| i.name.as_str()).collect();
+    let mut removed: Vec<String> = previous.keys().filter(|n| !names.contains(n.as_str())).cloned().collect();
+    removed.sort();
+    for name in &removed {
+        previous.remove(name);
     }
+    let changed: Vec<LiveInterface> = now.into_iter().filter(|i| previous.get(&i.name) != Some(i)).collect();
+    for i in &changed {
+        previous.insert(i.name.clone(), i.clone());
+    }
+    LiveUpdate { at: snapshot.at, drain, complete: false, interfaces: changed, removed }
+}
+
+/// Every interface's queues and health, as an update carries them.
+fn snapshot_interfaces(engine: &Engine, snapshot: &Snapshot) -> Vec<LiveInterface> {
+    let now = Utc::now();
+    engine
+        .interfaces()
+        .iter()
+        .map(|i| LiveInterface {
+            name: i.config.name.clone(),
+            state: if i.health.stopped().is_some() { "stopped" } else { "running" },
+            accepting: i.gate.is_open(),
+            health: {
+                let (state, summary) = engine.interface_state(i, now);
+                LiveHealth { state: state.label(), summary }
+            },
+            destinations: i
+                .destinations
+                .iter()
+                .enumerate()
+                .map(|(n, running)| {
+                    let (name, id) = (&running.name, &running.id);
+                    let q = snapshot.queue(*id);
+                    let d = engine.diagnose(i, n, snapshot, now);
+                    LiveDestination {
+                        name: name.clone(),
+                        pending: q.pending,
+                        quarantined: q.quarantined,
+                        paused: engine.paused(*id).is_some(),
+                        health: LiveHealth { state: d.state.label(), summary: d.summary },
+                    }
+                })
+                .collect(),
+        })
+        .collect()
 }
 
 /// Live updates (Server-Sent Events): an `update` event with every interface's queues, health and
-/// the drain state, sent at once and then whenever a count or a health state changes or a delivery
-/// finishes (checked every 2 s).
+/// the drain state, sent at once (`complete`), then whenever a count or a health state changes or
+/// a delivery finishes (checked every 2 s) with only the interfaces that changed since the
+/// previous update. A client that reconnects gets everything again in its first update.
 #[utoipa::path(
     get, path = "/events", tag = "engine",
     responses((status = 200, description = "`text/event-stream` of `update` events", body = LiveUpdate, content_type = "text/event-stream"))
@@ -1505,8 +1535,9 @@ async fn events(engine: Eng, _caller: Caller) -> Sse<impl futures_util::Stream<I
     let queues = engine.watch_queues();
     let drain = engine.watch_drain();
     let stream = futures_util::stream::unfold(
-        (engine, queues, drain, true),
-        |(engine, mut queues, mut drain, first)| async move {
+        (engine, queues, drain, None),
+        |(engine, mut queues, mut drain, mut sent)| async move {
+            let first = sent.is_none();
             if !first {
                 tokio::select! {
                     changed = queues.changed() => changed.ok()?,
@@ -1521,9 +1552,9 @@ async fn events(engine: Eng, _caller: Caller) -> Sse<impl futures_util::Stream<I
                     snapshot = std::sync::Arc::new(fresh);
                 }
             }
-            let update = live_update(&engine, &snapshot);
+            let update = live_update(&engine, &snapshot, &mut sent);
             let event = Event::default().event("update").json_data(&update).unwrap_or_default();
-            Some((Ok(event), (engine, queues, drain, false)))
+            Some((Ok(event), (engine, queues, drain, sent)))
         },
     );
     Sse::new(stream).keep_alive(KeepAlive::default())

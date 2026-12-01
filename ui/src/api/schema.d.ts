@@ -357,8 +357,9 @@ export interface paths {
         };
         /**
          * Live updates (Server-Sent Events): an `update` event with every interface's queues, health and
-         *     the drain state, sent at once and then whenever a count or a health state changes or a delivery
-         *     finishes (checked every 2 s).
+         *     the drain state, sent at once (`complete`), then whenever a count or a health state changes or
+         *     a delivery finishes (checked every 2 s) with only the interfaces that changed since the
+         *     previous update. A client that reconnects gets everything again in its first update.
          */
         get: operations["events"];
         put?: never;
@@ -3011,8 +3012,18 @@ export interface components {
         LiveUpdate: {
             /** Format: date-time */
             at: string;
+            /**
+             * @description `true` for the first update of a stream: `interfaces` holds every interface. `false` after
+             *     it: `interfaces` holds only those that are new or changed since the previous update, and
+             *     `removed` those that are gone (a deploy took them away). At a thousand interfaces a whole
+             *     update is ~250 KB; a stream that resent it at every change sent each open page megabytes a
+             *     minute while messages flowed (0.8.7.4).
+             */
+            complete: boolean;
             drain: components["schemas"]["DrainStatus"];
             interfaces: components["schemas"]["LiveInterface"][];
+            /** @description Interfaces in the previous update that the engine no longer runs (empty when `complete`). */
+            removed: string[];
         };
         MessageDetail: components["schemas"]["MessageSummary"] & {
             /** @description What people did to it (resends, edits), oldest first. */

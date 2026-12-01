@@ -27,6 +27,37 @@ about:
   the count at the top is over all of them). It knows only what's named
   ([nuance](../nuances/impact.md#ductus-impact-only-knows-whats-named-level-2)): the application and
   vendor on each side, the hosts senders connect from, and the same on resources.yaml entries.
+  On a project of 1,001 interfaces (`scripts/bench-pages.sh` makes one, twenty vendors):
+
+  ```console
+  $ ductus impact --env prod --vendor "Vendor 3" --limit 5
+  environment: prod
+  vendor "Vendor 3": 50 interface(s) affected, of 1001
+
+  v-0003  (owner: Team 3)
+    source  about.from: (Vendor 3)
+            → listens on 127.0.0.1:27003 MLLP
+
+  v-0023  (owner: Team 23)
+    source  about.from: (Vendor 3)
+            → listens on 127.0.0.1:27023 MLLP
+
+  v-0043  (owner: Team 43)
+    source  about.from: (Vendor 3)
+            → listens on 127.0.0.1:27043 MLLP
+
+  v-0063  (owner: Team 13)
+    source  about.from: (Vendor 3)
+            → listens on 127.0.0.1:27063 MLLP
+
+  v-0083  (owner: Team 33)
+    source  about.from: (Vendor 3)
+            → listens on 127.0.0.1:27083 MLLP
+
+  … and 45 more interfaces (--limit 0 lists them all)
+
+  note: 1001 interface(s) don't name every system they connect (see `ductus validate`); they may be missing here
+  ```
 - **On call**, the web UI shows the description and owner on the interface's page, and alert
   rules can send to the owner: the person woken at 3 a.m. knows what broke and who to call.
 - **`hosts`** is the one thing the engine can't learn from the configuration (who connects to

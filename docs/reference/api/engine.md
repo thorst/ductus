@@ -29,7 +29,7 @@ Apply the project folder as it is now (folder mode): only the interfaces whose f
 
 ## `GET /api/v1/events`
 
-Live updates (Server-Sent Events): an `update` event with every interface's queues, health and the drain state, sent at once and then whenever a count or a health state changes or a delivery finishes (checked every 2 s).
+Live updates (Server-Sent Events): an `update` event with every interface's queues, health and the drain state, sent at once (`complete`), then whenever a count or a health state changes or a delivery finishes (checked every 2 s) with only the interfaces that changed since the previous update. A client that reconnects gets everything again in its first update.
 
 **Who may call it:** anyone signed in (a person or a token).
 
@@ -660,8 +660,10 @@ An interface's lanes (`ordering`): how many, and while a change is under way, th
 | Field | Type | |
 |---|---|---|
 | `at` | time (RFC 3339) |  |
+| `complete` | true or false | `true` for the first update of a stream: `interfaces` holds every interface. `false` after it: `interfaces` holds only those that are new or changed since the previous update, and `removed` those that are gone (a deploy took them away). At a thousand interfaces a whole update is ~250 KB; a stream that resent it at every change sent each open page megabytes a minute while messages flowed (0.8.7.4). |
 | `drain` | [`DrainStatus`](#drainstatus) |  |
 | `interfaces` | list of [`LiveInterface`](#liveinterface) |  |
+| `removed` | list of text | Interfaces in the previous update that the engine no longer runs (empty when `complete`). |
 
 ### `OldLanes`
 

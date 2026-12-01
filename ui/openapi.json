@@ -1148,7 +1148,7 @@
         "tags": [
           "engine"
         ],
-        "summary": "Live updates (Server-Sent Events): an `update` event with every interface's queues, health and\nthe drain state, sent at once and then whenever a count or a health state changes or a delivery\nfinishes (checked every 2 s).",
+        "summary": "Live updates (Server-Sent Events): an `update` event with every interface's queues, health and\nthe drain state, sent at once (`complete`), then whenever a count or a health state changes or\na delivery finishes (checked every 2 s) with only the interfaces that changed since the\nprevious update. A client that reconnects gets everything again in its first update.",
         "operationId": "events",
         "responses": {
           "200": {
@@ -8380,12 +8380,18 @@
         "required": [
           "at",
           "drain",
-          "interfaces"
+          "complete",
+          "interfaces",
+          "removed"
         ],
         "properties": {
           "at": {
             "type": "string",
             "format": "date-time"
+          },
+          "complete": {
+            "type": "boolean",
+            "description": "`true` for the first update of a stream: `interfaces` holds every interface. `false` after\nit: `interfaces` holds only those that are new or changed since the previous update, and\n`removed` those that are gone (a deploy took them away). At a thousand interfaces a whole\nupdate is ~250 KB; a stream that resent it at every change sent each open page megabytes a\nminute while messages flowed (0.8.7.4)."
           },
           "drain": {
             "$ref": "#/components/schemas/DrainStatus"
@@ -8395,6 +8401,13 @@
             "items": {
               "$ref": "#/components/schemas/LiveInterface"
             }
+          },
+          "removed": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Interfaces in the previous update that the engine no longer runs (empty when `complete`)."
           }
         }
       },

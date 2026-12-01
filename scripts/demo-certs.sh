@@ -179,9 +179,9 @@ echo "   $gauge"
 days=$(awk '{ printf "%d", $2 / 86400 }' <<<"$gauge")
 [ "$days" -ge 89 ] && [ "$days" -le 90 ] || fail+=" gauge($gauge)"
 runs=$(api GET /doctor/runs)
-echo "   kept runs: $(js "$runs" "', '.join(f\"{r['mode']} by {r['started_by']}\" for r in d[:3])") ..."
-[ "$(js "$runs" "sum(1 for r in d if r['started_by'] == 'schedule') >= 1 and sum(1 for r in d if r['started_by'] == '$OPS_NAME') == 6")" = True ] || fail+=" runs"
-report=$(api GET "/doctor/runs/$(js "$runs" "d[0]['id']")")
+echo "   kept runs: $(js "$runs" "', '.join(f\"{r['mode']} by {r['started_by']}\" for r in d['runs'][:3])") ..."
+[ "$(js "$runs" "sum(1 for r in d['runs'] if r['started_by'] == 'schedule') >= 1 and sum(1 for r in d['runs'] if r['started_by'] == '$OPS_NAME') == 6")" = True ] || fail+=" runs"
+report=$(api GET "/doctor/runs/$(js "$runs" "d['runs'][0]['id']")")
 [ "$(js "$report" "d['checks'][0]['certificate']['resource']")" = empi ] || fail+=" stored-report"
 logged=$(q "SELECT count(*) FROM audit_log WHERE action = 'doctor.run' AND actor_name = '$OPS_NAME'")
 [ "$logged" = 6 ] || fail+=" audit($logged)"
@@ -265,7 +265,7 @@ echo "   Check now: $(js "$report" "', '.join(f\"{c['resource']} {c['host']}:{c[
 certs=$(api GET /certificates)
 DB_ROW="[c for c in d['certificates'] if c['resource'] == 'engine database'][0]"
 [ "$(js "$certs" "$DB_ROW['state'] == 'ok' and $DB_ROW['days_left'] in (364, 365) and $DB_ROW['trusted']")" = True ] || fail+=" db-row($certs)"
-ports=$(api GET /ports)
+ports=$(api GET /ports/outbound)
 echo "   Connections → Connects to: $(js "$ports" "'; '.join(f\"{o['used_by']}: {o['tls']}\" for o in d['connects_to'] if o['protocol'] == 'Postgres')")"
 [ "$(js "$ports" "[o['tls'] for o in d['connects_to'] if o['protocol'] == 'Postgres']")" = "['TLS, verified: $PG/ca.pem trusted', 'TLS, verified: pg-ca trusted']" ] || fail+=" ports($ports)"
 report=$(api POST /doctor '{"mode": "full", "timeout_ms": 3000}')
@@ -350,7 +350,7 @@ EOF
   echo "   Check now: $(js "$report" "', '.join(f\"{c['resource']} {c['host']}:{c['port']} {c['subject']}\" for c in $SQLS)")"
   [ "$(js "$report" "sorted(c['resource'] for c in $SQLS)")" = "['billing', 'claims', 'orders', 'pharmacy']" ] || fail+=" sql-watched($report)"
   [ "$(js "$report" "sum(1 for c in d['checks'] if 'SQL Server' in c['endpoint'] for s in c['steps'] if s['name'] == 'login')")" = 0 ] || fail+=" sql-logged-in"
-  ports=$(api GET /ports)
+  ports=$(api GET /ports/outbound)
   echo "   Connections → Connects to: $(js "$ports" "'; '.join(f\"{o['used_by']}: {o['tls']}\" for o in d['connects_to'] if o['protocol'] == 'SQL Server')")"
   [ "$(js "$ports" "sorted(o['tls'] for o in d['connects_to'] if o['protocol'] == 'SQL Server')")" = "['TDS 8 strict, TLS verified: sql-ca trusted', 'TLS, not verified (trust_server_certificate)', 'TLS, verified as sql1.ductus.test: sql-ca trusted', 'TLS, verified: sql-ca trusted', 'TLS, verified: wrong-ca trusted']" ] || fail+=" sql-ports($ports)"
   grep "ERROR" "$P/run3.log" >/dev/null && fail+=" errors-in-the-log-3"

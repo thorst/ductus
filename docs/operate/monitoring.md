@@ -251,12 +251,22 @@ journey aren't sent yet.
 
   ```console
   $ curl -s -H "Authorization: Bearer $DUCTUS_API_TOKEN" "$DUCTUS_API_URL/api/v1/interfaces?limit=0"
-  {"interfaces":[],"next_before":null,"matched":1001,"totals":{"interfaces":1001,"stopped":0,"attention":0,"waiting":0,"oldest_waiting_s":0,"quarantined":0,"mine":null}}
+  {"interfaces":[],"next_before":null,"matched":1001,"totals":{"interfaces":1001,"stopped":0,"attention":0,"waiting":1000,"oldest_waiting_s":9,"quarantined":0,"mine":null}}
   ```
 
-  `ductus status` reads every page by name.
+  That engine ran 1,001 interfaces with ten destinations paused, 100 messages waiting behind
+  each: `waiting` counts them, `attention` doesn't (it counts warnings and worse, and a pause is
+  someone's choice; the Overview still lists paused destinations under "Needs attention"). The
+  count costs about as much as a page (10 ms there), since health is worked out for every
+  interface either way. `ductus status` reads every page by name.
 - `GET /api/v1/engine`: the engine itself: version, start, database, other engines on the
   database, and each database's and API's call times (`resources`), to see which lookup is slow.
-- `GET /api/v1/events`: the same changes as they happen (what keeps the console live).
+- `GET /api/v1/events`: the same changes as they happen (what keeps the console live), as
+  Server-Sent Events. The first `update` has every interface (`"complete": true`); each one after
+  it has only the interfaces whose counts or health changed since the one before, and `removed`
+  names those a deploy took away. A script keeping its own picture applies each update to it by
+  name; one that only wants a cue to read `GET /interfaces` again can ignore the contents. A
+  reconnect starts over with a complete update
+  ([the nuance](../nuances/monitoring.md#live-updates-after-the-first-carry-only-what-changed-level-3)).
 
 [REST API reference](../reference/api/index.md).

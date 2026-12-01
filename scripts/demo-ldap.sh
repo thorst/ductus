@@ -161,8 +161,9 @@ as test-user-anna /session >/dev/null
 row=$(q "SELECT source || ' ' || display_name || ' ' || email FROM users WHERE username = 'test-user-anna'")
 echo "   users row: $row"
 [ "$row" = "ldap Anna Smith anna@example.org" ] || fail+=" users-row($row)"
-as test-user-ada /users >/dev/null
-[ "$(js "[u['source'] for u in d if u['username'] == 'test-user-olaf']")" = "['ldap']" ] || fail+=" users-api"
+# A page of accounts (0.8.7): searched by the engine, since the shared database may hold more than one page.
+as test-user-ada "/users?q=test-user-olaf" >/dev/null
+[ "$(js "[u['source'] for u in d['users'] if u['username'] == 'test-user-olaf']")" = "['ldap']" ] || fail+=" users-api"
 
 echo "== refused alike: wrong password, unknown name, \`*\`; no group is told"
 for attempt in "test-user-anna:wrong" "nobody-by-that-name:x" "*:test-user-anna-password"; do
@@ -181,7 +182,7 @@ curl -s -o "$P/answer" -X POST -H 'X-Ductus: 1' -H 'Content-Type: application/js
   -H "Cookie: ductus_session=$(cat "$P/test-user-ada.cookie")" -d '{"mode": "certificates"}' "$API/api/v1/doctor"
 [ "$(js "[c['certificate']['trusted'] for c in d['checks'] if c['what'] == 'directory corp-directory']")" = "[True]" ] ||
   fail+=" doctor($(head -c 400 "$P/answer"))"
-as test-user-ada /certificates >/dev/null
+as test-user-ada "/certificates?q=corp-directory" >/dev/null
 cert=$(js "[f\"{c['resource']} {c['days_left']} {c['trusted']}\" for c in d['certificates'] if c['resource'] == 'corp-directory']")
 echo "   GET /certificates: $cert"
 [ "$cert" = "['corp-directory 29 True']" ] || [ "$cert" = "['corp-directory 30 True']" ] || fail+=" certificates($cert)"

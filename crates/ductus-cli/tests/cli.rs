@@ -3712,7 +3712,14 @@ async fn messages_are_resent_and_corrected_through_the_api() {
     let config = format!(
         "name: {name}\nsource: {{ mllp: {{ host: 127.0.0.1, port: {mllp} }} }}\nordering: {{ key: PID-3 }}\ndestinations:\n  lab: {{ mllp: {{ host: 127.0.0.1, port: {receiver}, timeout_ms: 500 }} }}\n  archive: {{ file: {{ dir: out }} }}\n"
     );
-    let dir = project(&[(format!("interfaces/{name}/interface.yaml").as_str(), config.as_str())]);
+    // An idle neighbour: live updates after the first leave it out (nothing about it changes).
+    let quiet = format!("{name}-quiet");
+    let quiet_config =
+        format!("name: {quiet}\nsource: internal\ndestinations: {{ files: {{ file: {{ dir: out }} }} }}\n");
+    let dir = project(&[
+        (format!("interfaces/{name}/interface.yaml").as_str(), config.as_str()),
+        (format!("interfaces/{quiet}/interface.yaml").as_str(), quiet_config.as_str()),
+    ]);
     let out_dir = dir.path().join(format!("interfaces/{name}/out"));
     let run = |args: &[&str]| {
         let out =
@@ -3875,19 +3882,40 @@ async fn messages_are_resent_and_corrected_through_the_api() {
     assert!(eventually(async || quarantined().await.len() == 2).await, "rejected again");
     assert_eq!(post("/messages/resend", &ops, serde_json::json!({"ids": []})).await.0, 400);
 
-    // Live updates carry each interface's and destination's health.
+    // Live updates carry each interface's and destination's health: every interface in the first.
+    async fn next_update(events: &mut reqwest::Response, text: &mut String) -> serde_json::Value {
+        while !text.contains("\n\n") {
+            text.push_str(&String::from_utf8_lossy(&events.chunk().await.unwrap().unwrap()));
+        }
+        let end = text.find("\n\n").unwrap();
+        let event: String = text.drain(..end + 2).collect();
+        let data = event.lines().find_map(|l| l.strip_prefix("data:")).unwrap();
+        serde_json::from_str(data.trim()).unwrap()
+    }
     let mut events = http.get(format!("{base}/events")).bearer_auth(&viewer).send().await.unwrap();
     let mut text = String::new();
-    while !text.contains("\n\n") {
-        text.push_str(&String::from_utf8_lossy(&events.chunk().await.unwrap().unwrap()));
-    }
-    let data = text.lines().find_map(|l| l.strip_prefix("data:")).unwrap();
-    let update: serde_json::Value = serde_json::from_str(data.trim()).unwrap();
+    let update = next_update(&mut events, &mut text).await;
+    assert_eq!((&update["complete"], &update["removed"]), (&true.into(), &serde_json::json!([])), "{update}");
+    let listed = |u: &serde_json::Value, n: &str| u["interfaces"].as_array().unwrap().iter().any(|i| i["name"] == n);
+    assert!(listed(&update, &quiet), "the first update lists every interface: {update}");
     let mine = update["interfaces"].as_array().unwrap().iter().find(|i| i["name"] == name.as_str()).unwrap();
     assert!(mine["health"]["summary"].is_string(), "{mine}");
     let lab = mine["destinations"].as_array().unwrap().iter().find(|d| d["name"] == "lab").unwrap();
     assert_eq!((&lab["health"]["state"], &lab["quarantined"]), (&"error".into(), &2.into()), "{lab}");
-    drop(events);
+    // Kept open across the dismissals below: the updates they cause carry only what changed.
+    let name_of_stream = name.clone();
+    let stream = tokio::spawn(async move {
+        loop {
+            let update = next_update(&mut events, &mut text).await;
+            let mine = update["interfaces"].as_array().unwrap().iter().find(|i| i["name"] == name_of_stream).cloned();
+            let emptied = mine.as_ref().is_some_and(|m| {
+                m["destinations"].as_array().unwrap().iter().any(|d| d["name"] == "lab" && d["quarantined"] == 0)
+            });
+            if emptied {
+                return update;
+            }
+        }
+    });
 
     // Dismissing: viewers can't, a reason is required, and the quarantine empties (the archive had
     // sent both, so the messages count as sent). Each request is one row in the audit log.
@@ -3906,6 +3934,9 @@ async fn messages_are_resent_and_corrected_through_the_api() {
     assert_eq!(status, 200, "{body}");
     assert_eq!((body["dismissed"].as_array().unwrap().len(), &body["skipped"]), (1, &serde_json::json!([c1])));
     assert!(eventually(async || quarantined().await.is_empty()).await, "dismissed deliveries leave the quarantine");
+    let update = tokio::time::timeout(std::time::Duration::from_secs(30), stream).await.expect("an update").unwrap();
+    assert_eq!((&update["complete"], &update["removed"]), (&false.into(), &serde_json::json!([])), "{update}");
+    assert!(!listed(&update, &quiet), "an interface that didn't change isn't sent again: {update}");
     let dismissed = get(&format!("/messages/{c4}")).await;
     assert_eq!(dismissed["status"], "sent", "{dismissed}");
     let lab = dismissed["deliveries"].as_array().unwrap().iter().find(|d| d["destination"] == "lab").unwrap();

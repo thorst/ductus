@@ -17,7 +17,8 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 source scripts/dev/db.sh
 began=$SECONDS
-BIN=$(realpath "${BIN:-${CARGO_TARGET_DIR:-target}/release/ductus}")
+# Exported: each step's command runs in its own bash (demos.sh exports it; run alone, it wasn't).
+export BIN=$(realpath "${BIN:-${CARGO_TARGET_DIR:-target}/release/ductus}")
 SERVER=$(bash scripts/dev/js-debug.sh)
 CLIENT=$(realpath scripts/dev/dap-client.mjs)
 ADMIN=$DUCTUS_DATABASE_URL
