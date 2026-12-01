@@ -20,17 +20,24 @@ code-signed before v1.0, so nothing else tells you it's genuine. **You can skip 
 |---|---|---|
 | `ductus_0.7.0_amd64.deb` | Ubuntu 22.04 and later, Debian 12 and later | [Linux packages](linux.md) |
 | `ductus-0.7.0-1.x86_64.rpm` | RHEL, Rocky, Alma 9 | [Linux packages](linux.md) |
+| `ductus_0.8.0_arm64.deb`, `ductus-0.8.0-1.aarch64.rpm` | The same, on 64-bit ARM (Graviton, Ampere, Cobalt); from 0.8.0 | [Linux packages](linux.md) |
 | `ductus-0.7.0-x64.msi` | Windows Server, Windows 11 | [Windows installer](windows.md) |
-| `ductus-0.7.0-linux-x64.tar.gz`, `ductus-0.7.0-windows-x64.zip` | The program alone: checking an upgrade before installing it, servers without the packages | [The portable archive](archive.md) |
+| `ductus-0.7.0-linux-x64.tar.gz`, `ductus-0.8.0-linux-arm64.tar.gz`, `ductus-0.7.0-windows-x64.zip` | The program alone: checking an upgrade before installing it, servers without the packages | [The portable archive](archive.md) |
 | `ductus-0.7.0.vsix` | The VS Code extension of this version | [In VS Code](../write/vscode.md#install) |
 | `ductus-docs-0.7.0.zip` | These docs, as they are for this version, to read offline | [The docs as a download](#the-docs-as-a-download) |
-| `ductus-0.7.0-linux-x64.cdx.json`, `ductus-0.7.0-windows-x64.cdx.json`, `ductus-0.7.0-web-ui.cdx.json` | Your security team: every library in each build | [The SBOMs](#the-sboms-every-library-inside) |
+| `ductus-0.7.0-linux-x64.cdx.json`, `ductus-0.8.0-linux-arm64.cdx.json`, `ductus-0.7.0-windows-x64.cdx.json`, `ductus-0.7.0-web-ui.cdx.json` | Your security team: every library in each build | [The SBOMs](#the-sboms-every-library-inside) |
 | `SHA256SUMS` | Checking any of the files above | [Below](#check-the-checksum) |
 
+Not sure which machine a Linux server is? `uname -m` prints `x86_64` (take `amd64`, `x86_64`,
+`x64`) or `aarch64` (take `arm64`, `aarch64`). A package for the other kind refuses to install
+(`package architecture (arm64) does not match system (amd64)`), and the archive's program
+doesn't start (`cannot execute binary file: Exec format error`).
+
 Every file comes from the same CI run, on the tagged commit, and only after every test and demo
-passed on it: the Rust tests on Linux and Windows, the end-to-end demos, the packages installed,
-upgraded and removed under real systemd, the MSI installed, upgraded and removed as a service.
-Nothing is built by hand.
+passed on it: the Rust tests on Linux (x64 and arm64) and Windows, the end-to-end demos, the
+packages installed, upgraded and removed under real systemd (on both kinds of Linux machine), the
+MSI installed, upgraded and removed as a service. Each Linux build is made on a machine of its
+own kind, never emulated. Nothing is built by hand.
 
 ## Check the checksum
 
@@ -173,6 +180,7 @@ format Dependency-Track, Microsoft Defender and most scanners import.
 | File | Lists |
 |---|---|
 | `ductus-0.7.0-linux-x64.cdx.json` | Every Rust crate compiled into the Linux binary (the .deb, .rpm and .tar.gz hold the same one) |
+| `ductus-0.8.0-linux-arm64.cdx.json` | The same for the arm64 Linux binary (from 0.8.0): x64's crates less two used only on x86 (`core_detect`, `curve25519-dalek-derive`) |
 | `ductus-0.7.0-windows-x64.cdx.json` | The same for `ductus.exe` (the .msi and .zip): a few crates differ by platform |
 | `ductus-0.7.0-web-ui.cdx.json` | The web UI's npm packages (the UI is built into both binaries) |
 
@@ -205,6 +213,6 @@ works, but people then read an old version's docs as current; link to docs.getdu
 
 Every push to `main` also builds the packages, the archives and the installer in CI as
 development builds of what comes next (versions like `0.8.0-dev.2`, kept 90 days as the run's
-artifacts `linux-packages` and `windows-installer`; no checksums, attestations or SBOMs), and
+artifacts `linux-packages`, `linux-packages-arm64` and `windows-installer`; no checksums, attestations or SBOMs), and
 [the packages](linux.md) and [the installer](windows.md) can be built from a clone of the
 repository. They are for testing the project itself: use a release for anything else.

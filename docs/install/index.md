@@ -25,9 +25,12 @@ Each release on GitHub holds all of these, plus the docs for that version as a z
 
 ## What you need first
 
-- **A server**: 64-bit x86 (`x86_64`/`amd64`; no ARM builds yet), Linux with glibc 2.34 or later
-  (RHEL 9 and its rebuilds, Ubuntu 22.04, Debian 12 and later; RHEL 8 can't run it), or 64-bit
-  Windows (tested on every push on GitHub's current Windows Server runner, and on Windows 11).
+- **A server**: Linux on 64-bit x86 (`x86_64`/`amd64`) or 64-bit ARM (`aarch64`/`arm64`: AWS
+  Graviton, Azure's Ampere and Cobalt VMs, Ampere servers) with glibc 2.34 or later (RHEL 9 and
+  its rebuilds, Ubuntu 22.04, Debian 12 and later; RHEL 8 can't run it), or 64-bit x86 Windows
+  (tested on every push on GitHub's current Windows Server runner, and on Windows 11). Both Linux
+  builds are tested on every push, each on GitHub's runner of its own kind; there is no ARM
+  build for Windows.
 - **Memory**: the engine itself is small (measured: 1,001 interfaces loaded and idle in 111 MB);
   what grows is what interface code holds, up to
   [`isolates.heap_mb`](../reference/config/ductus.md#isolates) (512 MB) per worker thread at

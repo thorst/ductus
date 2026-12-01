@@ -154,6 +154,17 @@ jobs:
       - name: Cost budget (ductus bench --budget)
         run: target/release/ductus bench --budget
 
+      # The x64 runner's numbers beside test-arm64's (operate/sizing.md "arm64 servers" compares
+      # the two runners, labelled as such). Kept as an artifact.
+      - name: This runner's numbers (ductus bench --quick)
+        run: |
+          target/release/ductus bench --quick
+          target/release/ductus bench --quick --json >bench-x64.json
+      - uses: actions/upload-artifact@v7
+        with:
+          name: bench-x64
+          path: bench-x64.json
+
       - name: Unit and integration tests
         env:
           DUCTUS_TEST_SLAPD: required
@@ -313,6 +324,147 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: linux-packages
+          path: ${{ env.RELEASE_VERSION != '' && 'dist/release/*' || 'dist/*-dev.2/*' }}
+          if-no-files-found: error
+
+  # arm64 Linux (AWS Graviton, Azure Ampere, Ampere servers on premises), on GitHub's arm64 runner:
+  # built natively, never under emulation (V8 and the engine would take hours under QEMU). The
+  # Rust tests on `ductus dev`'s Postgres, the example's, the crash-recovery demo, and
+  # `ductus bench --quick` (this runner's numbers, kept as an artifact: operate/sizing.md quotes
+  # them as the CI runner's, not a server's). No SQL Server here: its image is x64 only, so its
+  # tests skip (they run in `test`). The other demos are the same code as on x64.
+  test-arm64:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v7
+      - name: Rust
+        run: rustup toolchain install && rustc --version
+      - run: echo "RUNNER_IMAGE=$ImageOS-arm64" >> "$GITHUB_ENV"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ env.RUNNER_IMAGE }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+
+      # Its checks ran in `test`; here only the build the binary embeds.
+      - name: Web UI (the binary embeds it)
+        working-directory: ui
+        run: npm ci --no-audit --no-fund && npm run build
+
+      - name: Build
+        run: cargo build --release --locked
+
+      - name: The binary is arm64
+        run: file target/release/ductus | tee /dev/stderr | grep -q 'ARM aarch64'
+
+      - name: TypeScript's tsc (scripts/dev/tsc.sh, linux-arm64)
+        run: bash scripts/dev/tsc.sh
+
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/ductus/postgres
+          key: ductus-dev-postgres-${{ runner.os }}-arm64-${{ hashFiles('crates/ductus-cli/src/dev.rs') }}
+
+      # zonky's arm64 build of the same Postgres `test` runs on.
+      - name: A Postgres (ductus dev --database-only)
+        run: |
+          mkdir -p "$RUNNER_TEMP/dbproject"
+          log="$RUNNER_TEMP/database.log"
+          nohup target/release/ductus dev --database-only --root "$RUNNER_TEMP/dbproject" >"$log" 2>&1 &
+          url=
+          for _ in $(seq 1200); do
+            url=$(sed -nE 's#^ +(postgresql://[^ ]+)$#\1#p' "$log")
+            [ -n "$url" ] && break
+            sleep 0.1
+          done
+          [ -n "$url" ] || { cat "$log"; exit 1; }
+          echo "ready in ${SECONDS}s"
+          { echo "DUCTUS_DATABASE_URL=$url"; echo "DUCTUS_TEST_DATABASE_URL=$url"; } >>"$GITHUB_ENV"
+
+      - name: Install slapd
+        run: |
+          sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq slapd ldap-utils </dev/null >/dev/null
+          sudo systemctl disable --now slapd >/dev/null 2>&1 || true
+
+      - name: Postgres server binaries
+        run: |
+          if ! ls /usr/lib/postgresql/*/bin/initdb >/dev/null 2>&1; then
+            sudo mkdir -p /etc/postgresql-common/createcluster.d
+            echo 'create_main_cluster = false' | sudo tee /etc/postgresql-common/createcluster.d/ductus.conf >/dev/null
+            sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq postgresql </dev/null >/dev/null
+          fi
+          ls -d /usr/lib/postgresql/*/bin
+
+      # Before the tests, while the runner is quiet, as `test` runs the budget.
+      - name: This runner's numbers (ductus bench --quick)
+        run: |
+          target/release/ductus bench --quick
+          target/release/ductus bench --quick --json >bench-arm64.json
+      - uses: actions/upload-artifact@v7
+        with:
+          name: bench-arm64
+          path: bench-arm64.json
+
+      - name: Unit and integration tests
+        env:
+          DUCTUS_TEST_SLAPD: required
+          DUCTUS_TEST_PGTLS: required
+        run: cargo test --release --locked
+
+      - name: Example interface tests
+        working-directory: examples/adt-relay
+        run: ../../target/release/ductus test
+
+      - name: Example validation (types, config, loading)
+        working-directory: examples/adt-relay
+        run: ../../target/release/ductus validate
+
+      - name: Crash-recovery demo
+        run: |
+          sudo apt-get install -y -qq postgresql-client >/dev/null
+          COUNT=3000 BIN=target/release/ductus bash scripts/demo-crash-recovery.sh | tee demo.log
+          grep -q "unique 3000 " demo.log
+          grep -q "out of order 0 " demo.log
+
+  # The arm64 image and packages, as `packaging` makes the x64 ones (the same Dockerfile; Docker's
+  # TARGETARCH is arm64 on this runner), tested by the same demos under systemd. Not the v0.6
+  # demo: it replays the x64 pages' commands word for word.
+  packaging-arm64:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v7
+      - name: The release's version
+        run: bash scripts/dev/release-version.sh "$GITHUB_REF" "${{ inputs.dry_run }}" "$GITHUB_RUN_NUMBER" --apply >>"$GITHUB_ENV"
+
+      # mirror.yml copies both architectures of the Postgres image.
+      - name: Sign in to ghcr.io (the mirrored Postgres image)
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      - name: Image (build; compose with Postgres; docker compose stop mid-stream re-sends nothing)
+        run: bash scripts/demo-docker.sh
+
+      - name: Linux packages (systemd in containers; install, upgrade under traffic, stop, remove; Ubuntu and Rocky; the portable archive's upgrade --check)
+        run: bash scripts/demo-packages.sh
+
+      # The release job runs on x64 and can't start an arm64 binary: the version inside is checked here.
+      - name: The release's packages (a tag or a dry run)
+        if: env.RELEASE_VERSION != ''
+        run: |
+          docker build -q --target packages --build-arg VERSION="$RELEASE_VERSION" --output dist/release . >/dev/null
+          ls -l dist/release
+          mkdir -p "$RUNNER_TEMP/a"
+          tar -xzf "dist/release/ductus-$RELEASE_VERSION-linux-arm64.tar.gz" -C "$RUNNER_TEMP/a"
+          said=$("$RUNNER_TEMP/a/ductus-$RELEASE_VERSION/ductus" --version)
+          echo "$said"
+          [ "$said" = "ductus $RELEASE_VERSION" ]
+          "$RUNNER_TEMP/a/ductus-$RELEASE_VERSION/typescript/tsc" --version
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux-packages-arm64
           path: ${{ env.RELEASE_VERSION != '' && 'dist/release/*' || 'dist/*-dev.2/*' }}
           if-no-files-found: error
 
@@ -527,14 +679,14 @@ jobs:
           if-no-files-found: ignore
 
   # What a release holds (scripts/dev/release-files.sh), from this commit's own jobs and only once
-  # every one of them passed: the Linux packages and archive, the MSI and zip, the VS Code
+  # every one of them passed: the Linux packages and archive (x64 and arm64), the MSI and zip, the VS Code
   # extension (built here), the docs zip, the SBOMs, SHA256SUMS. On a v* tag: attested (GitHub's build provenance, signed through Sigstore's
   # public log: pushing the tag is what makes it public) and made a *draft* pre-release, which Todd
   # reviews and publishes. A dry run (gh workflow run ci.yml -f dry_run=true): the same files with
   # version 0.0.0-dryrun.<run>, kept as the run's `release` artifact with the notes; no release, no
   # attestation, nothing public.
   release:
-    needs: [test, packaging, windows-tests, windows]
+    needs: [test, packaging, test-arm64, packaging-arm64, windows-tests, windows]
     if: ${{ startsWith(github.ref, 'refs/tags/v') || inputs.dry_run }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -560,6 +712,10 @@ jobs:
         with:
           name: linux-packages
           path: artifacts/linux
+      - uses: actions/download-artifact@v8
+        with:
+          name: linux-packages-arm64
+          path: artifacts/linux-arm64
       - uses: actions/download-artifact@v8
         with:
           name: windows-installer

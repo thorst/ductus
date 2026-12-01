@@ -8,15 +8,17 @@ upgrade notes). No support is offered for pre-releases.
 |---|---|---|
 | `ductus_@PACKAGE_VERSION@_amd64.deb` | Ubuntu 22.04+, Debian 12+ | [Linux packages](https://docs.getductus.com/install/linux.html) |
 | `ductus-@PACKAGE_VERSION@-1.x86_64.rpm` | RHEL, Rocky, Alma 9 | [Linux packages](https://docs.getductus.com/install/linux.html) |
+| `ductus_@PACKAGE_VERSION@_arm64.deb`, `ductus-@PACKAGE_VERSION@-1.aarch64.rpm` | The same on 64-bit ARM (Graviton, Ampere, Cobalt): `uname -m` says `aarch64` | [Linux packages](https://docs.getductus.com/install/linux.html) |
 | `ductus-@VERSION@-x64.msi` | Windows Server, Windows 11 | [Windows installer](https://docs.getductus.com/install/windows.html) |
-| `ductus-@VERSION@-linux-x64.tar.gz`, `ductus-@VERSION@-windows-x64.zip` | Checking an upgrade before installing it (`ductus upgrade --check`); servers without the packages | [The portable archive](https://docs.getductus.com/install/archive.html) |
+| `ductus-@VERSION@-linux-x64.tar.gz`, `ductus-@VERSION@-linux-arm64.tar.gz`, `ductus-@VERSION@-windows-x64.zip` | Checking an upgrade before installing it (`ductus upgrade --check`); servers without the packages | [The portable archive](https://docs.getductus.com/install/archive.html) |
 | `ductus-@VERSION@.vsix` | The VS Code extension of this version: Extensions → … → Install from VSIX… | [In VS Code](https://docs.getductus.com/write/vscode.html#install) |
 | `ductus-docs-@VERSION@.zip` | These docs as they are for this version, offline: unzip, open `ductus-docs-@VERSION@/index.html` | |
-| `ductus-@VERSION@-linux-x64.cdx.json`, `ductus-@VERSION@-windows-x64.cdx.json`, `ductus-@VERSION@-web-ui.cdx.json` | Your security team's tools: every library in each build (CycloneDX SBOMs) | [Libraries and versions](https://github.com/thorst/ductus/blob/v@VERSION@/docs/reference/libraries.md) |
+| `ductus-@VERSION@-linux-x64.cdx.json`, `ductus-@VERSION@-linux-arm64.cdx.json`, `ductus-@VERSION@-windows-x64.cdx.json`, `ductus-@VERSION@-web-ui.cdx.json` | Your security team's tools: every library in each build (CycloneDX SBOMs) | [Libraries and versions](https://github.com/thorst/ductus/blob/v@VERSION@/docs/reference/libraries.md) |
 | `SHA256SUMS` | Checking a download | Below |
 
 Every file was built and tested by this repository's CI from the tagged commit: every test, every
-demo, the packages under real systemd, the MSI installed, upgraded and removed as a service.
+demo, the packages under real systemd (x64 and arm64, each built and tested on a machine of its
+kind), the MSI installed, upgraded and removed as a service.
 
 ## Check a download before installing it
 

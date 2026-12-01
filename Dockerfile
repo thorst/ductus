@@ -4,9 +4,13 @@
 #                                              .deb, .rpm and the portable .tar.gz into dist/
 # Development builds until v1.0: the project (interfaces/, ductus.yaml, ...) is mounted at
 # /project, and Postgres runs elsewhere (packaging/docker/compose.yaml). See packaging/README.md.
+#
+# x64 or arm64: whichever machine builds it (Docker's TARGETARCH, amd64 or arm64). CI builds each
+# on its own runner (an arm64 runner for arm64), never under emulation: V8 and the engine would
+# take hours under QEMU. The base images are all multi-arch.
 
-# The web UI, embedded in the binary.
-FROM node:24-trixie-slim AS ui
+# The web UI, embedded in the binary. The same files on every machine, so built on the builder's.
+FROM --platform=$BUILDPLATFORM node:24-trixie-slim AS ui
 WORKDIR /src/ui
 COPY ui/package.json ui/package-lock.json ./
 RUN npm ci --no-audit --no-fund
@@ -17,6 +21,8 @@ RUN npm run build
 # on RHEL 9 and its rebuilds, Ubuntu 22.04, Debian 12 and later, and in the image below (a binary
 # built on a newer system wouldn't start on older ones).
 FROM quay.io/rockylinux/rockylinux:9 AS engine
+# amd64 or arm64; the names TypeScript's packages and our archive use for it (linux-x64, linux-arm64).
+ARG TARGETARCH
 RUN dnf install -y --setopt=install_weak_deps=False gcc gcc-c++ make perl python3 \
     && dnf clean all \
     && curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
@@ -28,7 +34,7 @@ RUN rustup toolchain install && rustc --version
 # TypeScript 7's compiler (`tsc` and its lib.*.d.ts), what `validate` type-checks with: pinned by
 # version and SHA-256 in tsc.sh, kept until the script changes. Shipped beside the binary below.
 COPY scripts/dev/tsc.sh /tmp/tsc.sh
-RUN bash /tmp/tsc.sh linux-x64 /typescript
+RUN bash /tmp/tsc.sh "linux-$(bash /tmp/tsc.sh --arch "$TARGETARCH")" /typescript
 COPY . .
 COPY --from=ui /src/ui/dist ui/dist
 RUN --mount=type=cache,target=/root/.cargo/registry \
@@ -40,24 +46,31 @@ RUN --mount=type=cache,target=/root/.cargo/registry \
 # inspect ghcr.io/goreleaser/nfpm:<version>).
 FROM ghcr.io/goreleaser/nfpm:v2.48.0@sha256:d57a1452e7a019896b355f7b1ec67262278f6c503631f652d4fce7aef9ac8df7 AS package-build
 ARG VERSION=0.0.0-dev
+# nfpm takes Go's names (amd64, arm64), Docker's too, and writes each format's own: the .deb is
+# _amd64/_arm64, the .rpm .x86_64/.aarch64.
+ARG TARGETARCH
 WORKDIR /src
 COPY packaging/linux packaging/linux
 COPY --from=engine /ductus /ductus
 COPY --from=engine /typescript /typescript
-ENV ARCH=amd64 VERSION=${VERSION}
+ENV ARCH=${TARGETARCH} VERSION=${VERSION}
 RUN mkdir /out \
     && nfpm package --config packaging/linux/nfpm.yaml --packager deb --target /out/ \
     && nfpm package --config packaging/linux/nfpm.yaml --packager rpm --target /out/
 
-# The portable archive (ductus-<version>-linux-x64.tar.gz): the same binary with TypeScript's
-# compiler in `typescript/` beside it, the license, and the unit and settings file as samples; for
-# `ductus upgrade --check` before installing, and servers without a package manager's access.
+# The portable archive (ductus-<version>-linux-x64.tar.gz, or -linux-arm64): the same binary with
+# TypeScript's compiler in `typescript/` beside it, the license, and the unit and settings file as
+# samples; for `ductus upgrade --check` before installing, and servers without a package manager's
+# access.
 FROM debian:trixie-slim AS archive-build
 ARG VERSION=0.0.0-dev
+ARG TARGETARCH
+COPY scripts/dev/tsc.sh /tmp/tsc.sh
 COPY --from=engine /ductus /a/ductus-${VERSION}/ductus
 COPY --from=engine /typescript /a/ductus-${VERSION}/typescript
 COPY LICENSE packaging/archive/README.md packaging/linux/ductus.service packaging/linux/ductus.env /a/ductus-${VERSION}/
-RUN mkdir /out && tar -C /a --owner=0 --group=0 -czf /out/ductus-${VERSION}-linux-x64.tar.gz ductus-${VERSION}
+RUN mkdir /out && tar -C /a --owner=0 --group=0 \
+    -czf "/out/ductus-${VERSION}-linux-$(bash /tmp/tsc.sh --arch "$TARGETARCH").tar.gz" ductus-${VERSION}
 
 FROM scratch AS packages
 COPY --from=package-build /out/ /

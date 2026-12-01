@@ -174,6 +174,24 @@ the same SSD), the same Postgres version on each side, each committing to the di
 So choose the system your team runs and patches well, put file-heavy feeds on Linux, and bench
 the server either way.
 
+## arm64 servers
+
+From 0.8.0 the Linux packages and the archive come for 64-bit ARM too (AWS Graviton, Azure's
+Ampere and Cobalt VMs, Ampere servers on premises): the same program, built and tested on a
+machine of that kind ([which file](../install/download.md#which-file)). Cloud providers usually
+price their ARM sizes below x64 ones with the same number of cores (check your provider's
+prices), so they are worth benching when the cloud is where the engine runs.
+
+<!-- ARM64-NUMBERS: filled from CI's bench-x64 and bench-arm64 artifacts at 0.8.8's close -->
+
+- **What the table is:** two of GitHub's CI machines, not two servers you'd buy: shared, with a
+  virtual disk, and the database on the same machine. It shows that nothing about the engine is
+  slower on ARM; it can't tell you which of two instance types to buy.
+- **To choose between instance types**, run `ductus bench` on each against the database the
+  engine will use, and put the two side by side with
+  [`ductus bench compare`](bench.md#comparing-runs-ductus-bench-compare). The commit time decides
+  storing on either kind, so the database's disk matters more than the engine's processor.
+
 ## When to measure again
 
 Run `ductus bench` again, and compare with the earlier run

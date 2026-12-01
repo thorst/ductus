@@ -12,6 +12,15 @@ Both packages hold the same binary, built once on Rocky Linux 9: it runs whereve
 or later (RHEL 9 and its rebuilds, Ubuntu 22.04, Debian 12 and later). RHEL 8 (glibc 2.28) can't
 run it.
 
+**x64 or arm64.** Each release has both packages for 64-bit x86 (`amd64`, `x86_64`) and, from
+0.8.0, for 64-bit ARM (`arm64`, `aarch64`: AWS Graviton, Azure's Ampere and Cobalt VMs, Ampere
+servers). Take the one `uname -m` names (`x86_64` or `aarch64`); the other refuses to install.
+They are the same program built for each machine, on a machine of that kind, and tested the same
+way on every push (the Rust tests, and the packages installed, upgraded and removed under real
+systemd); everything on this page applies to both. How fast each kind of server is for your
+load is for [`ductus bench`](../operate/bench.md) on it to say: see
+[sizing](../operate/sizing.md#arm64-servers).
+
 ## Install
 
 ```sh
@@ -20,6 +29,8 @@ sudo apt install ./ductus_0.7.0_amd64.deb
 # RHEL, Rocky, Alma
 sudo dnf install ./ductus-0.7.0-1.x86_64.rpm
 ```
+
+On an arm64 server, the same with `ductus_0.8.0_arm64.deb` or `ductus-0.8.0-1.aarch64.rpm`.
 
 Both files are on the [release](download.md) page. Check the one you downloaded first, in its
 folder with the release's `SHA256SUMS` (each file you have says `OK`):

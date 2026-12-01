@@ -3,21 +3,25 @@
 #
 #   bash scripts/dev/release-files.sh VERSION IN OUT
 #
-# IN holds the jobs' artifacts as downloaded (the .deb, .rpm and .tar.gz from `packaging`, the .msi
-# and .zip from `windows`, in any folders). OUT gets the release's files, nothing else:
+# IN holds the jobs' artifacts as downloaded (the .deb, .rpm and .tar.gz from `packaging` and
+# `packaging-arm64`, the .msi and .zip from `windows`, in any folders). OUT gets the release's
+# files, nothing else:
 #
-#   ductus_<v>_amd64.deb  ductus-<v>-1.x86_64.rpm  ductus-<v>-linux-x64.tar.gz  the Linux packages
-#   ductus-<v>-x64.msi  ductus-<v>-windows-x64.zip                            Windows
+#   ductus_<v>_amd64.deb  ductus-<v>-1.x86_64.rpm  ductus-<v>-linux-x64.tar.gz      Linux x64
+#   ductus_<v>_arm64.deb  ductus-<v>-1.aarch64.rpm  ductus-<v>-linux-arm64.tar.gz   Linux arm64
+#   ductus-<v>-x64.msi  ductus-<v>-windows-x64.zip                                Windows
 #   ductus-<v>.vsix                the VS Code extension, built here from editors/vscode
 #   ductus-docs-<v>.zip            the docs as a site on disk (mdBook's search works from file://)
-#   ductus-<v>-{linux,windows}-x64.cdx.json  ductus-<v>-web-ui.cdx.json      CycloneDX SBOMs
+#   ductus-<v>-{linux-x64,linux-arm64,windows-x64}.cdx.json  ductus-<v>-web-ui.cdx.json   SBOMs
 #   SHA256SUMS                     every file above
 #
 # (<v> in the .deb and .rpm names is nfpm's: a pre-release 0.6.1-rc.1 is written 0.6.1~rc.1.)
 # Each package is opened and must say VERSION; the docs zip must open at index.html with every
-# link inside it working; SHA256SUMS must verify. Exit 1 with what's wrong. Needs dpkg-deb, rpm,
-# msiinfo (msitools), unzip, mdBook and lychee (docs-tools.sh), cargo-cyclonedx (release-tools.sh),
-# cargo and npm. Takes about a minute, mostly the docs build and lychee.
+# link inside it working; SHA256SUMS must verify. Exit 1 with what's wrong. This runs on x64, so
+# the arm64 archive's program is checked by its machine type here and by `--version` in
+# `packaging-arm64`. Needs dpkg-deb, rpm, file, msiinfo (msitools), unzip, mdBook and lychee
+# (docs-tools.sh), cargo-cyclonedx (release-tools.sh), cargo and npm. Takes about a minute, mostly
+# the docs build and lychee.
 # The extension's id (`<publisher>.<name>`) is pinned to the web UI's links by ui's vscode.test.ts,
 # and its version to Cargo.toml's by cli.rs (the_release_version_comes_from_the_tag_or_the_dry_run).
 set -euo pipefail
@@ -50,31 +54,51 @@ take() {
   fi
   cp "$found" "$out/"
 }
-deb=ductus_${nfpm}_amd64.deb rpm=ductus-${nfpm}-1.x86_64.rpm tgz=ductus-$version-linux-x64.tar.gz
+# Linux by architecture: <deb's> <rpm's> <archive's> names, and what `file` calls its programs.
+linux_arches=("amd64 x86_64 x64 x86-64" "arm64 aarch64 arm64 ARM aarch64")
 msifile=ductus-$version-x64.msi zip=ductus-$version-windows-x64.zip
-for f in "$deb" "$rpm" "$tgz" "$msifile" "$zip"; do take "$f"; done
+for a in "${linux_arches[@]}"; do
+  read -r d r t _ <<<"$a"
+  take "ductus_${nfpm}_$d.deb"
+  take "ductus-${nfpm}-1.$r.rpm"
+  take "ductus-$version-linux-$t.tar.gz"
+done
+for f in "$msifile" "$zip"; do take "$f"; done
 [ -z "$fail" ] || { echo "release files missing:$fail" >&2; exit 1; }
 
-# Each one says the version inside, not only in its name.
-check "$deb is version $nfpm" '[ "$(dpkg-deb -f "$out/$deb" Version)" = "$nfpm" ]'
-check "$rpm is version $nfpm" '[ "$(rpm -qp --qf "%{VERSION}" "$out/$rpm" 2>/dev/null)" = "$nfpm" ]'
-tar -xzf "$out/$tgz" -C "$work"
-check "$tgz's ductus says $version" '[ "$("$work/ductus-$version/ductus" --version)" = "ductus $version" ]'
-check "$tgz holds the license, the unit and the settings file" \
-  '[ -f "$work/ductus-$version/LICENSE" ] && [ -f "$work/ductus-$version/ductus.service" ] && [ -f "$work/ductus-$version/ductus.env" ]'
+# Each one says the version inside, not only in its name; each Linux one is built for the machine
+# its name says (the arm64 job's files must not be x64 ones, or the other way round).
+tsc_version=$(sed -n 's/^VERSION=//p' scripts/dev/tsc.sh)
+here=$(bash scripts/dev/tsc.sh --arch "$(uname -m)")
+for a in "${linux_arches[@]}"; do
+  read -r d r t machine <<<"$a"
+  deb=ductus_${nfpm}_$d.deb rpm=ductus-${nfpm}-1.$r.rpm tgz=ductus-$version-linux-$t.tar.gz
+  check "$deb is version $nfpm for $d" \
+    '[ "$(dpkg-deb -f "$out/$deb" Version)" = "$nfpm" ] && [ "$(dpkg-deb -f "$out/$deb" Architecture)" = "$d" ]'
+  check "$rpm is version $nfpm for $r" \
+    '[ "$(rpm -qp --qf "%{VERSION} %{ARCH}" "$out/$rpm" 2>/dev/null)" = "$nfpm $r" ]'
+  mkdir -p "$work/$t"
+  tar -xzf "$out/$tgz" -C "$work/$t"
+  bin=$work/$t/ductus-$version
+  check "$tgz's ductus and tsc are $machine programs" \
+    'file -b "$bin/ductus" | grep -F "$machine" >/dev/null && file -b "$bin/typescript/tsc" | grep -F "$machine" >/dev/null'
+  if [ "$t" = "$here" ]; then
+    check "$tgz's ductus says $version" '[ "$("$bin/ductus" --version)" = "ductus $version" ]'
+    check "$tgz's typescript/tsc is TypeScript $tsc_version" \
+      '[ "$("$bin/typescript/tsc" --version)" = "Version $tsc_version" ]'
+  fi
+  check "$tgz holds the license, the unit and the settings file" \
+    '[ -f "$bin/LICENSE" ] && [ -f "$bin/ductus.service" ] && [ -f "$bin/ductus.env" ]'
+  # TypeScript's compiler where ductus looks for it (validate refuses to call a project valid
+  # without it), with the lib.*.d.ts it can't run without.
+  check "$deb holds /usr/lib/ductus/typescript/tsc and its libs" \
+    'dpkg-deb -c "$out/$deb" | grep -E " \./usr/lib/ductus/typescript/(tsc|lib\.es2023\.d\.ts)$" | grep -c . | grep -qx 2'
+  check "$rpm holds /usr/lib/ductus/typescript/tsc and its libs" \
+    'rpm -qlp "$out/$rpm" 2>/dev/null | grep -E "^/usr/lib/ductus/typescript/(tsc|lib\.es2023\.d\.ts)$" | grep -c . | grep -qx 2'
+done
 check "$msifile is ProductVersion $msi" \
   '[ "$(msiinfo export "$out/$msifile" Property | tr -d "\r" | sed -n "s/^ProductVersion\t//p")" = "$msi" ]'
 check "$zip holds ductus-$version/ductus.exe" 'unzip -Z1 "$out/$zip" | grep -Fx "ductus-$version/ductus.exe" >/dev/null'
-
-# Each holds TypeScript's compiler where ductus looks for it (validate refuses to call a project
-# valid without it), with the lib.*.d.ts it can't run without.
-tsc_version=$(sed -n 's/^VERSION=//p' scripts/dev/tsc.sh)
-check "$deb holds /usr/lib/ductus/typescript/tsc and its libs" \
-  'dpkg-deb -c "$out/$deb" | grep -E " \./usr/lib/ductus/typescript/(tsc|lib\.es2023\.d\.ts)$" | grep -c . | grep -qx 2'
-check "$rpm holds /usr/lib/ductus/typescript/tsc and its libs" \
-  'rpm -qlp "$out/$rpm" 2>/dev/null | grep -E "^/usr/lib/ductus/typescript/(tsc|lib\.es2023\.d\.ts)$" | grep -c . | grep -qx 2'
-check "$tgz's typescript/tsc is TypeScript $tsc_version" \
-  '[ "$("$work/ductus-$version/typescript/tsc" --version)" = "Version $tsc_version" ]'
 check "$zip holds ductus-$version/typescript/tsc.exe and its libs" \
   '[ "$(unzip -Z1 "$out/$zip" | grep -E "^ductus-$version/typescript/(tsc\.exe|lib\.es2023\.d\.ts)$" | grep -c .)" = 2 ]'
 check "$msifile installs typescript\\tsc.exe" \
@@ -115,10 +139,11 @@ check "every link inside $docs.zip works, unpacked (lychee, offline)" \
 # dated by the commit so a rebuild writes the same files.
 echo "== the SBOMs" >&2
 export SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct)}
-for target in x86_64-unknown-linux-gnu:linux x86_64-pc-windows-msvc:windows; do
+builds=(linux-x64 linux-arm64 windows-x64)
+for target in x86_64-unknown-linux-gnu:linux-x64 aarch64-unknown-linux-gnu:linux-arm64 x86_64-pc-windows-msvc:windows-x64; do
   cargo cyclonedx -q --manifest-path crates/ductus-cli/Cargo.toml --format json --spec-version 1.5 \
     --target "${target%%:*}" --no-build-deps --override-filename "release-sbom"
-  mv crates/ductus-cli/release-sbom.json "$out/ductus-$version-${target##*:}-x64.cdx.json"
+  mv crates/ductus-cli/release-sbom.json "$out/ductus-$version-${target##*:}.cdx.json"
   find crates -name 'release-sbom.json' -delete # it writes one beside every crate of the workspace
 done
 (cd ui && npm sbom --sbom-format cyclonedx --omit dev --package-lock-only) >"$out/ductus-$version-web-ui.cdx.json"
@@ -126,9 +151,9 @@ sbom() { # sbom FILE: the component it describes and how many it lists
   node -e 'const b = require(process.argv[1]); if (b.bomFormat !== "CycloneDX") process.exit(1);
     console.log(`${b.metadata.component.name} ${b.metadata.component.version}, ${b.components.length} components`)' "$1"
 }
-for os in linux windows; do
-  check "the $os SBOM describes ductus $version ($(sbom "$out/ductus-$version-$os-x64.cdx.json"))" \
-    '[[ "$(sbom "$out/ductus-$version-$os-x64.cdx.json")" == "ductus $version, "* ]]'
+for b in "${builds[@]}"; do
+  check "the $b SBOM describes ductus $version ($(sbom "$out/ductus-$version-$b.cdx.json"))" \
+    '[[ "$(sbom "$out/ductus-$version-$b.cdx.json")" == "ductus $version, "* ]]'
 done
 check "the web UI's SBOM lists its packages ($(sbom "$out/ductus-$version-web-ui.cdx.json"))" \
   '[[ "$(sbom "$out/ductus-$version-web-ui.cdx.json")" == *", "[1-9]*" components" ]]'

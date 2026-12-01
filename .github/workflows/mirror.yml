@@ -24,12 +24,16 @@ jobs:
           TARGET: ghcr.io/${{ github.repository_owner }}/ductus-ci-postgres:18
         run: |
           echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          # Both architectures CI runs on (packaging-arm64 too), as one multi-arch tag. A Dockerfile of
+          # only FROM and a label runs nothing, so the arm64 half needs no emulation; buildx's own
+          # builder is what pushes a multi-arch image.
+          docker buildx create --use --name mirror >/dev/null
           # The public registry's limit is the reason for this job: try for a while before giving up.
+          # Rebuilt with one label, so the package belongs to this repository (CI's token can read it).
           for attempt in 1 2 3 4 5 6; do
-            docker pull "$SOURCE" && break
+            echo "FROM $SOURCE" | docker buildx build --platform linux/amd64,linux/arm64 --push \
+              --label "org.opencontainers.image.source=https://github.com/${{ github.repository }}" -t "$TARGET" - && break
             [ "$attempt" = 6 ] && exit 1
             sleep $((attempt * 120))
           done
-          # Rebuilt with one label, so the package belongs to this repository (CI's token can read it).
-          echo "FROM $SOURCE" | docker build --label "org.opencontainers.image.source=https://github.com/${{ github.repository }}" -t "$TARGET" -
-          docker push "$TARGET"
+          docker buildx imagetools inspect "$TARGET"

@@ -1,7 +1,9 @@
 # The portable archive
 
 The engine as one program, without an installer: `ductus-0.7.0-linux-x64.tar.gz` and
-`ductus-0.7.0-windows-x64.zip`, each unpacking into a folder `ductus-0.7.0`. Unpack it anywhere
+`ductus-0.7.0-windows-x64.zip` (and from 0.8.0 `ductus-0.8.0-linux-arm64.tar.gz`, for 64-bit ARM
+Linux: take the one `uname -m` names, `x86_64` or `aarch64`), each unpacking into a folder
+`ductus-0.7.0`. Unpack it anywhere
 and run it; nothing is registered, and nothing is installed. Both are on each
 [release](download.md), with `SHA256SUMS` to check them against.
 

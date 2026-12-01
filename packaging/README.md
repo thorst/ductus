@@ -54,7 +54,7 @@ new version, and which settings it deprecates. Exit 1 on anything that would ref
 
 ## Portable archive
 
-`ductus-<version>-linux-x64.tar.gz` (the binary, `typescript/`, `LICENSE`, the unit and
+`ductus-<version>-linux-x64.tar.gz` and `-linux-arm64.tar.gz` (the binary, `typescript/`, `LICENSE`, the unit and
 `ductus.env` as samples) and `ductus-<version>-windows-x64.zip` (`ductus.exe`, `typescript\`,
 `LICENSE`): the program without an installer,
 for `upgrade --check` before installing and for servers that can't use the packages. Its
@@ -121,6 +121,15 @@ Built with [nfpm](https://nfpm.goreleaser.com) from `packaging/linux/nfpm.yaml`.
 builds the binary once, on Rocky Linux 9, for both the packages and the image: it runs where
 glibc is 2.34 or later (RHEL 9 and its rebuilds, Ubuntu 22.04, Debian 12 and later). Versions are semver; a development build `0.5.0-dev.20261009`
 becomes `0.5.0~dev.20261009`, which sorts before `0.5.0`.
+
+**x64 and arm64 (0.8.8):** the Dockerfile builds for the machine it runs on (Docker's
+`TARGETARCH`: `ductus_<v>_amd64.deb`, `ductus-<v>-1.x86_64.rpm`, `…-linux-x64.tar.gz` on x64;
+`_arm64.deb`, `.aarch64.rpm`, `-linux-arm64.tar.gz` on arm64). CI builds and tests each on a
+runner of its kind (`packaging` and `packaging-arm64`, `test` and `test-arm64` on
+`ubuntu-24.04-arm`), never with `--platform` under QEMU: V8 and the engine would build for hours.
+V8 comes prebuilt for both (rusty_v8's `aarch64-unknown-linux-gnu` library), and `tsc.sh` pins
+TypeScript's `linux-arm64` package as it does the others. The image is built on both too; images
+aren't published before v1.0, and when they are, the two go under one multi-arch tag.
 
 | Path | What |
 |---|---|
