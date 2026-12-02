@@ -291,7 +291,7 @@ print(f'median {statistics.median(t):.1f} ms, p95 {t[int(len(t) * 0.95) - 1]:.1f
   api() { curl -s -H "Authorization: Bearer $token" "http://127.0.0.1:7700/api/v1$1"; }
   echo "  inside the engine (averages): $(python3 -c "
 import json, sys
-engine, interfaces = json.loads(sys.argv[1]), {i['name']: i for i in json.loads(sys.argv[2])}
+engine, interfaces = json.loads(sys.argv[1]), {i['name']: i for i in json.loads(sys.argv[2])['interfaces']}
 calls = {(r['kind'], r['name']): r['calls'] for r in engine['resources']}
 request = interfaces['patient-api']['since_start']['requests']
 db, fetch = calls[('db', 'patient_db')], calls[('fetch', 'fetch')]

@@ -173,6 +173,46 @@ One timeline of who changed what and why for an interface, newest first: the git
 - `400` (application/json): [`ErrorBody`](#errorbody)
 - `404` (application/json): [`ErrorBody`](#errorbody)
 
+## `POST /api/v1/interfaces/{name}/link/pause`
+
+Pause a `source: link` interface's links: its sending engines hold their messages (each says so on its destination's page, without alerting) until `until`, or until it's resumed. Messages already on their way are stored. Its destinations, and every other interface, go on. Survives restarts. Operator.
+
+**Who may call it:** an operator or admin.
+
+**Parameters**
+
+| | In | Type | |
+|---|---|---|---|
+| `name` (required) | path | text | Interface name (a `source: link` interface). |
+
+**Body** (application/json): [`LinkPauseRequest`](#linkpauserequest)
+
+**Answers**
+
+- `200` (application/json): [`LinkPauseStatus`](#linkpausestatus)
+- `400` (application/json): [`ErrorBody`](#errorbody)
+- `403` (application/json): [`ErrorBody`](#errorbody)
+- `404` (application/json): [`ErrorBody`](#errorbody)
+
+## `DELETE /api/v1/interfaces/{name}/link/pause`
+
+Resume a `source: link` interface's links: its sending engines send their backlog at once, in order. Operator.
+
+**Who may call it:** an operator or admin.
+
+**Parameters**
+
+| | In | Type | |
+|---|---|---|---|
+| `name` (required) | path | text | Interface name (a `source: link` interface). |
+
+**Answers**
+
+- `200` (application/json): [`LinkPauseStatus`](#linkpausestatus)
+- `400` (application/json): [`ErrorBody`](#errorbody)
+- `403` (application/json): [`ErrorBody`](#errorbody)
+- `404` (application/json): [`ErrorBody`](#errorbody)
+
 ## `GET /api/v1/metrics`
 
 Metrics in Prometheus's text format: messages received and delivered, retries, timings (receipt to sent, sends, transforms, respond-mode requests, database and API calls), queue sizes, stopped interfaces, drain state.
@@ -566,12 +606,14 @@ One page of interfaces.
 | `destinations` | list of [`DestinationStatus`](#destinationstatus) |  |
 | `health` | [`InterfaceHealth`](#interfacehealth) | What it should have received (`monitor:` in interface.yaml), checked now. |
 | `isolation` | text | `shared` or `dedicated`. |
+| `link_paused` (optional) | [`LinkPauseInfo`](#linkpauseinfo) or null |  |
 | `memory` (optional) | text or null | Set while a JavaScript isolate its code runs in keeps more memory each hour of steady traffic (`isolates[].rising`), in words: what rose, on which thread, and what to look for ("this code may keep something per message"). On a pool thread it says the cause may be another interface's code there. |
 | `name` | text |  |
 | `owner` (optional) | text or null |  |
 | `retention_days` (optional) | number or null | Days its messages are kept, as configured (none in respond mode: it stores nothing). `GET /retention` has changes in progress. |
 | `since_start` | [`InterfaceCounts`](#interfacecounts) | Counts since the engine started (they start at zero with it). |
 | `source` | text | Where messages come from: `mllp 0.0.0.0:6661`, `http POST /orders on 0.0.0.0:8080 (queue)`. |
+| `source_kind` | text | Its source's kind, as interface.yaml names it: `mllp`, `http`, `file`, `sftp`, `schedule`, `internal` or `link`. |
 | `state` | text | `running`, or `stopped` (its code ran away: its messages wait until it's fixed and the engine restarted). |
 | `stopped_reason` (optional) | text or null |  |
 | `workers` | number | Parallel workers (dedicated) or 1 (shared). |
@@ -627,6 +669,31 @@ An interface's lanes (`ordering`): how many, and while a change is under way, th
 |---|---|---|
 | `at` | time (RFC 3339) |  |
 | `error` | text |  |
+
+### `LinkPauseInfo`
+
+A link-sourced interface's pause: its sending engines hold their messages.
+
+| Field | Type | |
+|---|---|---|
+| `at` | time (RFC 3339) |  |
+| `by` | text | The token that paused it. |
+| `reason` (optional) | text or null | Why (what the sending engines show on their destination's page). |
+| `until` (optional) | time (RFC 3339) or null | When it ends by itself; none: when someone resumes it. |
+
+### `LinkPauseRequest`
+
+| Field | Type | |
+|---|---|---|
+| `reason` (optional) | text or null | Why: the sending engines show it on their destination's page ("paused by `site-b` until 02:30: planned maintenance"). Optional; pausing again with a reason adds it. |
+| `until` (optional) | time (RFC 3339) or null | When the pause ends by itself (RFC 3339, e.g. `2026-12-03T02:30:00Z`); the senders' stall alerts wait until then plus a minute. None: until someone resumes it. Pausing again with one changes it. |
+
+### `LinkPauseStatus`
+
+| Field | Type | |
+|---|---|---|
+| `interface` | text |  |
+| `paused` (optional) | [`LinkPauseInfo`](#linkpauseinfo) or null |  |
 
 ### `LiveDestination`
 

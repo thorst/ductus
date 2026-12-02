@@ -915,13 +915,19 @@ impl Worker {
     /// and stay pending: the next read sends them again, from each lane's first, and the receiver
     /// acknowledges what it already has as a duplicate. The engine stopping leaves what's
     /// unanswered pending too.
+    ///
+    /// Held (the receiver paused the link: a drain, an operator's planned pause) isn't a failure:
+    /// nothing is recorded, and the worker waits for the receiver to take messages again (at
+    /// most the back-off, so a receiver that went away while paused is tried again).
     async fn settle_link(&mut self) {
         let mut failure: Option<(MessageRef, i32, String)> = None;
+        let mut held: Option<String> = None;
         for mut f in std::mem::take(&mut self.in_flight) {
             let answer = tokio::select! {
                 answer = &mut f.answer => answer.unwrap_or(crate::link::Answer::Failed("the link's connection ended".into())),
                 _ = self.stop.cancelled() => break,
             };
+            let unsettled = failure.is_some() || held.is_some();
             match answer {
                 crate::link::Answer::Stored => {
                     self.stats.send.observe(f.sent.elapsed());
@@ -933,12 +939,23 @@ impl Worker {
                     tracing::warn!(interface = %self.config.name, destination = %self.destination, id = f.reference.id, %error, "destination rejected; quarantined");
                     self.finish(f.reference, Status::Quarantined, Some(&error)).await;
                 }
-                crate::link::Answer::Failed(error) => {
-                    if failure.is_none() {
-                        failure = Some((f.reference, f.attempts, error));
-                    }
+                crate::link::Answer::Failed(error) if !unsettled => failure = Some((f.reference, f.attempts, error)),
+                crate::link::Answer::Held(why) if !unsettled => held = Some(why),
+                crate::link::Answer::Failed(_) | crate::link::Answer::Held(_) => {}
+            }
+        }
+        if let Some(why) = held {
+            let backoff = self.link_backoff;
+            tracing::info!(interface = %self.config.name, destination = %self.destination, %why, "delivery held by the receiver; trying again when it resumes (at most {backoff:?})");
+            self.flush().await;
+            self.link_backoff = (backoff * 2).min(Duration::from_millis(self.retry.max_backoff_ms));
+            if let Some(link) = self.link.clone() {
+                tokio::select! {
+                    _ = link.taking(backoff) => {}
+                    _ = self.stop.cancelled() => {}
                 }
             }
+            return;
         }
         let Some((reference, attempts, error)) = failure else { return };
         let attempts = self.record_failure(reference, &error).await.unwrap_or(attempts + 1);

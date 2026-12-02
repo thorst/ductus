@@ -234,6 +234,18 @@ Run at the times a five-field cron expression gives (minute, hour, day of month,
 
 The time zone `cron` is read in, as an IANA name: for a partner in another zone (a file a New York payer posts at 06:00 their time). Daylight saving follows the zone's rules: a time skipped in spring runs at the first minute after the gap, a time that repeats in autumn runs once. Only with `cron` (`every` counts elapsed time, which no zone changes). Default: ductus.yaml's `timezone`, else the server's zone. Example: `timezone: America/New_York`.
 
+### `source.link`
+
+**Type:** settings, below
+
+Messages from another Ductus engine's `ductus:` destination, over the Ductus link (docs/link-protocol.md): many in flight on one connection, in order per ordering key, each stored once whatever breaks. They arrive on the engine's one link port (`link:` in ductus.yaml), not a port of the interface's own. Example: `source: { link: { from: ["CN=ductus-a.hospital.org"] } }`.
+
+### `source.link.from`
+
+**Type:** list of text · **Required**
+
+The sending engines whose messages this interface takes, by their certificates (issued by `link.tls.clients.ca` in ductus.yaml): patterns as a TLS listener's `clients.subjects` (`CN=...`, `O=..., OU=...`, `DNS=...`, with `*` and `?`). Any other engine is refused at its `hello`, with the reason on its destination. Required. Example: `from: ["CN=ductus-a.hospital.org"]`.
+
 ### `script`
 
 **Type:** text
@@ -746,6 +758,54 @@ With an `https://` `url`: the client certificate to present (a `certificates:` e
 **Type:** text
 
 Put each message into another interface's queue: name an interface that has `source: internal`. It's stored there in the same transaction that marks it sent here: no network hop, nothing lost or sent twice between the two. The other interface's `format` must be what this destination outputs, and routes can't form a loop (`ductus validate` checks both). Example: `interface: adt-to-billing`.
+
+### `destinations.<name>.ductus`
+
+**Type:** settings, below
+
+Send to an interface on another Ductus engine over the Ductus link (docs/link-protocol.md): up to the receiver's window of messages in flight on one connection, each acknowledged once it's stored there, in order per ordering key. Where MLLP waits a round trip per message, this is for sites far apart. The receiving interface has `source: { link }`. Example: `ductus: { host: ductus-b.hospital.org, port: 7701, interface: adt-in, tls: { certificate: engine-a } }`.
+
+### `destinations.<name>.ductus.host`
+
+**Type:** text · **Required**
+
+The receiving engine's host name or address; its certificate must be for this name. Required. Example: `host: ductus-b.hospital.org`.
+
+### `destinations.<name>.ductus.port`
+
+**Type:** number · **Required**
+
+The receiving engine's link port (`link.listen` in its ductus.yaml). Required. Example: `port: 7701`.
+
+### `destinations.<name>.ductus.interface`
+
+**Type:** text · **Required**
+
+The interface on the receiving engine (one with `source: { link }`). Required. Example: `interface: adt-in`.
+
+### `destinations.<name>.ductus.tls`
+
+**Type:** settings, below · **Required**
+
+The certificate this engine presents (`certificate`, a `certificates:` entry with its key: the receiver checks it against its `from:`), and the CA to trust for the receiver's (`ca`; default: the certificates this server trusts). A link is always TLS with a certificate on each side. Required, with `certificate`. Example: `tls: { ca: site-b-ca, certificate: engine-a }`.
+
+### `destinations.<name>.ductus.tls.ca`
+
+**Type:** text
+
+A CA to trust for this receiver besides the ones this server trusts: a `certificates:` entry in resources.yaml holding the CA's certificate, for a receiver whose certificate comes from a private CA. Default: the system's trusted CAs only. Example: `ca: hie-ca`.
+
+### `destinations.<name>.ductus.tls.certificate`
+
+**Type:** text
+
+The client certificate to present, for receivers that ask for one (mutual TLS): a `certificates:` entry with its key. Renewing its files takes effect without a restart. Default: none. Example: `certificate: ductus-client`.
+
+### `destinations.<name>.ductus.timeout_ms`
+
+**Type:** number
+
+How long connecting (TCP and the TLS handshake) and the receiver's `welcome` may take, in milliseconds, before the connection is given up and tried again with the destination's back-off. Default: `10000`. Example: `timeout_ms: 30000`.
 
 ### `retry`
 

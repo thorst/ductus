@@ -46,7 +46,7 @@ pub use docs::DocsRow;
 pub use engines::{EngineLock, EngineRow, NewEngine, Owned};
 pub use history::{AuditEntry, DeploymentEntry, DocsEntry, Page as HistoryPage, Part, VersionFiles};
 pub use lanes::{LaneGeneration, LaneWrites, NewGeneration, lane_of};
-pub use link::{LinkId, LinkOrigin, LinkStored};
+pub use link::{LinkId, LinkOrigin, LinkPauseRow, LinkStored};
 pub use releases::{
     CheckRow, LastDeployed, NewCheck, NewRelease, Place, ProjectRunning, ReleaseContents, ReleaseFile, ReleaseRow,
     ReleaseStored, Run, folder_of,
@@ -715,50 +715,22 @@ impl Store {
         let times: Vec<DateTime<Utc>> = messages.iter().map(|m| m.received_at).collect();
         let Some((first, last)) = span(&times) else { return Ok(()) };
         let mut tx = self.pool.begin().await.context("starting transaction")?;
-        sqlx::query(
-            "SELECT 1 FROM messages
-             WHERE (id, received_at) IN (SELECT * FROM unnest($1::bigint[], $2::timestamptz[]))
-               AND received_at BETWEEN $3 AND $4 AND status = 0
-             ORDER BY id FOR UPDATE",
-        )
-        .bind(&ids)
-        .bind(&times)
-        .bind(first)
-        .bind(last)
-        .execute(&mut *tx)
-        .await
-        .context("locking messages to settle")?;
-        sqlx::query(
-            "WITH done AS (
-                 SELECT message_id, received_at, count(*) AS n,
-                        CASE WHEN bool_or(status = 3) THEN 3 WHEN bool_or(status = 1) THEN 1 ELSE 2 END AS status
-                 FROM deliveries
-                 WHERE (message_id, received_at) IN (SELECT * FROM unnest($1::bigint[], $2::timestamptz[]))
-                   AND received_at BETWEEN $3 AND $4
-                 GROUP BY message_id, received_at
-                 HAVING NOT bool_or(status = 0)
-             )
-             UPDATE messages m
-             SET status = done.status, updated_at = now(),
-                 -- why it was quarantined or filtered (per destination, when there are several)
-                 last_error = COALESCE((
-                     SELECT CASE WHEN done.n = 1 THEN max(d.last_error)
-                                 ELSE string_agg(t.name || ': ' || d.last_error, '; ' ORDER BY t.name) END
-                     FROM deliveries d JOIN destinations t ON t.id = d.destination_id
-                     WHERE d.message_id = done.message_id AND d.received_at = done.received_at
-                       AND d.status = done.status AND done.status <> 1
-                 ), m.last_error)
-             FROM done
-             WHERE m.id = done.message_id AND m.received_at = done.received_at AND m.status = 0
-               AND m.received_at BETWEEN $3 AND $4",
-        )
-        .bind(&ids)
-        .bind(&times)
-        .bind(first)
-        .bind(last)
-        .execute(&mut *tx)
-        .await
-        .context("updating message status")?;
+        sqlx::query(SETTLE_LOCK)
+            .bind(&ids)
+            .bind(&times)
+            .bind(first)
+            .bind(last)
+            .execute(&mut *tx)
+            .await
+            .context("locking messages to settle")?;
+        sqlx::query(SETTLE)
+            .bind(&ids)
+            .bind(&times)
+            .bind(first)
+            .bind(last)
+            .execute(&mut *tx)
+            .await
+            .context("updating message status")?;
         tx.commit().await.context("committing message status")?;
         Ok(())
     }
@@ -1052,6 +1024,49 @@ fn can_run_again(e: &anyhow::Error) -> bool {
         .and_then(|e| e.as_database_error())
         .is_some_and(|e| matches!(e.code().as_deref(), Some("40001" | "40P01")))
 }
+
+/// `Store::settle`'s first statement: lock the messages `$1`/`$2` (received between `$3` and
+/// `$4`) that are still pending, in id order. Public so a test can check its plan.
+///
+/// Pending is tested as `status + 0 = 0`, here and in `SETTLE`: written `status = 0`, it matches
+/// the pending index's predicate (`messages_pending (interface, partition_key, id) WHERE status =
+/// 0`), and with statistics taken while little was pending that index looks tiny, so the planner
+/// read it whole (by `id`, not its leading column) once per message. A 50,000-message backlog's
+/// settle took 1.4 s instead of 4 ms (0.8.10.4): a destination drained a backlog slower the
+/// bigger it was. `+ 0` hides the predicate, which leaves the primary key.
+/// `settling_doesnt_scan_the_pending_index` checks the plan.
+#[doc(hidden)]
+pub const SETTLE_LOCK: &str = "SELECT 1 FROM messages
+     WHERE (id, received_at) IN (SELECT * FROM unnest($1::bigint[], $2::timestamptz[]))
+       AND received_at BETWEEN $3 AND $4 AND status + 0 = 0
+     ORDER BY id FOR UPDATE";
+
+/// `Store::settle`'s second statement: give the messages locked by `SETTLE_LOCK` whose deliveries
+/// are all done their overall status (pending tested as there, `status + 0 = 0`). Public so a
+/// test can check its plan.
+#[doc(hidden)]
+pub const SETTLE: &str = "WITH done AS (
+         SELECT message_id, received_at, count(*) AS n,
+                CASE WHEN bool_or(status = 3) THEN 3 WHEN bool_or(status = 1) THEN 1 ELSE 2 END AS status
+         FROM deliveries
+         WHERE (message_id, received_at) IN (SELECT * FROM unnest($1::bigint[], $2::timestamptz[]))
+           AND received_at BETWEEN $3 AND $4
+         GROUP BY message_id, received_at
+         HAVING NOT bool_or(status = 0)
+     )
+     UPDATE messages m
+     SET status = done.status, updated_at = now(),
+         -- why it was quarantined or filtered (per destination, when there are several)
+         last_error = COALESCE((
+             SELECT CASE WHEN done.n = 1 THEN max(d.last_error)
+                         ELSE string_agg(t.name || ': ' || d.last_error, '; ' ORDER BY t.name) END
+             FROM deliveries d JOIN destinations t ON t.id = d.destination_id
+             WHERE d.message_id = done.message_id AND d.received_at = done.received_at
+               AND d.status = done.status AND done.status <> 1
+         ), m.last_error)
+     FROM done
+     WHERE m.id = done.message_id AND m.received_at = done.received_at AND m.status + 0 = 0
+       AND m.received_at BETWEEN $3 AND $4";
 
 /// `Store::pending`: destination `$1`'s oldest `$3` pending deliveries in lanes `$2`, with their
 /// messages. Public so a test can check its plan.

@@ -73,6 +73,9 @@ data warehouse, and a long-term store with search is planned (v1.3).
 Roughly: **messages a day × their average size × the days kept**, plus a small row per
 destination per message, the indexes, outputs kept with `save_output` (about 1.15 GB per million
 deliveries, measured), and whatever is held. A 7w window keeps up to 56 days, so size for that.
+An engine that receives over a [Ductus link](../configure/link.md) also keeps about 200 bytes per
+message received that way, for as long as the longest retention of its link interfaces (16 GB
+for 50 messages a second kept 3 weeks; [the details](../nuances/link.md#the-receiving-engine-keeps-each-messages-link-id-as-long-as-the-messages-level-4)).
 
 Measure it on your own traffic after a week rather than estimating for long:
 

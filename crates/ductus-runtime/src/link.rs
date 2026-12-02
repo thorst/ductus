@@ -16,13 +16,14 @@
 use crate::ingest::Intake;
 use anyhow::{Context, Result, anyhow, bail};
 use bytes::BytesMut;
+use chrono::{DateTime, Utc};
 use ductus_core::tls::{Presented, SubjectPattern};
 use ductus_link::{Ack, Frame, Hello, Message, Nack, Retry, Welcome};
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, watch};
 use tokio_util::sync::CancellationToken;
 
 /// The most messages stored in one transaction (and acknowledged by one `ack`): those that have
@@ -86,10 +87,99 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Wire<S> {
 // ---------------------------------------------------------------------------------------------
 // Receiving
 
+/// What a link says when its interface's gate is closed (`ductus drain`).
+const DRAINING: &str = "the receiving engine is draining";
+
+/// An operator's pause of a link-sourced interface (`ductus pause <interface> --link`): its
+/// sending engines hold their messages until `until`, or until it's resumed. Saved (migration
+/// 0039), so it holds across a restart of this engine.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LinkPause {
+    pub at: DateTime<Utc>,
+    /// The API token that paused it.
+    pub by: String,
+    pub reason: Option<String>,
+    /// When it ends by itself (none: when someone resumes it).
+    pub until: Option<DateTime<Utc>>,
+}
+
+impl LinkPause {
+    /// The pause a stored row holds, if it's still on.
+    pub fn from_row(row: ductus_store::LinkPauseRow) -> Option<Self> {
+        let pause = Self {
+            at: row.link_paused_at?,
+            by: row.link_paused_by.unwrap_or_default(),
+            reason: row.link_pause_reason,
+            until: row.link_paused_until,
+        };
+        pause.on(Utc::now()).then_some(pause)
+    }
+
+    /// Whether it's still on at `now`: a pause ends by itself at its `until`.
+    pub fn on(&self, now: DateTime<Utc>) -> bool {
+        self.until.is_none_or(|u| u > now)
+    }
+}
+
+/// What a link connection says about taking messages: a pause (the interface's gate closed by a
+/// drain, or an operator's pause still on), or nothing (it takes them).
+fn holding(open: bool, operator: Option<&LinkPause>) -> Option<ductus_link::Pause> {
+    if !open {
+        return Some(ductus_link::Pause { until: None, reason: DRAINING.into() });
+    }
+    operator.map(|p| ductus_link::Pause {
+        until: p.until.map(|u| u.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)),
+        reason: p.reason.clone().unwrap_or_else(|| "paused by an operator (no reason given yet)".into()),
+    })
+}
+
+/// The window a receiving connection asks for, from how long its batches take to store: halved
+/// when one takes longer than [`Pace::SLOW`] (the store is falling behind: fewer in flight means
+/// less to send again after a failure and acks that say so sooner), doubled back after
+/// [`Pace::FAST_RUN`] batches in a row under [`Pace::FAST`]. Never below [`Pace::LEAST`]: a link
+/// never stops its sender this way (a pause does that, and says why).
+#[derive(Debug)]
+struct Pace {
+    window: u32,
+    fast: u32,
+}
+
+impl Pace {
+    const SLOW: Duration = Duration::from_secs(1);
+    const FAST: Duration = Duration::from_millis(250);
+    const FAST_RUN: u32 = 4;
+    const LEAST: u32 = 16;
+
+    fn new() -> Self {
+        Self { window: ductus_link::DEFAULT_WINDOW, fast: 0 }
+    }
+
+    /// A batch took `took` to store: the new window to say, if it changed.
+    fn after(&mut self, took: Duration) -> Option<u32> {
+        let before = self.window;
+        if took > Self::SLOW {
+            self.fast = 0;
+            self.window = (self.window / 2).max(Self::LEAST);
+        } else if took < Self::FAST {
+            self.fast += 1;
+            if self.fast >= Self::FAST_RUN {
+                self.fast = 0;
+                self.window = (self.window * 2).min(ductus_link::DEFAULT_WINDOW);
+            }
+        } else {
+            self.fast = 0;
+        }
+        (self.window != before).then_some(self.window)
+    }
+}
+
 /// The interfaces here that take links, by name: what a `hello` is checked against.
 #[derive(Default)]
 pub struct Inbound {
     interfaces: Mutex<HashMap<String, Arc<Receiving>>>,
+    /// Operators' pauses, by interface: apart from `interfaces`, so a pause outlives its source's
+    /// restart in place. Each connection to the interface watches its switch.
+    pauses: Mutex<HashMap<String, Arc<watch::Sender<Option<LinkPause>>>>>,
 }
 
 struct Receiving {
@@ -116,6 +206,39 @@ impl Inbound {
     fn get(&self, name: &str) -> Option<Arc<Receiving>> {
         self.interfaces.lock().unwrap_or_else(|e| e.into_inner()).get(name).cloned()
     }
+
+    /// Whether `name` takes links here now.
+    pub fn takes(&self, name: &str) -> bool {
+        self.get(name).is_some()
+    }
+
+    fn pause_switch(&self, name: &str) -> Arc<watch::Sender<Option<LinkPause>>> {
+        let mut pauses = self.pauses.lock().unwrap_or_else(|e| e.into_inner());
+        pauses.entry(name.into()).or_insert_with(|| Arc::new(watch::Sender::new(None))).clone()
+    }
+
+    /// Set (or end, with `None`) `name`'s pause: its connections say it to their senders at once.
+    pub fn set_pause(&self, name: &str, pause: Option<LinkPause>) {
+        self.pause_switch(name).send_replace(pause);
+    }
+
+    /// `name`'s pause, if one is on.
+    pub fn paused(&self, name: &str) -> Option<LinkPause> {
+        let pauses = self.pauses.lock().unwrap_or_else(|e| e.into_inner());
+        pauses.get(name).and_then(|p| p.borrow().clone()).filter(|p| p.on(Utc::now()))
+    }
+
+    /// The saved pauses still on (at the listener's start, beside the engine's: a connection taken
+    /// before they're read waits for them, so none is welcomed as unpaused by mistake).
+    async fn load_pauses(&self, store: &ductus_store::Store) -> Result<()> {
+        for (name, row) in store.link_pauses().await? {
+            if let Some(pause) = LinkPause::from_row(row) {
+                tracing::warn!(interface = %name, by = %pause.by, until = ?pause.until, "links paused: sending engines hold their messages until `ductus resume {name} --link`");
+                self.set_pause(&name, Some(pause));
+            }
+        }
+        Ok(())
+    }
 }
 
 /// What the receiving side needs, for every connection.
@@ -141,6 +264,20 @@ pub async fn listen(
     let accepting = crate::accepting::Accepting::new(&label, Some(tls), admission);
     tracing::info!(address = %format!("{host}:{port}"), "listening (Ductus link)");
     Ok(tokio::spawn(async move {
+        // Before the first connection: none is welcomed unpaused while its interface is paused.
+        // Until they're read, connections wait in the listen backlog (with the database out of
+        // reach, nothing they sent could be stored anyway).
+        let mut said = false;
+        while let Err(e) = receiver.inbound.load_pauses(&receiver.store).await {
+            if !said {
+                tracing::error!(error = %format!("{e:#}"), "link listener: can't read the saved link pauses; trying again every second");
+                said = true;
+            }
+            tokio::select! {
+                _ = tokio::time::sleep(Duration::from_secs(1)) => {}
+                _ = stop.cancelled() => return,
+            }
+        }
         loop {
             let (tcp, peer) = tokio::select! {
                 accepted = listener.accept() => match accepted {
@@ -188,6 +325,11 @@ async fn receive(conn: crate::accepting::Admitted, receiver: &Receiver, stop: &C
 
     let hello = match tokio::time::timeout(HELLO_WITHIN, wire.next()).await {
         Ok(Ok(Some(Frame::Hello(h)))) => h,
+        // `ductus doctor` on the sending engine: the handshake was its check.
+        Ok(Ok(Some(Frame::Bye(_)))) => {
+            tracing::debug!(engine = %engine, "a link checked (handshake, then `bye`)");
+            return Ok(());
+        }
         Ok(Ok(Some(other))) => bail!("`{engine}` opened with `{}`, not `hello`", other.name()),
         Ok(Ok(None)) => return Ok(()),
         Ok(Err(e)) => return Err(e),
@@ -221,9 +363,36 @@ async fn receive(conn: crate::accepting::Admitted, receiver: &Receiver, stop: &C
     let mut idle = tokio::time::interval(ductus_link::PING_EVERY);
     idle.tick().await;
     let mut last_heard = tokio::time::Instant::now();
+    // What this connection has said about taking messages (nothing yet: it takes them), and
+    // what it watches to say more: the operator's pause, the interface's drain gate.
+    let mut said: Option<ductus_link::Pause> = None;
+    let mut pauses = receiver.inbound.pause_switch(&hello.interface).subscribe();
+    let mut gate = receiving.intake.gate.watch();
+    let mut pace = Pace::new();
     loop {
+        // A pause began, changed or ended (by an operator, a drain, or its `until`): say so.
+        let now = Utc::now();
+        let operator = pauses.borrow_and_update().clone().filter(|p| p.on(now));
+        let wanted = holding(*gate.borrow_and_update(), operator.as_ref());
+        if wanted != said {
+            match &wanted {
+                Some(p) => {
+                    tracing::info!(engine = %engine, interface = %hello.interface, until = ?p.until, reason = %p.reason, "link: told the sender to pause");
+                    wire.send(&Frame::Pause(p.clone())).await?;
+                }
+                None => {
+                    tracing::info!(engine = %engine, interface = %hello.interface, "link: told the sender to resume");
+                    wire.send(&Frame::Resume).await?;
+                }
+            }
+            said = wanted;
+        }
+        let ends = operator.and_then(|p| p.until).map(|u| (u - now).to_std().unwrap_or_default());
         let frame = tokio::select! {
             frame = wire.next() => frame?,
+            Ok(()) = pauses.changed() => continue,
+            Ok(()) = gate.changed() => continue,
+            _ = tokio::time::sleep(ends.unwrap_or_default()), if ends.is_some() => continue,
             _ = idle.tick() => {
                 if last_heard.elapsed() >= ductus_link::SILENT_FOR {
                     bail!("`{engine}` sent nothing for {:?}", ductus_link::SILENT_FOR);
@@ -275,14 +444,31 @@ async fn receive(conn: crate::accepting::Admitted, receiver: &Receiver, stop: &C
             let _ = wire.send(&nack(first, &why, Retry::Transient)).await;
             return Ok(());
         };
+        // Messages that were on their way when a pause was said are stored as any others: a
+        // pause asks the sender to send no more, it doesn't refuse what's here (a drain's closed
+        // gate does, below).
+        let started = std::time::Instant::now();
         match store(&receiving.intake, stream, &batch).await {
-            Ok(ack) => wire.send(&Frame::Ack(ack)).await?,
+            Ok(ack) => {
+                wire.put(&Frame::Ack(ack))?;
+                if let Some(window) = pace.after(started.elapsed()) {
+                    tracing::info!(engine = %engine, interface = %hello.interface, window, took = ?started.elapsed(), "link: asked the sender for a different window");
+                    wire.put(&Frame::Window(window))?;
+                }
+                wire.flush().await?;
+            }
             Err(e) => {
                 // Nothing of the batch was stored: say so for its first message, drop the rest
                 // of the connection unstored (the sender sends again from each lane's first
-                // unacknowledged), and close.
+                // unacknowledged), and close. In a drain the sender was told to pause first (at
+                // the top of the loop), so it holds these without counting a failure.
                 let error = if e.is::<crate::gate::Closed>() {
-                    "the receiving engine is draining".to_string()
+                    // The gate closed while this batch was being read: the pause before the nack,
+                    // so the sender holds these instead of counting a failure.
+                    if said.as_ref().is_none_or(|p| p.reason != DRAINING) {
+                        wire.put(&Frame::Pause(ductus_link::Pause { until: None, reason: DRAINING.into() }))?;
+                    }
+                    DRAINING.to_string()
                 } else {
                     tracing::error!(interface = %hello.interface, error = %format!("{e:#}"), "storing a link's batch failed");
                     "temporarily unable to store the message".to_string()
@@ -325,7 +511,7 @@ async fn store(intake: &Intake, stream: i32, batch: &[Message]) -> Result<Ack> {
 // Sending
 
 /// What became of a message handed to [`Link::send`].
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 pub enum Answer {
     /// Stored by the receiver (now, or before: sent again after a lost ack).
     Stored,
@@ -333,8 +519,11 @@ pub enum Answer {
     Refused(String),
     /// Not stored, for this reason: send it again later (the receiver's database, a broken
     /// connection, a refused `hello`). Whether it's the one that failed or one dropped after it
-    /// is in the reason.
+    /// is in the reason. Counts toward the destination's `retry.max_attempts`.
     Failed(String),
+    /// Not stored because the receiver paused this link (a drain, an operator's planned pause):
+    /// send it again once it takes messages. Not a failure: no attempt is counted.
+    Held(String),
 }
 
 /// A message to send, and where its answer goes.
@@ -358,9 +547,57 @@ pub struct Target {
     pub destination: String,
 }
 
+/// What a `ductus:` destination's receiver last said about taking messages: shown on the
+/// destination's page (`Engine::diagnose`), and what its stall alert waits for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Said {
+    /// Connected now: a `welcome` taken, and the connection not ended since.
+    pub connected: bool,
+    /// The receiving engine's name, from its `welcome`.
+    pub engine: Option<String>,
+    /// How many messages it takes in flight: its `welcome`'s, then its latest `window`.
+    pub window: u32,
+    /// Its pause, while it holds this destination's messages.
+    pub paused: Option<Held>,
+}
+
+impl Default for Said {
+    fn default() -> Self {
+        Self { connected: false, engine: None, window: ductus_link::DEFAULT_WINDOW, paused: None }
+    }
+}
+
+/// A receiver's pause, as this side knows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Held {
+    /// When it was first said (kept across a reconnect that says it again).
+    pub since: DateTime<Utc>,
+    /// When the receiver said it ends (none: when it says `resume`).
+    pub until: Option<DateTime<Utc>>,
+    pub reason: String,
+}
+
+impl Held {
+    /// Kept while disconnected: a pause with an end still ahead (the receiving engine restarted
+    /// in its maintenance window). One without an end isn't: a receiver gone without saying when
+    /// it's back is down, as any receiver can be (spec "Backpressure and planned pauses").
+    fn kept(&self, now: DateTime<Utc>) -> bool {
+        self.until.is_some_and(|u| u > now)
+    }
+
+    fn of(pause: &ductus_link::Pause, before: Option<&Held>) -> Self {
+        Held {
+            since: before.map(|h| h.since).unwrap_or_else(Utc::now),
+            until: pause.until.as_deref().and_then(|u| DateTime::parse_from_rfc3339(u).ok()).map(|u| u.to_utc()),
+            reason: pause.reason.clone(),
+        }
+    }
+}
+
 /// One `ductus:` destination's connection, shared by its workers.
 pub struct Link {
     requests: mpsc::Sender<Request>,
+    said: Arc<watch::Sender<Said>>,
 }
 
 impl Link {
@@ -369,12 +606,13 @@ impl Link {
     /// has let it go.
     pub fn new(target: Target, io: &tokio::runtime::Handle) -> Arc<Self> {
         let (requests, rx) = mpsc::channel(BATCH);
-        io.spawn(run(target, rx));
-        Arc::new(Self { requests })
+        let said = Arc::new(watch::Sender::new(Said::default()));
+        io.spawn(run(target, rx, said.clone()));
+        Arc::new(Self { requests, said })
     }
 
     /// Hand `message` to the connection; its answer comes on the receiver returned. Waits only
-    /// while the receiver's window is full.
+    /// while the receiver's window is full, or it paused this link.
     pub async fn send(&self, message: Message) -> oneshot::Receiver<Answer> {
         let (answer, rx) = oneshot::channel();
         if let Err(mpsc::error::SendError(r)) = self.requests.send(Request { message, answer }).await {
@@ -382,11 +620,24 @@ impl Link {
         }
         rx
     }
+
+    /// What the receiver last said, as it changes (the destination's page reads it).
+    pub fn watch(&self) -> watch::Receiver<Said> {
+        self.said.subscribe()
+    }
+
+    /// Wait until the receiver takes messages (its `resume`, or a reconnect that finds it
+    /// unpaused), at most `most`.
+    pub async fn taking(&self, most: Duration) {
+        let mut said = self.said.subscribe();
+        let _ = tokio::time::timeout(most, said.wait_for(|s| s.paused.is_none())).await;
+    }
 }
 
 /// The connection task: connect when there's something to send, keep at most the window in
-/// flight, answer each message, and on any break answer every message in flight `Failed`.
-async fn run(target: Target, mut requests: mpsc::Receiver<Request>) {
+/// flight, answer each message, and on any break answer every message in flight (`Failed`, or
+/// `Held` while the receiver had paused the link).
+async fn run(target: Target, mut requests: mpsc::Receiver<Request>, said: Arc<watch::Sender<Said>>) {
     let stream_id = ductus_link::stream_id(&target.engine, &target.sending_interface, &target.destination);
     let mut waiting: VecDeque<Request> = VecDeque::new();
     loop {
@@ -398,22 +649,33 @@ async fn run(target: Target, mut requests: mpsc::Receiver<Request>) {
             }
         }
         let connected = connect(&target, &stream_id).await;
-        let (mut wire, window) = match connected {
+        let (mut wire, welcome) = match connected {
             Ok(c) => c,
             Err(e) => {
                 let why = format!("{e:#}");
                 tracing::warn!(host = %target.host, port = target.port, error = %why, "link: can't connect");
-                // What's waiting now fails; the workers' back-off decides when to try again.
+                // What's waiting now fails (or is held, while a pause said to be on is); the
+                // workers' back-off decides when to try again.
+                let answer = |why: &str| match said.borrow().paused.as_ref().filter(|h| h.kept(Utc::now())) {
+                    Some(h) => Answer::Held(format!("{}: {why}", held_words(h))),
+                    None => Answer::Failed(why.to_string()),
+                };
                 for r in waiting.drain(..) {
-                    let _ = r.answer.send(Answer::Failed(why.clone()));
+                    let _ = r.answer.send(answer(&why));
                 }
                 while let Ok(r) = requests.try_recv() {
-                    let _ = r.answer.send(Answer::Failed(why.clone()));
+                    let _ = r.answer.send(answer(&why));
                 }
                 continue;
             }
         };
-        let ended = session(&mut wire, window, &mut waiting, &mut requests).await;
+        // A pause said before is said again right after `welcome` if it's still on; its start
+        // is kept then.
+        let before = said.borrow().paused.clone();
+        said.send_modify(|s| {
+            *s = Said { connected: true, engine: Some(welcome.engine.clone()), window: welcome.window, paused: None }
+        });
+        let ended = session(&mut wire, &mut waiting, &mut requests, &said, before).await;
         let why = match &ended {
             Ok(()) => "the receiver closed the connection".to_string(),
             Err(e) => format!("{e:#}"),
@@ -421,40 +683,66 @@ async fn run(target: Target, mut requests: mpsc::Receiver<Request>) {
         if let Err(e) = &ended {
             tracing::warn!(host = %target.host, port = target.port, error = %format!("{e:#}"), "link connection ended");
         }
+        let held = said.borrow().paused.clone();
         for r in waiting.drain(..) {
-            let _ = r.answer.send(Answer::Failed(why.clone()));
+            let _ = r.answer.send(match &held {
+                Some(h) => Answer::Held(format!("{}: {why}", held_words(h))),
+                None => Answer::Failed(why.clone()),
+            });
         }
+        said.send_modify(|s| {
+            s.connected = false;
+            if s.paused.as_ref().is_some_and(|h| !h.kept(Utc::now())) {
+                s.paused = None;
+            }
+        });
         if requests.is_closed() && requests.is_empty() {
             return;
         }
     }
 }
 
+/// A receiver's pause in a sentence, for a held message's reason.
+fn held_words(h: &Held) -> String {
+    match h.until {
+        Some(until) => {
+            format!("held: the receiver paused this link until {}: {}", until.format("%Y-%m-%d %H:%M UTC"), h.reason)
+        }
+        None => format!("held: the receiver paused this link: {}", h.reason),
+    }
+}
+
 type Stream = tokio_rustls::client::TlsStream<tokio::net::TcpStream>;
 
-/// Connect, check the handshake, say `hello`, and read `welcome`: the connection and its window.
-async fn connect(target: &Target, stream_id: &str) -> Result<(Wire<Stream>, u32)> {
+/// Connect and check the handshake: a TLS 1.3 connection speaking ALPN `ductus-link/1`.
+async fn handshake(target: &Target) -> Result<Stream> {
+    let tcp = tokio::net::TcpStream::connect((target.host.as_str(), target.port))
+        .await
+        .with_context(|| format!("connecting to {}:{}", target.host, target.port))?;
+    let _ = tcp.set_nodelay(true);
+    let mut config = (*target.tls).clone();
+    config.alpn_protocols = vec![ductus_link::ALPN.to_vec()];
+    let name = rustls::pki_types::ServerName::try_from(target.host.clone())
+        .map_err(|_| anyhow!("`{}` isn't a host name", target.host))?;
+    let tls = tokio_rustls::TlsConnector::from(Arc::new(config))
+        .connect(name, tcp)
+        .await
+        .map_err(|e| anyhow!("TLS: {}", crate::tls::outbound_failure(&e).unwrap_or_else(|| e.to_string())))?;
+    let session = tls.get_ref().1;
+    if session.protocol_version() != Some(rustls::ProtocolVersion::TLSv1_3) {
+        bail!("the receiver speaks {:?}; a link is TLS 1.3 only", session.protocol_version());
+    }
+    if session.alpn_protocol() != Some(ductus_link::ALPN) {
+        bail!("{}:{} isn't a Ductus link port (no ALPN `ductus-link/1`)", target.host, target.port);
+    }
+    Ok(tls)
+}
+
+/// Connect, check the handshake, say `hello`, and read `welcome`: the connection, and what the
+/// receiver said.
+async fn connect(target: &Target, stream_id: &str) -> Result<(Wire<Stream>, Welcome)> {
     let open = async {
-        let tcp = tokio::net::TcpStream::connect((target.host.as_str(), target.port))
-            .await
-            .with_context(|| format!("connecting to {}:{}", target.host, target.port))?;
-        let _ = tcp.set_nodelay(true);
-        let mut config = (*target.tls).clone();
-        config.alpn_protocols = vec![ductus_link::ALPN.to_vec()];
-        let name = rustls::pki_types::ServerName::try_from(target.host.clone())
-            .map_err(|_| anyhow!("`{}` isn't a host name", target.host))?;
-        let tls = tokio_rustls::TlsConnector::from(Arc::new(config))
-            .connect(name, tcp)
-            .await
-            .map_err(|e| anyhow!("TLS: {}", crate::tls::outbound_failure(&e).unwrap_or_else(|| e.to_string())))?;
-        let session = tls.get_ref().1;
-        if session.protocol_version() != Some(rustls::ProtocolVersion::TLSv1_3) {
-            bail!("the receiver speaks {:?}; a link is TLS 1.3 only", session.protocol_version());
-        }
-        if session.alpn_protocol() != Some(ductus_link::ALPN) {
-            bail!("{}:{} isn't a Ductus link port (no ALPN `ductus-link/1`)", target.host, target.port);
-        }
-        let mut wire = Wire::new(tls);
+        let mut wire = Wire::new(handshake(target).await?);
         wire.send(&Frame::Hello(Hello {
             versions: ductus_link::VERSIONS.to_vec(),
             interface: target.interface.clone(),
@@ -464,7 +752,7 @@ async fn connect(target: &Target, stream_id: &str) -> Result<(Wire<Stream>, u32)
         }))
         .await?;
         match wire.next().await? {
-            Some(Frame::Welcome(w)) if w.version == 1 => Ok((wire, w.window)),
+            Some(Frame::Welcome(w)) if w.version == 1 => Ok((wire, w)),
             Some(Frame::Welcome(w)) => bail!("the receiver chose version {}", w.version),
             Some(Frame::Refused(why)) => bail!("the receiver refused: {why}"),
             Some(Frame::Bye(why)) => bail!("the receiver closed: {why}"),
@@ -475,18 +763,21 @@ async fn connect(target: &Target, stream_id: &str) -> Result<(Wire<Stream>, u32)
     tokio::time::timeout(target.timeout, open).await.map_err(|_| anyhow!("no `welcome` within {:?}", target.timeout))?
 }
 
-/// One connection's life: send what workers hand over (up to the window in flight), answer
-/// what the receiver acknowledges. Returns when the connection ends; `waiting` then holds what
-/// was in flight or not yet sent.
-async fn session(
-    wire: &mut Wire<Stream>,
-    mut window: u32,
+/// One connection's life: send what workers hand over (up to the window in flight, nothing while
+/// paused), answer what the receiver acknowledges, keep `said` up to date. Returns when the
+/// connection ends; `waiting` then holds what was not yet sent. `before`: the pause said on the
+/// connection before this one, if any.
+async fn session<S: AsyncRead + AsyncWrite + Unpin>(
+    wire: &mut Wire<S>,
     waiting: &mut VecDeque<Request>,
     requests: &mut mpsc::Receiver<Request>,
+    said: &watch::Sender<Said>,
+    before: Option<Held>,
 ) -> Result<()> {
     // In flight, by link id, in the order sent.
     let mut flight: HashMap<ductus_link::Id, oneshot::Sender<Answer>> = HashMap::new();
     let mut order: VecDeque<ductus_link::Id> = VecDeque::new();
+    let mut window = said.borrow().window;
     let mut paused = false;
     // Whether any worker still holds the link (once none does, finish what's in flight and close).
     let mut open = true;
@@ -529,9 +820,11 @@ async fn session(
                         Some(Frame::Nack(n)) => {
                             let id = (n.lane, n.id);
                             if let Some(answer) = flight.remove(&id) {
-                                let _ = answer.send(match n.retry {
-                                    Retry::Never => Answer::Refused(format!("refused by the receiver: {}", n.error)),
-                                    Retry::Transient => Answer::Failed(format!("the receiver couldn't store it: {}", n.error)),
+                                let held = said.borrow().paused.clone();
+                                let _ = answer.send(match (n.retry, held) {
+                                    (Retry::Never, _) => Answer::Refused(format!("refused by the receiver: {}", n.error)),
+                                    (Retry::Transient, Some(h)) => Answer::Held(format!("{}: {}", held_words(&h), n.error)),
+                                    (Retry::Transient, None) => Answer::Failed(format!("the receiver couldn't store it: {}", n.error)),
                                 });
                             }
                             order.retain(|i| *i != id);
@@ -540,9 +833,21 @@ async fn session(
                                 bail!("the receiver couldn't store message {} (lane {}): {}", n.id, n.lane, n.error);
                             }
                         }
-                        Some(Frame::Window(n)) => window = n,
-                        Some(Frame::Pause(_)) => paused = true,
-                        Some(Frame::Resume) => paused = false,
+                        Some(Frame::Window(n)) => {
+                            window = n;
+                            said.send_modify(|s| s.window = n);
+                        }
+                        Some(Frame::Pause(p)) => {
+                            paused = true;
+                            said.send_modify(|s| {
+                                let earlier = s.paused.as_ref().or(before.as_ref());
+                                s.paused = Some(Held::of(&p, earlier));
+                            });
+                        }
+                        Some(Frame::Resume) => {
+                            paused = false;
+                            said.send_modify(|s| s.paused = None);
+                        }
                         Some(Frame::Ping) => wire.send(&Frame::Pong).await?,
                         Some(Frame::Pong) => {}
                         Some(Frame::Bye(why)) => bail!("the receiver closed: {why}"),
@@ -564,15 +869,210 @@ async fn session(
         }
     }
     .await;
-    // What was in flight, unanswered: failed (sent again later; the receiver knows what it stored).
+    // What was in flight, unanswered: sent again later (the receiver knows what it stored);
+    // held, not failed, while the receiver had paused the link.
     let why = match &result {
         Ok(()) => "the connection closed before the receiver answered".to_string(),
         Err(e) => format!("{e:#}"),
     };
+    let held = said.borrow().paused.clone();
     for id in order {
         if let Some(answer) = flight.remove(&id) {
-            let _ = answer.send(Answer::Failed(why.clone()));
+            let _ = answer.send(match &held {
+                Some(h) => Answer::Held(format!("{}: {why}", held_words(h))),
+                None => Answer::Failed(why.clone()),
+            });
         }
     }
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_window_halves_when_storing_is_slow_and_comes_back_when_its_fast() {
+        let mut pace = Pace::new();
+        let (slow, fast, middling) = (Duration::from_secs(2), Duration::from_millis(20), Duration::from_millis(500));
+        assert_eq!(pace.after(fast), None, "already at the most");
+        assert_eq!(pace.after(slow), Some(128));
+        assert_eq!(pace.after(slow), Some(64));
+        assert_eq!(pace.after(slow), Some(32));
+        assert_eq!(pace.after(slow), Some(16));
+        assert_eq!(pace.after(slow), None, "never below 16: a pause says stop, with a reason");
+        // Back up only after four fast batches in a row; a middling one starts the count again.
+        for _ in 0..3 {
+            assert_eq!(pace.after(fast), None);
+        }
+        assert_eq!(pace.after(middling), None);
+        for _ in 0..3 {
+            assert_eq!(pace.after(fast), None);
+        }
+        assert_eq!(pace.after(fast), Some(32));
+        for _ in 0..12 {
+            pace.after(fast);
+        }
+        assert_eq!(pace.window, ductus_link::DEFAULT_WINDOW, "and no further than the default");
+    }
+
+    #[test]
+    fn a_connection_says_the_drain_first_then_an_operators_pause() {
+        let until = Utc::now() + chrono::Duration::hours(2);
+        let pause = LinkPause {
+            at: Utc::now(),
+            by: "ann".into(),
+            reason: Some("planned maintenance".into()),
+            until: Some(until),
+        };
+        assert_eq!(holding(true, None), None);
+        assert_eq!(
+            holding(true, Some(&pause)),
+            Some(ductus_link::Pause {
+                until: Some(until.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)),
+                reason: "planned maintenance".into()
+            })
+        );
+        assert_eq!(holding(false, Some(&pause)).map(|p| p.reason), Some(DRAINING.into()), "the drain wins");
+        let unsaid = LinkPause { reason: None, until: None, ..pause.clone() };
+        assert_eq!(holding(true, Some(&unsaid)).unwrap().reason, "paused by an operator (no reason given yet)");
+        // A pause ends by itself at its `until`.
+        assert!(pause.on(until - chrono::Duration::seconds(1)));
+        assert!(!pause.on(until));
+        assert!(unsaid.on(until + chrono::Duration::days(365)));
+    }
+
+    fn message(id: u64) -> Message {
+        Message { id, lane: 0, resend: 0, received_at: 0, meta: Default::default(), payload: b"MSH|".to_vec().into() }
+    }
+
+    type Receiving = Wire<tokio::io::DuplexStream>;
+    type Sending = (Receiving, mpsc::Sender<Request>, Arc<watch::Sender<Said>>, tokio::task::JoinHandle<Result<()>>);
+
+    /// The sending side's session on one end of an in-memory connection; the test is the
+    /// receiver on the other. Returns the receiver's end, a way to hand messages over, what the
+    /// session keeps up to date, and the session's end.
+    fn sending() -> Sending {
+        let (ours, theirs) = tokio::io::duplex(1 << 20);
+        let (tx, mut rx) = mpsc::channel(16);
+        let said =
+            Arc::new(watch::Sender::new(Said { connected: true, engine: Some("site-b".into()), ..Default::default() }));
+        let session = tokio::spawn({
+            let said = said.clone();
+            async move {
+                let mut wire = Wire::new(ours);
+                let mut waiting = VecDeque::new();
+                session(&mut wire, &mut waiting, &mut rx, &said, None).await
+            }
+        });
+        (Wire::new(theirs), tx, said, session)
+    }
+
+    async fn hand(tx: &mpsc::Sender<Request>, id: u64) -> oneshot::Receiver<Answer> {
+        let (answer, rx) = oneshot::channel();
+        tx.send(Request { message: message(id), answer }).await.unwrap();
+        rx
+    }
+
+    async fn next(wire: &mut Receiving) -> Frame {
+        tokio::time::timeout(Duration::from_secs(5), wire.next()).await.expect("a frame in time").unwrap().unwrap()
+    }
+
+    async fn until_said(said: &watch::Sender<Said>, what: impl Fn(&Said) -> bool) {
+        let mut rx = said.subscribe();
+        tokio::time::timeout(Duration::from_secs(5), rx.wait_for(|s| what(s))).await.expect("said in time").unwrap();
+    }
+
+    fn pause(until: Option<&str>, reason: &str) -> Frame {
+        Frame::Pause(ductus_link::Pause { until: until.map(Into::into), reason: reason.into() })
+    }
+
+    #[tokio::test]
+    async fn a_paused_link_sends_nothing_until_it_resumes() {
+        let (mut receiver, tx, said, _session) = sending();
+        receiver.send(&pause(Some("2026-12-03T02:30:00Z"), "planned maintenance")).await.unwrap();
+        until_said(&said, |s| s.paused.is_some()).await;
+        let held = said.borrow().paused.clone().unwrap();
+        assert_eq!(held.until.unwrap().to_rfc3339(), "2026-12-03T02:30:00+00:00");
+        assert_eq!(held.reason, "planned maintenance");
+
+        let answer = hand(&tx, 1).await;
+        let nothing = tokio::time::timeout(Duration::from_millis(300), receiver.next()).await;
+        assert!(nothing.is_err(), "sent while paused: {nothing:?}");
+
+        receiver.send(&Frame::Resume).await.unwrap();
+        let Frame::Message(m) = next(&mut receiver).await else { panic!("a message after `resume`") };
+        assert_eq!(m.id, 1);
+        assert_eq!(said.borrow().paused, None);
+        receiver.send(&Frame::Ack(Ack { stored: vec![(0, 1)], duplicate: vec![] })).await.unwrap();
+        assert_eq!(answer.await.unwrap(), Answer::Stored);
+    }
+
+    #[tokio::test]
+    async fn what_a_paused_receiver_turns_away_is_held_not_failed() {
+        let (mut receiver, tx, said, session) = sending();
+        let (first, second) = (hand(&tx, 1).await, hand(&tx, 2).await);
+        for id in [1, 2] {
+            let Frame::Message(m) = next(&mut receiver).await else { panic!("message {id}") };
+            assert_eq!(m.id, id);
+        }
+        // The receiver drained: it says the pause, then can't store what was on its way.
+        receiver.send(&pause(None, DRAINING)).await.unwrap();
+        let nack = Nack { lane: 0, id: 1, error: DRAINING.into(), retry: Retry::Transient };
+        receiver.send(&Frame::Nack(nack)).await.unwrap();
+        for answer in [first, second] {
+            match answer.await.unwrap() {
+                Answer::Held(why) => {
+                    assert!(
+                        why.starts_with("held: the receiver paused this link: the receiving engine is draining"),
+                        "{why}"
+                    )
+                }
+                other => panic!("held, not {other:?}"),
+            }
+        }
+        assert!(session.await.unwrap().is_err(), "the connection ends after a nack");
+        assert!(said.borrow().paused.is_some(), "the session leaves the pause for `run` to judge");
+
+        // Without a pause, the same nack is a failure (it counts toward `max_attempts`).
+        let (mut receiver, tx, _, _session) = sending();
+        let answer = hand(&tx, 7).await;
+        next(&mut receiver).await;
+        let nack = Nack { lane: 0, id: 7, error: "disk full".into(), retry: Retry::Transient };
+        receiver.send(&Frame::Nack(nack)).await.unwrap();
+        assert_eq!(answer.await.unwrap(), Answer::Failed("the receiver couldn't store it: disk full".into()));
+    }
+
+    #[tokio::test]
+    async fn the_window_bounds_what_is_in_flight_and_is_said() {
+        let (mut receiver, tx, said, _session) = sending();
+        receiver.send(&Frame::Window(2)).await.unwrap();
+        until_said(&said, |s| s.window == 2).await;
+        let answers = [hand(&tx, 1).await, hand(&tx, 2).await, hand(&tx, 3).await];
+        for id in [1, 2] {
+            let Frame::Message(m) = next(&mut receiver).await else { panic!("message {id}") };
+            assert_eq!(m.id, id);
+        }
+        let third = tokio::time::timeout(Duration::from_millis(300), receiver.next()).await;
+        assert!(third.is_err(), "a third in flight with a window of 2: {third:?}");
+        receiver.send(&Frame::Ack(Ack { stored: vec![(0, 1)], duplicate: vec![] })).await.unwrap();
+        let Frame::Message(m) = next(&mut receiver).await else { panic!("the third, once one was acked") };
+        assert_eq!(m.id, 3);
+        receiver.send(&Frame::Ack(Ack { stored: vec![(0, 3)], duplicate: vec![(0, 2)] })).await.unwrap();
+        for answer in answers {
+            assert_eq!(answer.await.unwrap(), Answer::Stored);
+        }
+    }
+
+    #[test]
+    fn a_pause_with_an_end_ahead_outlives_a_broken_connection() {
+        let now = Utc::now();
+        let held = |until| Held { since: now, until, reason: "planned maintenance".into() };
+        assert!(held(Some(now + chrono::Duration::minutes(5))).kept(now));
+        assert!(!held(Some(now - chrono::Duration::minutes(5))).kept(now));
+        assert!(!held(None).kept(now), "a receiver gone without saying when it's back is down");
+        // A pause said again after a reconnect keeps its start.
+        let again = Held::of(&ductus_link::Pause { until: None, reason: "r".into() }, Some(&held(None)));
+        assert_eq!(again.since, now);
+    }
 }

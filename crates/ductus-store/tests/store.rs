@@ -188,6 +188,56 @@ async fn activity_and_pauses_survive_a_restart() {
 }
 
 #[tokio::test]
+async fn a_link_pause_holds_until_resumed_or_its_end() {
+    use chrono::{Duration, Utc};
+    let Some(store) = store().await else { return };
+    let t = Iface::new(&store, "linkpause", &["lab"]).await;
+    let name = t.name.as_str();
+    let mine =
+        |all: Vec<(String, ductus_store::LinkPauseRow)>| all.into_iter().find(|(n, _)| n == name).map(|(_, p)| p);
+    assert_eq!(mine(store.link_pauses().await.unwrap()), None, "not paused");
+
+    // Paused before its row exists (a pause is written at once, not by the activity task).
+    let until = Utc::now() + Duration::hours(2);
+    let paused = store.pause_link(name, "ops-token", None, Some(until)).await.unwrap();
+    assert_eq!((paused.link_paused_by.as_deref(), paused.link_pause_reason.as_deref()), (Some("ops-token"), None));
+    let ms = |t: Option<chrono::DateTime<Utc>>| t.map(|t| t.timestamp_millis());
+    assert_eq!(ms(paused.link_paused_until), ms(Some(until)));
+
+    // Pausing again adds a reason and keeps who, when and the end; a new end replaces it.
+    let explained = store.pause_link(name, "todd", Some("planned maintenance"), None).await.unwrap();
+    assert_eq!(explained.link_paused_at, paused.link_paused_at, "still the same pause");
+    assert_eq!(explained.link_paused_by.as_deref(), Some("ops-token"));
+    assert_eq!(ms(explained.link_paused_until), ms(Some(until)));
+    let later = until + Duration::hours(1);
+    let moved = store.pause_link(name, "todd", None, Some(later)).await.unwrap();
+    assert_eq!(
+        (moved.link_pause_reason.as_deref(), ms(moved.link_paused_until)),
+        (Some("planned maintenance"), ms(Some(later)))
+    );
+    assert_eq!(mine(store.link_pauses().await.unwrap()), Some(moved.clone()), "what a restart reads");
+
+    // Resuming returns the pause it ended; again, none.
+    assert_eq!(store.unpause_link(name).await.unwrap(), moved);
+    assert_eq!(store.unpause_link(name).await.unwrap(), ductus_store::LinkPauseRow::default());
+    assert_eq!(mine(store.link_pauses().await.unwrap()), None);
+
+    // A pause past its end is none: not read at a restart, not "ended" by a resume, and pausing
+    // again starts a new one (its time, who, and no old reason).
+    let past = Utc::now() + Duration::milliseconds(300);
+    store.pause_link(name, "ann", Some("short"), Some(past)).await.unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    assert_eq!(mine(store.link_pauses().await.unwrap()), None);
+    let fresh = store.pause_link(name, "bob", None, None).await.unwrap();
+    assert_eq!((fresh.link_paused_by.as_deref(), fresh.link_pause_reason.as_deref()), (Some("bob"), None));
+    assert_eq!(fresh.link_paused_until, None);
+    store.unpause_link(name).await.unwrap();
+    store.pause_link(name, "ann", None, Some(Utc::now() + Duration::milliseconds(200))).await.unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+    assert_eq!(store.unpause_link(name).await.unwrap(), ductus_store::LinkPauseRow::default());
+}
+
+#[tokio::test]
 async fn baselines_and_the_oldest_waiting_message() {
     let Some(store) = store().await else { return };
     let t = Iface::new(&store, "baseline", &["lab", "billing"]).await;
@@ -1499,6 +1549,68 @@ async fn the_queue_read_uses_the_queue_index() {
     );
     let read = store.pending(t.dest(), &[0], 50).await.unwrap();
     assert_eq!(payloads(read), [b"new".to_vec()]);
+}
+
+/// Settling a batch finds its messages by primary key, never through the pending index
+/// (`messages_pending (interface, partition_key, id) WHERE status = 0`). Its `status = 0` test
+/// let the planner use that index with `id` alone, scanning all of it once per message; with
+/// statistics taken while nothing was pending, the index looks tiny and was picked. Measured
+/// (0.8.10.4): a 50,000-message backlog's settle took 1.4 s instead of 4 ms, so a destination
+/// drained a backlog at a tenth of its speed: the slower, the bigger the backlog.
+#[tokio::test]
+async fn settling_doesnt_scan_the_pending_index() {
+    let Some(store) = store().await else { return };
+    let t = Iface::single(&store, "settle-plan").await;
+    // Statistics taken with nothing pending, then a backlog.
+    let delivered: Vec<String> = (0..3000).map(|n| format!("old{n}")).collect();
+    let items: Vec<_> = delivered.iter().map(|p| (p.as_str(), None)).collect();
+    store.insert_batch(&batch(&t, &items, None)).await.unwrap();
+    let done: Vec<_> = store.pending(t.dest(), &[0], 3000).await.unwrap().iter().map(|p| sent(p.reference())).collect();
+    store.finish(t.dest(), &done).await.unwrap();
+    let pool = sqlx::PgPool::connect(&std::env::var("DUCTUS_TEST_DATABASE_URL").unwrap()).await.unwrap();
+    sqlx::query("ANALYZE messages").execute(&pool).await.unwrap();
+    let backlog: Vec<String> = (0..3000).map(|n| format!("new{n}")).collect();
+    let items: Vec<_> = backlog.iter().map(|p| (p.as_str(), None)).collect();
+    store.insert_batch(&batch(&t, &items, None)).await.unwrap();
+    let some = store.pending(t.dest(), &[0], 50).await.unwrap();
+    let ids = some.iter().map(|p| p.reference().id.to_string()).collect::<Vec<_>>().join(",");
+    let times: Vec<String> = some.iter().map(|p| format!("\"{}\"", p.reference().received_at.to_rfc3339())).collect();
+    let (first, last) = (some[0].reference().received_at, some[some.len() - 1].reference().received_at);
+    let args = format!("'{{{ids}}}', '{{{}}}', '{}', '{}'", times.join(","), first.to_rfc3339(), last.to_rfc3339());
+
+    let mut connection = pool.acquire().await.unwrap();
+    let partition: String = sqlx::query_scalar("SELECT tableoid::regclass::text FROM messages WHERE id = $1")
+        .bind(some[0].reference().id)
+        .fetch_one(&mut *connection)
+        .await
+        .unwrap();
+    sqlx::query("SET plan_cache_mode = force_generic_plan").execute(&mut *connection).await.unwrap();
+    for (name, sql) in [("settle_lock", ductus_store::SETTLE_LOCK), ("settle", ductus_store::SETTLE)] {
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "PREPARE {name}(bigint[], timestamptz[], timestamptz, timestamptz) AS {sql}"
+        )))
+        .execute(&mut *connection)
+        .await
+        .unwrap();
+        // EXPLAIN without ANALYZE: plans the statement, runs nothing.
+        let plan: Vec<String> =
+            sqlx::query_scalar(sqlx::AssertSqlSafe(format!("EXPLAIN (COSTS OFF) EXECUTE {name}({args})")))
+                .fetch_all(&mut *connection)
+                .await
+                .unwrap();
+        assert!(
+            !plan.iter().any(|l| l.contains("interface_partition_key_id")),
+            "{name} reads messages through the pending index:\n{}",
+            plan.join("\n")
+        );
+        // And not by scanning the partition the backlog is in, either.
+        let scan = plan.iter().find(|l| l.contains("Scan") && l.contains(&format!(" on {partition} ")));
+        assert!(
+            scan.is_some_and(|l| l.contains("pkey")),
+            "{name} doesn't read {partition} by its primary key:\n{}",
+            plan.join("\n")
+        );
+    }
 }
 
 fn batch<'a>(t: &'a Iface, items: &[(&'a str, Option<&'a str>)], state: Option<(&'a str, &'a str)>) -> Batch<'a> {

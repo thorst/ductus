@@ -53,6 +53,11 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ("message.dismiss", "Someone closed a quarantined delivery without sending it, with a reason."),
     ("destination.pause", "Someone paused a destination (with a reason, or added one later)."),
     ("destination.resume", "Someone resumed a paused destination."),
+    (
+        "interface.link_pause",
+        "Someone paused a `source: link` interface's links: its sending engines hold their messages (with a reason and an end, or added later).",
+    ),
+    ("interface.link_resume", "Someone resumed a `source: link` interface's links: its sending engines send again."),
     ("engine.drain", "Someone started a drain: the engine stopped taking messages to deliver what it has."),
     ("engine.resume", "Someone ended a drain: the engine takes messages again."),
     ("retention.change", "The engine started applying a new retention to an interface's stored messages."),

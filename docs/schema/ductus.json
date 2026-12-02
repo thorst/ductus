@@ -37,6 +37,18 @@
       ],
       "markdownDescription": "The REST API and the web UI: where they listen, HTTPS, and who may connect. Default: `127.0.0.1:7700`, plain HTTP, this machine only."
     },
+    "link": {
+      "description": "The receiving side of the Ductus link (docs/link-protocol.md): where other Ductus engines connect to send to this engine's interfaces with `source: link`. One port for the whole engine (each sender names the interface it sends to), always TLS with a certificate on both sides. Needed only on an engine that receives over a link. Default: none (no link listener). Example: `link: { listen: 0.0.0.0:7701, tls: { certificate: engine-b, clients: { ca: site-a-ca } } }`.",
+      "anyOf": [
+        {
+          "$ref": "#/definitions/LinkSettings"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "markdownDescription": "The receiving side of the Ductus link (docs/link-protocol.md): where other Ductus engines connect to send to this engine's interfaces with `source: link`. One port for the whole engine (each sender names the interface it sends to), always TLS with a certificate on both sides. Needed only on an engine that receives over a link. Default: none (no link listener). Example: `link: { listen: 0.0.0.0:7701, tls: { certificate: engine-b, clients: { ca: site-a-ca } } }`."
+    },
     "retention": {
       "description": "How long messages are kept, for every interface whose interface.yaml has no `retention`: `1w`, `3w` or `7w` (or the same in days: `7d`, `21d`, `49d`).\n\nOnly these three, on purpose: each is a set of partitions of the message tables, and old messages go by dropping a whole partition at once, which costs nothing however busy the feed (deleting rows one by one would slow the busiest tables). A message is kept at least its window and is gone within a day (`1w`) or a week (`3w`, `7w`) after it. Messages still waiting for a destination, and quarantined ones (see `quarantined`), are never deleted: past the window they move to the held area until they're delivered or resolved.\n\nPick the window that covers how far back you look into problems; longer history belongs in the source system or an archive. Shortening it later deletes messages, so it waits for `ductus retention confirm <interface>`. Default: `7w`. Example: `retention: 3w`.",
       "anyOf": [
@@ -869,6 +881,44 @@
         "type": "string"
       },
       "markdownDescription": "An `allow:` list as written."
+    },
+    "LinkSettings": {
+      "description": "`link:` in ductus.yaml: where this engine takes messages from other Ductus engines.",
+      "type": "object",
+      "properties": {
+        "listen": {
+          "description": "Where the link listens, as `host:port`: one port for every interface with `source: link` (the sender names the interface), so one firewall rule between two sites covers them all. Required. Example: `listen: 0.0.0.0:7701`.",
+          "type": "string",
+          "markdownDescription": "Where the link listens, as `host:port`: one port for every interface with `source: link` (the sender names the interface), so one firewall rule between two sites covers them all. Required. Example: `listen: 0.0.0.0:7701`."
+        },
+        "tls": {
+          "description": "The certificate this engine presents (`certificate`, a `certificates:` entry with its key) and the CA that issues the sending engines' certificates (`clients: { ca }`). Both are required: a link is always TLS 1.3 with a certificate on each side, and an interface's `source: { link: { from } }` names which of that CA's engines may send to it. Required. Example: `tls: { certificate: engine-b, clients: { ca: site-a-ca } }`.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/ListenTls"
+            }
+          ],
+          "markdownDescription": "The certificate this engine presents (`certificate`, a `certificates:` entry with its key) and the CA that issues the sending engines' certificates (`clients: { ca }`). Both are required: a link is always TLS 1.3 with a certificate on each side, and an interface's `source: { link: { from } }` names which of that CA's engines may send to it. Required. Example: `tls: { certificate: engine-b, clients: { ca: site-a-ca } }`."
+        },
+        "allow": {
+          "description": "Who may connect: addresses, subnets and host names (the sending engines' servers). Anyone else is disconnected before the handshake. Default: anyone who can reach `listen` (the certificates still decide). Example: `allow: [10.2.0.0/16]`.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Allow"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "markdownDescription": "Who may connect: addresses, subnets and host names (the sending engines' servers). Anyone else is disconnected before the handshake. Default: anyone who can reach `listen` (the certificates still decide). Example: `allow: [10.2.0.0/16]`."
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "listen",
+        "tls"
+      ],
+      "markdownDescription": "`link:` in ductus.yaml: where this engine takes messages from other Ductus engines."
     },
     "Quarantined": {
       "description": "What happens to quarantined messages when their retention window has passed.\n\n`keep` (the default): they move to the held area with anything still pending, and stay until someone resolves them: a quarantined message is a question nobody has answered yet. `purge`: they go with the regular messages when their partition expires (no second limit).",

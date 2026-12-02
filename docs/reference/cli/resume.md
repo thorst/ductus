@@ -1,6 +1,6 @@
 # `ductus resume`
 
-Take new messages again after `ductus drain`; or, with an interface, resume its paused destination (it sends its backlog in order).
+Take new messages again after `ductus drain`; or, with an interface, resume its paused destination (it sends its backlog in order), or with --link its paused links.
 
 ```text
 ductus resume [OPTIONS] [INTERFACE] [DESTINATION]
@@ -17,6 +17,7 @@ ductus resume [OPTIONS] [INTERFACE] [DESTINATION]
 
 | | What it does | Default | Environment |
 |---|---|---|---|
+| `--link` | Resume the interface's links (`source: link`) instead: its sending engines send again. |  |  |
 | `--api <API>` | The engine's REST API. | `http://127.0.0.1:7700` | `DUCTUS_API_URL` |
 | `--token <TOKEN>` | An operator token (`ductus token create <name> --role operator`). |  | `DUCTUS_API_TOKEN` |
 

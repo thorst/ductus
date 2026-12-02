@@ -192,9 +192,17 @@ pub struct DestinationStats {
     pub last_sent: Moment,
     /// The last failure (a retry or a quarantine) and when.
     pub last_error: std::sync::Mutex<Option<(DateTime<Utc>, String)>>,
+    /// A `ductus:` destination: what its receiver last said (window, pause), from the link its
+    /// workers use now (a deploy in place makes a new one).
+    pub link: std::sync::Mutex<Option<tokio::sync::watch::Receiver<crate::link::Said>>>,
 }
 
 impl DestinationStats {
+    /// What a `ductus:` destination's receiver last said (none for other destinations).
+    pub fn link_said(&self) -> Option<crate::link::Said> {
+        self.link.lock().unwrap_or_else(|p| p.into_inner()).as_ref().map(|w| w.borrow().clone())
+    }
+
     /// Remember a failure (a retry or a quarantine).
     pub fn failed(&self, error: &str) {
         let error = error.chars().take(2000).collect();
@@ -222,6 +230,7 @@ impl DestinationStats {
             latency: Histogram::default(),
             last_sent: Moment::default(),
             last_error: Default::default(),
+            link: Default::default(),
         }
     }
 }

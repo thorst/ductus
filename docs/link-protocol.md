@@ -138,26 +138,41 @@ The cost: after a break, up to one window of messages crosses the WAN twice.
 ## Backpressure and planned pauses
 
 - **The window** bounds what's in flight. The receiver lowers it (`window`) when its store falls
-  behind (its intake waits longer than its target), and raises it back; at 0 the sender sends
-  nothing and holds its workers, as a slow MLLP receiver holds them today, without alerting:
-  the destination's page says "the receiver asked for less" with the number.
+  behind, and raises it back; at 0 the sender sends nothing and holds its workers, as a slow MLLP
+  receiver holds them today, without alerting: the destination's page says "the receiver asked
+  for less" with the number. Ductus's receiver judges by each batch's commit: over 1 s halves the
+  window (never below 16: stopping a sender is a pause's job, with a reason), four batches in a row
+  under 250 ms double it back, up to 256. Another receiver may judge otherwise; the sender only
+  obeys the number.
 - **`pause`** says the receiver won't take messages until a time (or until `resume`), with a
   reason: an operator's planned maintenance on the receiving engine, or its drain. The sender
   keeps the connection, sends nothing, and shows "paused by `<engine>` until 02:30: planned
   maintenance" on the destination; the destination's stall alert waits until that time plus its
   usual threshold. A receiver that stops (`bye`) without a pause is an ordinary disconnect: the
   sender retries and alerts as it does for any receiver that's down.
+  - A receiver says `pause` right after `welcome` when it's paused, and again whenever the pause
+    changes (a reason added, a new `until`); `resume` when it ends, including at its `until`.
+  - Messages already on their way when a pause is said are stored, as any others: a pause asks the
+    sender to send no more. A draining receiver can't store them: it says `pause` first, then
+    `nack`s them (`transient`). A sender treats a `nack` that comes after a `pause` as **held**,
+    not failed: it counts no attempt (so `retry.max_attempts` can't quarantine a message during
+    planned work) and sends it again once the receiver takes messages.
+  - A pause with an `until` still ahead outlives the connection: if the receiving engine restarts
+    in its window, the sender goes on showing the pause, and holds without counting, until that
+    time. One without an `until` ends with the connection: a receiver gone without saying when
+    it's back is down.
 
-## Configuration (sketch)
+## Configuration
 
-The sending side is a destination type; the receiving side a source type and one setting:
+The sending side is a destination type; the receiving side a source type and one setting
+(the guide: [The Ductus link](configure/link.md)). Certificates are named, as everywhere else in
+the engine: `certificates:` entries in resources.yaml, and `from:` takes the same subject patterns
+as a TLS listener's `clients.subjects`.
 
-Certificates are named, as everywhere else in the engine: `certificates:` entries in
-resources.yaml, and `from:` takes the same subject patterns as a TLS listener's
-`clients.subjects`.
+On the sending engine:
 
 ```yaml
-# Sending engine, interfaces/adt-out/interface.yaml
+# interfaces/adt-out/interface.yaml, in part
 destinations:
   site-b:
     ductus:
@@ -165,13 +180,19 @@ destinations:
       port: 7701
       interface: adt-in                              # on the receiving engine
       tls: { ca: site-b-ca, certificate: engine-a }  # its CA; the certificate this engine presents
+```
 
-# Receiving engine, ductus.yaml
+On the receiving engine:
+
+```yaml
+# ductus.yaml, in part
 link:
   listen: 0.0.0.0:7701
   tls: { certificate: engine-b, clients: { ca: site-a-ca } }
+```
 
-# Receiving engine, interfaces/adt-in/interface.yaml
+```yaml
+# interfaces/adt-in/interface.yaml, in part
 source:
   link:
     from: ["CN=ductus-a.hospital.org"]   # the sending engines this interface takes messages from
@@ -200,6 +221,14 @@ the receiver's engine killed (`kill -9`) halfway and the connection cut halfway 
 nothing twice, order kept). The docs then say when to use it, with those numbers. **Target**:
 at 40 ms, one link at least 20 times one MLLP connection (500 vs 25 msg/s), bounded by
 `window / RTT` (256 / 0.04 s = 6,400/s) or the receiver's store, whichever is lower.
+
+**Measured (0.8.10.4, `scripts/bench-link.sh`)**: at 40 ms, one link 1,069 msg/s against 23 for
+one MLLP connection (46 times; the target met) and 350 for sixteen; with four sending workers on
+the link, 2,683. Order kept and nothing stored twice in every run; nothing lost, nothing twice
+and order kept through a `kill -9` of the receiver and a cut connection. Neither bound above is
+what limits one worker: it waits for a batch's answers before reading the next, one round trip
+per 200 messages, and more workers overlap those waits. The table and what it means:
+[configure/link.md](configure/link.md#how-fast-it-is).
 
 ## Parts
 

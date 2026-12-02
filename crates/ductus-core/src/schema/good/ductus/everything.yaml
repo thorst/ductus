@@ -8,6 +8,10 @@ api:
     certificate: ductus-api
     clients: { ca: hospital-ca, subjects: ["OU=Interface Team"] }
   allow: [127.0.0.1, 10.1.50.0/24]
+link:
+  listen: 0.0.0.0:7701
+  tls: { certificate: engine-b, clients: { ca: site-a-ca } }
+  allow: [10.2.0.0/16]
 retention: 3w
 quarantined: purge
 auth:

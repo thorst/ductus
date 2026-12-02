@@ -564,7 +564,11 @@ fn audit_touches(r: &AuditEntry) -> Touches {
             true => touches.unsure = true,
             false => touches.destinations = r.acted_on.clone(),
         },
-        "interface.partitions_raised" | "interface.lanes_changed" | "interface.lanes_settled" => touches.source = true,
+        "interface.partitions_raised"
+        | "interface.lanes_changed"
+        | "interface.lanes_settled"
+        | "interface.link_pause"
+        | "interface.link_resume" => touches.source = true,
         _ => {}
     }
     touches
@@ -579,6 +583,11 @@ fn audit_entry(entry: AuditEntry) -> Entry {
     let mut what = match r.action.as_str() {
         "destination.pause" => format!("paused {subject}"),
         "destination.resume" => format!("resumed {subject}"),
+        "interface.link_pause" => match detail.as_ref().and_then(|d| d["until"].as_str()) {
+            Some(until) => format!("paused {subject}'s links until {until}"),
+            None => format!("paused {subject}'s links"),
+        },
+        "interface.link_resume" => format!("resumed {subject}'s links"),
         "message.release" => format!("resent the quarantined deliveries of {message}"),
         "message.replay" => format!("sent {message} again"),
         "message.edit" => format!("corrected {message} and sent the copy"),

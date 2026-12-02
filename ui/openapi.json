@@ -1732,6 +1732,130 @@
         }
       }
     },
+    "/interfaces/{name}/link/pause": {
+      "post": {
+        "tags": [
+          "engine"
+        ],
+        "summary": "Pause a `source: link` interface's links: its sending engines hold their messages (each\nsays so on its destination's page, without alerting) until `until`, or until it's resumed.\nMessages already on their way are stored. Its destinations, and every other interface, go\non. Survives restarts. Operator.",
+        "operationId": "pause_link",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Interface name (a `source: link` interface)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkPauseRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkPauseStatus"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "engine"
+        ],
+        "summary": "Resume a `source: link` interface's links: its sending engines send their backlog at once,\nin order. Operator.",
+        "operationId": "resume_link",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Interface name (a `source: link` interface)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkPauseStatus"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/interfaces/{name}/messages": {
       "get": {
         "tags": [
@@ -7883,6 +8007,7 @@
           "state",
           "accepting",
           "source",
+          "source_kind",
           "isolation",
           "workers",
           "health",
@@ -7915,6 +8040,17 @@
             "type": "string",
             "description": "`shared` or `dedicated`."
           },
+          "link_paused": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LinkPauseInfo",
+                "description": "A `source: link` interface whose sending engines were asked to hold their messages\n(`POST /interfaces/{name}/link/pause`); none when it takes them."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "memory": {
             "type": [
               "string",
@@ -7946,6 +8082,10 @@
           "source": {
             "type": "string",
             "description": "Where messages come from: `mllp 0.0.0.0:6661`, `http POST /orders on 0.0.0.0:8080 (queue)`."
+          },
+          "source_kind": {
+            "type": "string",
+            "description": "Its source's kind, as interface.yaml names it: `mllp`, `http`, `file`, `sftp`,\n`schedule`, `internal` or `link`."
           },
           "state": {
             "type": "string",
@@ -8206,6 +8346,81 @@
           },
           "error": {
             "type": "string"
+          }
+        }
+      },
+      "LinkPauseInfo": {
+        "type": "object",
+        "description": "A link-sourced interface's pause: its sending engines hold their messages.",
+        "required": [
+          "at",
+          "by"
+        ],
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "by": {
+            "type": "string",
+            "description": "The token that paused it."
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why (what the sending engines show on their destination's page)."
+          },
+          "until": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When it ends by itself; none: when someone resumes it."
+          }
+        }
+      },
+      "LinkPauseRequest": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why: the sending engines show it on their destination's page (\"paused by `site-b` until\n02:30: planned maintenance\"). Optional; pausing again with a reason adds it."
+          },
+          "until": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the pause ends by itself (RFC 3339, e.g. `2026-12-03T02:30:00Z`); the senders' stall\nalerts wait until then plus a minute. None: until someone resumes it. Pausing again\nwith one changes it."
+          }
+        }
+      },
+      "LinkPauseStatus": {
+        "type": "object",
+        "required": [
+          "interface"
+        ],
+        "properties": {
+          "interface": {
+            "type": "string"
+          },
+          "paused": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LinkPauseInfo",
+                "description": "The pause (on `DELETE`: the pause that was ended; none if it wasn't paused)."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },

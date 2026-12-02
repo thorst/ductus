@@ -1110,7 +1110,15 @@ impl Engine {
         let stopped = i.health.stopped();
         let keys = i.intake.as_ref().map(|intake| intake.keys_seen()).unwrap_or_default();
         let last = i.stats.last_received.get();
-        monitor::interface_state(&i.config.monitor, last, watched_since, stopped, &keys, now, self.zone)
+        let (state, summary) =
+            monitor::interface_state(&i.config.monitor, last, watched_since, stopped, &keys, now, self.zone);
+        // A link-sourced interface paused on purpose expects nothing: not silent, not missed.
+        if matches!(state, InterfaceState::Silent | InterfaceState::Missed)
+            && let Some(p) = self.link_paused(&i.config.name)
+        {
+            return (InterfaceState::Ok, format!("links paused by {}: nothing expected until resumed", p.by));
+        }
+        (state, summary)
     }
 
     /// A destination's state and why (`n`: its place in `i.destinations`).
@@ -1131,6 +1139,13 @@ impl Engine {
                 None => format!("paused by {} at {at} (no reason yet)", p.by),
             }
         });
+        // A Ductus link: what its receiver said (a pause, a smaller window).
+        let said = stats.link_said();
+        let held = said.as_ref().and_then(|s| self.held(s, now));
+        let window = said
+            .as_ref()
+            .filter(|s| s.connected && s.window < ductus_link::DEFAULT_WINDOW)
+            .map(|s| (s.window, ductus_link::DEFAULT_WINDOW));
         let facts = Facts {
             waiting: queue.pending.max(0) as u64,
             oldest: snapshot.oldest_age(id),
@@ -1138,6 +1153,8 @@ impl Engine {
             last_sent: stats.last_sent.get(),
             last_error: last_error.as_ref().map(|(at, e)| (*at, e.as_str())),
             paused,
+            held,
+            window,
             stopped: i.health.stopped(),
             recent,
             behind: i.config.behind_for(config),
@@ -1145,6 +1162,90 @@ impl Engine {
             normal_send_ms,
         };
         monitor::diagnose(&facts, now)
+    }
+
+    /// Interface `name`, if it takes Ductus links (`source: link`): `Err` says in plain words
+    /// what's wrong.
+    fn link_interface(&self, name: &str) -> Result<Arc<Running>, String> {
+        let i = self.interface(name).ok_or_else(|| format!("no interface named `{name}`"))?;
+        match i.config.source {
+            ductus_core::config::Source::Link(_) => Ok(i),
+            _ => Err(format!(
+                "`{name}` doesn't take Ductus links (its source is {}): only a `source: link` interface's senders can be asked to hold their messages; pause its destinations instead",
+                i.config.source.kind()
+            )),
+        }
+    }
+
+    /// Interface `name`'s link pause, if one is on.
+    pub fn link_paused(&self, name: &str) -> Option<crate::link::LinkPause> {
+        self.sources.links().paused(name)
+    }
+
+    /// Pause link-sourced interface `name`: its sending engines hold their messages (and say so
+    /// on their destination's page) until `until`, or until it's resumed. Its other feeds, and
+    /// every other interface, go on. Pausing again adds a reason or changes the end. Saved first,
+    /// so it holds across a restart. The inner `Err` says in plain words why it can't (not a
+    /// link interface, an end already past).
+    pub async fn pause_link(
+        &self,
+        name: &str,
+        by: &str,
+        reason: Option<&str>,
+        until: Option<DateTime<Utc>>,
+    ) -> Result<std::result::Result<crate::link::LinkPause, String>> {
+        if let Err(why) = self.link_interface(name) {
+            return Ok(Err(why));
+        }
+        if let Some(u) = until
+            && u <= Utc::now()
+        {
+            return Ok(Err(format!("`until` ({u}) has passed: give a time ahead, or none to pause until resumed")));
+        }
+        let row = self.store.pause_link(name, by, reason, until).await?;
+        let pause = crate::link::LinkPause::from_row(row).context("the pause wasn't saved")?;
+        self.sources.links().set_pause(name, Some(pause.clone()));
+        self.monitor.send_modify(|_| {});
+        Ok(Ok(pause))
+    }
+
+    /// End link-sourced interface `name`'s pause: its senders send again at once. Returns the
+    /// pause it ended (none: it wasn't paused).
+    pub async fn unpause_link(
+        &self,
+        name: &str,
+    ) -> Result<std::result::Result<Option<crate::link::LinkPause>, String>> {
+        if let Err(why) = self.link_interface(name) {
+            return Ok(Err(why));
+        }
+        let ended = self.link_paused(name);
+        let row = self.store.unpause_link(name).await?;
+        self.sources.links().set_pause(name, None);
+        self.monitor.send_modify(|_| {});
+        Ok(Ok(ended.or_else(|| crate::link::LinkPause::from_row(row))))
+    }
+
+    /// A link's receiver holding its messages, in words: "paused by `site-b` until 02:30:
+    /// planned maintenance". A window of 0 holds them too (no receiver here says it; another
+    /// implementation of the protocol may).
+    fn held(&self, said: &crate::link::Said, now: DateTime<Utc>) -> Option<ductus_core::monitor::Held> {
+        let engine = said.engine.as_deref().unwrap_or("the receiving engine");
+        if let Some(p) = &said.paused {
+            let until = match p.until {
+                Some(u) => {
+                    let day = |t: DateTime<Utc>| self.zone.at(t).date_naive();
+                    let format = if day(u) == day(now) { "%H:%M" } else { "%Y-%m-%d %H:%M" };
+                    format!(" until {}", self.zone.at(u).format(format))
+                }
+                None => String::new(),
+            };
+            let said = format!("paused by `{engine}`{until}: {}", p.reason);
+            return Some(ductus_core::monitor::Held { said, until: p.until });
+        }
+        (said.connected && said.window == 0).then(|| ductus_core::monitor::Held {
+            said: format!("held by `{engine}`: it asked for none in flight"),
+            until: None,
+        })
     }
 
     /// Queue counts as they change, every few seconds while anyone is subscribed.

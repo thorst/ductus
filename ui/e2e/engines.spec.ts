@@ -57,7 +57,7 @@ test("the audit log says why a start was refused", async ({ page }) => {
   await signIn(page, "/audit?action=engine.refused");
   const log = page.getByRole("table", { name: "Audit log" });
   const row = log.getByRole("row", { name: /Engine start refused/ }).first();
-  await expect(row).toContainText("another engine runs adt, billing, orders on");
+  await expect(row).toContainText("another engine runs adt, billing, orders, site-a-in on");
   await expect(row).toContainText(/\(pid \d+\)/);
 });
 

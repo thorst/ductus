@@ -250,7 +250,8 @@ impl Store {
         let (part, name) = match part {
             None => ("", None),
             Some(Part::Source) => (
-                "AND action IN ('interface.partitions_raised', 'interface.lanes_changed', 'interface.lanes_settled')",
+                "AND action IN ('interface.partitions_raised', 'interface.lanes_changed', 'interface.lanes_settled',
+                                'interface.link_pause', 'interface.link_resume')",
                 None,
             ),
             Some(Part::Destination(name)) => (

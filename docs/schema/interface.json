@@ -479,6 +479,24 @@
           "type": "string",
           "const": "internal",
           "markdownDescription": "Messages routed from other interfaces (`destinations: { <this one>: { interface: <this one> } }`), with no listener of its own. Each is stored in the same transaction that marks it sent at the other interface, so nothing is lost or doubled between them. Use it to split a busy feed or to share one feed's preparation among several. Example: `source: internal`."
+        },
+        {
+          "additionalProperties": false,
+          "type": "object",
+          "properties": {
+            "link": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/LinkSource"
+                }
+              ],
+              "description": "Messages from another Ductus engine's `ductus:` destination, over the Ductus link (docs/link-protocol.md): many in flight on one connection, in order per ordering key, each stored once whatever breaks. They arrive on the engine's one link port (`link:` in ductus.yaml), not a port of the interface's own. Example: `source: { link: { from: [\"CN=ductus-a.hospital.org\"] } }`.",
+              "markdownDescription": "Messages from another Ductus engine's `ductus:` destination, over the Ductus link (docs/link-protocol.md): many in flight on one connection, in order per ordering key, each stored once whatever breaks. They arrive on the engine's one link port (`link:` in ductus.yaml), not a port of the interface's own. Example: `source: { link: { from: [\"CN=ductus-a.hospital.org\"] } }`."
+            }
+          },
+          "required": [
+            "link"
+          ]
         }
       ]
     },
@@ -1350,6 +1368,25 @@
       },
       "additionalProperties": false,
       "markdownDescription": "When a schedule source runs: `every: 15m`, or `cron: \"0 2 * * *\"` (in `timezone`, or the engine's)."
+    },
+    "LinkSource": {
+      "description": "`source: { link: ... }`: which sending engines may send to this interface.",
+      "type": "object",
+      "properties": {
+        "from": {
+          "description": "The sending engines whose messages this interface takes, by their certificates (issued by `link.tls.clients.ca` in ductus.yaml): patterns as a TLS listener's `clients.subjects` (`CN=...`, `O=..., OU=...`, `DNS=...`, with `*` and `?`). Any other engine is refused at its `hello`, with the reason on its destination. Required. Example: `from: [\"CN=ductus-a.hospital.org\"]`.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "markdownDescription": "The sending engines whose messages this interface takes, by their certificates (issued by `link.tls.clients.ca` in ductus.yaml): patterns as a TLS listener's `clients.subjects` (`CN=...`, `O=..., OU=...`, `DNS=...`, with `*` and `?`). Any other engine is refused at its `hello`, with the reason on its destination. Required. Example: `from: [\"CN=ductus-a.hospital.org\"]`."
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "from"
+      ],
+      "markdownDescription": "`source: { link: ... }`: which sending engines may send to this interface."
     },
     "Format": {
       "anyOf": [
@@ -2244,6 +2281,57 @@
             "interface"
           ],
           "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "script": {
+              "$ref": "#/definitions/DestinationOptions/properties/script"
+            },
+            "transform": {
+              "$ref": "#/definitions/DestinationOptions/properties/transform"
+            },
+            "output": {
+              "$ref": "#/definitions/DestinationOptions/properties/output"
+            },
+            "retry": {
+              "$ref": "#/definitions/DestinationOptions/properties/retry"
+            },
+            "rate_limit": {
+              "$ref": "#/definitions/DestinationOptions/properties/rate_limit"
+            },
+            "save_output": {
+              "$ref": "#/definitions/DestinationOptions/properties/save_output"
+            },
+            "application": {
+              "$ref": "#/definitions/DestinationOptions/properties/application"
+            },
+            "vendor": {
+              "$ref": "#/definitions/DestinationOptions/properties/vendor"
+            },
+            "owner": {
+              "$ref": "#/definitions/DestinationOptions/properties/owner"
+            },
+            "monitor": {
+              "$ref": "#/definitions/DestinationOptions/properties/monitor"
+            },
+            "custom": {
+              "$ref": "#/definitions/DestinationOptions/properties/custom"
+            },
+            "ductus": {
+              "description": "Send to an interface on another Ductus engine over the Ductus link (docs/link-protocol.md): up to the receiver's window of messages in flight on one connection, each acknowledged once it's stored there, in order per ordering key. Where MLLP waits a round trip per message, this is for sites far apart. The receiving interface has `source: { link }`. Example: `ductus: { host: ductus-b.hospital.org, port: 7701, interface: adt-in, tls: { certificate: engine-a } }`.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/DuctusDestination"
+                }
+              ],
+              "markdownDescription": "Send to an interface on another Ductus engine over the Ductus link (docs/link-protocol.md): up to the receiver's window of messages in flight on one connection, each acknowledged once it's stored there, in order per ordering key. Where MLLP waits a round trip per message, this is for sites far apart. The receiving interface has `source: { link }`. Example: `ductus: { host: ductus-b.hospital.org, port: 7701, interface: adt-in, tls: { certificate: engine-a } }`."
+            }
+          },
+          "required": [
+            "ductus"
+          ],
+          "additionalProperties": false
         }
       ],
       "x-type": "a connector (mllp, file, sftp, http, interface) and options"
@@ -2684,6 +2772,71 @@
       },
       "additionalProperties": false,
       "markdownDescription": "`pgp:` on a file or SFTP destination: what is done with each file before it's written."
+    },
+    "DuctusDestination": {
+      "description": "`ductus:`: another Ductus engine, over the link.",
+      "type": "object",
+      "properties": {
+        "host": {
+          "description": "The receiving engine's host name or address; its certificate must be for this name. Required. Example: `host: ductus-b.hospital.org`.",
+          "type": "string",
+          "markdownDescription": "The receiving engine's host name or address; its certificate must be for this name. Required. Example: `host: ductus-b.hospital.org`."
+        },
+        "port": {
+          "description": "The receiving engine's link port (`link.listen` in its ductus.yaml). Required. Example: `port: 7701`.",
+          "anyOf": [
+            {
+              "maximum": 65535,
+              "type": "integer",
+              "format": "uint16",
+              "minimum": 0
+            },
+            {
+              "type": "string",
+              "pattern": "^\\$\\{[^}]+\\}$"
+            }
+          ],
+          "markdownDescription": "The receiving engine's link port (`link.listen` in its ductus.yaml). Required. Example: `port: 7701`."
+        },
+        "interface": {
+          "description": "The interface on the receiving engine (one with `source: { link }`). Required. Example: `interface: adt-in`.",
+          "type": "string",
+          "markdownDescription": "The interface on the receiving engine (one with `source: { link }`). Required. Example: `interface: adt-in`."
+        },
+        "tls": {
+          "description": "The certificate this engine presents (`certificate`, a `certificates:` entry with its key: the receiver checks it against its `from:`), and the CA to trust for the receiver's (`ca`; default: the certificates this server trusts). A link is always TLS with a certificate on each side. Required, with `certificate`. Example: `tls: { ca: site-b-ca, certificate: engine-a }`.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/ConnectTls"
+            }
+          ],
+          "markdownDescription": "The certificate this engine presents (`certificate`, a `certificates:` entry with its key: the receiver checks it against its `from:`), and the CA to trust for the receiver's (`ca`; default: the certificates this server trusts). A link is always TLS with a certificate on each side. Required, with `certificate`. Example: `tls: { ca: site-b-ca, certificate: engine-a }`."
+        },
+        "timeout_ms": {
+          "description": "How long connecting (TCP and the TLS handshake) and the receiver's `welcome` may take, in milliseconds, before the connection is given up and tried again with the destination's back-off. Default: `10000`. Example: `timeout_ms: 30000`.",
+          "default": 10000,
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer",
+              "format": "uint64"
+            },
+            {
+              "type": "string",
+              "pattern": "^\\$\\{[^}]+\\}$"
+            }
+          ],
+          "markdownDescription": "How long connecting (TCP and the TLS handshake) and the receiver's `welcome` may take, in milliseconds, before the connection is given up and tried again with the destination's back-off. Default: `10000`. Example: `timeout_ms: 30000`."
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "host",
+        "port",
+        "interface",
+        "tls"
+      ],
+      "markdownDescription": "`ductus:`: another Ductus engine, over the link."
     },
     "Dedupe": {
       "type": "object",

@@ -2,7 +2,7 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
 import { ArrowRight, CirclePause, CirclePlay, Flame, Lock, MessageSquareText } from "lucide-react";
 import { useState } from "react";
-import { pause, resume, useCanOperate, useRefresh } from "@/api/actions";
+import { pause, pauseLink, resume, resumeLink, useCanOperate, useRefresh } from "@/api/actions";
 import type { Schemas } from "@/api/client";
 import { alerts, docsOf, iface, loaded, ownersOf } from "@/api/queries";
 import { ActionDialog } from "@/components/action-dialog";
@@ -90,6 +90,7 @@ function Overview({ i }: { i: Schemas["InterfaceDetail"] }) {
           and the engine restarted.
         </p>
       )}
+      {i.source_kind === "link" && <LinkPause i={i} />}
       <Card>
         <CardBody>
           <dl className="grid grid-cols-2 gap-x-6 gap-y-4 md:grid-cols-4">
@@ -389,6 +390,125 @@ function PauseControls({ interfaceName, d }: { interfaceName: string; d: Schemas
         }}
       />
     </div>
+  );
+}
+
+/** How long a link pause lasts, from now: what the dialog offers (none: until resumed). */
+const LINK_PAUSES: [string, string][] = [
+  ["", "until resumed"],
+  ["1", "1 hour"],
+  ["2", "2 hours"],
+  ["4", "4 hours"],
+  ["8", "8 hours"],
+  ["24", "1 day"],
+];
+
+/**
+ * A `source: link` interface: whether its sending engines were asked to hold their messages
+ * (planned maintenance here), and, for operators, the buttons to ask it or end it.
+ */
+function LinkPause({ i }: { i: Schemas["InterfaceDetail"] }) {
+  const canOperate = useCanOperate();
+  const refresh = useRefresh();
+  const [dialog, setDialog] = useState<"pause" | "reason" | "resume" | null>(null);
+  const [hours, setHours] = useState("2");
+  const close = (open: boolean) => !open && setDialog(null);
+  const p = i.link_paused;
+  if (!p && !canOperate) return null;
+  return (
+    <section
+      aria-label="Links"
+      className={cn(
+        "flex flex-wrap items-center justify-between gap-3 rounded-md border p-3 text-sm",
+        p && "border-paused/40 bg-paused/10",
+      )}
+    >
+      <p className="flex gap-2">
+        {p && <CirclePause aria-hidden className="mt-0.5 size-4 shrink-0 text-paused" />}
+        {p ? (
+          <span>
+            <strong>Links paused</strong> by {p.by} at {timestamp(p.at)}
+            {p.until ? `, until ${timestamp(p.until)}` : ", until resumed"}
+            {p.reason ? `: ${p.reason}` : " (no reason yet)"}. Its sending engines hold their messages and say so on
+            their destination&apos;s page.
+          </span>
+        ) : (
+          <span className="text-muted">
+            Sending engines send to it over the Ductus link. Before planned work here, pause its links: they hold their
+            messages instead of failing and alerting.
+          </span>
+        )}
+      </p>
+      {canOperate && (
+        <div className="flex flex-wrap gap-2">
+          {p ? (
+            <>
+              <Button size="sm" variant="outline" onClick={() => setDialog("resume")}>
+                <CirclePlay aria-hidden />
+                Resume links
+              </Button>
+              {!p.reason && (
+                <Button size="sm" variant="ghost" onClick={() => setDialog("reason")}>
+                  <MessageSquareText aria-hidden />
+                  Add the reason
+                </Button>
+              )}
+            </>
+          ) : (
+            <Button size="sm" variant="outline" onClick={() => setDialog("pause")}>
+              <CirclePause aria-hidden />
+              Pause links
+            </Button>
+          )}
+        </div>
+      )}
+      <ActionDialog
+        open={dialog === "pause" || dialog === "reason"}
+        onOpenChange={close}
+        title={dialog === "reason" ? `Why are ${i.name}'s links paused?` : `Pause ${i.name}'s links`}
+        description={
+          dialog === "reason"
+            ? "The sending engines show it on their destination's page."
+            : "Its sending engines send nothing more and show the pause, with your reason, instead of alerting. Messages already on their way are stored. Its destinations and every other interface go on. The pause holds across restarts."
+        }
+        confirm={dialog === "reason" ? "Save the reason" : "Pause links"}
+        onConfirm={async (why) => {
+          const until =
+            dialog === "pause" && hours ? new Date(Date.now() + Number(hours) * 3_600_000).toISOString() : null;
+          await pauseLink(i.name, why, until);
+          await refresh();
+        }}
+      >
+        {dialog === "pause" && (
+          <label className="block text-sm">
+            <span className="text-muted">For</span>
+            <select
+              className="mt-1 block h-9 w-full rounded-md border bg-panel px-2 text-sm"
+              value={hours}
+              onChange={(e) => setHours(e.target.value)}
+            >
+              {LINK_PAUSES.map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+      </ActionDialog>
+      <ActionDialog
+        open={dialog === "resume"}
+        onOpenChange={close}
+        reason={false}
+        title={`Resume ${i.name}'s links`}
+        description="Its sending engines send their backlog at once, in order."
+        confirm="Resume links"
+        onConfirm={async () => {
+          await resumeLink(i.name);
+          await refresh();
+        }}
+      />
+    </section>
   );
 }
 

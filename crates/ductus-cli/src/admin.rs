@@ -368,6 +368,17 @@ fn health_text(interfaces: &Value) -> String {
         if let Some(memory) = i["memory"].as_str() {
             out += &format!("{:<20} {memory}\n", "  ! memory");
         }
+        // A `source: link` interface whose senders were asked to hold their messages.
+        let p = &i["link_paused"];
+        if p.is_object() {
+            let until = match p["until"].is_null() {
+                true => " (until resumed)".to_string(),
+                false => format!(" until {}", local_time(&p["until"])),
+            };
+            let reason = p["reason"].as_str().map(|r| format!(": {r}")).unwrap_or_else(|| " (no reason yet)".into());
+            let by = p["by"].as_str().unwrap_or("?");
+            out += &format!("{:<20} paused by {by}{until}{reason}; sending engines hold their messages\n", "  ‖ links");
+        }
         for d in i["destinations"].as_array().into_iter().flatten() {
             out += &format!("{:<20} {}\n", format!("  → {}", d["name"].as_str().unwrap_or("?")), text(d));
         }
@@ -496,6 +507,57 @@ pub async fn unpause(remote: Remote, interface: &str, destination: Option<&str>)
             local_time(&status["paused"]["at"])
         ),
         None => println!("{} wasn't paused ({pending} waiting)", destination_label(&status)),
+    }
+    Ok(())
+}
+
+/// `ductus pause <interface> --link [--until] [--reason]`: a `source: link` interface's sending
+/// engines hold their messages. `until`: a duration from now (`2h`) or a time (RFC 3339).
+pub async fn pause_link(remote: Remote, interface: &str, until: Option<&str>, reason: Option<&str>) -> Result<()> {
+    let until = until.map(link_until).transpose()?;
+    let body = serde_json::json!({ "reason": reason, "until": until });
+    let path = format!("/interfaces/{}/link/pause", urlencoding(interface));
+    let status = remote.call(reqwest::Method::POST, &path, Some(body)).await?;
+    let paused = &status["paused"];
+    let ends = match paused["until"].is_null() {
+        true => format!("until `ductus resume {interface} --link`"),
+        false => format!("until {} (or `ductus resume {interface} --link`)", local_time(&paused["until"])),
+    };
+    println!(
+        "`{interface}`'s links paused by {} at {}: its sending engines hold their messages {ends}",
+        paused["by"].as_str().unwrap_or("?"),
+        local_time(&paused["at"]),
+    );
+    match paused["reason"].as_str() {
+        Some(reason) => println!("reason (shown on their destination's page): {reason}"),
+        None => println!(
+            "no reason yet: their pages say \"no reason given yet\"; add one with `ductus pause {interface} --link --reason \"...\"`"
+        ),
+    }
+    Ok(())
+}
+
+/// `--until`: a duration from now (`90m`, `2h`) or a time (`2026-12-03T02:30:00Z`), as RFC 3339.
+fn link_until(text: &str) -> Result<String> {
+    let at = match ductus_core::config::parse_duration(text) {
+        Ok(d) => chrono::Utc::now() + chrono::Duration::from_std(d)?,
+        Err(_) => chrono::DateTime::parse_from_rfc3339(text.trim())
+            .map(|t| t.to_utc())
+            .with_context(|| format!("--until `{text}`: a duration like 2h, or a time like 2026-12-03T02:30:00Z"))?,
+    };
+    Ok(at.to_rfc3339_opts(chrono::SecondsFormat::Secs, true))
+}
+
+/// `ductus resume <interface> --link`: its sending engines send again.
+pub async fn resume_link(remote: Remote, interface: &str) -> Result<()> {
+    let path = format!("/interfaces/{}/link/pause", urlencoding(interface));
+    let status = remote.call(reqwest::Method::DELETE, &path, None).await?;
+    match status["paused"].as_object() {
+        Some(_) => println!(
+            "`{interface}`'s links resumed (paused since {}): its sending engines send their backlog, in order",
+            local_time(&status["paused"]["at"])
+        ),
+        None => println!("`{interface}`'s links weren't paused"),
     }
     Ok(())
 }
@@ -763,6 +825,18 @@ mod tests {
         assert_eq!(
             super::health_text(&interfaces),
             "adt                  ok\n  ! memory           the heap kept after each full collection rose\n  → lab              ok: 0 waiting\norders               ok\n"
+        );
+    }
+
+    #[test]
+    fn status_says_an_interfaces_links_are_paused() {
+        let interfaces = serde_json::json!([
+            { "name": "adt-in", "health": { "summary": "ok" }, "destinations": [],
+              "link_paused": { "at": "2026-12-02T22:30:00Z", "by": "ops", "reason": null, "until": null } },
+        ]);
+        assert_eq!(
+            super::health_text(&interfaces),
+            "adt-in               ok\n  ‖ links            paused by ops (until resumed) (no reason yet); sending engines hold their messages\n"
         );
     }
 }

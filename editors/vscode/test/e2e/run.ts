@@ -26,6 +26,9 @@ async function main() {
   );
   try {
     await runTests({
+      // The latest stable VS Code, unless DUCTUS_E2E_VSCODE names one (`1.148.0`): to tell whether
+      // a failure came with a new VS Code release.
+      version: process.env.DUCTUS_E2E_VSCODE || undefined,
       extensionDevelopmentPath: extension,
       extensionTestsPath: path.join(__dirname, "suite.js"),
       // Short folders: the user data folder holds a socket, whose path has a length limit.

@@ -59,11 +59,15 @@ EOF
 # issued (`gen` presents `sender`'s below).
 "$BIN" cert self-signed "$P/tls/orders" --name localhost --name 127.0.0.1 >/dev/null
 "$BIN" cert self-signed "$P/tls/sender" --name orders-sender >/dev/null
+# A Ductus link's receiving side (0.8.10.3): site-a-in takes links; nothing sends to it here, its
+# page pauses and resumes them.
+"$BIN" cert self-signed "$P/tls/link" --name localhost >/dev/null
 # Certificates: five servers (cert-server below) and one nobody listens on.
 cat >"$P/resources.yaml" <<'EOF'
 certificates:
   orders-tls: { cert_file: tls/orders.pem, key_file: tls/orders.key, owner: Orders team, custom: { baa_signed: n/a } }
   senders-ca: { ca_file: tls/sender.pem, custom: { baa_signed: n/a } }
+  link-tls: { cert_file: tls/link.pem, key_file: tls/link.key, custom: { baa_signed: n/a } }
 apis:
   empi: { url: "http://127.0.0.1:7794/api/v1", application: EMPI, custom: { baa_signed: "yes" } }
   pharmacy: { url: "https://localhost:7461/", custom: { baa_signed: n/a } }
@@ -95,10 +99,11 @@ PEOPLE_PREFIX="test-user-ui-$$-"
 # its port is fixed).
 forget_test_users 'test-user-ui-%' "${DIRECTORY_PEOPLE[@]}"
 
-mkdir -p "$P/interfaces/adt" "$P/interfaces/orders" "$P/interfaces/billing"
+mkdir -p "$P/interfaces/adt" "$P/interfaces/orders" "$P/interfaces/billing" "$P/interfaces/site-a-in"
 # Alerts (0.5.8.3): `chat` reaches a sink; `pager` reaches nothing, so its failures show.
 cat >"$P/ductus.yaml" <<'EOF'
 api: { listen: 127.0.0.1:7794 }
+link: { listen: 127.0.0.1:7796, tls: { certificate: link-tls, clients: { ca: senders-ca } } }
 alerts:
   channels:
     chat: { webhook: { url: "http://127.0.0.1:8098/chat" } }
@@ -161,6 +166,13 @@ about: { owner: Finance }
 custom: { data_classification: PHI, baa_signed: "no" }
 destinations: { invoices: { file: { dir: out/billing } } }
 EOF
+cat >"$P/interfaces/site-a-in/interface.yaml" <<'EOF'
+name: site-a-in
+source: { link: { from: ["CN=orders-sender"] } }
+about: { description: "ADT from site A's engine, over the Ductus link" }
+custom: { data_classification: PHI, baa_signed: n/a }
+destinations: { archive: { file: { dir: out/site-a } } }
+EOF
 # As if billing had kept 7 weeks until now: its shorter 1w waits for someone to confirm it.
 psql -q "$DB" -c "DELETE FROM retention WHERE interface IN ('adt', 'orders', 'billing')" \
   -c "INSERT INTO retention (interface, days) VALUES ('billing', 49)"
@@ -178,7 +190,7 @@ validation=$("$BIN" validate || true)
 HOOK=$!
 "$CERTS" 7461=40 7462=20 7463=10 7464=3 7465=-2 >"$P/certs.log" 2>&1 &
 TLS=$!
-psql -q "$DB" -c "DELETE FROM certificate_status WHERE resource IN ('pharmacy', 'radiology', 'payer', 'hie', 'legacy-portal', 'fax-gateway', 'orders-tls')"
+psql -q "$DB" -c "DELETE FROM certificate_status WHERE resource IN ('pharmacy', 'radiology', 'payer', 'hie', 'legacy-portal', 'fax-gateway', 'orders-tls', 'link-tls')"
 "$BIN" run >"$P/run.log" 2>&1 &
 ENGINE=$!
 # cert-server has no SIGINT handler (a background job of a script ignores SIGINT): TERM. slapd too.
@@ -253,7 +265,7 @@ trap 'kill -INT $ENGINE $HOOK $NEIGHBOUR 2>/dev/null || true; kill $TLS 2>/dev/n
 until grep "started interfaces=" "$N/run.log" >/dev/null; do kill -0 $NEIGHBOUR || { cat "$N/run.log"; exit 1; }; sleep 0.2; done
 code=0
 refused=$("$BIN" run --api-listen off 2>&1) || code=$?
-[ "$code" = 3 ] && grep "another engine is running 3 of this engine's interfaces" <<<"$refused" >/dev/null || {
+[ "$code" = 3 ] && grep "another engine is running 4 of this engine's interfaces" <<<"$refused" >/dev/null || {
   echo "$refused"
   echo "FAIL: the second start of this project wasn't refused (exit $code)"
   exit 1
@@ -382,7 +394,7 @@ cd "$UI"
 export DUCTUS_RELEASES_URL=$RELEASES_URL DUCTUS_DEPLOYER_TOKEN=$DEPLOYER DUCTUS_RELEASE_FILE=$R2 \
   DUCTUS_RELEASES="$(short_of "$R1") $(short_of "$R2") $(short_of "$R3") $(short_of "$R4") $(short_of "$R5") $(short_of "$R6") $(short_of "$R7")" DUCTUS_RELEASE_INTERFACE=$IFACE
 export DUCTUS_URL=$DUCTUS_API_URL DUCTUS_VIEWER_TOKEN=$VIEWER DUCTUS_OPERATOR_TOKEN=$DUCTUS_API_TOKEN \
-  DUCTUS_ADMIN_TOKEN=$ADMIN DUCTUS_PEOPLE_PREFIX=$PEOPLE_PREFIX DUCTUS_PERSON_ADMIN="${PEOPLE_PREFIX}admin:$PASSWORD" \
+  DUCTUS_OPERATOR_NAME="ui-demo-operator-$$" DUCTUS_ADMIN_TOKEN=$ADMIN DUCTUS_PEOPLE_PREFIX=$PEOPLE_PREFIX DUCTUS_PERSON_ADMIN="${PEOPLE_PREFIX}admin:$PASSWORD" \
   DUCTUS_PERSON_OPERATOR="${PEOPLE_PREFIX}operator:$PASSWORD" DUCTUS_PERSON_VIEWER="${PEOPLE_PREFIX}viewer:$PASSWORD" \
   DUCTUS_PERSON_AUDITOR="${PEOPLE_PREFIX}auditor:$PASSWORD" \
   DUCTUS_DIRECTORY_OPERATOR="test-user-olaf:test-user-olaf-password" \

@@ -1,0 +1,13 @@
+# The Ductus link both ways: messages from another Ductus engine (`source: link`), and on to a
+# third engine over a `ductus:` destination.
+name: adt-from-site-a
+source: { link: { from: ["CN=ductus-a.hospital.org", "O=Hospital, OU=Interfaces"] } }
+ordering: { key: PID-3.1 }
+destinations:
+  site-c:
+    ductus:
+      host: ductus-c.hospital.org
+      port: 7701
+      interface: adt-in
+      tls: { ca: site-c-ca, certificate: engine-b }
+      timeout_ms: 30000

@@ -132,6 +132,14 @@ pub enum Target {
         url: String,
         tls: ConnectTls,
     },
+    /// A `ductus:` destination's receiving engine: the handshake the link makes (TLS 1.3, both
+    /// certificates, ALPN `ductus-link/1`), then `bye`. Its `hello` isn't said (it would record
+    /// a stream there): the receiving interface and its `from:` are checked at the first message.
+    Link {
+        host: String,
+        port: u16,
+        tls: ConnectTls,
+    },
     /// The alerts' mail server: connected to (and, with TLS, its certificate read); never logged in to.
     Smtp {
         host: String,
@@ -173,6 +181,7 @@ impl Target {
             Target::Smtp { tls, .. } => *tls != SmtpTls::None,
             Target::Ldap(_, l) => l.security() != LdapSecurity::Plain,
             Target::Mllp { tls, .. } => tls.is_some(),
+            Target::Link { .. } => true,
             Target::Store(url) => UrlTls::read(url).is_some_and(|u| u.mode.verifies() && !u.socket()),
             Target::Database(_, Database::Postgres(c)) => c.mode().verifies(),
             Target::Database(_, Database::Sqlserver(c)) => c.verifies(),
@@ -187,7 +196,9 @@ impl Target {
             Target::Api(_, Api { url, .. }) | Target::Http { url, .. } => {
                 ductus_core::resources::Endpoint::from_url(url).map(|e| (e.host, e.port))
             }
-            Target::Smtp { host, port, .. } | Target::Mllp { host, port, .. } => Some((host.clone(), *port)),
+            Target::Smtp { host, port, .. } | Target::Mllp { host, port, .. } | Target::Link { host, port, .. } => {
+                Some((host.clone(), *port))
+            }
             Target::Ldap(_, l) => l.address(),
             Target::Store(url) => UrlTls::read(url).filter(|u| !u.socket()).map(|u| (u.host, u.port)),
             Target::Database(_, Database::Postgres(c)) => Some((c.host.clone(), c.port.unwrap_or(5432))),
@@ -222,9 +233,10 @@ impl Target {
             Target::Api(_, api) => api.tls(),
             Target::Ldap(_, l) => ConnectTls::new(&l.ca, &None),
             Target::Database(_, Database::Sqlserver(c)) => c.connect_tls(),
-            Target::Http { tls, .. } | Target::Smtp { trust: tls, .. } | Target::Mllp { tls: Some(tls), .. } => {
-                tls.clone()
-            }
+            Target::Http { tls, .. }
+            | Target::Smtp { trust: tls, .. }
+            | Target::Mllp { tls: Some(tls), .. }
+            | Target::Link { tls, .. } => tls.clone(),
             _ => ConnectTls::default(),
         }
     }
@@ -336,6 +348,7 @@ async fn run(probe: Probe, timeout: Duration, mode: Mode, certificates: &Certifi
         name_unchecked: false,
         stack: if matches!(probe.target, Target::Smtp { .. }) { Stack::Platform } else { Stack::Ours },
         alpn: None,
+        agreed: None,
         seen_at: None,
     };
     let endpoint = match &probe.target {
@@ -389,6 +402,15 @@ async fn run(probe: Probe, timeout: Duration, mode: Mode, certificates: &Certifi
             }
             format!("{host}:{port} MLLP{}", if tls.is_some() { " over TLS" } else { "" })
         }
+        Target::Link { host, port, .. } => {
+            r.alpn = Some(ductus_link::ALPN);
+            if let Some(address) = r.connectable(host, *port).await
+                && r.tls(host, address).await
+            {
+                r.link_protocol();
+            }
+            format!("{host}:{port} Ductus link")
+        }
         Target::Folder { path, created_if_missing } => {
             r.folder(path, *created_if_missing);
             path.display().to_string()
@@ -435,8 +457,12 @@ struct Run<'a> {
     name_unchecked: bool,
     /// Whose verdict the engine's connection would get.
     stack: Stack,
-    /// The protocol the handshake asks for (ALPN): `tds/8.0` for SQL Server's strict.
+    /// The protocol the handshake asks for (ALPN): `tds/8.0` for SQL Server's strict,
+    /// `ductus-link/1` for a Ductus link.
     alpn: Option<&'static [u8]>,
+    /// What a finished handshake agreed: its TLS version, and the protocol (ALPN) the server
+    /// chose, if any.
+    agreed: Option<(Option<rustls::ProtocolVersion>, Option<Vec<u8>>)>,
     /// Where the certificate was read, when the target alone doesn't say (a SQL Server named
     /// instance's port, from the Browser).
     seen_at: Option<(String, u16)>,
@@ -1132,6 +1158,9 @@ impl Run<'_> {
         let trusted = match result {
             Ok(Ok(mut stream)) => {
                 let version = negotiated(stream.get_ref().1);
+                let session = stream.get_ref().1;
+                self.agreed = Some((session.protocol_version(), session.alpn_protocol().map(<[u8]>::to_vec)));
+                let link = self.alpn == Some(ductus_link::ALPN) && session.alpn_protocol() == Some(ductus_link::ALPN);
                 let client = trust.client_pair().map(|p| format!("; presented client certificate `{}`", p.name));
                 let client = client.unwrap_or_default();
                 let days = seen.chain_not_after.map(|t| (t - Utc::now()).num_days()).unwrap_or(i64::MAX);
@@ -1150,6 +1179,15 @@ impl Run<'_> {
                     seen.leaf = leaf;
                     self.seen = Some(seen);
                     return false;
+                }
+                // A Ductus link's receiver waits for `hello`: say `bye` instead, so it closes
+                // quietly (its log calls that a checked link, not a failure).
+                if link {
+                    let mut bye = bytes::BytesMut::new();
+                    if ductus_link::encode(&ductus_link::Frame::Bye("ductus doctor".into()), &mut bye).is_ok() {
+                        let _ = tokio::time::timeout(self.timeout, stream.write_all(&bye)).await;
+                        let _ = tokio::time::timeout(self.timeout, stream.shutdown()).await;
+                    }
                 }
                 if days < EXPIRY_WARNING_DAYS {
                     self.step("TLS", Outcome::Warn, format!("{version}, trusted; {about}{client}"));
@@ -1180,6 +1218,29 @@ impl Run<'_> {
         seen.leaf = leaf;
         self.seen = Some(seen);
         trusted
+    }
+
+    /// After a trusted handshake with a `ductus:` destination's receiver: whether it speaks the
+    /// link (TLS 1.3 and ALPN `ductus-link/1`, what the link insists on).
+    fn link_protocol(&mut self) {
+        let Some((version, alpn)) = self.agreed.clone() else { return };
+        if alpn.as_deref() != Some(ductus_link::ALPN) {
+            self.step(
+                "link",
+                Outcome::Fail,
+                "the server didn't agree to ALPN `ductus-link/1`: it isn't a Ductus link port".to_string(),
+            );
+            self.advise("Check `port`: it must be the receiving engine's `link.listen` (ductus.yaml there), not an MLLP or HTTPS port.");
+        } else if version != Some(rustls::ProtocolVersion::TLSv1_3) {
+            self.step("link", Outcome::Fail, format!("the server spoke {version:?}; a link is TLS 1.3 only"));
+        } else {
+            self.step(
+                "link",
+                Outcome::Ok,
+                "speaks `ductus-link/1`; the receiving interface and its `from:` are checked at the first message"
+                    .to_string(),
+            );
+        }
     }
 
     /// SMTP up to STARTTLS (greeting, EHLO, STARTTLS): the connection, ready for the handshake.
@@ -2452,8 +2513,14 @@ pub fn plan(
                     plan.add(4, key, "HTTP destination", target, label, me, &resource);
                 }
                 Destination::Http { api: Some(api), .. } => plan.resource(resources, Kind::Api, api, label, me),
-                // A link's check (its handshake with ALPN `ductus-link/1`, then `hello`) is its own: 0.8.10.3.
-                Destination::Http { .. } | Destination::Interface(_) | Destination::Ductus(_) => {}
+                Destination::Ductus(l) => {
+                    let target = Target::Link { host: l.host.clone(), port: l.port, tls: l.tls.clone() };
+                    // Destinations sending to one engine share a check (each names its interface
+                    // there, which the check doesn't reach); another certificate is its own.
+                    let key = format!("{}:{} link {:?}", l.host, l.port, l.tls);
+                    plan.add(4, key, "Ductus link", target, label, me, &resource);
+                }
+                Destination::Http { .. } | Destination::Interface(_) => {}
                 Destination::Sftp { server, .. } => plan.resource(resources, Kind::Sftp, server, label, me),
                 Destination::File { dir, .. } => {
                     let path = c.dir.join(dir);

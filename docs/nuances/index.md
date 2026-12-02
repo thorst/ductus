@@ -25,6 +25,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [Order, retries and durability](ordering.md) (12)
 - [Resending and correcting messages](resend.md) (3)
 - [Routing between interfaces](routes.md) (6)
+- [The Ductus link](link.md) (7)
 - [Writing transforms](transforms.md) (22)
 - [Debugging](debugging.md) (17)
 - [Shared pool](shared-pool.md) (3)
@@ -250,7 +251,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [What goes to the Event Log, and what only to the files](windows.md#what-goes-to-the-event-log-and-what-only-to-the-files-level-2) (Windows)
 - [The Windows service can only touch what you give it](windows.md#the-windows-service-can-only-touch-what-you-give-it-level-2) (Windows)
 
-## Level 3: Professional (114)
+## Level 3: Professional (117)
 
 - [A message can be delivered twice](delivery.md#a-message-can-be-delivered-twice-level-3) (Messages and delivery)
 - [Your transform can run more than once for the same message](delivery.md#your-transform-can-run-more-than-once-for-the-same-message-level-3) (Messages and delivery)
@@ -277,6 +278,9 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [A replay is the same message; an edited copy is a new one](resend.md#a-replay-is-the-same-message-an-edited-copy-is-a-new-one-level-3) (Resending and correcting messages)
 - [A message still pending can't be replaced yet](resend.md#a-message-still-pending-cant-be-replaced-yet-level-3) (Resending and correcting messages)
 - [A route is exactly once inside the engine, not beyond it](routes.md#a-route-is-exactly-once-inside-the-engine-not-beyond-it-level-3) (Routing between interfaces)
+- [A receiver's pause holds your messages, without counting a failure](link.md#a-receivers-pause-holds-your-messages-without-counting-a-failure-level-3) (The Ductus link)
+- [A link interface paused on purpose isn't silent](link.md#a-link-interface-paused-on-purpose-isnt-silent-level-3) (The Ductus link)
+- [One sending worker waits one round trip per batch](link.md#one-sending-worker-waits-one-round-trip-per-batch-level-3) (The Ductus link)
 - [One query for many values, not one query per value](transforms.md#one-query-for-many-values-not-one-query-per-value-level-3) (Writing transforms)
 - [The `--json` outputs only ever gain fields](transforms.md#the---json-outputs-only-ever-gain-fields-level-3) (Writing transforms)
 - [With several `--inspect` interfaces, VS Code attaches to the first](debugging.md#with-several---inspect-interfaces-vs-code-attaches-to-the-first-level-3) (Debugging)
@@ -367,7 +371,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [A refused connection takes about a second on Windows, and `localhost` may be `::1` first](windows.md#a-refused-connection-takes-about-a-second-on-windows-and-localhost-may-be-1-first-level-3) (Windows)
 - [Writing many small files is several times slower on Windows](windows.md#writing-many-small-files-is-several-times-slower-on-windows-level-3) (Windows)
 
-## Level 4: Advanced (41)
+## Level 4: Advanced (45)
 
 - [A query that holds the message tables for days can pause intake](store.md#a-query-that-holds-the-message-tables-for-days-can-pause-intake-level-4) (The store (Postgres))
 - [A synchronous standby adds its flush and round trip to every strict ACK](store.md#a-synchronous-standby-adds-its-flush-and-round-trip-to-every-strict-ack-level-4) (The store (Postgres))
@@ -379,6 +383,10 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [Order holds across a route when the sender keeps it](routes.md#order-holds-across-a-route-when-the-sender-keeps-it-level-4) (Routing between interfaces)
 - [A routed message waits up to 20 ms before the next interface sees it](routes.md#a-routed-message-waits-up-to-20-ms-before-the-next-interface-sees-it-level-4) (Routing between interfaces)
 - [Routes keep moving while draining](routes.md#routes-keep-moving-while-draining-level-4) (Routing between interfaces)
+- [The receiving engine keeps each message's link id as long as the messages](link.md#the-receiving-engine-keeps-each-messages-link-id-as-long-as-the-messages-level-4) (The Ductus link)
+- [A lost acknowledgement counts as a failed attempt](link.md#a-lost-acknowledgement-counts-as-a-failed-attempt-level-4) (The Ductus link)
+- [A message the receiver can't store, but doesn't refuse, blocks its lanes](link.md#a-message-the-receiver-cant-store-but-doesnt-refuse-blocks-its-lanes-level-4) (The Ductus link)
+- [The receiver asks for fewer in flight when its store is slow](link.md#the-receiver-asks-for-fewer-in-flight-when-its-store-is-slow-level-4) (The Ductus link)
 - [Short-lived objects are cheap; what you keep is what costs](transforms.md#short-lived-objects-are-cheap-what-you-keep-is-what-costs-level-4) (Writing transforms)
 - [Loops over thousands of items: give objects one shape](transforms.md#loops-over-thousands-of-items-give-objects-one-shape-level-4) (Writing transforms)
 - [A shared library file is one copy per thread, not one per project](shared-pool.md#a-shared-library-file-is-one-copy-per-thread-not-one-per-project-level-4) (Shared pool)

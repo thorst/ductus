@@ -4,7 +4,10 @@
 #   side) → engine B: `source: { link }` → MLLP → sink
 # Then, while messages flow, engine B is killed (kill -9) and started again, then engine A: each
 # message is stored at B exactly once, and each patient's messages arrive at the sink in order.
-# A sender whose certificate B's interface doesn't list is refused, with why on its destination.
+# B's operator pauses its links, then B drains: each time A holds its messages, says why on its
+# destination, and counts no failure; it sends them once B takes messages again. A's doctor
+# checks B's link port. A sender whose certificate B's interface doesn't list is refused, with
+# why on its destination.
 # Needs openssl.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/dev/db.sh"
@@ -16,15 +19,19 @@ export DUCTUS_DATABASE_URL=$DB
 OUT=link-demo-out IN=link-demo-in
 q() { psql -tA "$DB" -c "$1"; }
 fail=""
+# What an earlier run left waiting (its last part leaves a message A can't send) would reach B
+# in this run and be counted: closed first, as filtered.
+psql -q "$DB" -c "UPDATE deliveries d SET status = 2 FROM messages m WHERE m.id = d.message_id AND m.received_at = d.received_at AND m.interface IN ('link-demo-out', 'link-demo-in') AND d.status = 0" \
+  -c "UPDATE messages SET status = 2 WHERE interface IN ('link-demo-out', 'link-demo-in') AND status = 0"
 cd "$P"
 mkdir -p ca a/interfaces/$OUT b/interfaces/$IN
 
 echo "== a CA, and a certificate for each engine"
-openssl req -x509 -newkey rsa:2048 -nodes -keyout ca/root.key -out ca/root.pem -days 30 -subj "/CN=Link Demo CA" 2>/dev/null
+openssl req -x509 -newkey rsa:2048 -nodes -keyout ca/root.key -out ca/root.pem -days 400 -subj "/CN=Link Demo CA" 2>/dev/null
 issue() { # name CN SAN
   openssl req -newkey rsa:2048 -nodes -keyout "ca/$1.key" -out "ca/$1.csr" -subj "/CN=$2" 2>/dev/null
   printf 'basicConstraints=CA:FALSE\nkeyUsage=digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth,clientAuth\nsubjectAltName=%s\n' "$3" >"ca/$1.ext"
-  openssl x509 -req -in "ca/$1.csr" -CA ca/root.pem -CAkey ca/root.key -CAcreateserial -out "ca/$1.pem" -days 30 -extfile "ca/$1.ext" 2>/dev/null
+  openssl x509 -req -in "ca/$1.csr" -CA ca/root.pem -CAkey ca/root.key -CAcreateserial -out "ca/$1.pem" -days 400 -extfile "ca/$1.ext" 2>/dev/null
 }
 issue engine-a engine-a.demo.org DNS:engine-a.demo.org
 issue engine-b engine-b.demo.org DNS:localhost,IP:127.0.0.1
@@ -68,6 +75,7 @@ A="" B="" SINK="" GEN=""
 cleanup() {
   for pid in $A $B $SINK $GEN; do kill -INT "$pid" 2>/dev/null || true; done
   wait 2>/dev/null || true
+  forget_tokens "link-demo-ops-$$" || true
 }
 trap cleanup EXIT
 wait_for() { # seconds condition
@@ -143,6 +151,46 @@ wait_for 60 'grep "received .* | unique $want |" sink.log >/dev/null' || fail+="
 echo "   sink: $(tail -1 sink.log)"
 grep "out of order 0" <(tail -1 sink.log) >/dev/null || fail+=" order($(tail -1 sink.log))"
 
+# 0.8.10.3: a receiver that can't take messages says so, and for how long.
+OPS=$("$BIN" token create "link-demo-ops-$$" --role operator 2>/dev/null)
+on_a=(--api http://127.0.0.1:7790 --token "$OPS")
+on_b=(--api http://127.0.0.1:7791 --token "$OPS")
+site_b() { "$BIN" status "${on_a[@]}" 2>/dev/null | grep -- "→ site-b" | sed 's/^ *//'; }
+failed_since() { q "SELECT count(*) FROM deliveries d JOIN messages m ON m.id = d.message_id AND m.received_at = d.received_at WHERE m.interface = '$OUT' AND m.received_at >= '$1' AND d.attempts > 0"; }
+
+echo "== B's operator pauses its links (planned maintenance): A holds, says why, counts no failure"
+"$BIN" pause $IN --link --until 10m --reason "planned maintenance" "${on_b[@]}" | sed 's/^/   B: /' || fail+=" pause-link"
+T=$(q "SELECT now()")
+before=$(stored_at_b)
+"$BIN" gen --to 127.0.0.1:6751 --count 200 --patients 20 --offset 400000 >gen5.log 2>&1 || fail+=" gen5"
+wait_for 20 'site_b | grep -q "paused by .engine-b. until [0-9:]*: planned maintenance, 200 waiting"' || fail+=" pause-not-said($(site_b))"
+echo "   A: $(site_b)"
+sleep 2
+[ "$(stored_at_b)" = "$before" ] || fail+=" stored-while-paused($(stored_at_b) of $before)"
+"$BIN" resume $IN --link "${on_b[@]}" | sed 's/^/   B: /' || fail+=" resume-link"
+wait_for 30 '[ "$(stored_at_b)" = $((before + 200)) ]' || fail+=" after-resume($(stored_at_b))"
+echo "   B: $(($(stored_at_b) - before)) stored after the resume; A: $(failed_since "$T") failed attempts"
+[ "$(failed_since "$T")" = 0 ] || fail+=" pause-counted-failures($(failed_since "$T"))"
+
+echo "== B drains: said to A as a pause; A sends once B takes messages again"
+T=$(q "SELECT now()")
+before=$(stored_at_b)
+"$BIN" drain "${on_b[@]}" >/dev/null || fail+=" drain"
+"$BIN" gen --to 127.0.0.1:6751 --count 200 --patients 20 --offset 500000 >gen6.log 2>&1 || fail+=" gen6"
+wait_for 20 'site_b | grep -q "paused by .engine-b.: the receiving engine is draining"' || fail+=" drain-not-said($(site_b))"
+echo "   A: $(site_b)"
+[ "$(stored_at_b)" = "$before" ] || fail+=" stored-while-draining($(stored_at_b) of $before)"
+"$BIN" resume "${on_b[@]}" >/dev/null || fail+=" resume"
+wait_for 30 '[ "$(stored_at_b)" = $((before + 200)) ]' || fail+=" after-drain($(stored_at_b))"
+echo "   B: $(($(stored_at_b) - before)) stored after the drain ended; A: $(failed_since "$T") failed attempts"
+[ "$(failed_since "$T")" = 0 ] || fail+=" drain-counted-failures($(failed_since "$T"))"
+"$BIN" token revoke "link-demo-ops-$$" >/dev/null 2>&1 || true
+
+echo "== doctor on A: B's link port speaks the link"
+(cd a && "$BIN" doctor --interface $OUT >doctor.txt 2>&1) || true
+grep -q "speaks .ductus-link/1." a/doctor.txt || fail+=" doctor($(grep -A6 'Ductus link' a/doctor.txt | tr '\n' ' '))"
+grep -A6 "Ductus link" a/doctor.txt | sed 's/^/   /'
+
 echo "== an engine B's interface doesn't list: refused, with why"
 cat >a/interfaces/$OUT/interface.yaml <<EOF
 name: $OUT
@@ -160,4 +208,4 @@ wait_for 20 'grep -q "refused.*from:. doesn.t list this engine.s certificate (st
 grep "refused" a/run.log | tail -1 | sed 's/^.*WARN /   A: /'
 grep " ERROR " a/run.log b/run.log >/dev/null && fail+=" errors-in-the-log"
 
-if [ -z "$fail" ]; then echo PASS; else echo "FAIL:$fail"; tail -20 a/run.log b/run.log; exit 1; fi
+if [ -z "$fail" ]; then echo PASS; else echo "FAIL:$fail"; tail -n 20 a/run.log b/run.log; exit 1; fi

@@ -514,6 +514,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/interfaces/{name}/link/pause": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Pause a `source: link` interface's links: its sending engines hold their messages (each
+         *     says so on its destination's page, without alerting) until `until`, or until it's resumed.
+         *     Messages already on their way are stored. Its destinations, and every other interface, go
+         *     on. Survives restarts. Operator.
+         */
+        post: operations["pause_link"];
+        /**
+         * Resume a `source: link` interface's links: its sending engines send their backlog at once,
+         *     in order. Operator.
+         */
+        delete: operations["resume_link"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/interfaces/{name}/messages": {
         parameters: {
             query?: never;
@@ -2810,6 +2836,7 @@ export interface components {
             health: components["schemas"]["InterfaceHealth"];
             /** @description `shared` or `dedicated`. */
             isolation: string;
+            link_paused?: components["schemas"]["LinkPauseInfo"] | null;
             /**
              * @description Set while a JavaScript isolate its code runs in keeps more memory each hour of steady
              *     traffic (`isolates[].rising`), in words: what rose, on which thread, and what to look for
@@ -2829,6 +2856,11 @@ export interface components {
             since_start: components["schemas"]["InterfaceCounts"];
             /** @description Where messages come from: `mllp 0.0.0.0:6661`, `http POST /orders on 0.0.0.0:8080 (queue)`. */
             source: string;
+            /**
+             * @description Its source's kind, as interface.yaml names it: `mllp`, `http`, `file`, `sftp`,
+             *     `schedule`, `internal` or `link`.
+             */
+            source_kind: string;
             /**
              * @description `running`, or `stopped` (its code ran away: its messages wait until it's fixed and the
              *     engine restarted).
@@ -2953,6 +2985,38 @@ export interface components {
             /** Format: date-time */
             at: string;
             error: string;
+        };
+        /** @description A link-sourced interface's pause: its sending engines hold their messages. */
+        LinkPauseInfo: {
+            /** Format: date-time */
+            at: string;
+            /** @description The token that paused it. */
+            by: string;
+            /** @description Why (what the sending engines show on their destination's page). */
+            reason?: string | null;
+            /**
+             * Format: date-time
+             * @description When it ends by itself; none: when someone resumes it.
+             */
+            until?: string | null;
+        };
+        LinkPauseRequest: {
+            /**
+             * @description Why: the sending engines show it on their destination's page ("paused by `site-b` until
+             *     02:30: planned maintenance"). Optional; pausing again with a reason adds it.
+             */
+            reason?: string | null;
+            /**
+             * Format: date-time
+             * @description When the pause ends by itself (RFC 3339, e.g. `2026-12-03T02:30:00Z`); the senders' stall
+             *     alerts wait until then plus a minute. None: until someone resumes it. Pausing again
+             *     with one changes it.
+             */
+            until?: string | null;
+        };
+        LinkPauseStatus: {
+            interface: string;
+            paused?: components["schemas"]["LinkPauseInfo"] | null;
         };
         /** @description One page of what the engine listens on. */
         ListeningPage: {
@@ -5129,6 +5193,102 @@ export interface operations {
                 };
             };
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    pause_link: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Interface name (a `source: link` interface) */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LinkPauseRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LinkPauseStatus"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    resume_link: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Interface name (a `source: link` interface) */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LinkPauseStatus"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -165,6 +165,24 @@ export async function resume(name: string, destination: string) {
 }
 
 /**
+ * Ask a `source: link` interface's sending engines to hold their messages, until `until` (an
+ * ISO time; none: until resumed).
+ */
+export async function pauseLink(name: string, why: string, until: string | null) {
+  return unwrap(
+    await api.POST("/interfaces/{name}/link/pause", {
+      params: { path: { name } },
+      body: { reason: reason(why), until },
+    }),
+  );
+}
+
+/** Its sending engines send again (their backlog first, in order). */
+export async function resumeLink(name: string) {
+  return unwrap(await api.DELETE("/interfaces/{name}/link/pause", { params: { path: { name } } }));
+}
+
+/**
  * What moving ownership would change (writes nothing). With no `interfaces` and no `resources`,
  * everything of `from`'s moves; naming any moves only those.
  */

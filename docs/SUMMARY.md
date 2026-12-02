@@ -83,6 +83,7 @@
   - [Order, retries and durability](nuances/ordering.md)
   - [Resending and correcting messages](nuances/resend.md)
   - [Routing between interfaces](nuances/routes.md)
+  - [The Ductus link](nuances/link.md)
   - [Writing transforms](nuances/transforms.md)
   - [Debugging](nuances/debugging.md)
   - [Shared pool](nuances/shared-pool.md)

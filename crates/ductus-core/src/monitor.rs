@@ -506,6 +506,15 @@ impl Recent {
     }
 }
 
+/// A receiver's request to hold a destination's messages (a Ductus link's `pause`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Held {
+    /// How to say it: "paused by `site-b` until 02:30: planned maintenance".
+    pub said: String,
+    /// When the receiver said it ends (none: when it says so).
+    pub until: Option<DateTime<Utc>>,
+}
+
 /// What's known about one destination now.
 #[derive(Debug, Clone, Default)]
 pub struct Facts<'a> {
@@ -517,6 +526,12 @@ pub struct Facts<'a> {
     pub last_error: Option<(DateTime<Utc>, &'a str)>,
     /// Paused on purpose: how to say it ("paused by ann at 14:02 (no reason yet)").
     pub paused: Option<String>,
+    /// A Ductus link's receiver asked it to hold its messages (its drain, an operator's planned
+    /// pause there): said as paused, not stalled, until the pause's end plus [`STALL_AFTER`].
+    pub held: Option<Held>,
+    /// A Ductus link's receiver asked for fewer in flight than the default: `(asked, default)`.
+    /// Said on the page; not a problem by itself.
+    pub window: Option<(u32, u32)>,
     /// Its interface was stopped (its code ran away): why.
     pub stopped: Option<&'a str>,
     pub recent: Option<Recent>,
@@ -609,9 +624,18 @@ pub fn diagnose(facts: &Facts, now: DateTime<Utc>) -> Diagnosis {
     let mut state = State::Ok;
 
     let stalled = backlog && facts.recent.as_ref().is_some_and(|r| r.since_progress >= STALL_AFTER);
+    // A receiver's pause is paused (no alert) until its end plus the usual stall threshold; past
+    // that, the ordinary stall rule judges, and says the pause.
+    let held = facts
+        .held
+        .as_ref()
+        .filter(|h| h.until.is_none_or(|until| now < until + Span::from_std(STALL_AFTER).unwrap_or_default()));
     if let Some(paused) = &facts.paused {
         state = State::Paused;
         parts.push(format!("{paused}, {} waiting", count(facts.waiting)));
+    } else if let Some(h) = held {
+        state = State::Paused;
+        parts.push(format!("{}, {} waiting", h.said, count(facts.waiting)));
     } else if let Some(reason) = facts.stopped {
         state = State::Stalled;
         parts.push(format!("stalled: interface stopped ({reason}), {} waiting", count(facts.waiting)));
@@ -619,8 +643,9 @@ pub fn diagnose(facts: &Facts, now: DateTime<Utc>) -> Diagnosis {
         state = State::Stalled;
         let idle = facts.recent.map(|r| r.since_progress).unwrap_or_default();
         let since = now - Span::from_std(idle).unwrap_or_default();
-        let why = match facts.last_error {
-            Some((at, error)) if at >= since => format!("retrying: {}", first_line(error)),
+        let why = match (&facts.held, facts.last_error) {
+            (Some(h), _) => format!("{}, past its end", h.said),
+            (None, Some((at, error))) if at >= since => format!("retrying: {}", first_line(error)),
             _ => "no error: a blocked lane or a receiver that doesn't answer (`ductus hotspots` shows each lane's first message)".to_string(),
         };
         parts.push(format!("stalled: nothing sent for {}, {} waiting; {why}", human(idle), count(facts.waiting)));
@@ -668,6 +693,15 @@ pub fn diagnose(facts: &Facts, now: DateTime<Utc>) -> Diagnosis {
             }
         }
         parts.push(text);
+    }
+
+    if let Some((asked, default)) = facts.window
+        && held.is_none()
+    {
+        parts.push(match asked {
+            0 => "the receiver asked for none in flight: holding".to_string(),
+            n => format!("the receiver asked for less: {n} in flight (of {default})"),
+        });
     }
 
     if parts.is_empty() || state == State::Ok {
@@ -1056,6 +1090,51 @@ mod tests {
         let stopped = diagnose(&Facts { stopped: Some("ran past its timeout 3 times"), recent: None, ..facts }, now);
         assert_eq!(stopped.state, State::Stalled);
         assert!(stopped.summary.starts_with("stalled: interface stopped (ran past its timeout 3 times)"));
+    }
+
+    #[test]
+    fn a_receivers_pause_is_paused_until_its_end_and_a_minute() {
+        let now = Utc::now();
+        let idle = Recent { since_progress: mins(30), ..recent(10, 0, 0.0) };
+        let stuck = Facts { waiting: 40, oldest: Some(mins(31)), recent: Some(idle), ..Default::default() };
+        let held = |until: Option<DateTime<Utc>>| Held {
+            said: "paused by `site-b` until 02:30: planned maintenance".into(),
+            until,
+        };
+
+        // Before its end, and within a minute after: paused (no alert), not stalled.
+        for until in [Some(now + Span::hours(2)), Some(now - Span::seconds(30)), None] {
+            let d = diagnose(&Facts { held: Some(held(until)), ..stuck.clone() }, now);
+            assert_eq!(
+                (d.state, d.summary.as_str()),
+                (State::Paused, "paused by `site-b` until 02:30: planned maintenance, 40 waiting"),
+                "until {until:?}"
+            );
+        }
+        // Past its end plus the stall threshold, still held: the ordinary stall rule, saying why.
+        let late = diagnose(&Facts { held: Some(held(Some(now - Span::minutes(5)))), ..stuck.clone() }, now);
+        assert_eq!(late.state, State::Stalled);
+        assert_eq!(
+            late.summary,
+            "stalled: nothing sent for 30 min, 40 waiting; paused by `site-b` until 02:30: planned maintenance, past its end"
+        );
+        // A local pause is said first.
+        let both =
+            Facts { paused: Some("paused by ann at 14:02 (no reason yet)".into()), held: Some(held(None)), ..stuck };
+        assert!(diagnose(&both, now).summary.starts_with("paused by ann"));
+
+        // A smaller window is said, without changing the state.
+        let flowing = Facts {
+            waiting: 3,
+            last_sent: Some(now - Span::seconds(1)),
+            window: Some((64, 256)),
+            ..Default::default()
+        };
+        let d = diagnose(&flowing, now);
+        assert_eq!(
+            (d.state, d.summary.as_str()),
+            (State::Ok, "ok, sent 1s ago; the receiver asked for less: 64 in flight (of 256)")
+        );
     }
 
     #[test]

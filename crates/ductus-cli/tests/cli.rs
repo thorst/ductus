@@ -3640,6 +3640,15 @@ async fn a_paused_destination_waits_until_resumed() {
     assert!(ok && out.contains("paused by") && out.contains("no reason yet"), "{out}");
     let (ok, out) = cli(&["pause", &name]);
     assert!(!ok && out.contains("has several destinations: name one (archive, lab)"), "{out}");
+    // Only a `source: link` interface's links can be paused (its senders asked to hold).
+    for args in [vec!["pause", &name, "--link"], vec!["resume", &name, "--link"]] {
+        let (ok, out) = cli(&args);
+        assert!(!ok && out.contains("doesn't take Ductus links (its source is mllp)"), "{out}");
+    }
+    let (ok, out) = cli(&["pause", "no-such-interface", "--link"]);
+    assert!(!ok && out.contains("no interface named `no-such-interface`"), "{out}");
+    let (ok, out) = cli(&["pause", &name, "lab", "--until", "2h"]);
+    assert!(!ok && out.contains("--link"), "--until is --link's: {out}");
 
     let mut sender = ductus_mllp::Client::new(format!("127.0.0.1:{mllp}"), std::time::Duration::from_secs(5));
     for n in 1..=3 {

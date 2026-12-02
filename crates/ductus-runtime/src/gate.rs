@@ -52,6 +52,11 @@ impl Gate {
         self.open.send_if_modified(|o| std::mem::replace(o, open) != open);
     }
 
+    /// Whether the gate is open, as it changes (a Ductus link says its drain to its senders).
+    pub fn watch(&self) -> watch::Receiver<bool> {
+        self.open.subscribe()
+    }
+
     /// Wait until the gate is open (at once if it is).
     pub async fn opened(&self) {
         let _ = self.open.subscribe().wait_for(|o| *o).await;

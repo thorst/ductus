@@ -26,6 +26,7 @@ pub fn routes() -> OpenApiRouter<Shared> {
         .routes(routes!(history))
         .routes(routes!(drain_status, drain, resume))
         .routes(routes!(pause, unpause))
+        .routes(routes!(pause_link, resume_link))
         .routes(routes!(events))
 }
 
@@ -540,8 +541,14 @@ pub struct InterfaceStatus {
     stopped_reason: Option<String>,
     /// False while draining.
     accepting: bool,
+    /// A `source: link` interface whose sending engines were asked to hold their messages
+    /// (`POST /interfaces/{name}/link/pause`); none when it takes them.
+    link_paused: Option<LinkPauseInfo>,
     /// Where messages come from: `mllp 0.0.0.0:6661`, `http POST /orders on 0.0.0.0:8080 (queue)`.
     source: String,
+    /// Its source's kind, as interface.yaml names it: `mllp`, `http`, `file`, `sftp`,
+    /// `schedule`, `internal` or `link`.
+    source_kind: &'static str,
     /// `shared` or `dedicated`.
     isolation: &'static str,
     /// Parallel workers (dedicated) or 1 (shared).
@@ -770,6 +777,24 @@ pub struct PauseInfo {
 impl From<Paused> for PauseInfo {
     fn from(p: Paused) -> Self {
         Self { at: p.at, by: p.by, reason: p.reason, reason_by: p.reason_by, reason_at: p.reason_at }
+    }
+}
+
+/// A link-sourced interface's pause: its sending engines hold their messages.
+#[derive(Serialize, ToSchema)]
+pub struct LinkPauseInfo {
+    at: DateTime<Utc>,
+    /// The token that paused it.
+    by: String,
+    /// Why (what the sending engines show on their destination's page).
+    reason: Option<String>,
+    /// When it ends by itself; none: when someone resumes it.
+    until: Option<DateTime<Utc>>,
+}
+
+impl From<crate::link::LinkPause> for LinkPauseInfo {
+    fn from(p: crate::link::LinkPause) -> Self {
+        Self { at: p.at, by: p.by, reason: p.reason, until: p.until }
     }
 }
 
@@ -1103,7 +1128,9 @@ fn interface_status(
         state: if stopped.is_some() { "stopped" } else { "running" },
         stopped_reason: stopped.map(str::to_string),
         accepting: i.gate.is_open(),
+        link_paused: engine.link_paused(&c.name).map(Into::into),
         source: source_label(&c.source),
+        source_kind: c.source.kind(),
         isolation: if c.isolation == Isolation::Dedicated { "dedicated" } else { "shared" },
         workers: c.slots(),
         retention_days: engine.retention.get(&c.name).map(|m| m.configured),
@@ -1423,6 +1450,77 @@ async fn unpause(
         tracing::warn!(interface = %name, %destination, by = caller.name(), "destination resumed");
     }
     Ok(Json(PauseStatus { interface: name, destination, paused: ended.map(Into::into), pending }))
+}
+
+#[derive(Deserialize, ToSchema, Default)]
+pub struct LinkPauseRequest {
+    /// Why: the sending engines show it on their destination's page ("paused by `site-b` until
+    /// 02:30: planned maintenance"). Optional; pausing again with a reason adds it.
+    #[serde(default)]
+    reason: Option<String>,
+    /// When the pause ends by itself (RFC 3339, e.g. `2026-12-03T02:30:00Z`); the senders' stall
+    /// alerts wait until then plus a minute. None: until someone resumes it. Pausing again
+    /// with one changes it.
+    #[serde(default)]
+    until: Option<DateTime<Utc>>,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct LinkPauseStatus {
+    interface: String,
+    /// The pause (on `DELETE`: the pause that was ended; none if it wasn't paused).
+    paused: Option<LinkPauseInfo>,
+}
+
+/// Pause a `source: link` interface's links: its sending engines hold their messages (each
+/// says so on its destination's page, without alerting) until `until`, or until it's resumed.
+/// Messages already on their way are stored. Its destinations, and every other interface, go
+/// on. Survives restarts. Operator.
+#[utoipa::path(
+    post, path = "/interfaces/{name}/link/pause", tag = "engine", operation_id = "pause_link",
+    params(("name" = String, Path, description = "Interface name (a `source: link` interface)")),
+    request_body(content = LinkPauseRequest, content_type = "application/json"),
+    responses((status = 200, body = LinkPauseStatus), (status = 400, body = super::ErrorBody), (status = 403, body = super::ErrorBody), (status = 404, body = super::ErrorBody))
+)]
+async fn pause_link(
+    engine: Eng,
+    caller: Caller,
+    Path(name): Path<String>,
+    body: Option<Json<LinkPauseRequest>>,
+) -> ApiResult<LinkPauseStatus> {
+    caller.require(Role::Operator)?;
+    if engine.interface(&name).is_none() {
+        return Err(ApiError::not_found(format!("no interface named `{name}`")));
+    }
+    let request = body.map(|Json(b)| b).unwrap_or_default();
+    let reason = request.reason.filter(|r| !r.trim().is_empty());
+    let detail = serde_json::json!({ "reason": reason, "until": request.until });
+    super::record_first(&engine, caller.audit("interface.link_pause").subject(&name).interface(&name).detail(detail))
+        .await?;
+    let paused = engine.pause_link(&name, caller.name(), reason.as_deref(), request.until).await?;
+    let paused = paused.map_err(ApiError::bad_request)?;
+    tracing::warn!(interface = %name, by = caller.name(), until = ?paused.until, reason = reason.as_deref().unwrap_or("none yet"), "links paused: sending engines hold their messages");
+    Ok(Json(LinkPauseStatus { interface: name, paused: Some(paused.into()) }))
+}
+
+/// Resume a `source: link` interface's links: its sending engines send their backlog at once,
+/// in order. Operator.
+#[utoipa::path(
+    delete, path = "/interfaces/{name}/link/pause", tag = "engine", operation_id = "resume_link",
+    params(("name" = String, Path, description = "Interface name (a `source: link` interface)")),
+    responses((status = 200, body = LinkPauseStatus), (status = 400, body = super::ErrorBody), (status = 403, body = super::ErrorBody), (status = 404, body = super::ErrorBody))
+)]
+async fn resume_link(engine: Eng, caller: Caller, Path(name): Path<String>) -> ApiResult<LinkPauseStatus> {
+    caller.require(Role::Operator)?;
+    if engine.interface(&name).is_none() {
+        return Err(ApiError::not_found(format!("no interface named `{name}`")));
+    }
+    super::record_first(&engine, caller.audit("interface.link_resume").subject(&name).interface(&name)).await?;
+    let ended = engine.unpause_link(&name).await?.map_err(ApiError::bad_request)?;
+    if ended.is_some() {
+        tracing::warn!(interface = %name, by = caller.name(), "links resumed: sending engines send again");
+    }
+    Ok(Json(LinkPauseStatus { interface: name, paused: ended.map(Into::into) }))
 }
 
 #[derive(Serialize, ToSchema)]

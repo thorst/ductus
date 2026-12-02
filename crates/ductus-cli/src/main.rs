@@ -809,26 +809,43 @@ enum Command {
         api: ApiArgs,
     },
     /// Take new messages again after `ductus drain`; or, with an interface, resume its paused
-    /// destination (it sends its backlog in order).
+    /// destination (it sends its backlog in order), or with --link its paused links.
     Resume {
         /// Resume this interface's paused destination (instead of ending a drain).
         interface: Option<String>,
         /// Which destination (needed when the interface has several).
         destination: Option<String>,
+        /// Resume the interface's links (`source: link`) instead: its sending engines send again.
+        #[arg(long, requires = "interface", conflicts_with = "destination")]
+        link: bool,
         #[command(flatten)]
         api: ApiArgs,
     },
     /// Pause a destination at once: nothing is sent or retried until `ductus resume <interface>
     /// [destination]`; messages keep queueing. Act first, explain after: the reason is optional,
-    /// and running it again with --reason adds one. Through the running engine's REST API.
+    /// and running it again with --reason adds one. With --link, pause a `source: link`
+    /// interface's links instead: its sending engines hold their messages (planned maintenance
+    /// here) until --until or `ductus resume <interface> --link`. Through the running engine's
+    /// REST API.
     Pause {
-        /// The interface whose destination to pause.
+        /// The interface whose destination to pause (with --link: whose links).
         interface: String,
         /// Which destination (needed when the interface has several).
         destination: Option<String>,
-        /// Why (can be added later).
+        /// Why (can be added later). With --link, the sending engines show it on their
+        /// destination's page.
         #[arg(long)]
         reason: Option<String>,
+        /// Pause the interface's links (`source: link`): its sending engines hold their messages,
+        /// say so on their destination's page and don't alert until --until (plus a minute).
+        /// Messages already on their way are stored; its destinations and other interfaces go on.
+        #[arg(long, conflicts_with = "destination")]
+        link: bool,
+        /// With --link: when the pause ends by itself, as a duration from now (`2h`) or a time
+        /// (`2026-12-03T02:30:00Z`). Without it, the pause lasts until `ductus resume <interface>
+        /// --link`.
+        #[arg(long)]
+        until: Option<String>,
         #[command(flatten)]
         api: ApiArgs,
     },
@@ -1907,10 +1924,22 @@ async fn run(cli: Cli) -> Result<()> {
         }
         Command::Drain { stop, wait, api } => admin::drain(admin::Remote::new(&api.api, api.token)?, stop, wait).await,
         Command::Resume { interface: None, api, .. } => admin::resume(admin::Remote::new(&api.api, api.token)?).await,
-        Command::Resume { interface: Some(interface), destination, api } => {
+        Command::Resume { interface: Some(interface), link: true, api, .. } => {
+            admin::resume_link(admin::Remote::new(&api.api, api.token)?, &interface).await
+        }
+        Command::Resume { interface: Some(interface), destination, api, .. } => {
             admin::unpause(admin::Remote::new(&api.api, api.token)?, &interface, destination.as_deref()).await
         }
-        Command::Pause { interface, destination, reason, api } => {
+        Command::Pause { interface, link: true, until, reason, api, .. } => {
+            let remote = admin::Remote::new(&api.api, api.token)?;
+            admin::pause_link(remote, &interface, until.as_deref(), reason.as_deref()).await
+        }
+        Command::Pause { interface, destination, reason, until, api, .. } => {
+            if until.is_some() {
+                anyhow::bail!(
+                    "--until goes with --link (a link's pause); a destination's pause lasts until `ductus resume`"
+                );
+            }
             let remote = admin::Remote::new(&api.api, api.token)?;
             admin::pause(remote, &interface, destination.as_deref(), reason.as_deref()).await
         }

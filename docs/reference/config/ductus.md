@@ -104,6 +104,32 @@ Which of that CA's certificates are taken: a certificate matching any one patter
 
 Who may connect: addresses, subnets and host names (the operators' and developers' networks, the monitoring server). Anyone else is disconnected before anything is read. List `127.0.0.1` too, or commands run on the server itself (`ductus status --token`, `drain`) are refused. Default: anyone who can reach `listen`. Example: `allow: [127.0.0.1, 10.1.50.0/24]`.
 
+### `link`
+
+**Type:** settings, below
+
+The receiving side of the Ductus link (docs/link-protocol.md): where other Ductus engines connect to send to this engine's interfaces with `source: link`. One port for the whole engine (each sender names the interface it sends to), always TLS with a certificate on both sides. Needed only on an engine that receives over a link. Default: none (no link listener). Example: `link: { listen: 0.0.0.0:7701, tls: { certificate: engine-b, clients: { ca: site-a-ca } } }`.
+
+### `link.listen`
+
+**Type:** text · **Required**
+
+Where the link listens, as `host:port`: one port for every interface with `source: link` (the sender names the interface), so one firewall rule between two sites covers them all. Required. Example: `listen: 0.0.0.0:7701`.
+
+### `link.tls`
+
+**Type:** settings, below · **Required**
+
+The certificate this engine presents (`certificate`, a `certificates:` entry with its key) and the CA that issues the sending engines' certificates (`clients: { ca }`). Both are required: a link is always TLS 1.3 with a certificate on each side, and an interface's `source: { link: { from } }` names which of that CA's engines may send to it. Required. Example: `tls: { certificate: engine-b, clients: { ca: site-a-ca } }`.
+
+Its settings are those of [`api.tls`](#apitls).
+
+### `link.allow`
+
+**Type:** list of text
+
+Who may connect: addresses, subnets and host names (the sending engines' servers). Anyone else is disconnected before the handshake. Default: anyone who can reach `listen` (the certificates still decide). Example: `allow: [10.2.0.0/16]`.
+
 ### `retention`
 
 **Type:** 1w, 3w or 7w

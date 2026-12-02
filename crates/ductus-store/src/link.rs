@@ -181,4 +181,97 @@ impl Store {
         .context("forgetting old link ids")?;
         Ok(result.rows_affected())
     }
+
+    /// Pause interface `interface`'s links (by `by`, the API token's name): its sending engines
+    /// hold their messages until `until` (none: until it's resumed). Pausing a paused interface
+    /// again keeps when and by whom; a reason or an end given replaces the one before. A pause
+    /// past its end counts as none, so pausing again starts a new one.
+    pub async fn pause_link(
+        &self,
+        interface: &str,
+        by: &str,
+        reason: Option<&str>,
+        until: Option<DateTime<Utc>>,
+    ) -> Result<LinkPauseRow> {
+        sqlx::query_as(
+            "INSERT INTO interface_activity AS a (interface, link_paused_at, link_paused_by, link_pause_reason, link_paused_until)
+             VALUES ($1, now(), $2, $3, $4)
+             ON CONFLICT (interface) DO UPDATE SET
+                 link_paused_at = CASE WHEN a.link_paused_at IS NULL OR a.link_paused_until <= now()
+                                       THEN now() ELSE a.link_paused_at END,
+                 link_paused_by = CASE WHEN a.link_paused_at IS NULL OR a.link_paused_until <= now()
+                                       THEN $2 ELSE a.link_paused_by END,
+                 link_pause_reason = CASE WHEN a.link_paused_at IS NULL OR a.link_paused_until <= now()
+                                          THEN $3 ELSE coalesce($3, a.link_pause_reason) END,
+                 link_paused_until = CASE WHEN a.link_paused_at IS NULL OR a.link_paused_until <= now()
+                                          THEN $4 ELSE coalesce($4, a.link_paused_until) END,
+                 updated_at = now()
+             RETURNING link_paused_at, link_paused_by, link_pause_reason, link_paused_until",
+        )
+        .bind(interface)
+        .bind(by)
+        .bind(reason)
+        .bind(until)
+        .fetch_one(&self.pool)
+        .await
+        .context("pausing the interface's links")
+    }
+
+    /// End interface `interface`'s link pause; returns the pause it ended (empty if it wasn't
+    /// paused, or its pause had already ended at its `until`).
+    pub async fn unpause_link(&self, interface: &str) -> Result<LinkPauseRow> {
+        let ended: Option<LinkPauseRow> = sqlx::query_as(
+            "UPDATE interface_activity a
+             SET link_paused_at = NULL, link_paused_by = NULL, link_pause_reason = NULL, link_paused_until = NULL,
+                 updated_at = now()
+             FROM (SELECT * FROM interface_activity WHERE interface = $1 FOR UPDATE) old
+             WHERE a.interface = old.interface
+             RETURNING old.link_paused_at, old.link_paused_by, old.link_pause_reason, old.link_paused_until",
+        )
+        .bind(interface)
+        .fetch_optional(&self.pool)
+        .await
+        .context("resuming the interface's links")?;
+        Ok(ended.map(LinkPauseRow::current).unwrap_or_default())
+    }
+
+    /// Every interface's link pause still on (a pause past its `until` is left out): what a
+    /// receiving engine's link listener reads when it starts.
+    pub async fn link_pauses(&self) -> Result<Vec<(String, LinkPauseRow)>> {
+        #[derive(sqlx::FromRow)]
+        struct Row {
+            interface: String,
+            #[sqlx(flatten)]
+            pause: LinkPauseRow,
+        }
+        let rows: Vec<Row> = sqlx::query_as(
+            "SELECT interface, link_paused_at, link_paused_by, link_pause_reason, link_paused_until
+             FROM interface_activity
+             WHERE link_paused_at IS NOT NULL AND (link_paused_until IS NULL OR link_paused_until > now())",
+        )
+        .fetch_all(&self.pool)
+        .await
+        .context("reading the interfaces' link pauses")?;
+        Ok(rows.into_iter().map(|r| (r.interface, r.pause)).collect())
+    }
+}
+
+/// A link-sourced interface's pause as stored (migration 0039): all `None` when not paused.
+#[derive(Debug, Clone, Default, PartialEq, Eq, sqlx::FromRow)]
+pub struct LinkPauseRow {
+    pub link_paused_at: Option<DateTime<Utc>>,
+    pub link_paused_by: Option<String>,
+    pub link_pause_reason: Option<String>,
+    /// When it ends by itself (none: when someone resumes it).
+    pub link_paused_until: Option<DateTime<Utc>>,
+}
+
+impl LinkPauseRow {
+    /// The row as it stands now: a pause past its `until` is no pause.
+    fn current(self) -> Self {
+        match self.link_paused_until {
+            Some(until) if until <= Utc::now() => Self::default(),
+            _ => self,
+        }
+    }
 }

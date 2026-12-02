@@ -95,7 +95,10 @@ test("the overview says what needs attention", async ({ page }) => {
   await expect(attention.getByRole("listitem").filter({ hasText: "billing" })).toContainText("Paused");
   // Every destination by its name, the only one too (no `default` left out).
   await expect(attention.getByRole("listitem").filter({ hasText: "billing → invoices" })).toContainText("Paused");
-  await expect(page.getByRole("definition").filter({ hasText: /^4$/ })).toBeVisible();
+  const tile = (label: string) =>
+    page.getByRole("term").filter({ hasText: label }).locator("xpath=following-sibling::dd[1]");
+  await expect(tile("Quarantined")).toHaveText("4");
+  await expect(tile("Interfaces")).toHaveText("4");
   await expect(page.getByText("Live", { exact: true })).toBeVisible();
   for (const t of ["light", "dark", "contrast"]) {
     await theme(page, t);
@@ -107,7 +110,7 @@ test("the overview says what needs attention", async ({ page }) => {
 test("interfaces can be filtered", async ({ page }) => {
   await signIn(page, "/interfaces");
   const rows = page.locator("tbody tr");
-  await expect(rows).toHaveCount(3);
+  await expect(rows).toHaveCount(4);
   await page.getByLabel("Filter interfaces").fill("orders team");
   await expect(rows).toHaveCount(1);
   await expect(rows.first()).toContainText("orders");
@@ -232,7 +235,7 @@ test("which interfaces a vendor touches, and the names known when none", async (
   await vendor.fill("epic systems");
   await page.getByRole("button", { name: "Find" }).click();
   await expect(page).toHaveURL(/vendor=epic/);
-  await expect(page.getByRole("status")).toContainText("1 of 3 interfaces touch");
+  await expect(page.getByRole("status")).toContainText("1 of 4 interfaces touch");
   const hits = page.getByRole("table", { name: "Affected interfaces" }).locator("tbody tr");
   await expect(hits.first()).toContainText("adt");
   await expect(hits.first()).toContainText("ADT team");
@@ -492,7 +495,7 @@ test("company-defined documentation: on the interface, missing flagged, filtered
   // The interface list filters by a field and a value, in the URL.
   await page.goto("/interfaces");
   const rows = page.locator("tbody tr");
-  await expect(rows).toHaveCount(3);
+  await expect(rows).toHaveCount(4);
   await page.getByLabel("Documentation field").selectOption({ label: "BAA signed" });
   await page.getByLabel("Documentation value").selectOption("No value");
   await expect(rows).toHaveCount(1);
@@ -509,10 +512,10 @@ test("company-defined documentation: on the interface, missing flagged, filtered
   await expect(page.getByRole("heading", { level: 1, name: "Documentation" })).toBeVisible();
   const required = page.getByRole("list", { name: "Required fields" });
   await expect(required).toContainText("Data classification (required)");
-  await expect(required).toContainText("All 3 have it");
-  // 3 interfaces and 10 resources (the EMPI, the six certificate servers, the directory, orders'
-  // certificate and the CA of its senders').
-  await required.getByRole("button", { name: "1 of 13 missing" }).click();
+  await expect(required).toContainText("All 4 have it");
+  // 4 interfaces and 11 resources (the EMPI, the six certificate servers, the directory, orders'
+  // certificate, the CA of its senders' and site-a-in's link certificate).
+  await required.getByRole("button", { name: "1 of 15 missing" }).click();
   await expect(page).toHaveURL(/field=baa_signed/);
   const interfaces = page.getByRole("region", { name: "Interfaces" });
   await expect(interfaces.locator("tbody tr")).toHaveCount(1);

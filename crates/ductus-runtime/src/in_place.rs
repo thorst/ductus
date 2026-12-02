@@ -245,7 +245,9 @@ impl Shared {
                     sending_interface: config.name.clone(),
                     destination: name.to_string(),
                 };
-                Some(crate::link::Link::new(target, &tokio::runtime::Handle::current()))
+                let link = crate::link::Link::new(target, &tokio::runtime::Handle::current());
+                *kept.stats.link.lock().unwrap_or_else(|p| p.into_inner()) = Some(link.watch());
+                Some(link)
             }
             _ => None,
         };

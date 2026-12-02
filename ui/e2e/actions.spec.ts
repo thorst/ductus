@@ -1,6 +1,6 @@
 // An operator acting through the UI against the demo engine (scripts/demo-ui.sh): correcting a
-// quarantined message, resending from the quarantine screen, pausing and resuming a destination,
-// confirming a shorter retention, connection checks, draining; and an admin managing tokens.
+// quarantined message, resending from the quarantine screen, pausing and resuming a destination
+// and a link interface's senders, confirming a shorter retention, connection checks, draining; and an admin managing tokens.
 // Runs after ui.spec.ts (playwright.config.ts), whose counts these change.
 
 import { readFileSync } from "node:fs";
@@ -8,6 +8,9 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 
 const token = process.env.DUCTUS_OPERATOR_TOKEN ?? "";
+// The operator token's name: what the history shows as who did it, so a test can tell this
+// run's entries from earlier runs' on a database that keeps them.
+const operator = process.env.DUCTUS_OPERATOR_NAME ?? "";
 const admin = process.env.DUCTUS_ADMIN_TOKEN ?? "";
 
 async function signIn(page: Page, path: string, as = token) {
@@ -100,6 +103,44 @@ test("pausing a destination, then giving the reason, then resuming it", async ({
   await page.getByRole("dialog").getByRole("button", { name: "Resume" }).click();
   await expect(archive.getByRole("button", { name: "Pause archive" })).toBeVisible();
   await expect(archive).not.toContainText("Paused");
+});
+
+test("pausing a link interface's senders for planned work, then resuming them", async ({ page }) => {
+  await signIn(page, "/interfaces/site-a-in");
+  const links = page.getByRole("region", { name: "Links" });
+  await expect(links).toContainText("Before planned work here, pause its links");
+  await links.getByRole("button", { name: "Pause links" }).click();
+  const dialog = page.getByRole("dialog", { name: "Pause site-a-in's links" });
+  await expect(dialog.getByLabel("For")).toHaveValue("2");
+  const { violations } = await new AxeBuilder({ page }).include("[role=dialog]").analyze();
+  expect(violations.map((v) => v.id)).toEqual([]);
+  await dialog.getByRole("button", { name: "Pause links" }).click();
+  await expect(links).toContainText("Links paused by");
+  await expect(links).toContainText("until");
+  await expect(links).toContainText("(no reason yet)");
+
+  // The reason later: the sending engines show it on their destination's page.
+  await links.getByRole("button", { name: "Add the reason" }).click();
+  await page
+    .getByRole("dialog")
+    .getByLabel(/Reason/)
+    .fill("lab system upgrade");
+  await page.getByRole("dialog").getByRole("button", { name: "Save the reason" }).click();
+  await expect(links).toContainText(": lab system upgrade");
+  await page.screenshot({ path: "test-results/link-paused.png", fullPage: true });
+
+  await links.getByRole("button", { name: "Resume links" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Resume links" }).click();
+  await expect(links.getByRole("button", { name: "Pause links" })).toBeVisible();
+  await expect(links).not.toContainText("Links paused");
+
+  // Each step in the interface's history, once: the pause with its end, the reason, the resume
+  // (this run's: the demo database keeps earlier runs' too).
+  await page.getByRole("tab", { name: "History" }).click();
+  const ours = page.getByRole("listitem").filter({ hasText: operator });
+  await expect(ours.filter({ hasText: /paused site-a-in's links until \d{4}-/ })).toHaveCount(1);
+  await expect(ours.filter({ hasText: "paused site-a-in's links: lab system upgrade" })).toHaveCount(1);
+  await expect(ours.filter({ hasText: "resumed site-a-in's links" })).toHaveCount(1);
 });
 
 test("confirming a shorter retention: the interface's name is typed first", async ({ page }) => {
