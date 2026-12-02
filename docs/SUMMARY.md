@@ -30,6 +30,7 @@
     - [Keeping and watching](configure/keeping-and-watching.md)
     - [About and owners](configure/about.md)
   - [TLS and certificates](configure/tls.md)
+  - [The Ductus link: engine to engine](configure/link.md)
   - [OpenPGP: encrypted and signed files](configure/pgp.md)
   - [People: users, tokens, the directory](configure/people.md)
   - [Alerts and owners](configure/alerts.md)

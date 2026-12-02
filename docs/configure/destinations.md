@@ -12,6 +12,7 @@ destination or ten, it's written the same way, and the name is what the web UI, 
 | [`file`](../reference/config/interface.md#destinationsnamefile) | As a file in a folder of this server or a share | The file is complete under its name |
 | [`sftp`](../reference/config/interface.md#destinationsnamesftp) | As a file on an SFTP server | The same, on the server |
 | [`interface`](../reference/config/interface.md#destinationsnameinterface) | Into another interface's queue | It's stored there, in the same transaction |
+| [`ductus`](../reference/config/interface.md#destinationsnameductus) | To an interface on another Ductus engine, many in flight on one connection ([the Ductus link](link.md)) | The receiving engine has stored it |
 
 ## Named destinations, each with its own code
 

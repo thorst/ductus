@@ -1,0 +1,163 @@
+#!/usr/bin/env bash
+# v0.8 demo: the Ductus link (0.8.10, docs/link-protocol.md) between two engines.
+#   gen → engine A: MLLP in, a `ductus:` destination → the link (TLS 1.3, a certificate on each
+#   side) → engine B: `source: { link }` → MLLP → sink
+# Then, while messages flow, engine B is killed (kill -9) and started again, then engine A: each
+# message is stored at B exactly once, and each patient's messages arrive at the sink in order.
+# A sender whose certificate B's interface doesn't list is refused, with why on its destination.
+# Needs openssl.
+set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/dev/db.sh"
+
+BIN=$(realpath "${BIN:-${CARGO_TARGET_DIR:-target}/release/ductus}")
+DB=$DUCTUS_DATABASE_URL
+P=$(mktemp -d)
+export DUCTUS_DATABASE_URL=$DB
+OUT=link-demo-out IN=link-demo-in
+q() { psql -tA "$DB" -c "$1"; }
+fail=""
+cd "$P"
+mkdir -p ca a/interfaces/$OUT b/interfaces/$IN
+
+echo "== a CA, and a certificate for each engine"
+openssl req -x509 -newkey rsa:2048 -nodes -keyout ca/root.key -out ca/root.pem -days 30 -subj "/CN=Link Demo CA" 2>/dev/null
+issue() { # name CN SAN
+  openssl req -newkey rsa:2048 -nodes -keyout "ca/$1.key" -out "ca/$1.csr" -subj "/CN=$2" 2>/dev/null
+  printf 'basicConstraints=CA:FALSE\nkeyUsage=digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth,clientAuth\nsubjectAltName=%s\n' "$3" >"ca/$1.ext"
+  openssl x509 -req -in "ca/$1.csr" -CA ca/root.pem -CAkey ca/root.key -CAcreateserial -out "ca/$1.pem" -days 30 -extfile "ca/$1.ext" 2>/dev/null
+}
+issue engine-a engine-a.demo.org DNS:engine-a.demo.org
+issue engine-b engine-b.demo.org DNS:localhost,IP:127.0.0.1
+issue stranger stranger.demo.org DNS:stranger.demo.org
+for side in a b; do
+  cat >$side/resources.yaml <<EOF
+certificates:
+  engine-$side: { cert_file: ../ca/engine-$side.pem, key_file: ../ca/engine-$side.key }
+  stranger: { cert_file: ../ca/stranger.pem, key_file: ../ca/stranger.key }
+  demo-ca: { ca_file: ../ca/root.pem }
+EOF
+done
+echo "   engine-a.demo.org (A presents it), engine-b.demo.org for localhost (B's link listener)"
+
+cat >a/ductus.yaml <<'EOF'
+api: { listen: 127.0.0.1:7790 }
+EOF
+cat >a/interfaces/$OUT/interface.yaml <<EOF
+name: $OUT
+source: { mllp: { port: 6751 } }
+ordering: { key: PID-3.1 }
+retry: { initial_backoff_ms: 200, max_backoff_ms: 1000 }
+destinations:
+  site-b: { ductus: { host: localhost, port: 7701, interface: $IN, tls: { ca: demo-ca, certificate: engine-a } } }
+EOF
+cat >b/ductus.yaml <<'EOF'
+api: { listen: 127.0.0.1:7791 }
+link: { listen: 127.0.0.1:7701, tls: { certificate: engine-b, clients: { ca: demo-ca } } }
+EOF
+cat >b/interfaces/$IN/interface.yaml <<EOF
+name: $IN
+source: { link: { from: ["CN=engine-a.demo.org"] } }
+ordering: { key: PID-3.1 }
+retry: { initial_backoff_ms: 200, max_backoff_ms: 1000 }
+destinations: { lab: { mllp: { host: 127.0.0.1, port: 6752 } } }
+EOF
+(cd a && "$BIN" validate >validate.txt) || { cat a/validate.txt; fail+=" validate-a"; }
+(cd b && "$BIN" validate >validate.txt) || { cat b/validate.txt; fail+=" validate-b"; }
+
+A="" B="" SINK="" GEN=""
+cleanup() {
+  for pid in $A $B $SINK $GEN; do kill -INT "$pid" 2>/dev/null || true; done
+  wait 2>/dev/null || true
+}
+trap cleanup EXIT
+wait_for() { # seconds condition
+  local end=$((SECONDS + $1))
+  until eval "$2"; do
+    [ $SECONDS -ge $end ] && return 1
+    sleep 0.5
+  done
+}
+start() { # a|b
+  (cd "$1" && exec "$BIN" run >>run.log 2>&1) &
+  local pid=$!
+  local seen=$(grep -c "started interfaces=" "$1/run.log" 2>/dev/null || true)
+  until [ "$(grep -c "started interfaces=" "$1/run.log" 2>/dev/null || true)" -gt "${seen:-0}" ]; do
+    kill -0 $pid 2>/dev/null || { cat "$1/run.log"; exit 1; }
+    sleep 0.2
+  done
+  echo $pid
+}
+SINCE=$(q "SELECT now()")
+"$BIN" sink --port 6752 >sink.log 2>&1 &
+SINK=$!
+B=$(start b)
+A=$(start a)
+echo "   engine logs: $P/a/run.log, $P/b/run.log"
+stored_at_b() { q "SELECT count(*) FROM messages WHERE interface = '$IN' AND received_at >= '$SINCE'"; }
+unique_at_b() { q "SELECT count(DISTINCT payload) FROM messages WHERE interface = '$IN' AND received_at >= '$SINCE'"; }
+sent_at_a() { q "SELECT count(*) FROM deliveries d JOIN messages m ON m.id = d.message_id AND m.received_at = d.received_at WHERE m.interface = '$OUT' AND m.received_at >= '$SINCE' AND d.status = 1"; }
+
+echo "== 2,000 messages, 50 patients: A to B over the link"
+"$BIN" gen --to 127.0.0.1:6751 --count 2000 --connections 4 --patients 50 >gen1.log 2>&1 || fail+=" gen1"
+wait_for 60 '[ "$(sent_at_a)" = 2000 ]' || fail+=" sent($(sent_at_a))"
+echo "   A: $(sent_at_a) sent; B: $(stored_at_b) stored"
+[ "$(stored_at_b)" = 2000 ] || fail+=" stored-once($(stored_at_b))"
+wait_for 30 'grep "received 2000 | unique 2000" sink.log >/dev/null' || fail+=" sink1($(tail -1 sink.log))"
+echo "   sink: $(tail -1 sink.log)"
+grep "link connected" b/run.log | sed -n 1p | sed 's/^.*INFO /   B: /'
+
+echo "== B killed (kill -9) while A sends, then started again"
+"$BIN" gen --to 127.0.0.1:6751 --count 2000 --rate 400 --connections 4 --patients 50 --offset 100000 >gen2.log 2>&1 &
+GEN=$!
+sleep 2
+kill -9 $B
+wait $B 2>/dev/null || true
+echo "   B killed at $(stored_at_b) stored"
+sleep 2
+B=$(start b)
+wait $GEN || fail+=" gen2"
+GEN=""
+wait_for 90 '[ "$(sent_at_a)" = 4000 ]' || fail+=" sent2($(sent_at_a))"
+echo "   A: $(sent_at_a) sent; B: $(stored_at_b) stored, $(unique_at_b) different"
+[ "$(stored_at_b)" = 4000 ] || fail+=" b-crash-stored-once($(stored_at_b))"
+
+echo "== A killed (kill -9) while it sends, then started again"
+timeout 20 "$BIN" gen --to 127.0.0.1:6751 --count 2000 --rate 400 --connections 4 --patients 50 --offset 200000 >gen3.log 2>&1 &
+GEN=$!
+sleep 2
+kill -9 $A
+wait $A 2>/dev/null || true
+wait $GEN 2>/dev/null || true # its sender loses A too, and gives up
+GEN=""
+# Whatever A stored is what must reach B once (A ACKed those, or would have).
+want=$(q "SELECT count(*) FROM messages WHERE interface = '$OUT' AND received_at >= '$SINCE'")
+echo "   A killed with $want stored, $(sent_at_a) of them sent"
+A=$(start a)
+wait_for 90 '[ "$(sent_at_a)" = "$want" ]' || fail+=" sent3($(sent_at_a) of $want)"
+echo "   A: $want stored, $(sent_at_a) sent; B: $(stored_at_b) stored, $(unique_at_b) different"
+[ "$(stored_at_b)" = "$want" ] || fail+=" a-crash-stored-once($(stored_at_b) of $want)"
+[ "$(unique_at_b)" = "$want" ] || fail+=" a-crash-unique($(unique_at_b))"
+
+echo "== order per patient at the sink"
+wait_for 60 'grep "received .* | unique $want |" sink.log >/dev/null' || fail+=" sink-all($(tail -1 sink.log))"
+echo "   sink: $(tail -1 sink.log)"
+grep "out of order 0" <(tail -1 sink.log) >/dev/null || fail+=" order($(tail -1 sink.log))"
+
+echo "== an engine B's interface doesn't list: refused, with why"
+cat >a/interfaces/$OUT/interface.yaml <<EOF
+name: $OUT
+source: { mllp: { port: 6751 } }
+ordering: { key: PID-3.1 }
+retry: { initial_backoff_ms: 200, max_backoff_ms: 1000 }
+destinations:
+  site-b: { ductus: { host: localhost, port: 7701, interface: $IN, tls: { ca: demo-ca, certificate: stranger } } }
+EOF
+kill -INT $A
+wait $A 2>/dev/null || true
+A=$(start a)
+"$BIN" gen --to 127.0.0.1:6751 --count 1 --patients 1 --offset 300000 >gen4.log 2>&1 || fail+=" gen4"
+wait_for 20 'grep -q "refused.*from:. doesn.t list this engine.s certificate (stranger.demo.org)" a/run.log' || fail+=" not-refused"
+grep "refused" a/run.log | tail -1 | sed 's/^.*WARN /   A: /'
+grep " ERROR " a/run.log b/run.log >/dev/null && fail+=" errors-in-the-log"
+
+if [ -z "$fail" ]; then echo PASS; else echo "FAIL:$fail"; tail -20 a/run.log b/run.log; exit 1; fi

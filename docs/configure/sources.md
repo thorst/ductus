@@ -11,6 +11,7 @@ from: exactly one of these.
 | [`sftp`](../reference/config/interface.md#sourcesftp) | Files on an SFTP server | Partners who leave files on their server, or yours |
 | [`schedule`](../reference/config/interface.md#sourceschedule) | The code, on a timer | Pulling: a nightly query, an API polled every few minutes |
 | `internal` | Other interfaces' routes | The second half of a chain: messages one interface hands to another |
+| [`link`](../reference/config/interface.md#sourcelink) | Another Ductus engine's `ductus:` destination | Feeds between two Ductus engines far apart ([the Ductus link](link.md)) |
 
 Every source **stores a message before it says it has it**: an MLLP sender's ACK, an HTTP
 `202`, a file's move or delete come only after the message is in the database. A sender that

@@ -236,6 +236,9 @@ jobs:
       - name: TLS demo (cert request and show with an openssl CA; gen → TLS listener with client certificates → TLS destination → sink; a renewal mid-stream, nothing failed or duplicated; our certificate's alert; doctor's chain check)
         run: BIN=target/release/ductus bash scripts/demo-tls.sh
 
+      - name: Ductus link demo (two engines over the link, TLS 1.3 with a certificate on each side; each engine killed mid-stream and started again; every message stored once at the receiver, in order per patient; an unlisted sender refused)
+        run: BIN=target/release/ductus bash scripts/demo-link.sh
+
       - name: Who may connect demo (allow lists on MLLP, MLLP over TLS and the API; a refused address is closed before the handshake, logged once a minute; validate, ports, /ports, doctor; TCP keepalive)
         run: BIN=target/release/ductus bash scripts/demo-allow.sh
 
