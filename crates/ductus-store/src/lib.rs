@@ -191,6 +191,9 @@ pub struct Pending {
     /// Its lane (`partition_key`): a read shorter than its limit tells which of the lanes read
     /// have nothing waiting (the runtime's `lanes`).
     pub lane: i32,
+    /// How many times a person resent this delivery (migration 0038): part of a Ductus link's
+    /// message id, so a resend is a new message to the receiver.
+    pub resends: i32,
 }
 
 impl Pending {
@@ -1054,8 +1057,8 @@ fn can_run_again(e: &anyhow::Error) -> bool {
 /// messages. Public so a test can check its plan.
 #[doc(hidden)]
 pub const QUEUE_READ: &str = "SELECT d.message_id AS id, d.received_at, m.payload, d.attempts, m.origin_id AS origin,
-            d.partition_key AS lane
-     FROM (SELECT message_id, received_at, attempts, partition_key FROM deliveries
+            d.partition_key AS lane, d.resends
+     FROM (SELECT message_id, received_at, attempts, partition_key, resends FROM deliveries
            WHERE destination_id = $1 AND status = 0 AND partition_key = ANY($2)
            ORDER BY message_id LIMIT $3) d
      CROSS JOIN LATERAL (SELECT payload, origin_id FROM messages m

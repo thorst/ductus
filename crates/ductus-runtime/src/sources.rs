@@ -71,6 +71,9 @@ pub struct Sources {
     /// Held while routes are added, moved or removed, so two deploys' interfaces on one new
     /// address don't both start a server for it.
     routing: tokio::sync::Mutex<()>,
+    /// The interfaces taking Ductus links (`source: link`): what the engine's link listener
+    /// checks each `hello` against.
+    links: Arc<crate::link::Inbound>,
 }
 
 /// One interface's MLLP listener, file pickup or schedule.
@@ -113,7 +116,13 @@ impl Sources {
             started: Default::default(),
             servers: Default::default(),
             routing: Default::default(),
+            links: Default::default(),
         }
+    }
+
+    /// The interfaces taking Ductus links, for the engine's link listener.
+    pub(crate) fn links(&self) -> Arc<crate::link::Inbound> {
+        self.links.clone()
     }
 
     /// Who may connect to a listener (`label` names it in the log), from its `allow:` list.
@@ -169,6 +178,19 @@ impl Sources {
                 let timing = ductus_core::schedule::Timing::new(s, self.zone)?;
                 let zone = timing.zone(self.zone);
                 (until(&stop, crate::schedule::run(intake()?, timing, zone, self.ownership.clone())), None)
+            }
+            // No listener of its own: the engine's link listener takes its messages while it's
+            // registered, from now until its stop.
+            Source::Link(l) => {
+                self.links.add(name, intake()?, &l.from)?;
+                let (links, name, stopped) = (self.links.clone(), name.clone(), stop.clone());
+                (
+                    tokio::spawn(async move {
+                        stopped.cancelled().await;
+                        links.remove(&name)
+                    }),
+                    None,
+                )
             }
             Source::Http { .. } | Source::Internal => return Ok(()),
         };

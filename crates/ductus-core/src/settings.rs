@@ -72,6 +72,14 @@ pub struct Settings {
     /// `127.0.0.1:7700`, plain HTTP, this machine only.
     #[serde(default)]
     pub api: ApiSettings,
+    /// The receiving side of the Ductus link (docs/link-protocol.md): where other Ductus engines
+    /// connect to send to this engine's interfaces with `source: link`. One port for the whole
+    /// engine (each sender names the interface it sends to), always TLS with a certificate on
+    /// both sides. Needed only on an engine that receives over a link. Default: none (no link
+    /// listener). Example: `link: { listen: 0.0.0.0:7701, tls: { certificate: engine-b, clients:
+    /// { ca: site-a-ca } } }`.
+    #[serde(default)]
+    pub link: Option<LinkSettings>,
     /// How long messages are kept, for every interface whose interface.yaml has no `retention`:
     /// `1w`, `3w` or `7w` (or the same in days: `7d`, `21d`, `49d`).
     ///
@@ -463,6 +471,44 @@ pub struct ApiSettings {
 impl Default for ApiSettings {
     fn default() -> Self {
         Self { listen: default_api_listen(), tls: None, allow: None }
+    }
+}
+
+/// `link:` in ductus.yaml: where this engine takes messages from other Ductus engines.
+#[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct LinkSettings {
+    /// Where the link listens, as `host:port`: one port for every interface with `source: link`
+    /// (the sender names the interface), so one firewall rule between two sites covers them all.
+    /// Required. Example: `listen: 0.0.0.0:7701`.
+    pub listen: String,
+    /// The certificate this engine presents (`certificate`, a `certificates:` entry with its key)
+    /// and the CA that issues the sending engines' certificates (`clients: { ca }`). Both are
+    /// required: a link is always TLS 1.3 with a certificate on each side, and an interface's
+    /// `source: { link: { from } }` names which of that CA's engines may send to it. Required.
+    /// Example: `tls: { certificate: engine-b, clients: { ca: site-a-ca } }`.
+    pub tls: crate::tls::ListenTls,
+    /// Who may connect: addresses, subnets and host names (the sending engines' servers). Anyone
+    /// else is disconnected before the handshake. Default: anyone who can reach `listen` (the
+    /// certificates still decide). Example: `allow: [10.2.0.0/16]`.
+    #[serde(default)]
+    pub allow: Option<crate::allow::Allow>,
+}
+
+impl LinkSettings {
+    /// Where to listen, and that the senders must present a certificate.
+    pub fn address(&self) -> Result<(String, u16)> {
+        if self.tls.clients.is_none() {
+            bail!(
+                "link.tls needs `clients: {{ ca: <the CA of the sending engines' certificates> }}`: a link always checks the sender's certificate"
+            );
+        }
+        let listen = self.listen.trim();
+        match listen.rsplit_once(':').map(|(h, p)| (h.trim_matches(['[', ']']), p.parse::<u16>())) {
+            Some((host, Ok(port))) if !host.is_empty() && port > 0 => Ok((host.to_string(), port)),
+            _ => bail!("link.listen `{listen}`: write it like 0.0.0.0:7701"),
+        }
     }
 }
 

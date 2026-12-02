@@ -2047,6 +2047,7 @@ dependencies = [
  "csv",
  "ductus-core",
  "ductus-hl7",
+ "ductus-link",
  "ductus-mllp",
  "ductus-script",
  "ductus-store",

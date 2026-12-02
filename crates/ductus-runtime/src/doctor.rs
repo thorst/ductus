@@ -2431,7 +2431,8 @@ pub fn plan(
                 let server = f.server.as_deref().unwrap_or_default();
                 plan.resource(resources, Kind::Sftp, server, format!("{} (source)", c.name), me);
             }
-            Source::Schedule(_) | Source::Internal => {}
+            // The link's listener is the engine's (`link.listen`), not the interface's.
+            Source::Schedule(_) | Source::Internal | Source::Link(_) => {}
         }
         for (name, d) in c.destinations() {
             let label = format!("{} → {name}", c.name);
@@ -2451,7 +2452,8 @@ pub fn plan(
                     plan.add(4, key, "HTTP destination", target, label, me, &resource);
                 }
                 Destination::Http { api: Some(api), .. } => plan.resource(resources, Kind::Api, api, label, me),
-                Destination::Http { .. } | Destination::Interface(_) => {}
+                // A link's check (its handshake with ALPN `ductus-link/1`, then `hello`) is its own: 0.8.10.3.
+                Destination::Http { .. } | Destination::Interface(_) | Destination::Ductus(_) => {}
                 Destination::Sftp { server, .. } => plan.resource(resources, Kind::Sftp, server, label, me),
                 Destination::File { dir, .. } => {
                     let path = c.dir.join(dir);

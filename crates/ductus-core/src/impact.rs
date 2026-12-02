@@ -121,6 +121,7 @@ pub fn impact<'a>(
                 show(resources.endpoints(Kind::Sftp, server)).into_iter().map(|e| format!("{e} {}", f.dir)).collect()
             }
             Source::Schedule(_) => vec!["schedule".into()],
+            Source::Link(l) => vec![format!("Ductus link from {}", l.from.join(", "))],
             Source::Internal => routed_from
                 .get(c.name.as_str())
                 .into_iter()

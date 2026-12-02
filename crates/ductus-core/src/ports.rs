@@ -116,7 +116,8 @@ pub fn listeners<'a>(configs: impl IntoIterator<Item = &'a InterfaceConfig>) -> 
                 tls: listen_tls(tls.as_ref()),
                 allow: allowed(allow.as_ref()),
             }),
-            Source::File(_) | Source::Sftp(_) | Source::Schedule(_) | Source::Internal => None,
+            // The link listens on the engine's `link.listen`, for every link interface at once.
+            Source::File(_) | Source::Sftp(_) | Source::Schedule(_) | Source::Internal | Source::Link(_) => None,
         })
         .collect();
     out.sort();
@@ -131,6 +132,7 @@ pub fn destination_endpoint(d: &Destination) -> Option<Endpoint> {
             Some(Endpoint::new(host, *port, if tls.is_some() { "MLLP over TLS" } else { "MLLP" }))
         }
         Destination::Http { url: Some(url), .. } => Endpoint::from_url(url),
+        Destination::Ductus(link) => Some(Endpoint::new(&link.host, link.port, "Ductus link")),
         Destination::Http { .. } | Destination::Sftp { .. } | Destination::File { .. } | Destination::Interface(_) => {
             None
         }
@@ -147,6 +149,7 @@ pub fn outbound<'a>(configs: impl IntoIterator<Item = &'a InterfaceConfig>, reso
                 let used_by = format!("{} → {name}", c.name);
                 let tls = match &d.connector {
                     Destination::Mllp { tls, .. } => connect_tls(tls.as_ref()),
+                    Destination::Ductus(link) => connect_tls(Some(&link.tls)),
                     Destination::Http { ca, certificate, .. } if e.protocol == "HTTPS" => {
                         connect_tls(Some(&ConnectTls::new(ca, certificate)))
                     }

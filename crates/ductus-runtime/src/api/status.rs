@@ -978,6 +978,7 @@ fn source_label(source: &Source) -> String {
             _ => "schedule".into(),
         },
         Source::Internal => "internal (routed from other interfaces)".into(),
+        Source::Link(l) => format!("Ductus link from {}", l.from.join(", ")),
     }
 }
 
@@ -1036,6 +1037,9 @@ fn connector_label(d: &Destination) -> String {
             path.as_deref().map(|p| format!(" {p}")).unwrap_or_default()
         ),
         Destination::Interface(target) => format!("interface {target}"),
+        Destination::Ductus(link) => {
+            format!("Ductus link {}:{} interface {}{}", link.host, link.port, link.interface, link.tls.describe())
+        }
     }
 }
 

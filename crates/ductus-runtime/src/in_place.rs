@@ -227,8 +227,31 @@ impl Shared {
             })?),
             None => None,
         };
+        // A Ductus link: one connection for the destination, on the engine's main runtime (this
+        // runs there: the start, a deploy in place).
+        let link = match &d.connector {
+            Destination::Ductus(l) => {
+                let client = self
+                    .certificates
+                    .client(&l.tls)
+                    .with_context(|| format!("{}: TLS", config.label_destination(name)))?;
+                let target = crate::link::Target {
+                    host: l.host.clone(),
+                    port: l.port,
+                    interface: l.interface.clone(),
+                    tls: client,
+                    timeout: std::time::Duration::from_millis(l.timeout_ms),
+                    engine: l.tls.certificate.clone().unwrap_or_default(),
+                    sending_interface: config.name.clone(),
+                    destination: name.to_string(),
+                };
+                Some(crate::link::Link::new(target, &tokio::runtime::Handle::current()))
+            }
+            _ => None,
+        };
         Ok(Outlet {
             id: kept.id,
+            link,
             tls,
             seal,
             stats: kept.stats,

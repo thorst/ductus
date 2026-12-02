@@ -83,8 +83,9 @@ impl About {
     }
 }
 
-/// The subject attributes and DNS names of a client certificate, for `subjects:` patterns.
-fn presented(der: &[u8]) -> Option<Presented> {
+/// The subject attributes and DNS names of a client certificate, for `subjects:` patterns (and
+/// the link's `from:`).
+pub(crate) fn presented(der: &[u8]) -> Option<Presented> {
     use x509_parser::prelude::*;
     let (_, cert) = X509Certificate::from_der(der).ok()?;
     let mut out = Presented::default();

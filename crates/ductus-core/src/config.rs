@@ -328,6 +328,25 @@ pub enum Source {
     /// other interface, so nothing is lost or doubled between them. Use it to split a busy feed
     /// or to share one feed's preparation among several. Example: `source: internal`.
     Internal,
+    /// Messages from another Ductus engine's `ductus:` destination, over the Ductus link
+    /// (docs/link-protocol.md): many in flight on one connection, in order per ordering key,
+    /// each stored once whatever breaks. They arrive on the engine's one link port (`link:` in
+    /// ductus.yaml), not a port of the interface's own. Example: `source: { link: { from:
+    /// ["CN=ductus-a.hospital.org"] } }`.
+    Link(LinkSource),
+}
+
+/// `source: { link: ... }`: which sending engines may send to this interface.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct LinkSource {
+    /// The sending engines whose messages this interface takes, by their certificates (issued by
+    /// `link.tls.clients.ca` in ductus.yaml): patterns as a TLS listener's `clients.subjects`
+    /// (`CN=...`, `O=..., OU=...`, `DNS=...`, with `*` and `?`). Any other engine is refused at
+    /// its `hello`, with the reason on its destination. Required. Example: `from:
+    /// ["CN=ductus-a.hospital.org"]`.
+    pub from: Vec<String>,
 }
 
 impl Source {
@@ -340,6 +359,7 @@ impl Source {
             Source::Sftp(_) => "sftp",
             Source::Schedule(_) => "schedule",
             Source::Internal => "internal",
+            Source::Link(_) => "link",
         }
     }
 
@@ -521,7 +541,8 @@ pub fn check_endpoints<'a>(configs: impl IntoIterator<Item = &'a InterfaceConfig
                     problems.push(Problem::new(text, &c.name, &["source", "http", "path"]));
                 }
             }
-            Source::File(_) | Source::Sftp(_) | Source::Schedule(_) | Source::Internal => {}
+            // The link's port is the engine's (`link.listen`), not the interface's.
+            Source::File(_) | Source::Sftp(_) | Source::Schedule(_) | Source::Internal | Source::Link(_) => {}
         }
     }
     for (port, m) in &mllp {
@@ -794,6 +815,9 @@ struct RawDestination {
     #[serde(default)]
     #[cfg_attr(test, schemars(skip))]
     interface: Option<serde_yaml_ng::Value>,
+    #[serde(default)]
+    #[cfg_attr(test, schemars(skip))]
+    ductus: Option<serde_yaml_ng::Value>,
     /// This destination's code: a TypeScript file relative to the interface's folder, exporting
     /// `transform(msg, meta)` (or the function `transform:` names). The standard shape: one file
     /// per destination, so each destination's code reads on its own however many there are;
@@ -870,12 +894,15 @@ impl TryFrom<RawDestination> for DestinationConfig {
             ("sftp", raw.sftp),
             ("http", raw.http),
             ("interface", raw.interface),
+            ("ductus", raw.ductus),
         ];
         let mut connectors = connectors
             .into_iter()
             .filter_map(|(kind, value)| value.map(|v| serde_yaml_ng::Mapping::from_iter([(kind.into(), v)])));
         let (Some(connector), None) = (connectors.next(), connectors.next()) else {
-            return Err("a destination needs exactly one of `mllp`, `file`, `sftp`, `http` or `interface`".into());
+            return Err(
+                "a destination needs exactly one of `mllp`, `file`, `sftp`, `http`, `interface` or `ductus`".into()
+            );
         };
         let connector =
             serde_yaml_ng::with::singleton_map_recursive::deserialize(serde_yaml_ng::Value::Mapping(connector))
@@ -1024,6 +1051,40 @@ pub enum Destination {
     /// what this destination outputs, and routes can't form a loop (`ductus validate` checks
     /// both). Example: `interface: adt-to-billing`.
     Interface(String),
+    /// Send to an interface on another Ductus engine over the Ductus link (docs/link-protocol.md):
+    /// up to the receiver's window of messages in flight on one connection, each acknowledged
+    /// once it's stored there, in order per ordering key. Where MLLP waits a round trip per
+    /// message, this is for sites far apart. The receiving interface has `source: { link }`.
+    /// Example: `ductus: { host: ductus-b.hospital.org, port: 7701, interface: adt-in, tls: {
+    /// certificate: engine-a } }`.
+    Ductus(DuctusDestination),
+}
+
+/// `ductus:`: another Ductus engine, over the link.
+#[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct DuctusDestination {
+    /// The receiving engine's host name or address; its certificate must be for this name.
+    /// Required. Example: `host: ductus-b.hospital.org`.
+    pub host: String,
+    /// The receiving engine's link port (`link.listen` in its ductus.yaml). Required. Example:
+    /// `port: 7701`.
+    pub port: u16,
+    /// The interface on the receiving engine (one with `source: { link }`). Required. Example:
+    /// `interface: adt-in`.
+    pub interface: String,
+    /// The certificate this engine presents (`certificate`, a `certificates:` entry with its
+    /// key: the receiver checks it against its `from:`), and the CA to trust for the receiver's
+    /// (`ca`; default: the certificates this server trusts). A link is always TLS with a
+    /// certificate on each side. Required, with `certificate`. Example: `tls: { ca: site-b-ca,
+    /// certificate: engine-a }`.
+    pub tls: crate::tls::ConnectTls,
+    /// How long connecting (TCP and the TLS handshake) and the receiver's `welcome` may take, in
+    /// milliseconds, before the connection is given up and tried again with the destination's
+    /// back-off. Default: `10000`. Example: `timeout_ms: 30000`.
+    #[serde(default = "defaults::timeout_ms")]
+    pub timeout_ms: u64,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Deserialize)]
@@ -1444,6 +1505,22 @@ impl InterfaceConfig {
                     refuse!(key(&["script"]), "{}: script not found: {}", what(), path.display());
                 }
             }
+            if let Destination::Ductus(link) = &d.connector {
+                if link.tls.certificate.is_none() {
+                    refuse!(
+                        key(&["ductus", "tls", "certificate"]),
+                        "{}: a link presents this engine's certificate: `tls: {{ certificate: <a certificates: entry with its key> }}`",
+                        what()
+                    );
+                }
+                if link.interface.trim().is_empty() || link.host.trim().is_empty() {
+                    refuse!(
+                        key(&["ductus"]),
+                        "{}: a link needs `host` and `interface` (on the receiving engine)",
+                        what()
+                    );
+                }
+            }
             if let Destination::Sftp { server, .. } = &d.connector
                 && server.trim().is_empty()
             {
@@ -1567,6 +1644,17 @@ impl InterfaceConfig {
                         ["source"],
                         "ordering and dedupe don't apply to a schedule source (runs are one at a time)"
                     );
+                }
+            }
+            Source::Link(l) => {
+                if l.from.is_empty() {
+                    refuse!(
+                        ["source", "link", "from"],
+                        "a link source needs `from`: the sending engines' certificates it takes messages from (`[\"CN=ductus-a.hospital.org\"]`)"
+                    );
+                }
+                for pattern in &l.from {
+                    at(&["source", "link", "from"], crate::tls::SubjectPattern::parse(pattern).map(|_| ()))?;
                 }
             }
             Source::Mllp { .. } | Source::Http { .. } | Source::Internal => {}

@@ -33,6 +33,7 @@ pub mod keys;
 pub mod lanes;
 pub mod ldap;
 mod limiter;
+pub mod link;
 pub mod load_test;
 pub mod mssql;
 pub mod otlp;
@@ -389,6 +390,7 @@ async fn run_engine(root: &Path, database_url: &str, mut options: EngineOptions)
     let heap_mb = settings.isolates.heap_mb;
     let superseded_bytes = settings.isolates.superseded_bytes();
     let api_address = settings.api.address(options.api_listen.as_deref())?;
+    let link_address = settings.link.as_ref().map(|l| l.address()).transpose()?;
     // Release mode before the first deploy runs none, waiting for one.
     let waiting_for_a_release = releases.as_ref().is_some_and(|r| r.running().is_none());
     if configs.is_empty() && !waiting_for_a_release {
@@ -892,7 +894,11 @@ async fn run_engine(root: &Path, database_url: &str, mut options: EngineOptions)
     // Sockets systemd kept for addresses no longer configured would hold their ports.
     let listening = ductus_core::ports::listeners(interfaces.iter().map(|(c, ..)| c.as_ref()));
     systemd::keep_only(
-        listening.iter().map(|l| (l.host.as_str(), l.port)).chain(api_address.iter().map(|(h, p)| (h.as_str(), *p))),
+        listening
+            .iter()
+            .map(|l| (l.host.as_str(), l.port))
+            .chain(api_address.iter().map(|(h, p)| (h.as_str(), *p)))
+            .chain(link_address.iter().map(|(h, p)| (h.as_str(), *p))),
     );
     // HTTP sources stop with the workers, or first in a handover (`receiving`); the others with
     // the engine's run. Each also alone, when a deploy in place removes its interface.
@@ -910,6 +916,15 @@ async fn run_engine(root: &Path, database_url: &str, mut options: EngineOptions)
         sources.start(config, intakes.get(&config.name).cloned()).await?;
     }
     sources.serve(http_endpoints).await?;
+    // The Ductus link's listener: one for every `source: link` interface (`link.rs`), stopping
+    // with the other non-HTTP listeners.
+    if let (Some(link), Some((host, port))) = (&settings.link, &link_address) {
+        let tls = certificates.server(&link.tls, &[ductus_link::ALPN]).context("link.tls")?;
+        let admission = sources.admission("the Ductus link", host, *port, link.allow.as_ref())?;
+        let receiver =
+            link::Receiver { inbound: sources.links(), store: store.clone(), engine: link.tls.certificate.clone() };
+        link::listen(link, tls, admission, receiver, ended.clone()).await?;
+    }
     let certificate_changes = certificates.watch(stopping.clone());
     phases.mark("listening");
     let running: Vec<control::Running> = interfaces

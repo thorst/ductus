@@ -249,7 +249,7 @@ impl Store {
                  ), reset AS (
                      UPDATE deliveries d
                      SET status = 0, attempts = 0, last_error = NULL, output = NULL, code_version = NULL,
-                         partition_key = lane.lane, updated_at = now()
+                         partition_key = lane.lane, updated_at = now(), resends = d.resends + 1
                      FROM old JOIN lane ON lane.id = old.message_id
                      WHERE d.message_id = old.message_id AND d.received_at = old.received_at
                        AND d.destination_id = old.destination_id AND d.received_at BETWEEN $3 AND $4

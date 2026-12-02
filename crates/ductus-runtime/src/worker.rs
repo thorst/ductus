@@ -91,6 +91,8 @@ pub struct Outlet {
     pub seal: Option<crate::pgp::Seal>,
     /// Routes to another interface: where its messages are stored.
     pub route: Option<Arc<Intake>>,
+    /// A Ductus link: the destination's one connection, shared by its slots.
+    pub link: Option<Arc<crate::link::Link>>,
     /// Its counts and timings, shared by its slots.
     pub stats: Arc<DestinationStats>,
     /// Paused on purpose: its workers send nothing, and retry nothing, until it's resumed.
@@ -707,6 +709,13 @@ struct Worker {
     /// Where messages go: sent by `sender`, or stored in another interface by `route`.
     sender: Option<Sender>,
     route: Option<Arc<Intake>>,
+    /// A Ductus link: messages handed to it and not yet answered, in the order sent; settled
+    /// before every flush that comes before a read (`settle_link`).
+    link: Option<Arc<crate::link::Link>>,
+    in_flight: Vec<InFlight>,
+    /// The link's back-off after a failure, from `retry.initial_backoff_ms`; reset when a message
+    /// is stored.
+    link_backoff: Duration,
     store: Store,
     io: tokio::runtime::Handle,
     wake: Arc<Wake>,
@@ -734,6 +743,17 @@ struct Worker {
     /// The engine is stopping: like a pause (a transform or send under way finishes, nothing new
     /// starts), but the worker then saves what it finished and ends.
     stop: CancellationToken,
+}
+
+/// A message handed to a Ductus link, waiting for the receiver's answer.
+struct InFlight {
+    reference: MessageRef,
+    /// Its failed attempts before this send.
+    attempts: i32,
+    /// What was sent, kept for `save_output`.
+    output: Option<Vec<u8>>,
+    answer: tokio::sync::oneshot::Receiver<crate::link::Answer>,
+    sent: std::time::Instant,
 }
 
 /// What the interface logic decided to do with a message.
@@ -799,6 +819,9 @@ impl Worker {
             lanes: job.lanes.clone(),
             sender: Sender::new(&config, destination, outlet.server, outlet.api, outlet.tls, outlet.seal),
             route: outlet.route,
+            link: outlet.link,
+            in_flight: Vec::new(),
+            link_backoff: Duration::from_millis(config.retry_for(destination).initial_backoff_ms),
             retry: config.retry_for(destination).clone(),
             save_output: destination.save_output,
             script,
@@ -878,9 +901,57 @@ impl Worker {
                 self.process(message).await;
             }
             // Must happen before the next read, or those messages would be read again as pending.
+            self.settle_link().await;
             self.flush().await;
         }
+        self.settle_link().await;
         self.flush().await;
+    }
+
+    /// A Ductus link's answers for what this worker handed it, in the order sent: stored ones
+    /// are done (sent), refused ones quarantined. At the first that failed (the receiver couldn't
+    /// store it, the connection broke), that one message's failure is recorded (`retry`'s
+    /// back-off, `max_attempts`); those after it were dropped by the receiver or never answered,
+    /// and stay pending: the next read sends them again, from each lane's first, and the receiver
+    /// acknowledges what it already has as a duplicate. The engine stopping leaves what's
+    /// unanswered pending too.
+    async fn settle_link(&mut self) {
+        let mut failure: Option<(MessageRef, i32, String)> = None;
+        for mut f in std::mem::take(&mut self.in_flight) {
+            let answer = tokio::select! {
+                answer = &mut f.answer => answer.unwrap_or(crate::link::Answer::Failed("the link's connection ended".into())),
+                _ = self.stop.cancelled() => break,
+            };
+            match answer {
+                crate::link::Answer::Stored => {
+                    self.stats.send.observe(f.sent.elapsed());
+                    self.sent(f.reference);
+                    self.link_backoff = Duration::from_millis(self.retry.initial_backoff_ms);
+                    self.done(Done::sent(f.reference, f.output)).await;
+                }
+                crate::link::Answer::Refused(error) => {
+                    tracing::warn!(interface = %self.config.name, destination = %self.destination, id = f.reference.id, %error, "destination rejected; quarantined");
+                    self.finish(f.reference, Status::Quarantined, Some(&error)).await;
+                }
+                crate::link::Answer::Failed(error) => {
+                    if failure.is_none() {
+                        failure = Some((f.reference, f.attempts, error));
+                    }
+                }
+            }
+        }
+        let Some((reference, attempts, error)) = failure else { return };
+        let attempts = self.record_failure(reference, &error).await.unwrap_or(attempts + 1);
+        if self.retry.max_attempts.is_some_and(|max| attempts as u32 >= max) {
+            let error = format!("gave up after {attempts} attempts: {error}");
+            tracing::warn!(interface = %self.config.name, destination = %self.destination, id = reference.id, %error, "quarantined");
+            return self.finish(reference, Status::Quarantined, Some(&error)).await;
+        }
+        let backoff = self.link_backoff;
+        tracing::warn!(interface = %self.config.name, destination = %self.destination, id = reference.id, attempts, %error, "delivery failed; retrying in {backoff:?}");
+        self.flush().await; // don't hold delivered statuses through a long outage
+        self.link_backoff = (backoff * 2).min(Duration::from_millis(self.retry.max_backoff_ms));
+        self.wait(backoff).await;
     }
 
     /// Nothing to read: wait for a message stored in this slot's lanes, a held lane opening
@@ -916,6 +987,7 @@ impl Worker {
     /// the message is delivered, filtered or quarantined: that's the price of ordering.
     async fn process(&mut self, message: Pending) {
         let reference = message.reference();
+        let link_id = (message.lane, message.resends);
         let input = String::from_utf8_lossy(&message.payload);
         let meta = meta(reference, &self.destination, message.origin);
         let mut attempts = message.attempts;
@@ -945,7 +1017,7 @@ impl Worker {
                     tracing::warn!(interface = %self.config.name, destination = %self.destination, id = reference.id, %error, "quarantined");
                     self.finish(reference, Status::Quarantined, Some(&error)).await
                 }
-                Outcome::Deliver(output) => self.deliver(reference, attempts, output.into_bytes()).await,
+                Outcome::Deliver(output) => self.deliver(reference, attempts, output.into_bytes(), link_id).await,
                 Outcome::Retry(error) => {
                     // Keep this lane's order: the message stays first in line until it succeeds.
                     attempts = self.record_failure(reference, &error).await.unwrap_or(attempts + 1);
@@ -977,7 +1049,8 @@ impl Worker {
         self.stats.latency.observe(waited.to_std().unwrap_or_default());
     }
 
-    async fn deliver(&mut self, reference: MessageRef, mut attempts: i32, payload: Vec<u8>) {
+    /// `link_id`: the message's lane and resend count, for a Ductus link.
+    async fn deliver(&mut self, reference: MessageRef, mut attempts: i32, payload: Vec<u8>, link_id: (i32, i32)) {
         if let Some(limiter) = self.limiter.clone() {
             loop {
                 match limiter.acquire(std::time::Instant::now()) {
@@ -995,6 +1068,25 @@ impl Worker {
                     }
                 }
             }
+        }
+        if let Some(link) = self.link.clone() {
+            if !self.hold_while_paused().await {
+                return;
+            }
+            // Handed to the link's connection; its answer is taken at `settle_link`, before the
+            // next read. Meanwhile this worker goes on with the next message.
+            let message = ductus_link::Message {
+                id: reference.id as u64,
+                lane: link_id.0 as u32,
+                resend: link_id.1 as u32,
+                received_at: reference.received_at.timestamp_micros(),
+                meta: ductus_link::Meta { interface: Some(self.config.name.clone()), ..Default::default() },
+                payload: payload.clone().into(),
+            };
+            let answer = link.send(message).await;
+            let output = self.save_output.then_some(payload);
+            self.in_flight.push(InFlight { reference, attempts, output, answer, sent: std::time::Instant::now() });
+            return;
         }
         if self.sender.is_none() {
             if !self.hold_while_paused().await {

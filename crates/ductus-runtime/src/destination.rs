@@ -70,7 +70,8 @@ impl Sender {
     /// an MLLP destination over TLS, or an HTTPS one naming a CA or client certificate (from
     /// `Certificates::client`). `seal`: a file or SFTP destination's `pgp:`, its keys loaded.
     /// `None` for a route to another interface: nothing is sent, the worker stores the messages
-    /// there (`Intake::accept_routed`).
+    /// there (`Intake::accept_routed`); and for a Ductus link, whose workers share one connection
+    /// (`crate::link::Link`).
     pub fn new(
         config: &InterfaceConfig,
         destination: &DestinationConfig,
@@ -81,7 +82,9 @@ impl Sender {
     ) -> Option<Self> {
         let output = config.output_for(destination);
         Some(match &destination.connector {
-            Destination::Interface(_) => return None,
+            // A route stores; a link has its own connection, shared by the destination's workers
+            // (`Outlet::link`).
+            Destination::Interface(_) | Destination::Ductus(_) => return None,
             Destination::Sftp { server: name, dir, .. } => Sender::Sftp {
                 connection: Box::new(crate::sftp::Connection::new(name, server.expect("checked at startup"))),
                 dir: dir.clone(),

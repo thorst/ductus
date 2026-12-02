@@ -507,6 +507,63 @@ impl Intake {
         Ok(queued)
     }
 
+    /// A Ductus link's batch (`link.rs`): `payloads` from stream `stream`, each with its link id,
+    /// stored in one transaction with the ids (those already known left out: sent again after a
+    /// lost ack). This interface's keys, dedupe and destinations apply, as for any source. Fails
+    /// with `Closed` while draining; any failure stores nothing of the batch.
+    pub async fn accept_link(
+        &self,
+        stream: i32,
+        payloads: &[&[u8]],
+        ids: &[ductus_store::LinkId],
+    ) -> Result<Vec<ductus_store::LinkStored>> {
+        let result = async {
+            let _pass = self.gate.enter()?;
+            let settings = self.settings();
+            let keys = settings.keys(payloads).await?;
+            let targets = &settings.targets;
+            let batch = Batch {
+                interface: &self.name,
+                messages: keys
+                    .iter()
+                    .zip(payloads)
+                    .map(|(k, payload)| BatchMessage {
+                        partition_key: k.partition,
+                        ordering_key: k.ordering_key.as_deref(),
+                        control_id: k.control_id.as_deref(),
+                        payload,
+                        dedupe_key: k.dedupe.as_deref(),
+                        origin: None,
+                        quarantined: k.quarantine.as_deref(),
+                    })
+                    .collect(),
+                dedupe_window: settings.dedupe_window(),
+                relaxed: settings.relaxed(),
+                state: None,
+                destinations: &targets.destinations,
+                tier: settings.tier(),
+            };
+            let stored = self.store.insert_link_batch(stream, &batch, ids).await?;
+            let fresh = || {
+                keys.iter()
+                    .zip(&stored)
+                    .filter(|(_, s)| matches!(s, ductus_store::LinkStored::Stored(_)))
+                    .map(|(k, _)| k)
+            };
+            settings.watch(&self.stats, fresh());
+            for k in fresh().filter(|k| k.quarantine.is_none()) {
+                targets.wake.lane(k.partition);
+            }
+            anyhow::Ok(stored)
+        }
+        .await;
+        self.count(&result, |stored| {
+            let new = stored.iter().filter(|s| matches!(s, ductus_store::LinkStored::Stored(_))).count() as u64;
+            (new, stored.len() as u64 - new)
+        });
+        result
+    }
+
     /// Messages another interface's destination routed here, stored together with that
     /// destination's statuses (`done`) in one transaction (`Store::finish_routed`): each is
     /// queued here exactly once. This interface's keys, dedupe and destinations apply.
