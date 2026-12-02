@@ -12,6 +12,7 @@ crates/ductus-core     config, yaml (loading project files with places: `Located
                        `{ regex }`; read by runtime keys.rs; the cases both readers run: sdk/tests/key-paths.json)
 crates/ductus-hl7      HL7 paths (`PID-3[.5=MR].4.1`), field lookup + ACKs (ingest)
 crates/ductus-mllp     MLLP framing/listener/client
+crates/ductus-link     the Ductus link's frames (docs/link-protocol.md): encode/decode, stream ids; no I/O
 crates/ductus-store    Postgres store + migrations (crates/ductus-store/migrations; migrations.rs: what each does, applied vs
                        carried, table sizes for `upgrade --check`); tls.rs (pg_stat_ssl, refusals in words, `connect_url`); testing.rs (`TestUsers`, `PgTls`); retention.rs (tiers, changes, drops, held area); activity.rs (last activity, pauses);
                        actions.rs (resend, edited copies, message_actions, the quarantine list); users.rs (accounts,

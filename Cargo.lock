@@ -2015,6 +2015,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "ductus-link"
+version = "0.7.0"
+dependencies = [
+ "bytes",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
 name = "ductus-mllp"
 version = "0.7.0"
 dependencies = [
