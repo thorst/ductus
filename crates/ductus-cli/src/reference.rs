@@ -1039,10 +1039,11 @@ mod tests {
         out
     }
 
-    /// The pages that explain (the guides): not the reference, the nuances, the architecture or
-    /// the database's description, which list rather than explain.
+    /// The pages that explain (the guides): not the reference, the nuances, the architecture,
+    /// the database's description or the link's protocol, which list or specify rather than explain.
     fn guide(page: &str) -> bool {
-        const NOT: [&str; 5] = ["SUMMARY.md", "STYLE.md", "architecture.md", "schema.md", "shared-pool.md"];
+        const NOT: [&str; 6] =
+            ["SUMMARY.md", "STYLE.md", "architecture.md", "schema.md", "shared-pool.md", "link-protocol.md"];
         !page.starts_with("reference/") && !page.starts_with("nuances/") && !NOT.contains(&page)
     }
 

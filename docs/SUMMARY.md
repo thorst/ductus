@@ -112,6 +112,7 @@
   - [Windows](nuances/windows.md)
 - [The shared pool](shared-pool.md)
 - [Database schema](schema.md)
+- [The Ductus link protocol](link-protocol.md)
 
 # Reference
 
