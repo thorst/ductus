@@ -182,11 +182,35 @@ machine of that kind ([which file](../install/download.md#which-file)). Cloud pr
 price their ARM sizes below x64 ones with the same number of cores (check your provider's
 prices), so they are worth benching when the cloud is where the engine runs.
 
-<!-- ARM64-NUMBERS: filled from CI's bench-x64 and bench-arm64 artifacts at 0.8.8's close -->
+`ductus bench --quick` on GitHub's two 4-core Linux runners, one after the other in the same CI
+run (2026-12-01, ductus 0.7.0 with 0.8.8's builds, Postgres 18.6 on each runner itself; one
+2-second pass per scenario, so read differences under about 15% as noise):
+
+| | x64 runner (Intel Xeon 6975P-C) | arm64 runner |
+|---|---|---|
+| Durable commit (median) | 0.01 ms | 0.05 ms |
+| MLLP strict, 1 connection | 6,787 msg/s | 3,385 msg/s |
+| MLLP strict, 16 connections | 20,222 msg/s | 12,075 msg/s |
+| MLLP relaxed, 16 connections | 22,381 msg/s | 12,565 msg/s |
+| 25 destinations: deliveries | 21,192 /s | 16,677 /s |
+| CSV file, 100,000 rows | 86,874 rows/s | 72,757 rows/s |
+| HTTP respond, 16 connections | 66,652 req/s (0.23 ms p50) | 34,992 req/s (0.43 ms p50) |
+| Transforms, 1 thread | 55,860 /s | 37,452 /s |
+| Transforms, 4 threads | 128,061 /s (2.3× one) | 150,250 /s (4.0× one) |
+| Memory: 1,000 idle interfaces | 141.9 MB | 130.1 MB |
 
 - **What the table is:** two of GitHub's CI machines, not two servers you'd buy: shared, with a
-  virtual disk, and the database on the same machine. It shows that nothing about the engine is
-  slower on ARM; it can't tell you which of two instance types to buy.
+  virtual disk, and the database on the same machine. Every number on either is far above what
+  real feeds need (a million messages a day is 12 a second); it can't tell you which of two
+  instance types to buy.
+- **What it shows:** the same program does the same work on both. Storing follows the commit
+  time, and the arm64 runner's virtual disk took five times as long per commit (0.05 ms against
+  0.01 ms): that's the runner's disk, not the processor, and it's why its MLLP rows are lower. One
+  of the x64 runner's threads ran transforms faster, but its 4 vCPUs scaled like 2 cores'
+  hyperthreads (4 threads: 2.3× one), while the arm64 runner's 4 scaled as whole cores (4.0× one):
+  with code on every thread it did more in all. An x64 cloud vCPU is usually half a core, while
+  ARM sizes (AWS Graviton, Azure's Ampere and Cobalt) count whole cores, so compare a 4-vCPU ARM
+  size with an 8-vCPU x64 one when code is the load.
 - **To choose between instance types**, run `ductus bench` on each against the database the
   engine will use, and put the two side by side with
   [`ductus bench compare`](bench.md#comparing-runs-ductus-bench-compare). The commit time decides
