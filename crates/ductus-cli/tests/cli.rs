@@ -3247,7 +3247,10 @@ async fn people_and_reports_are_paged_and_searched_by_the_engine() {
     assert_eq!(outbound["connects_to"][0]["protocol"], "Postgres", "{outbound}");
     assert!(outbound["total"].as_u64().unwrap() >= 2 && outbound["next_before"].is_string(), "{outbound}");
 
-    // Retention, by name, paged; hotspots once messages wait (the receiver is down).
+    // Retention, by name, paged; hotspots once messages wait (the receiver is down). Retention's
+    // rows are saved beside the start, after `started` (nuances/engines.md): wait for all three.
+    let saved = within(10.0, async || json(&format!("/retention?q={prefix}&limit=0")).await["matched"] == 3);
+    assert!(saved.await, "the retention of all three interfaces is saved");
     let retention = json(&format!("/retention?q={prefix}&limit=2")).await;
     assert_eq!((strings(&retention["interfaces"], "name"), &retention["matched"]), (names[..2].to_vec(), &3.into()));
     let mut sender = ductus_mllp::Client::new(format!("127.0.0.1:{}", ports[1]), std::time::Duration::from_secs(5));
