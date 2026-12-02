@@ -1551,6 +1551,80 @@ async fn batches_keep_order_dedupe_and_save_state_together() {
     assert_eq!(store.source_state(&t.name, "file:x").await.unwrap(), None);
 }
 
+/// The Ductus link's receiving side (0.8.10, migration 0037): a batch is stored with its link ids
+/// in one transaction; a message sent again is `Known`, not stored twice, whether it comes in a
+/// later batch, twice in one, or on two connections at once; a person's resend (another
+/// `resend`) is a new message; where it came from is kept; forgotten ids can come again.
+#[tokio::test]
+async fn a_link_stores_each_message_once() {
+    use ductus_store::{LinkId, LinkStored};
+    let Some(store) = store().await else { return };
+    let t = Iface::single(&store, "link").await;
+    let sent_at = chrono::Utc::now() - chrono::Duration::seconds(5);
+    let id = |lane, id, resend| LinkId { lane, id, resend, sent_received_at: sent_at };
+    let stream = store.link_stream("engine-a", "9789450df6b5c9c9", &t.name, Some("adt-out")).await.unwrap();
+    assert_eq!(
+        store.link_stream("engine-a", "9789450df6b5c9c9", &t.name, None).await.unwrap(),
+        stream,
+        "one key a stream"
+    );
+    let other = store.link_stream("engine-b", "9789450df6b5c9c9", &t.name, None).await.unwrap();
+    assert_ne!(other, stream, "another engine's stream with the same id is another stream");
+
+    let stored = |r: &[LinkStored]| r.iter().map(|s| matches!(s, LinkStored::Stored(_))).collect::<Vec<_>>();
+    let first = batch(&t, &[("a", None), ("b", None), ("c", None)], None);
+    let ids = [id(0, 10, 0), id(1, 11, 0), id(0, 12, 0)];
+    assert_eq!(stored(&store.insert_link_batch(stream, &first, &ids).await.unwrap()), [true, true, true]);
+
+    // Sent again after a lost ack (a, b), with one new message (d) and one repeated in the batch (d').
+    let again = batch(&t, &[("a", None), ("b", None), ("d", None), ("d'", None)], None);
+    let ids = [id(0, 10, 0), id(1, 11, 0), id(1, 13, 0), id(1, 13, 0)];
+    assert_eq!(stored(&store.insert_link_batch(stream, &again, &ids).await.unwrap()), [false, false, true, false]);
+    // The same ids on another stream are other messages.
+    assert_eq!(
+        stored(&store.insert_link_batch(other, &batch(&t, &[("x", None)], None), &[id(0, 10, 0)]).await.unwrap()),
+        [true]
+    );
+    // A person's resend of a (resend 1) is new; the interface's own dedupe still applies to what's stored.
+    let resent = batch(&t, &[("a (resent)", Some("K1")), ("e", Some("K1"))], None);
+    let got = store.insert_link_batch(stream, &resent, &[id(0, 10, 1), id(0, 14, 0)]).await.unwrap();
+    assert_eq!(stored(&got), [true, true], "stored either way: the second as the interface's duplicate");
+
+    let pending = store.payloads(&t.name, Status::Pending).await.unwrap();
+    let want: Vec<&[u8]> = vec![b"a", b"b", b"c", b"d", b"x", b"a (resent)"];
+    assert_eq!(pending, want.iter().map(|p| p.to_vec()).collect::<Vec<_>>(), "each once, in the order they came");
+    assert_eq!(store.payloads(&t.name, Status::Duplicate).await.unwrap(), [b"e".to_vec()]);
+
+    // Where it came from.
+    let LinkStored::Stored(resent_a) = got[0] else { panic!() };
+    let origin = store.link_origin(resent_a.id).await.unwrap().expect("a link brought it");
+    assert_eq!(
+        (origin.engine.as_str(), origin.interface.as_deref(), origin.id, origin.resend),
+        ("engine-a", Some("adt-out"), 10, 1)
+    );
+    assert_eq!(origin.sent_received_at.timestamp_micros(), sent_at.timestamp_micros());
+    assert_eq!(store.link_origin(i64::MAX).await.unwrap(), None);
+
+    // Two connections of one stream sending the same new messages at once: stored once.
+    let race = || {
+        let (store, t) = (store.clone(), &t);
+        async move {
+            let b = batch(t, &[("r1", None), ("r2", None)], None);
+            store.insert_link_batch(stream, &b, &[id(2, 20, 0), id(2, 21, 0)]).await.unwrap()
+        }
+    };
+    let (x, y) = tokio::join!(race(), race());
+    let both: Vec<bool> = stored(&x).into_iter().zip(stored(&y)).map(|(a, b)| a ^ b).collect();
+    assert_eq!(both, [true, true], "each stored by exactly one of them: {x:?} {y:?}");
+
+    // Forgotten (older than their messages are kept), an id can come again: stored, not known.
+    let forgotten = store.purge_link_received(chrono::Utc::now() + chrono::Duration::seconds(1), 2).await.unwrap();
+    assert_eq!(forgotten, 2, "at most the limit at a time");
+    while store.purge_link_received(chrono::Utc::now() + chrono::Duration::seconds(1), 1000).await.unwrap() > 0 {}
+    let late = batch(&t, &[("a, years later", None)], None);
+    assert_eq!(stored(&store.insert_link_batch(stream, &late, &[id(0, 10, 0)]).await.unwrap()), [true]);
+}
+
 /// A message whose key couldn't be read (0.7.7.3) is stored quarantined at every destination,
 /// with why, alone or in a batch, and never queued.
 #[tokio::test]
@@ -2289,6 +2363,55 @@ async fn everything_at_once_without_lock_errors() {
                 };
                 let duplicates = store.insert_batch(&batch).await.unwrap();
                 queued.fetch_add(duplicates.iter().filter(|d| !**d).count(), Relaxed);
+                round += 1;
+            }
+        }));
+    }
+    // A Ductus link (0.8.10): two connections of one stream, each sending batches that overlap
+    // the one before (half sent again, as after a lost ack), and its old ids purged meanwhile.
+    let stream = store.link_stream("stress-engine", &format!("{}-stream", t.name), &t.name, None).await.unwrap();
+    for connection in 0..2i64 {
+        let (store, t, stop, queued) = (store.clone(), t.clone(), stop.clone(), queued.clone());
+        tasks.push(tokio::spawn(async move {
+            let mut round = 0i64;
+            while !stop.load(Relaxed) {
+                let ids: Vec<i64> = (round * 20..round * 20 + 40).collect();
+                let texts: Vec<String> = ids.iter().map(|n| format!("link-{connection}-{n}")).collect();
+                let messages = texts
+                    .iter()
+                    .zip(&ids)
+                    .map(|(payload, n)| BatchMessage {
+                        partition_key: (n % 8) as i32,
+                        ordering_key: None,
+                        control_id: None,
+                        payload: payload.as_bytes(),
+                        dedupe_key: None,
+                        origin: None,
+                        quarantined: None,
+                    })
+                    .collect();
+                let batch = Batch {
+                    interface: &t.name,
+                    messages,
+                    dedupe_window: window,
+                    relaxed: false,
+                    state: None,
+                    destinations: &t.ids,
+                    tier: TIER,
+                };
+                let now = chrono::Utc::now();
+                let link_ids: Vec<ductus_store::LinkId> = ids
+                    .iter()
+                    .map(|n| ductus_store::LinkId { lane: (n % 8) as i32, id: *n, resend: 0, sent_received_at: now })
+                    .collect();
+                let stored = store.insert_link_batch(stream, &batch, &link_ids).await.unwrap();
+                queued.fetch_add(
+                    stored.iter().filter(|s| matches!(s, ductus_store::LinkStored::Stored(_))).count(),
+                    Relaxed,
+                );
+                if round % 10 == 0 {
+                    store.purge_link_received(now - chrono::Duration::hours(1), 1000).await.unwrap();
+                }
                 round += 1;
             }
         }));

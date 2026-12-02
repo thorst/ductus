@@ -74,6 +74,38 @@ Keys of recently seen messages, for interfaces with `dedupe:`. Claimed in the sa
 
 Indexes: primary key `(interface, key)`; `seen_at` (for the hourly cleanup).
 
+## `link_streams`
+
+The streams a receiving [Ductus link](link-protocol.md) has taken (since 0.8.10): one per sending destination and receiving interface. Made at a stream's first connection.
+
+| column | type | |
+|---|---|---|
+| `key` | serial | What `link_received` refers to it by. |
+| `engine` | text | The sending engine: its certificate's name. |
+| `stream` | text | The sender's stream id (a hash of its engine, interface and destination). |
+| `interface` | text | The receiving interface here. |
+| `sender_interface` | text | The sending interface, as its messages name it (the latest seen); null until one does. |
+| `first_seen` | timestamptz | The stream's first connection. |
+| `last_seen` | timestamptz | Its latest connection. |
+
+Indexes: primary key `key`; unique `(engine, stream, interface)`.
+
+## `link_received`
+
+The link id of every message a stream brought (since 0.8.10), written in the same transaction as the message: a message the sender sends again (after a lost ack, a reconnect, a crash of either side) is found here and acknowledged without being stored twice. Also where the message browser finds where a message came from. Rows older than the longest retention of the link's receiving interfaces are deleted hourly, 10,000 at a time.
+
+| column | type | |
+|---|---|---|
+| `stream` | integer | `link_streams.key`. |
+| `lane` | integer | With `id` and `resend`, the link id: the sending destination's lane. |
+| `id` | bigint | The message's id on the sending engine. |
+| `resend` | integer | How many times a person there resent it (0: the first time); a resend is a new message here. |
+| `message_id` | bigint | The message here. |
+| `received_at` | timestamptz | When it was stored here (with `message_id`, its partition). |
+| `sent_received_at` | timestamptz | When the sending engine received it. |
+
+Indexes: primary key `(stream, lane, id, resend)`; `message_id` (where a message came from); `received_at` (for the hourly cleanup).
+
 ## `source_state`
 
 What sources remember between runs, always written in the same transaction as the messages it accounts for: file progress (`file:<name>`: size, time, byte offset, records, done) and schedules (`schedule`: anchor, previous run).

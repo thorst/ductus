@@ -18,6 +18,7 @@ mod docs;
 mod engines;
 mod history;
 mod lanes;
+mod link;
 pub mod migrations;
 mod releases;
 mod replay;
@@ -45,6 +46,7 @@ pub use docs::DocsRow;
 pub use engines::{EngineLock, EngineRow, NewEngine, Owned};
 pub use history::{AuditEntry, DeploymentEntry, DocsEntry, Page as HistoryPage, Part, VersionFiles};
 pub use lanes::{LaneGeneration, LaneWrites, NewGeneration, lane_of};
+pub use link::{LinkId, LinkOrigin, LinkStored};
 pub use releases::{
     CheckRow, LastDeployed, NewCheck, NewRelease, Place, ProjectRunning, ReleaseContents, ReleaseFile, ReleaseRow,
     ReleaseStored, Run, folder_of,
@@ -1078,6 +1080,15 @@ const INSERT_ONE: &str = concat!(
 
 /// `Store::insert_batch` inside a transaction the caller commits.
 async fn insert_batch_in(tx: &mut sqlx::PgConnection, batch: &Batch<'_>) -> Result<Vec<bool>> {
+    Ok(insert_batch_stored_in(tx, batch).await?.into_iter().map(|(duplicate, _)| duplicate).collect())
+}
+
+/// `insert_batch_in`, saying for each message of the batch, in its order, whether it was a
+/// duplicate and where it was stored (a duplicate is stored too, never queued).
+pub(crate) async fn insert_batch_stored_in(
+    tx: &mut sqlx::PgConnection,
+    batch: &Batch<'_>,
+) -> Result<Vec<(bool, MessageRef)>> {
     let mut duplicate = vec![false; batch.messages.len()];
     let mut first_seen: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
     for (i, m) in batch.messages.iter().enumerate() {
@@ -1113,6 +1124,7 @@ async fn insert_batch_in(tx: &mut sqlx::PgConnection, batch: &Batch<'_>) -> Resu
         }
     }
 
+    let mut stored = Vec::new();
     if !batch.messages.is_empty() {
         let m = &batch.messages;
         let statuses: Vec<i16> = duplicate
@@ -1124,9 +1136,10 @@ async fn insert_batch_in(tx: &mut sqlx::PgConnection, batch: &Batch<'_>) -> Resu
                 (false, None) => Status::Pending,
             } as i16)
             .collect();
-        // ORDER BY ordinality: ids follow the order of the batch, which is the lanes' order. A
-        // quarantined message gets its deliveries quarantined too, with the same reason.
-        sqlx::query(
+        // ORDER BY ordinality: ids follow the order of the batch, which is the lanes' order (so
+        // the ids sorted are the batch's messages in order). A quarantined message gets its
+        // deliveries quarantined too, with the same reason.
+        stored = sqlx::query_as::<_, (i64, DateTime<Utc>)>(
             "WITH m AS (
                  INSERT INTO messages (interface, partition_key, ordering_key, control_id, payload, status, origin_id, tier, last_error)
                  SELECT $1, p, o, c, b, s, r, $9, q
@@ -1134,10 +1147,12 @@ async fn insert_batch_in(tx: &mut sqlx::PgConnection, batch: &Batch<'_>) -> Resu
                       WITH ORDINALITY AS t(p, o, c, b, s, r, q, n)
                  ORDER BY n
                  RETURNING id, received_at, partition_key, status, last_error
+             ), queued AS (
+                 INSERT INTO deliveries (message_id, received_at, destination_id, partition_key, tier, status, last_error)
+                 SELECT m.id, m.received_at, d, m.partition_key, $9, m.status, m.last_error
+                 FROM m, unnest($7::int[]) d WHERE m.status IN (0, 3)
              )
-             INSERT INTO deliveries (message_id, received_at, destination_id, partition_key, tier, status, last_error)
-             SELECT m.id, m.received_at, d, m.partition_key, $9, m.status, m.last_error
-             FROM m, unnest($7::int[]) d WHERE m.status IN (0, 3)",
+             SELECT id, received_at FROM m ORDER BY id",
         )
         .bind(batch.interface)
         .bind(m.iter().map(|m| m.partition_key).collect::<Vec<_>>())
@@ -1149,14 +1164,19 @@ async fn insert_batch_in(tx: &mut sqlx::PgConnection, batch: &Batch<'_>) -> Resu
         .bind(m.iter().map(|m| m.origin).collect::<Vec<_>>())
         .bind(batch.tier)
         .bind(m.iter().map(|m| m.quarantined).collect::<Vec<_>>())
-        .execute(&mut *tx)
+        .fetch_all(&mut *tx)
         .await
         .context("inserting messages")?;
+        anyhow::ensure!(stored.len() == m.len(), "{} messages stored of {}", stored.len(), m.len());
     }
     if let Some((key, value)) = batch.state {
         save_state(tx, batch.interface, key, value).await?;
     }
-    Ok(duplicate)
+    Ok(duplicate
+        .into_iter()
+        .zip(stored)
+        .map(|(duplicate, (id, received_at))| (duplicate, MessageRef { id, received_at }))
+        .collect())
 }
 
 /// Record a destination's statuses for messages (not their overall status: see `Store::settle`).
