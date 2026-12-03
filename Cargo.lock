@@ -2094,6 +2094,7 @@ name = "ductus-script"
 version = "0.7.0"
 dependencies = [
  "anyhow",
+ "base64 0.23.1",
  "deno_ast",
  "deno_core",
  "deno_error",

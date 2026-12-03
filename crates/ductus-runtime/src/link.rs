@@ -351,23 +351,26 @@ async fn receive(conn: crate::accepting::Admitted, receiver: &Receiver, stop: &C
         return Err(refuse(&mut wire, why).await);
     }
     let stream = receiver.store.link_stream(&engine, &hello.stream, &hello.interface, None).await?;
+    // What it watches to say whether it takes messages (the operator's pause, the interface's
+    // drain gate), and what it says now: in `welcome` itself, since a sender starts sending on it
+    // (a `pause` right after came too late: what was sent before it was stored while paused).
+    let mut pauses = receiver.inbound.pause_switch(&hello.interface).subscribe();
+    let mut gate = receiving.intake.gate.watch();
+    let operator = pauses.borrow_and_update().clone().filter(|p| p.on(Utc::now()));
+    let mut said = holding(*gate.borrow_and_update(), operator.as_ref());
     wire.send(&Frame::Welcome(Welcome {
         version: 1,
         window: ductus_link::DEFAULT_WINDOW,
         engine: receiver.engine.clone(),
+        pause: said.clone(),
     }))
     .await?;
-    tracing::info!(engine = %engine, interface = %hello.interface, resume = hello.resume, "link connected");
+    tracing::info!(engine = %engine, interface = %hello.interface, resume = hello.resume, paused = said.is_some(), "link connected");
 
     let mut sender_interface: Option<String> = None;
     let mut idle = tokio::time::interval(ductus_link::PING_EVERY);
     idle.tick().await;
     let mut last_heard = tokio::time::Instant::now();
-    // What this connection has said about taking messages (nothing yet: it takes them), and
-    // what it watches to say more: the operator's pause, the interface's drain gate.
-    let mut said: Option<ductus_link::Pause> = None;
-    let mut pauses = receiver.inbound.pause_switch(&hello.interface).subscribe();
-    let mut gate = receiving.intake.gate.watch();
     let mut pace = Pace::new();
     loop {
         // A pause began, changed or ended (by an operator, a drain, or its `until`): say so.
@@ -669,11 +672,12 @@ async fn run(target: Target, mut requests: mpsc::Receiver<Request>, said: Arc<wa
                 continue;
             }
         };
-        // A pause said before is said again right after `welcome` if it's still on; its start
-        // is kept then.
+        // A pause said before is said again in `welcome` if it's still on; its start is kept then.
+        // The session starts paused when `welcome` says so: nothing is sent before it.
         let before = said.borrow().paused.clone();
+        let paused = welcome.pause.as_ref().map(|p| Held::of(p, before.as_ref()));
         said.send_modify(|s| {
-            *s = Said { connected: true, engine: Some(welcome.engine.clone()), window: welcome.window, paused: None }
+            *s = Said { connected: true, engine: Some(welcome.engine.clone()), window: welcome.window, paused }
         });
         let ended = session(&mut wire, &mut waiting, &mut requests, &said, before).await;
         let why = match &ended {
@@ -778,7 +782,8 @@ async fn session<S: AsyncRead + AsyncWrite + Unpin>(
     let mut flight: HashMap<ductus_link::Id, oneshot::Sender<Answer>> = HashMap::new();
     let mut order: VecDeque<ductus_link::Id> = VecDeque::new();
     let mut window = said.borrow().window;
-    let mut paused = false;
+    // `welcome`'s pause, which `run` put in `said`.
+    let mut paused = said.borrow().paused.is_some();
     // Whether any worker still holds the link (once none does, finish what's in flight and close).
     let mut open = true;
     let mut idle = tokio::time::interval(ductus_link::PING_EVERY);
@@ -953,10 +958,19 @@ mod tests {
     /// receiver on the other. Returns the receiver's end, a way to hand messages over, what the
     /// session keeps up to date, and the session's end.
     fn sending() -> Sending {
+        sending_from(None)
+    }
+
+    /// As `sending`, with what `run` put in `said` from `welcome`'s pause.
+    fn sending_from(paused: Option<Held>) -> Sending {
         let (ours, theirs) = tokio::io::duplex(1 << 20);
         let (tx, mut rx) = mpsc::channel(16);
-        let said =
-            Arc::new(watch::Sender::new(Said { connected: true, engine: Some("site-b".into()), ..Default::default() }));
+        let said = Arc::new(watch::Sender::new(Said {
+            connected: true,
+            engine: Some("site-b".into()),
+            paused,
+            ..Default::default()
+        }));
         let session = tokio::spawn({
             let said = said.clone();
             async move {
@@ -1004,6 +1018,25 @@ mod tests {
         let Frame::Message(m) = next(&mut receiver).await else { panic!("a message after `resume`") };
         assert_eq!(m.id, 1);
         assert_eq!(said.borrow().paused, None);
+        receiver.send(&Frame::Ack(Ack { stored: vec![(0, 1)], duplicate: vec![] })).await.unwrap();
+        assert_eq!(answer.await.unwrap(), Answer::Stored);
+    }
+
+    /// A receiver already paused says so in `welcome`: the session starts paused and sends
+    /// nothing, not even what was waiting when it connected (0.8.10.5: a `pause` right after
+    /// `welcome` came after the first batch, which was stored while paused).
+    #[tokio::test]
+    async fn a_link_paused_at_welcome_sends_nothing_until_it_resumes() {
+        let welcome = ductus_link::Pause { until: None, reason: "planned maintenance".into() };
+        let (mut receiver, tx, said, _session) = sending_from(Some(Held::of(&welcome, None)));
+        let answer = hand(&tx, 1).await;
+        let nothing = tokio::time::timeout(Duration::from_millis(300), receiver.next()).await;
+        assert!(nothing.is_err(), "sent while paused at welcome: {nothing:?}");
+        assert_eq!(said.borrow().paused.as_ref().map(|h| h.reason.as_str()), Some("planned maintenance"));
+
+        receiver.send(&Frame::Resume).await.unwrap();
+        let Frame::Message(m) = next(&mut receiver).await else { panic!("a message after `resume`") };
+        assert_eq!(m.id, 1);
         receiver.send(&Frame::Ack(Ack { stored: vec![(0, 1)], duplicate: vec![] })).await.unwrap();
         assert_eq!(answer.await.unwrap(), Answer::Stored);
     }

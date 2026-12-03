@@ -58,7 +58,7 @@ body is a JSON object (UTF-8): these are rare, and readable in a capture.
 | Type | Name | From | Body |
 |---|---|---|---|
 | 1 | `hello` | sender | `{"versions":[1],"interface":"adt-in","stream":"<id>","engine":"<name>","resume":true}` |
-| 2 | `welcome` | receiver | `{"version":1,"window":256,"engine":"<name>"}`, or `refused` with a reason, then close |
+| 2 | `welcome` | receiver | `{"version":1,"window":256,"engine":"<name>"}`, with `"pause":{...}` (as `pause`'s body) when the receiver is paused; or `refused` with a reason, then close |
 | 3 | `message` | sender | header + payload (below) |
 | 4 | `ack` | receiver | `{"stored":[[lane, id], ...],"duplicate":[[lane, id], ...]}` |
 | 5 | `nack` | receiver | `{"lane":L,"id":N,"error":"...","retry":"transient"\|"never"}` |
@@ -150,8 +150,12 @@ The cost: after a break, up to one window of messages crosses the WAN twice.
   maintenance" on the destination; the destination's stall alert waits until that time plus its
   usual threshold. A receiver that stops (`bye`) without a pause is an ordinary disconnect: the
   sender retries and alerts as it does for any receiver that's down.
-  - A receiver says `pause` right after `welcome` when it's paused, and again whenever the pause
-    changes (a reason added, a new `until`); `resume` when it ends, including at its `until`.
+  - A receiver that's paused when a sender connects says so in `welcome` (its `pause`), and the
+    sender sends nothing until `resume`. Not in a `pause` frame right after: a sender starts
+    sending on `welcome`, and what it sent before reading that frame would be stored while paused
+    (0.8.10.5: 19 messages were, in a CI run). On a connection already open, the receiver says
+    `pause` when a pause begins and again whenever it changes (a reason added, a new `until`);
+    `resume` when it ends, including at its `until`.
   - Messages already on their way when a pause is said are stored, as any others: a pause asks the
     sender to send no more. A draining receiver can't store them: it says `pause` first, then
     `nack`s them (`transient`). A sender treats a `nack` that comes after a `pause` as **held**,
@@ -238,6 +242,7 @@ per 200 messages, and more workers overlap those waits. The table and what it me
 | 0.8.10.2 | Framing, TLS and `hello`; sending, `ack`, dedupe and resume; the destination and source types; `link_received` (a migration) | Two engines link with every guarantee above |
 | 0.8.10.3 | `window`, `pause`/`resume`, the console's words for them, `nack` cases | Backpressure and maintenance said, not guessed |
 | 0.8.10.4 | Measured across netem; docs, nuances, a demo | The numbers that say when to use it |
+| 0.8.10.5 | `welcome`'s `pause` | A sender connecting to a paused receiver sends nothing |
 
 **Background cost**: one connection per link destination when configured (a `ping` every 15 s
 when idle), one listener per engine when `link.listen` is set; nothing otherwise.

@@ -920,6 +920,71 @@ fn test_inspect_pauses_for_a_debugger_and_an_endless_loop_ends_when_it_detaches(
     }
 }
 
+/// What VS Code's debugger does to every source-mapped script: a breakpoint at line 0, column 0, to
+/// bind the person's breakpoints before the code runs. In a module whose only code is a function
+/// (the usual route.ts), V8 used to move that breakpoint into the function, onto the person's own,
+/// and VS Code 1.149 took the stop for its own and went on (0.8.10.5): it must land at the module's
+/// top level, before any of its code runs.
+#[test]
+fn a_debuggers_line_0_breakpoint_stops_before_a_module_of_functions_runs() {
+    use cdp::{next, script, send};
+    let dir = project(&[
+        (
+            "interfaces/dbg/interface.yaml",
+            "name: dbg\nsource: { mllp: { port: 6662 } }\ndestinations: { files: { file: { dir: out } } }\n",
+        ),
+        ("interfaces/dbg/route.ts", "export function transform(n: number): number {\n  return n + 1;\n}\n"),
+        (
+            "interfaces/dbg/dbg.test.ts",
+            "import { test, expect } from \"@ductus/sdk\";\nimport { transform } from \"./route.ts\";\n\ntest(\"adds\", () => {\n  expect(transform(1)).toBe(2);\n});\n",
+        ),
+    ]);
+    let port = free_port();
+    let child = Command::new(env!("CARGO_BIN_EXE_ductus"))
+        .args(["test", &format!("--inspect=127.0.0.1:{port}"), "--json"])
+        .current_dir(dir.path())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    let list = loop {
+        if let Some(body) = http_get(port, "/json/list") {
+            break body;
+        }
+        assert!(std::time::Instant::now() < deadline, "the debugger's port never answered");
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    };
+    let targets: serde_json::Value = serde_json::from_str(&list).unwrap();
+    let ws = targets[0]["webSocketDebuggerUrl"].as_str().unwrap().to_string();
+
+    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    rt.block_on(async {
+        let (mut socket, _) = tokio_tungstenite::connect_async(ws.as_str()).await.unwrap();
+        let (id, scripts) = (&mut 0, &mut std::collections::HashMap::new());
+        let at_0 = serde_json::json!({ "urlRegex": "/interfaces/dbg/route\\.ts$", "lineNumber": 0, "columnNumber": 0 });
+        for (method, params) in [
+            ("Runtime.enable", serde_json::json!({})),
+            ("Debugger.enable", serde_json::json!({})),
+            ("Debugger.setBreakpointByUrl", at_0),
+            ("Runtime.runIfWaitingForDebugger", serde_json::json!({})),
+        ] {
+            let asked = send(&mut socket, id, method, params).await;
+            next(&mut socket, scripts, |v| v["id"] == asked).await;
+        }
+        let paused = next(&mut socket, scripts, |v| v["method"] == "Debugger.paused").await;
+        let frame = &paused["params"]["callFrames"][0];
+        assert!(script(frame, scripts).ends_with("/interfaces/dbg/route.ts"), "{frame}");
+        assert_eq!(frame["functionName"], "", "at the module's top level, not in transform: {frame}");
+        assert_eq!(frame["location"]["lineNumber"], 0, "{frame}");
+        send(&mut socket, id, "Debugger.resume", serde_json::json!({})).await;
+        let out = child.wait_with_output().unwrap();
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success(), "{stdout}\n{}", String::from_utf8_lossy(&out.stderr));
+        assert_eq!((&json_lines(&stdout)[0]["name"], &json_lines(&stdout)[0]["ok"]), (&"adds".into(), &true.into()));
+    });
+}
+
 /// `test` and `validate` write the typings and schemas on every run, and the VS Code extension
 /// runs `validate` on every save: a file already as it should be isn't written again (its time
 /// unchanged), so the editor's TypeScript server isn't made to check the project again; one that

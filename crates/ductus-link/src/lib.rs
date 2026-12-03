@@ -50,6 +50,11 @@ pub struct Welcome {
     pub window: u32,
     /// The receiving engine's name.
     pub engine: String,
+    /// The receiver is paused (an operator's planned pause, a drain): the sender sends nothing
+    /// until `resume`. Said here, not in a `pause` right after, because a sender starts sending
+    /// on `welcome`: what it sent before reading that `pause` would be stored while paused.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pause: Option<Pause>,
 }
 
 /// A link id on the wire: a message's lane and id in its stream. (The resend count is in the
@@ -388,7 +393,13 @@ mod tests {
                 engine: "engine-a".into(),
                 resume: true,
             }),
-            Frame::Welcome(Welcome { version: 1, window: DEFAULT_WINDOW, engine: "engine-b".into() }),
+            Frame::Welcome(Welcome { version: 1, window: DEFAULT_WINDOW, engine: "engine-b".into(), pause: None }),
+            Frame::Welcome(Welcome {
+                version: 1,
+                window: DEFAULT_WINDOW,
+                engine: "engine-b".into(),
+                pause: Some(Pause { until: None, reason: "planned maintenance".into() }),
+            }),
             Frame::Refused("no interface `adt-in` takes links here".into()),
             Frame::Message(message(b"MSH|^~\\&|A|B\rPID|1||MRN123\r")),
             Frame::Message(message(&[0, 255, 13, 10, 28, 11])),

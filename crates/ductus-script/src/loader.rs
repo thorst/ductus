@@ -5,6 +5,7 @@
 //! it imports. That's how the engine knows what each interface runs (its code version) without
 //! reading or parsing anything a second time.
 
+use anyhow::Context;
 use deno_ast::swc::ast;
 use deno_ast::swc::ecma_visit::{Visit, VisitWith};
 use deno_core::error::ModuleLoaderError;
@@ -56,16 +57,40 @@ fn parse(
     })?)
 }
 
+/// The first line of every transpiled module: a statement V8 can stop at, before any of the file's
+/// own code. A debugger (VS Code's) sets a breakpoint at line 0, column 0 of each source-mapped
+/// script, to bind the person's breakpoints before the code runs. In a module with no top-level code
+/// (`export function transform…` alone, the usual route.ts), V8 moved that one into the first
+/// function, onto the very place of the person's breakpoint, and reported only the debugger's as
+/// hit: VS Code 1.149's debugger took the stop for its own and went on (0.8.10.5). Its own line, so
+/// the source map moves down one line and every other column stays as emitted.
+const PROLOGUE: &str = "globalThis;\n";
+
 fn transpile_parsed(parsed: deno_ast::ParsedSource) -> anyhow::Result<String> {
-    let emitted = parsed.transpile(
-        &deno_ast::TranspileOptions {
-            imports_not_used_as_values: deno_ast::ImportsNotUsedAsValues::Remove,
-            ..Default::default()
-        },
-        &Default::default(),
-        &Default::default(),
-    )?;
-    Ok(emitted.into_source().text)
+    use base64::Engine;
+    let emitted = parsed
+        .transpile(
+            &deno_ast::TranspileOptions {
+                imports_not_used_as_values: deno_ast::ImportsNotUsedAsValues::Remove,
+                ..Default::default()
+            },
+            &Default::default(),
+            &deno_ast::EmitOptions { source_map: deno_ast::SourceMapOption::Separate, ..Default::default() },
+        )?
+        .into_source();
+    let map = emitted.source_map.context("transpiling gave no source map")?;
+    let mut map: serde_json::Value = serde_json::from_str(&map).context("reading the transpiled source map")?;
+    // `;` starts the mappings with an empty line: the prologue's.
+    match map.get_mut("mappings") {
+        Some(serde_json::Value::String(mappings)) => mappings.insert(0, ';'),
+        _ => anyhow::bail!("the transpiled source map has no mappings"),
+    }
+    let mut text = emitted.text;
+    if !text.ends_with('\n') {
+        text.push('\n');
+    }
+    let map = base64::engine::general_purpose::STANDARD.encode(map.to_string());
+    Ok(format!("{PROLOGUE}{text}//# sourceMappingURL=data:application/json;base64,{map}"))
 }
 
 /// A file's text as its code version counts it: without a byte order mark, lines ending in `\n`,
@@ -304,5 +329,24 @@ mod tests {
             let again = std::thread::spawn(move || sdk_javascript(index, &specifier).unwrap()).join().unwrap();
             assert_eq!(again, first, "{path}");
         }
+    }
+
+    /// The prologue is the first line, and the source map still takes each line of the emitted
+    /// code back to its line and column in the TypeScript.
+    #[test]
+    fn a_transpiled_module_starts_with_the_prologue_and_maps_back() {
+        use base64::Engine;
+        let specifier = ModuleSpecifier::parse("file:///p/interfaces/a/route.ts").unwrap();
+        let ts = "import type { Message } from \"@ductus/sdk\";\n\nexport function transform(msg: Message) {\n  msg.set(\"MSH-5\", \"LAB\");\n  return msg;\n}\n";
+        let js = transpile(&specifier, ts).unwrap();
+        let lines: Vec<&str> = js.lines().collect();
+        assert_eq!(format!("{}\n", lines[0]), PROLOGUE, "{js}");
+        let (row, col) = (2, lines[2].find("msg.set").expect("msg.set on line 2"));
+        let url = lines.last().unwrap().strip_prefix("//# sourceMappingURL=data:application/json;base64,").unwrap();
+        let map = base64::engine::general_purpose::STANDARD.decode(url).unwrap();
+        let map = deno_ast::swc::sourcemap::SourceMap::from_slice(&map).unwrap();
+        let token = map.lookup_token(row as u32, col as u32).unwrap();
+        assert_eq!((token.get_src_line(), token.get_src_col()), (3, 2), "msg.set at route.ts:4:3\n{js}");
+        assert!(map.lookup_token(0, 0).is_none_or(|t| t.get_dst_line() != 0), "the prologue maps to nothing");
     }
 }
