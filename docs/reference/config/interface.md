@@ -647,7 +647,7 @@ Write each message as a file in a folder of this server (or a share it mounts), 
 
 **Type:** text · **Required**
 
-The folder to write to, made if missing. Relative to the interface's folder unless written whole. Required. Example: `dir: /data/outbound/lab`.
+The folder to write to, made if missing (by the first message, and again by the next one if someone deletes it). Relative to the interface's folder unless written whole. Required. Example: `dir: /data/outbound/lab`.
 
 ### `destinations.<name>.file.pgp`
 

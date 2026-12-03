@@ -974,7 +974,8 @@ pub enum Destination {
     /// temporary name and renamed when complete, so a reader never sees half a file. Example:
     /// `file: { dir: outbound }`.
     File {
-        /// The folder to write to, made if missing. Relative to the interface's folder unless
+        /// The folder to write to, made if missing (by the first message, and again by the next
+        /// one if someone deletes it). Relative to the interface's folder unless
         /// written whole. Required. Example: `dir: /data/outbound/lab`.
         dir: PathBuf,
         /// OpenPGP: sign each file with our key (`sign:`) and encrypt it to the partner's

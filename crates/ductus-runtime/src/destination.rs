@@ -159,11 +159,19 @@ impl Sender {
             }
             Sender::File { dir, extension, seal } => {
                 let payload = sealed(seal, payload)?;
+                // Write then rename, so readers never see a partial file.
+                let tmp = dir.join(format!(".{id}.tmp"));
                 let write = async {
-                    tokio::fs::create_dir_all(&*dir).await?;
-                    // Write then rename, so readers never see a partial file.
-                    let tmp = dir.join(format!(".{id}.tmp"));
-                    tokio::fs::write(&tmp, &payload).await?;
+                    // The folder is made when a write finds it missing (the first message, or
+                    // someone deleted it), not checked before every message: that was a call
+                    // through the blocking pool per message for a folder that almost always exists.
+                    match tokio::fs::write(&tmp, &payload).await {
+                        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                            tokio::fs::create_dir_all(&*dir).await?;
+                            tokio::fs::write(&tmp, &payload).await?;
+                        }
+                        other => other?,
+                    }
                     tokio::fs::rename(&tmp, dir.join(format!("{id}.{extension}"))).await
                 };
                 write.await.map_err(|e| SendError::Transient(e.to_string()))
@@ -255,6 +263,27 @@ mod tests {
         let start = std::time::Instant::now();
         assert!(matches!(send(config("/slow")).await, Err(SendError::Transient(_))), "a timeout retries");
         assert!(start.elapsed() < Duration::from_secs(1), "gave up after {:?}, not 300ms", start.elapsed());
+    }
+
+    #[tokio::test]
+    async fn a_file_destination_makes_its_folder_when_a_write_finds_it_missing() {
+        let root = tempfile::tempdir().unwrap();
+        let mut config: InterfaceConfig = serde_yaml_ng::from_str(
+            "name: x\nsource: { mllp: { port: 1 } }\ndestinations: { archive: { file: { dir: out/x } } }\n",
+        )
+        .unwrap();
+        config.dir = root.path().to_path_buf();
+        let d = config.destinations.values().next().cloned().unwrap();
+        let mut sender = Sender::new(&config, &d, None, None, None, None).unwrap();
+        let out = root.path().join("out/x");
+        // The first message makes it (two levels), the next writes into it.
+        assert!(sender.send(1, b"MSH|1").await.is_ok());
+        assert!(sender.send(2, b"MSH|2").await.is_ok());
+        // Someone deletes it while the engine runs: the next message makes it again.
+        std::fs::remove_dir_all(&out).unwrap();
+        assert!(sender.send(3, b"MSH|3").await.is_ok());
+        assert_eq!(std::fs::read(out.join("3.hl7")).unwrap(), b"MSH|3");
+        assert!(!out.join(".3.tmp").exists() && !out.join("1.hl7").exists());
     }
 
     use crate::tls::testing::{ca, connecting, receiver_and_client, receiving};

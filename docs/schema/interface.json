@@ -2007,9 +2007,9 @@
               "type": "object",
               "properties": {
                 "dir": {
-                  "description": "The folder to write to, made if missing. Relative to the interface's folder unless written whole. Required. Example: `dir: /data/outbound/lab`.",
+                  "description": "The folder to write to, made if missing (by the first message, and again by the next one if someone deletes it). Relative to the interface's folder unless written whole. Required. Example: `dir: /data/outbound/lab`.",
                   "type": "string",
-                  "markdownDescription": "The folder to write to, made if missing. Relative to the interface's folder unless written whole. Required. Example: `dir: /data/outbound/lab`."
+                  "markdownDescription": "The folder to write to, made if missing (by the first message, and again by the next one if someone deletes it). Relative to the interface's folder unless written whole. Required. Example: `dir: /data/outbound/lab`."
                 },
                 "pgp": {
                   "description": "OpenPGP: sign each file with our key (`sign:`) and encrypt it to the partner's (`encrypt:`), both `pgp:` entries in resources.yaml; the name gains `.pgp` (`.asc` with `armor: true`). A key that can't be used (expired, say) leaves the message waiting and retried, with why. Default: written as it is. Example: `pgp: { encrypt: payer, sign: ours }`.",
