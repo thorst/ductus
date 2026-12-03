@@ -85,7 +85,7 @@ Between versions
 ✓ required stops: none (versions before 1.0 upgrade to any later one)
 ✓ deprecated settings: none used
 
-ready to upgrade to 0.7.0-dev (checked in 0.3 s)
+ready to upgrade to 0.8.0 (checked in 0.3 s)
 ```
 
 What each section means, and what to do when it isn't ✓:
@@ -220,8 +220,8 @@ More on replay, with what the clock and `Math.random` do in it:
 ### Linux packages: the handover
 
 ```sh
-sudo apt install ./ductus_0.7.1_amd64.deb          # Ubuntu, Debian
-sudo dnf install ./ductus-0.7.1-1.x86_64.rpm       # RHEL, Rocky, Alma
+sudo apt install ./ductus_0.8.1_amd64.deb          # Ubuntu, Debian
+sudo dnf install ./ductus-0.8.1-1.x86_64.rpm       # RHEL, Rocky, Alma
 ```
 
 **What happens:** the package replaces the program and runs `systemctl reload ductus`. The new
@@ -259,7 +259,7 @@ handed over to ductus 0.7.0-dev (pid 1904): receiving never stopped, sending pau
 ### Windows installer
 
 ```powershell
-msiexec /i ductus-0.7.1-x64.msi /qn          # as an administrator; no need to uninstall first
+msiexec /i ductus-0.8.1-x64.msi /qn          # as an administrator; no need to uninstall first
 ```
 
 **What happens:** the installer stops the service cleanly, replaces the program and starts it
@@ -277,8 +277,8 @@ password account, Restart Manager): [Windows installer](install/windows.md#upgra
 Replace the program and its TypeScript compiler, and hand over, as the package would:
 
 ```sh
-sudo install -m 0755 ductus-0.7.1/ductus /usr/bin/ductus
-sudo rm -rf /usr/lib/ductus/typescript && sudo cp -r ductus-0.7.1/typescript /usr/lib/ductus/
+sudo install -m 0755 ductus-0.8.1/ductus /usr/bin/ductus
+sudo rm -rf /usr/lib/ductus/typescript && sudo cp -r ductus-0.8.1/typescript /usr/lib/ductus/
 sudo systemctl reload ductus
 ```
 
@@ -355,7 +355,7 @@ problem in Ductus itself is a rollback, and an [issue](https://github.com/thorst
 
 | Installed with | Going back |
 |---|---|
-| Linux package | `sudo apt install -y --allow-downgrades ./ductus_0.7.0_amd64.deb` (apt asks before a downgrade; `-y` answers it), or `sudo dnf downgrade ./ductus-0.7.0-1.x86_64.rpm`: the package hands over to the older program as an upgrade does (when the older one is 0.6.6.3 or later; before that, it restarts). [On a server](#going-back-under-traffic) shows one |
+| Linux package | `sudo apt install -y --allow-downgrades ./ductus_0.8.0_amd64.deb` (apt asks before a downgrade; `-y` answers it), or `sudo dnf downgrade ./ductus-0.8.0-1.x86_64.rpm`: the package hands over to the older program as an upgrade does (when the older one is 0.6.6.3 or later; before that, it restarts). [On a server](#going-back-under-traffic) shows one |
 | Windows installer | The installer refuses to install an older version over a newer one ("A newer version of Ductus is already installed. Uninstall it first to go back."). Uninstall (`msiexec /x`), then install the older MSI: `C:\ProgramData\Ductus` and the database stay. Give `SERVICEACCOUNT=` again if the service ran as another account (a gMSA): the install sets the account afresh |
 | Portable archive | Put the older program back and `sudo systemctl reload ductus` |
 | Docker | Run the older image |
@@ -393,8 +393,8 @@ outputs are from `scripts/demo-v06.sh`, which runs them under real systemd on ev
 **Why:** "receiving never stops" is a claim; this is what a sender saw while it happened, and
 what the database looks like after going back.
 
-The demo's two packages (`0.7.0~dev.1` and `~dev.2`) hold the same program, so they show the
-mechanics of an upgrade, not a version's changes; a release's files are named `0.7.0`, `0.7.1`.
+The demo's two packages (`0.8.0~dev.1` and `~dev.2`) hold the same program, so they show the
+mechanics of an upgrade, not a version's changes; a release's files are named `0.8.0`, `0.8.1`.
 
 ### Check first, from the new version's archive
 
@@ -405,15 +405,15 @@ beside the installed one:
 <!-- scripts/demo-v06.sh -->
 ```text
 $ cd /tmp
-$ tar -xzf ductus-0.7.0-dev.2-linux-x64.tar.gz
-$ sudo -u ductus ./ductus-0.7.0-dev.2/ductus upgrade --check --replay 1d --env-file /etc/ductus/ductus.env --root /var/lib/ductus/project
-ductus upgrade --check: what version 0.7.0-dev would do here (nothing is changed)
+$ tar -xzf ductus-0.8.0-dev.2-linux-x64.tar.gz
+$ sudo -u ductus ./ductus-0.8.0-dev.2/ductus upgrade --check --replay 1d --env-file /etc/ductus/ductus.env --root /var/lib/ductus/project
+ductus upgrade --check: what version 0.8.0 would do here (nothing is changed)
 
 The database
 ✓ migrations: nothing to apply
 
 Engines on this database
-✓ 18eb54a944ea6059-169 on ductus1 (pid 361): version 0.7.0-dev, environment prod, since 2026-11-25 15:52 UTC, runs 1 interface(s)
+✓ 18eda354f30f7128-161 on ductus1 (pid 353): version 0.8.0, environment prod, since 2026-12-03 04:16 UTC, runs 1 interface(s)
 
 The project (/var/lib/ductus/project, environment prod)
 ✓ validate: valid
@@ -424,10 +424,10 @@ Between versions
 ✓ required stops: none (versions before 1.0 upgrade to any later one)
 ✓ deprecated settings: none used
 
-The last 1d replayed through 0.7.0-dev (nothing is sent)
-✓ replay against version 0.7.0-dev (installed): 100 message(s), 100 comparison(s), 100 identical, 0 different
+The last 1d replayed through 0.8.0 (nothing is sent)
+✓ replay against version 0.8.0 (installed): 100 message(s), 100 comparison(s), 100 identical, 0 different
 
-ready to upgrade to 0.7.0-dev (checked in 0.3 s)
+ready to upgrade to 0.8.0 (checked in 0.3 s)
 ```
 
 On the server, the replay found the installed version (`/usr/bin/ductus`) and ran it beside the
@@ -442,18 +442,18 @@ client certificate; 1.5 s in, the package is installed:
 
 <!-- scripts/demo-v06.sh -->
 ```text
-$ sudo apt install ./ductus_0.7.0~dev.2_amd64.deb
+$ sudo apt install ./ductus_0.8.0~dev.2_amd64.deb
 …
-Unpacking ductus (0.7.0~dev.2) over (0.7.0~dev.1) ...
-Setting up ductus (0.7.0~dev.2) ...
+Unpacking ductus (0.8.0~dev.2) over (0.8.0~dev.1) ...
+Setting up ductus (0.8.0~dev.2) ...
 $ journalctl -u ductus -o cat --no-pager | grep "^handed over"
-handed over to ductus 0.7.0-dev (pid 687): receiving never stopped, sending paused 26 ms
+handed over to ductus 0.8.0 (pid 679): receiving never stopped, sending paused 14 ms
 ```
 
 What the sender saw (`ductus gen`'s last line), and what the receiver got:
 
 ```text
-retries 4, rejected 0, refused 0, dropped 4, longest wait 399 ms
+retries 4, rejected 0, refused 0, dropped 4, longest wait 485 ms
 unique 1000 | duplicates 0 | out of order 0 | patients 100
 ```
 
@@ -461,13 +461,13 @@ unique 1000 | duplicates 0 | out of order 0 | patients 100
 - **Dropped 4, retries 4**: each of the 4 open connections was closed once, by the old engine
   as it let go, with no message lost on it, and opened again at once on the new one. A sender's
   MLLP client does this by itself; to its operators it looks like nothing.
-- **Longest wait 399 ms**: the slowest ACK, from first try to ACK, for a message that waited
+- **Longest wait 485 ms**: the slowest ACK, from first try to ACK, for a message that waited
   out the close, the reconnect and the TLS handshake.
-- **Every message once and in order** at the receiver; sending paused 26 ms while the new
+- **Every message once and in order** at the receiver; sending paused 14 ms while the new
   engine took the interfaces.
 
-Over four runs of the demo on a laptop (an upgrade and a downgrade each), the longest wait was
-0.34–0.52 s and sending paused 26–180 ms; on CI's runner 143 ms (upgrade) and 157 ms
+Over five runs of the demo on a laptop (an upgrade and a downgrade each), the longest wait was
+0.34–0.52 s and sending paused 14–180 ms; on CI's runner 143 ms (upgrade) and 157 ms
 (downgrade), paused 14 and 18 ms. Refused was 0 and the receiver complete, with no duplicate and
 nothing out of order, every time.
 Without TLS, in the same kind of container, `demo-packages.sh` measured a reload at 75–81 ms
@@ -482,30 +482,30 @@ same sender sends while the older package goes in:
 
 <!-- scripts/demo-v06.sh -->
 ```text
-$ sudo apt install -y --allow-downgrades ./ductus_0.7.0~dev.1_amd64.deb
+$ sudo apt install -y --allow-downgrades ./ductus_0.8.0~dev.1_amd64.deb
 …
 The following packages will be DOWNGRADED:
   ductus
 …
-dpkg: warning: downgrading ductus from 0.7.0~dev.2 to 0.7.0~dev.1
+dpkg: warning: downgrading ductus from 0.8.0~dev.2 to 0.8.0~dev.1
 …
-Unpacking ductus (0.7.0~dev.1) over (0.7.0~dev.2) ...
-Setting up ductus (0.7.0~dev.1) ...
+Unpacking ductus (0.8.0~dev.1) over (0.8.0~dev.2) ...
+Setting up ductus (0.8.0~dev.1) ...
 $ journalctl -u ductus -o cat --no-pager | grep "^handed over" | tail -1
-handed over to ductus 0.7.0-dev (pid 895): receiving never stopped, sending paused 32 ms
+handed over to ductus 0.8.0 (pid 890): receiving never stopped, sending paused 17 ms
 $ cd /var/lib/ductus/project
 $ sudo -u ductus ductus upgrade --check --env-file /etc/ductus/ductus.env
-ductus upgrade --check: what version 0.7.0-dev would do here (nothing is changed)
+ductus upgrade --check: what version 0.8.0 would do here (nothing is changed)
 
 The database
 ✓ migrations: nothing to apply
 ✓ applied by a newer version than this one: 9999 (fine: migrations only add, so this version runs on them)
 …
-ready to upgrade to 0.7.0-dev (checked in 0.2 s)
+ready to upgrade to 0.8.0 (checked in 0.2 s)
 ```
 
 ```text
-retries 4, rejected 0, refused 0, dropped 4, longest wait 332 ms
+retries 4, rejected 0, refused 0, dropped 4, longest wait 445 ms
 unique 1000 | duplicates 0 | out of order 0 | patients 100
 ```
 

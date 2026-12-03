@@ -1,9 +1,9 @@
 # The portable archive
 
-The engine as one program, without an installer: `ductus-0.7.0-linux-x64.tar.gz` and
-`ductus-0.7.0-windows-x64.zip` (and from 0.8.0 `ductus-0.8.0-linux-arm64.tar.gz`, for 64-bit ARM
-Linux: take the one `uname -m` names, `x86_64` or `aarch64`), each unpacking into a folder
-`ductus-0.7.0`. Unpack it anywhere
+The engine as one program, without an installer: `ductus-0.8.0-linux-x64.tar.gz`,
+`ductus-0.8.0-linux-arm64.tar.gz` (64-bit ARM Linux: take the one `uname -m` names, `x86_64` or
+`aarch64`) and `ductus-0.8.0-windows-x64.zip`, each unpacking into a folder `ductus-0.8.0`.
+Unpack it anywhere
 and run it; nothing is registered, and nothing is installed. Both are on each
 [release](download.md), with `SHA256SUMS` to check them against.
 
@@ -27,13 +27,13 @@ Run the **new** version's program against the database and project your engines 
 before the change window:
 
 ```sh
-tar xzf ductus-0.7.1-linux-x64.tar.gz && cd ductus-0.7.1
+tar xzf ductus-0.8.1-linux-x64.tar.gz && cd ductus-0.8.1
 ./ductus upgrade --check --env-file /etc/ductus/ductus.env --root /var/lib/ductus/project
 ```
 
 ```powershell
-Expand-Archive ductus-0.7.1-windows-x64.zip -DestinationPath C:\Temp     # makes C:\Temp\ductus-0.7.1
-C:\Temp\ductus-0.7.1\ductus.exe upgrade --check --env-file C:\ProgramData\Ductus\ductus.env --root C:\ProgramData\Ductus\project
+Expand-Archive ductus-0.8.1-windows-x64.zip -DestinationPath C:\Temp     # makes C:\Temp\ductus-0.8.1
+C:\Temp\ductus-0.8.1\ductus.exe upgrade --check --env-file C:\ProgramData\Ductus\ductus.env --root C:\ProgramData\Ductus\project
 ```
 
 It reads only, changing nothing in the database or the project, and says what the new version's

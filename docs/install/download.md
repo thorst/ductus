@@ -18,15 +18,15 @@ code-signed before v1.0, so nothing else tells you it's genuine. **You can skip 
 
 | File | For | Page |
 |---|---|---|
-| `ductus_0.7.0_amd64.deb` | Ubuntu 22.04 and later, Debian 12 and later | [Linux packages](linux.md) |
-| `ductus-0.7.0-1.x86_64.rpm` | RHEL, Rocky, Alma 9 | [Linux packages](linux.md) |
-| `ductus_0.8.0_arm64.deb`, `ductus-0.8.0-1.aarch64.rpm` | The same, on 64-bit ARM (Graviton, Ampere, Cobalt); from 0.8.0 | [Linux packages](linux.md) |
-| `ductus-0.7.0-x64.msi` | Windows Server, Windows 11 | [Windows installer](windows.md) |
-| `ductus-0.7.0-linux-x64.tar.gz`, `ductus-0.8.0-linux-arm64.tar.gz`, `ductus-0.7.0-windows-x64.zip` | The program alone: checking an upgrade before installing it, servers without the packages | [The portable archive](archive.md) |
-| `ductus-postgres-setup.sh`, `ductus-postgres-18.7.1-x64.msi` | A Postgres for the engine on Linux (a setup script over your distribution's packages) or Windows (an installer with its own version: Postgres's, then its build); from 0.8.0, optional | [Postgres with Ductus](postgres-with-ductus.md) |
-| `ductus-0.7.0.vsix` | The VS Code extension of this version | [In VS Code](../write/vscode.md#install) |
-| `ductus-docs-0.7.0.zip` | These docs, as they are for this version, to read offline | [The docs as a download](#the-docs-as-a-download) |
-| `ductus-0.7.0-linux-x64.cdx.json`, `ductus-0.8.0-linux-arm64.cdx.json`, `ductus-0.7.0-windows-x64.cdx.json`, `ductus-0.7.0-web-ui.cdx.json` | Your security team: every library in each build | [The SBOMs](#the-sboms-every-library-inside) |
+| `ductus_0.8.0_amd64.deb` | Ubuntu 22.04 and later, Debian 12 and later | [Linux packages](linux.md) |
+| `ductus-0.8.0-1.x86_64.rpm` | RHEL, Rocky, Alma 9 | [Linux packages](linux.md) |
+| `ductus_0.8.0_arm64.deb`, `ductus-0.8.0-1.aarch64.rpm` | The same, on 64-bit ARM (Graviton, Ampere, Cobalt) | [Linux packages](linux.md) |
+| `ductus-0.8.0-x64.msi` | Windows Server, Windows 11 | [Windows installer](windows.md) |
+| `ductus-0.8.0-linux-x64.tar.gz`, `ductus-0.8.0-linux-arm64.tar.gz`, `ductus-0.8.0-windows-x64.zip` | The program alone: checking an upgrade before installing it, servers without the packages | [The portable archive](archive.md) |
+| `ductus-postgres-setup.sh`, `ductus-postgres-18.7.1-x64.msi` | A Postgres for the engine on Linux (a setup script over your distribution's packages) or Windows (an installer with its own version: Postgres's, then its build), optional | [Postgres with Ductus](postgres-with-ductus.md) |
+| `ductus-0.8.0.vsix` | The VS Code extension of this version | [In VS Code](../write/vscode.md#install) |
+| `ductus-docs-0.8.0.zip` | These docs, as they are for this version, to read offline | [The docs as a download](#the-docs-as-a-download) |
+| `ductus-0.8.0-linux-x64.cdx.json`, `ductus-0.8.0-linux-arm64.cdx.json`, `ductus-0.8.0-windows-x64.cdx.json`, `ductus-0.8.0-web-ui.cdx.json` | Your security team: every library in each build | [The SBOMs](#the-sboms-every-library-inside) |
 | `SHA256SUMS` | Checking any of the files above | [Below](#check-the-checksum) |
 
 Not sure which machine a Linux server is? `uname -m` prints `x86_64` (take `amd64`, `x86_64`,
@@ -213,7 +213,7 @@ works, but people then read an old version's docs as current; link to docs.getdu
 ## Between releases: development builds
 
 Every push to `main` also builds the packages, the archives and the installer in CI as
-development builds of what comes next (versions like `0.8.0-dev.2`, kept 90 days as the run's
+development builds of what comes next (versions like `0.9.0-dev.2`, kept 90 days as the run's
 artifacts `linux-packages`, `linux-packages-arm64` and `windows-installer`; no checksums, attestations or SBOMs), and
 [the packages](linux.md) and [the installer](windows.md) can be built from a clone of the
 repository. They are for testing the project itself: use a release for anything else.

@@ -173,10 +173,14 @@ fn the_release_version_comes_from_the_tag_or_the_dry_run() {
 
     // The crates' own dependencies on each other name no version (only paths): a version there
     // would be one more place a release or a dry run has to change (the first dry run failed on it).
+    // Only lines naming one of ours: another crate can have our version (`windows-service = "0.8.0"`
+    // at 0.8.0).
     for entry in std::fs::read_dir(repo.join("crates")).unwrap() {
         let manifest = entry.unwrap().path().join("Cargo.toml");
         let text = std::fs::read_to_string(&manifest).unwrap();
-        assert!(!text.contains(&format!("\"{ours}\"")), "{}: write `{{ path = ... }}` alone", manifest.display());
+        for line in text.lines().filter(|l| l.trim_start().starts_with("ductus")) {
+            assert!(!line.contains("version"), "{}: `{line}`: write `{{ path = ... }}` alone", manifest.display());
+        }
     }
 }
 
