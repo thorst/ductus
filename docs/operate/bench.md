@@ -238,7 +238,11 @@ Transforms (the guides' ORU to FHIR transform in V8, no database)
 
 Read it as: a sender on one strict connection got the same 737 a second on 1 core as on 4. It
 waits for the database's commit, and more cores don't change that. The code (transforms) and
-many connections with no commit to wait for (relaxed) grew with the cores. If your peak is a few
+many connections with no commit to wait for (relaxed) grew with the cores. Two things change the
+picture on other machines. On CI's runner, whose Postgres runs without `fsync` (no commit waits
+for a disk), one connection grew too, 2,669 → 3,265 a second. And the same runner's 4 vCPUs gave
+1.9× the transforms of one, not 3.3×: a cloud VM's vCPUs are often hyperthreads, two to a core,
+which is one more reason to bench the instance type itself. If your peak is a few
 feeds of a few hundred messages a second each, a small server's cores are enough, and the
 database's disk decides. If it is code-heavy or many connections at once, the cores do.
 

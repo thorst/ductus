@@ -4,8 +4,8 @@
 #   1. `ductus bench --quick --json` with the engine on 1 core, then on 4 (`taskset`: the bench
 #      reads the cores it may use, as it would a container's limit), against the same database;
 #   2. `ductus bench compare` puts the two side by side: the machine's row says 1 core and 4, and
-#      the transforms on every core grow with them while a single connection's ACKs (the disk's
-#      commit) don't;
+#      the transforms on every core grow with them (a single connection's ACKs don't where each
+#      waits for the disk's commit; CI's Postgres runs without fsync, so there they grow too);
 #   3. `ductus bench interface` on an interface that looks a provider up in a database for every
 #      message, the lookup mocked at 5 ms: it names the lookup as the limit, and for a peak of
 #      500/s says the config it would take (`workers: N`, `--threads N` to check);
@@ -109,8 +109,9 @@ if [ -z "$fail" ]; then
   one=$(json "$P/1-core.json" transforms-1 transforms_per_second)
   all=$(json "$P/$N-cores.json" transforms-all transforms_per_second)
   echo "transforms on every core: $one a second on 1 core, $all on $N" | tee -a "$OUT"
-  # Each core runs the transform at about one core's pace: more than half of it each, at least.
-  python3 -c "import sys; sys.exit(0 if $all >= $one * $N / 2 else 1)" || fail+=" transforms-not-grown"
+  # More cores, more transforms; not N times as many: a cloud VM's vCPUs are often hyperthreads,
+  # two to a core (CI's 4-vCPU runner gave 1.9× on 4, a workstation's 4 real cores 3.3×).
+  python3 -c "import sys; sys.exit(0 if $all >= $one * 1.4 else 1)" || fail+=" transforms-not-grown"
 fi
 
 echo "== 3. ductus bench interface: what limits adt-to-lab, and what a peak of 500/s takes"

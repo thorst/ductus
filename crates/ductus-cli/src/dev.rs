@@ -192,7 +192,7 @@ async fn first_user(root: &Path, url: &str) -> Result<()> {
     let store = ductus_store::Store::connect(url, 2).await?;
     let file = root.join(".ductus").join("dev-login");
     if store.user_count().await? == 0 {
-        let password = ductus_core::password::generate();
+        let password = ductus_core::password::generate_for("dev");
         let hash = ductus_core::password::hash(&password)?;
         store
             .create_user(

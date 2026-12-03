@@ -39,6 +39,18 @@ pub fn generate() -> String {
     out
 }
 
+/// [`generate`]d for `username`'s account, and passing the policy for it: a random password can
+/// contain the username (about 1 in 1,400 contain `dev`), which the policy refuses, so those are
+/// drawn again.
+pub fn generate_for(username: &str) -> String {
+    loop {
+        let password = generate();
+        if check_policy(username, &password, MIN_LENGTH_FLOOR).is_ok() {
+            return password;
+        }
+    }
+}
+
 /// Does `password` match `stored` (a string made by [`hash`])? A stored value that can't be read
 /// matches nothing.
 pub fn verify(password: &str, stored: &str) -> bool {
@@ -112,10 +124,15 @@ mod tests {
 
     #[test]
     fn generated_passwords_pass_the_policy_and_differ() {
-        let (a, b) = (generate(), generate());
+        let (a, b) = (generate_for("dev"), generate_for("dev"));
         assert_eq!((a.len(), b.len()), (24, 24));
         assert_ne!(a, b);
         assert!(check_policy("dev", &a, 12).is_ok());
+        // A plain `generate()` contains a short username now and then (CI, 2026-12-03: one held
+        // `dev`); with a two-letter one about 1 in 40 does, so these draw again often.
+        for _ in 0..400 {
+            assert!(check_policy("ab", &generate_for("ab"), 12).is_ok());
+        }
     }
 
     #[test]
