@@ -354,9 +354,10 @@ purpose, with **exit code 3**:
 
 ```text
 $ ductus run
+2026-12-03T14:42:08.979201Z  INFO ductus_runtime: the engine's database database=TLS 1.3, not verified (sslmode=prefer): the server's certificate isn't checked
 error: another engine is running one of this engine's interfaces on this database:
   adt-in
-    owned by: DESKTOP-GCT6E6V, pid 1904, ductus 0.7.0-dev, started 2026-11-25 16:41:58 UTC (instance 18eb575973527695-770)
+    owned by: DESKTOP-GCT6E6V, pid 1017, ductus 0.8.0, started 2026-12-03 14:41:58 UTC (instance 18edc571cb2bfdca-3f9)
 Two engines running one interface would both send its messages: duplicates, and per-patient order breaks.
 Stop that engine first, or remove these interfaces from this one's project.
 ```

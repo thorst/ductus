@@ -80,4 +80,6 @@ examples/adt-relay     example project
 examples/guides        the docs' "Write interfaces" project (routes, mappings, FHIR, X12, CSV, XML, lookups, tests)
 scripts/dev/tsc.sh     TypeScript 7's native `tsc` for `ductus validate` (pinned + SHA-256; into the per-user cache, or a
                        package's `typescript/` folder); ductus-script/src/tsc.rs finds it, runs it, parses its output
+scripts/dev/docs-lab.sh, docs-rerecord.py
+                       the docs' outputs re-taken on a new version (lifecycle-and-packaging.md says how)
 ```

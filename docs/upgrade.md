@@ -69,23 +69,26 @@ From a lab engine (`DESKTOP-GCT6E6V` is the machine it ran on):
 
 ```text
 $ ./ductus upgrade --check
-ductus upgrade --check: what version 0.7.0-dev would do here (nothing is changed)
+ductus upgrade --check: what version 0.8.0 would do here (nothing is changed)
 
 The database
 ✓ migrations: nothing to apply
 
 Engines on this database
-✓ 18eb5758a9dc69c7-5de on DESKTOP-GCT6E6V (pid 1502): version 0.7.0-dev, environment dev, since 2026-11-25 16:41 UTC, runs 1 interface(s)
+✓ 18edc571cb2bfdca-3f9 on DESKTOP-GCT6E6V (pid 1017): version 0.8.0, environment dev, since 2026-12-03 14:41 UTC, runs 1 interface(s)
 
 The project (., environment dev)
 ✓ validate: valid
+    ⚠ adt-in: about.from: add the sending system's `application` or `vendor`
+    ⚠ adt-in: destination `archive`: add `application` or `vendor` (on the destination, or about.to for all)
+    ⚠ adt-in: destination `lab`: add `application` or `vendor` (on the destination, or about.to for all)
 ✓ test: 1 passed, 0 failed
 
 Between versions
 ✓ required stops: none (versions before 1.0 upgrade to any later one)
 ✓ deprecated settings: none used
 
-ready to upgrade to 0.8.0 (checked in 0.3 s)
+ready to upgrade to 0.8.0 (checked in 0.4 s)
 ```
 
 What each section means, and what to do when it isn't ✓:
@@ -105,18 +108,21 @@ $ ./ductus upgrade --check --replay 1h
 …
 The project (., environment dev)
 ✓ validate: valid
+…
 ✗ test: 0 passed, 1 failed
     adt-in
       ✗ sets the receiving application and keeps the patient  (interfaces/adt-in/archive.test.ts:4:1)
           expected "RECEIVER", got "LAB"
           at interfaces/adt-in/archive.test.ts:6:28
+
+    0 passed, 1 failed
 …
-The last 1h replayed through 0.7.0-dev (nothing is sent)
+The last 1h replayed through 0.8.0 (nothing is sent)
 ✓ replay against the record and kept outputs: 300 message(s), 600 comparison(s), 0 identical, 600 same decision (outputs not compared), 0 different
     note: no installed version found (/usr/bin/ductus): outputs compared with kept outputs only; name a binary with --against
 ⚠ replay: outputs not compared: 600 comparison(s) matched by decision only (both sent), not by what was sent, because no version ran beside this one and no destination keeps its outputs; to compare outputs, run it on the server, where the installed version runs beside it, or name the installed binary with --against PATH
 
-1 problem(s): fix them before upgrading (checked in 0.7 s)
+1 problem(s): fix them before upgrading (checked in 0.4 s)
 ```
 
 The replay there passed although the code now sets MSH-5 to "LAB" in every message: this lab has
@@ -134,10 +140,10 @@ the project's `validate` and `test` output):
 ```text
 $ ./ductus upgrade --check --json
 {
-  "version": "0.7.0-dev",
+  "version": "0.8.0",
   "ok": true,
   "problems": 0,
-  "seconds": 0.31,
+  "seconds": 0.25,
   "checks": [
     {
       "section": "database",
@@ -196,17 +202,17 @@ The same tool compares a *code* change with `--baseline <git revision>`:
 ```text
 $ ductus replay --since 1h --baseline HEAD --report replay.html
 adt-in: 300 message(s) replayed in 0.1 s
-ductus replay: version 0.7.0-dev against the project at HEAD, 2026-11-25 15:41 to 2026-11-25 16:41 UTC, environment dev (nothing was sent)
+ductus replay: version 0.8.0 against the project at HEAD, 2026-12-03 13:42 to 2026-12-03 14:42 UTC, environment dev (nothing was sent)
 
 adt-in: 300 message(s) in 0.1 s
-  note: 600 record(s) were decided by other code than this (67eb15b6cff8): b6f492d871ee (600); a difference from the record may be that change
+  note: 600 record(s) were decided by other code than this (a85bbededa4f): 36f6d799503b (600); a difference from the record may be that change
   ✗ archive: 300 compared, 300 different
       vs the project at HEAD: MSH-5 differs in 300 message(s) (e.g. message 1: "RECEIVER" → "LAB")
   ✗ lab: 300 compared, 300 different
       vs the project at HEAD: MSH-5 differs in 300 message(s) (e.g. message 1: "RECEIVER" → "LAB")
 
 300 message(s), 600 comparison(s): 0 identical, 600 different, 0 drift, 0 not comparable, 0 waiting (0.2 s)
-report: replay.html (sha256:6776a10da49ab76ae3accec725c905fc53719ad8bcf307efba2228411f0d0180)
+report: replay.html (sha256:091a2934302543064adbad9338525c74169ca73cc6d5084ea9018b964ba52f13)
 ```
 
 Here the earlier project ran beside this one, so every output was compared: the change shows
@@ -238,10 +244,10 @@ handover` always does; these are the lines `journalctl -u ductus` shows):
 
 ```text
 $ ductus handover --control …/control
-started …/ductus (pid 1904): it reads the project, migrates the database and loads every interface's code while this one runs
-ductus 0.7.0-dev (pid 1904) is ready after 276 ms and receives beside this one: stopping this one
-this engine stopped in 4 ms and let go of its interfaces: the new one takes them
-handed over to ductus 0.7.0-dev (pid 1904): receiving never stopped, sending paused 24 ms
+started …/ductus (pid 1469): it reads the project, migrates the database and loads every interface's code while this one runs
+ductus 0.8.0 (pid 1469) is ready after 165 ms and receives beside this one: stopping this one
+this engine stopped in 1 ms and let go of its interfaces: the new one takes them
+handed over to ductus 0.8.0 (pid 1469): receiving never stopped, sending paused 20 ms
 ```
 
 - **A new version that can't start** (a broken project, a failed database change, another engine
