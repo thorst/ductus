@@ -267,6 +267,9 @@ jobs:
       - name: v0.7 release demo (a new project's failing test, VS Code's debugger at the bug through launch.json, the fix promoted dev → test → prod across three engines, a sender's messages through prod, a colleague's change in place, `ductus history` saying who changed what and why)
         run: BIN=target/release/ductus bash scripts/demo-v07.sh
 
+      - name: v0.8 release demo (`ductus bench` with the engine on 1 core and on 4 of one machine, `bench compare` side by side, `bench interface` naming a mocked database lookup as an interface's limit and the workers a peak takes, checked with those threads)
+        run: BIN=target/release/ductus bash scripts/demo-v08.sh
+
       - name: One-owner demo (a second engine with the same interfaces refused, another project alongside, the lock lost and taken back, kill -9 then a start at once, lanes lowered with a backlog, the old lanes sent first)
         run: BIN=target/release/ductus bash scripts/demo-one-owner.sh
 

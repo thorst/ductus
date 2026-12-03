@@ -153,7 +153,7 @@ fn text(runs: &[Run]) -> String {
             runs[1].label, runs[0].label
         );
     }
-    out += ". `-`: not measured in that run (another ductus version).\n";
+    out += ". `-`: not measured in that run (another ductus version, or a machine of one core: it has no all-threads transforms).\n";
     if runs.iter().any(|r| r.saved.passes == 1) {
         out += "A run of one pass (`--quick`) has no range, so any difference shows as one: bench without `--quick` to tell a difference from noise.\n";
     }
@@ -191,8 +191,8 @@ fn group(id: &str) -> &str {
 /// `8 cores, 15.5 GB` (the CPU's model is often too long for a column).
 fn machine(m: &Machine) -> String {
     match m.memory_gb {
-        Some(gb) => format!("{} cores, {gb:.1} GB", m.cores),
-        None => format!("{} cores", m.cores),
+        Some(gb) => format!("{}, {gb:.1} GB", super::report::cores(m.cores)),
+        None => super::report::cores(m.cores),
     }
 }
 

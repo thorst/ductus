@@ -416,7 +416,7 @@ impl Report {
             "ductus bench {}: {} and its database, {passes}; timed scenarios {} s after a second's warm-up\n\n",
             self.ductus, m.host, self.seconds_per_scenario
         );
-        let mut machine = format!("{} cores", m.cores);
+        let mut machine = cores(m.cores);
         if let Some(cpu) = &m.cpu {
             machine += &format!(" ({cpu})");
         }
@@ -501,6 +501,14 @@ fn table(scenarios: Vec<&Scenario>) -> String {
 }
 
 /// This machine, as far as it can be read without privileges.
+/// `1 core`, `8 cores`: what this process may use (a container's limit or a `taskset` counts).
+pub fn cores(n: usize) -> String {
+    match n {
+        1 => "1 core".to_string(),
+        n => format!("{n} cores"),
+    }
+}
+
 pub fn machine() -> Machine {
     let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
     Machine { host: ductus_runtime::doctor::hostname(), os: os(), cores, cpu: cpu(), memory_gb: memory_gb() }
@@ -583,6 +591,13 @@ mod tests {
 
     fn mllp(id: &str, stored: f64, delivered: f64) -> Measured {
         run(id, &[("stored_per_second", stored), ("delivered_per_second", delivered)])
+    }
+
+    #[test]
+    fn one_core_is_said_in_the_singular() {
+        // A run pinned to one core (`taskset -c 0`, a container's `--cpus 1`) printed "1 cores".
+        assert_eq!(cores(1), "1 core");
+        assert_eq!(cores(4), "4 cores");
     }
 
     #[test]

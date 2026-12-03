@@ -182,7 +182,7 @@ Fan-out (strict, 16 connections, each message to every destination's folder)
     all delivered                      3.28 s              3.11 s  ≈
     deliveries/s                       15,228              16,093  ≈
 …
-Each number is the median of its run's passes; the last column is tls's over plain's where their ranges don't overlap, ≈ where they do (the difference is within the spread of one run's own passes). `-`: not measured in that run (another ductus version).
+Each number is the median of its run's passes; the last column is tls's over plain's where their ranges don't overlap, ≈ where they do (the difference is within the spread of one run's own passes). `-`: not measured in that run (another ductus version, or a machine of one core: it has no all-threads transforms).
 ```
 
 Read it as: TLS to this database costs about 8% of the messages a sender on one connection
@@ -196,7 +196,51 @@ first's where their ranges don't overlap, and `≈` where they do: the differenc
 spread of one run's own passes, so it's noise until shown otherwise. A run made with `--quick` has
 no range, so every difference shows as a ratio: compare runs of three passes
 ([nuance](../nuances/bench.md#one-pass-gives-a-number-not-a-range-and-two-quick-runs-differ-by-up-to-a-quarter-level-3)).
-A scenario only one run has shows `-` in the other's column (another version of `ductus`).
+A scenario only one run has shows `-` in the other's column: another version of `ductus`, or a
+machine of one core, which runs the transforms on one thread only.
+
+### Fewer cores, on the machine you have
+
+**What:** the bench counts the cores it may use, not the cores the machine has: a container's
+CPU limit (`docker run --cpus 2`) or Linux's `taskset` counts. So one machine can stand in for a
+smaller server's CPUs. **Why:** to see which of your numbers the cores decide before choosing an
+instance size. **When not:** to size memory, the disk or the network: `taskset` limits only
+the engine's CPUs, and the database, its disk and the memory stay the machine's. For those, bench
+on the server itself.
+
+```text
+$ taskset -c 0 ductus bench --json > 1-core.json
+$ taskset -c 0-3 ductus bench --json > 4-cores.json
+$ ductus bench compare 1-core.json 4-cores.json
+```
+
+From `scripts/demo-v08.sh`, which runs this with `--quick` (one pass each, so every difference
+shows as a ratio, noise included), in part:
+
+```text
+                                       1-core             4-cores
+Machine                       1 core, 15.6 GB    4 cores, 15.6 GB
+…
+  strict, 1 connection
+    stored/s                              737                 737  ≈
+…
+  relaxed, 16 connections
+    stored/s                            6,248              12,090  ×1.94
+…
+Transforms (the guides' ORU to FHIR transform in V8, no database)
+  1 thread
+    transforms/s                       28,559              29,215  ×1.02
+    per thread/s                       28,559              29,215  ×1.02
+  4 threads
+    transforms/s                            -              92,959
+    per thread/s                            -              23,240
+```
+
+Read it as: a sender on one strict connection got the same 737 a second on 1 core as on 4. It
+waits for the database's commit, and more cores don't change that. The code (transforms) and
+many connections with no commit to wait for (relaxed) grew with the cores. If your peak is a few
+feeds of a few hundred messages a second each, a small server's cores are enough, and the
+database's disk decides. If it is code-heavy or many connections at once, the cores do.
 
 ## What an idle engine costs: ductus bench --budget
 
