@@ -55,7 +55,11 @@ Line by line:
   where its time went: `decode` (reading the message as its format says), `code` (your function,
   less its waits), `lookups` (its waits on the mocks), `serialize` (writing the result).
 - **Each lookup** is counted: calls per message, the latency it was given, and what it answered.
-- **The → lines** are the verdict: what limits it, and what the peak means.
+- **The → lines** are the verdict: what limits it, and what the peak means. With every lookup
+  mocked, "the lookups are the limit" means the latencies you gave them take half of a
+  message's time or more; what a mock costs around its latency (a few µs, more on a slow
+  machine) shows in `lookups` but counts as the engine's, so a mock at `0ms` never makes the
+  lookups the limit.
 
 Here every message was **quarantined**: the mock answered no rows, so the code took its "no NPI"
 path, which is not the path a real admission takes, and the bench says so

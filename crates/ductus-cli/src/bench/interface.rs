@@ -152,7 +152,16 @@ pub fn verdict(load: &Load, peak: Option<f64>, cores: usize) -> Vec<String> {
     let between = (wall - load.lookups_ms).max(1e-3);
     let own = load.own_warm_ms.unwrap_or(between);
     let (one, rate) = if load.respond { ("request", "requests/s") } else { ("message", "msg/s") };
-    if load.lookups_ms >= wall / 2.0 {
+    // With every lookup mocked, the waits are the latencies asked for: what a mock costs around
+    // them (the op, the thread waking) is the engine's, not a resource's, and on a slow machine
+    // a 0 ms mock's 12 µs of it outweighed 7 µs of code (CI on v0.8.0's tag).
+    let mocked = !load.lookups.is_empty() && load.lookups.iter().all(|l| l.latency_ms.is_some());
+    let waits_ms = if mocked {
+        load.lookups.iter().map(|l| l.calls as f64 * l.latency_ms.unwrap_or(0.0)).sum::<f64>() / load.messages as f64
+    } else {
+        load.lookups_ms
+    };
+    if waits_ms >= wall / 2.0 {
         let most = load
             .lookups
             .iter()
@@ -560,6 +569,12 @@ mod tests {
         );
         let said = verdict(&load(1000.0, 0.0, true), Some(100_000.0), 64);
         assert!(said[1].contains("`partitions: 100`, `isolation: dedicated` and `workers: 100`"), "{}", said[1]);
+        // Mocked at 0 ms, the code is the limit even when the mock's own cost outweighs it.
+        let mut instant = load(45_000.0, 0.0, false);
+        instant.lookups_ms = 0.012;
+        instant.lookups[0].waited_ms = 0.012;
+        let said = verdict(&instant, None, 8);
+        assert!(said[0].starts_with("The code is the limit: 45,000 msg/s a thread"), "{}", said[0]);
         // A core or more is said in cores, not as a share of one.
         let busy = Load { per_second: 4000.0, threads: 4, ..load(1000.0, 0.0, true) };
         let said = verdict(&busy, Some(2500.0), 8);
