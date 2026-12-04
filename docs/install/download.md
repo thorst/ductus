@@ -53,14 +53,14 @@ sha256sum --check --ignore-missing SHA256SUMS
 ```
 
 Each file says `OK`. Anything else (`FAILED`, `No such file`) means the file isn't the one the
-release holds: download it again from the release page, and don't install it. On v0.7.0, with
+release holds: download it again from the release page, and don't install it. On v0.8.0, with
 only the `.deb` downloaded beside `SHA256SUMS`, then the same file with one byte added to it:
 
 ```text
 $ sha256sum --check --ignore-missing SHA256SUMS
-ductus_0.7.0_amd64.deb: OK
+ductus_0.8.0_amd64.deb: OK
 $ sha256sum --check --ignore-missing SHA256SUMS
-ductus_0.7.0_amd64.deb: FAILED
+ductus_0.8.0_amd64.deb: FAILED
 sha256sum: WARNING: 1 computed checksum did NOT match
 sha256sum: SHA256SUMS: no file was verified
 ```
@@ -72,19 +72,19 @@ Debian and RPM spell "sorts before the release".)
 On Windows, in PowerShell, the hash of the file, then the line `SHA256SUMS` has for it:
 
 ```powershell
-(Get-FileHash .\ductus-0.7.0-x64.msi -Algorithm SHA256).Hash
-Select-String ductus-0.7.0-x64.msi .\SHA256SUMS
+(Get-FileHash .\ductus-0.8.0-x64.msi -Algorithm SHA256).Hash
+Select-String ductus-0.8.0-x64.msi .\SHA256SUMS
 ```
 
 The two must be the same 64 characters (`Get-FileHash` writes them in capitals, `SHA256SUMS` in
-small letters: the case doesn't matter). On v0.7.0's MSI:
+small letters: the case doesn't matter). On v0.8.0's MSI:
 
 ```text
-PS> (Get-FileHash .\ductus-0.7.0-x64.msi -Algorithm SHA256).Hash
-3B2C195C038D921DFC0402832A420E36DD3ED21511792699470307A58B84761E
-PS> Select-String ductus-0.7.0-x64.msi .\SHA256SUMS
+PS> (Get-FileHash .\ductus-0.8.0-x64.msi -Algorithm SHA256).Hash
+E47343359E55F6BC4906CBFBE853F6C615C0AB463D72D9C38FC37B563C026EC6
+PS> Select-String ductus-0.8.0-x64.msi .\SHA256SUMS
 
-SHA256SUMS:7:3b2c195c038d921dfc0402832a420e36dd3ed21511792699470307a58b84761e  ductus-0.7.0-x64.msi
+SHA256SUMS:10:e47343359e55f6bc4906cbfbe853f6c615c0ab463d72d9c38fc37b563c026ec6  ductus-0.8.0-x64.msi
 ```
 
 ## Check who built it: the attestation
@@ -99,15 +99,15 @@ Check one with the [GitHub CLI](https://cli.github.com/), signed in with any Git
 (`gh auth login`):
 
 ```sh
-gh attestation verify ductus_0.7.0_amd64.deb -R thorst/ductus
+gh attestation verify ductus_0.8.0_amd64.deb -R thorst/ductus
 ```
 
 It looks up the file's SHA-256 in GitHub's record of attestations, checks the signature, and
-checks the attestation was made by a workflow of `thorst/ductus`. On v0.7.0's `.deb` (gh 2.87.3):
+checks the attestation was made by a workflow of `thorst/ductus`. On v0.8.0's `.deb` (gh 2.87.3):
 
 ```text
-$ gh attestation verify ductus_0.7.0_amd64.deb -R thorst/ductus
-Loaded digest sha256:70bdb2457d7e3b79a4ae354a37db6b9220d85b4a08650037b940f4d439198813 for file://ductus_0.7.0_amd64.deb
+$ gh attestation verify ductus_0.8.0_amd64.deb -R thorst/ductus
+Loaded digest sha256:c3efb2e554c10ec2de88c16970b125aa597dd11fdea694e1829da529bc319f97 for file://ductus_0.8.0_amd64.deb
 Loaded 1 attestation from GitHub API
 
 The following policy criteria will be enforced:
@@ -123,13 +123,13 @@ The following 1 attestation matched the policy criteria
 
 - Attestation #1
   - Build repo:..... thorst/ductus
-  - Build workflow:. .github/workflows/ci.yml@refs/tags/v0.7.0
+  - Build workflow:. .github/workflows/ci.yml@refs/tags/v0.8.0
   - Signer repo:.... thorst/ductus
-  - Signer workflow: .github/workflows/ci.yml@refs/tags/v0.7.0
+  - Signer workflow: .github/workflows/ci.yml@refs/tags/v0.8.0
 ```
 
 **What to look for:** `✓ Verification succeeded!`, and a build workflow that names the release's
-own tag (`@refs/tags/v0.7.0` for 0.7.0): the file was built by the project's CI from that tag,
+own tag (`@refs/tags/v0.8.0` for 0.8.0): the file was built by the project's CI from that tag,
 not from a branch or someone's fork. The `Loaded digest` line's checksum is the same as the
 file's line in `SHA256SUMS`.
 
@@ -137,13 +137,13 @@ On Windows it's the same command (`gh` installs with `winget install GitHub.cli`
 output for the MSI, with its own checksum:
 
 ```text
-PS> gh attestation verify ductus-0.7.0-x64.msi -R thorst/ductus
-Loaded digest sha256:3b2c195c038d921dfc0402832a420e36dd3ed21511792699470307a58b84761e for file://ductus-0.7.0-x64.msi
+PS> gh attestation verify ductus-0.8.0-x64.msi -R thorst/ductus
+Loaded digest sha256:e47343359e55f6bc4906cbfbe853f6c615c0ab463d72d9c38fc37b563c026ec6 for file://ductus-0.8.0-x64.msi
 Loaded 1 attestation from GitHub API
 ...
 ✓ Verification succeeded!
 ...
-  - Build workflow:. .github/workflows/ci.yml@refs/tags/v0.7.0
+  - Build workflow:. .github/workflows/ci.yml@refs/tags/v0.8.0
 ```
 
 It's the check that replaces a code signature until v1.0
@@ -153,11 +153,11 @@ It's the check that replaces a code signature until v1.0
 byte added) has a checksum GitHub has no attestation for:
 
 ```text
-$ gh attestation verify ductus_0.7.0_amd64.deb -R thorst/ductus
-Loaded digest sha256:47d1c22ac062a11ac917de40568f36004d7467603461b8a99af3cbf5c3ab91d8 for file://ductus_0.7.0_amd64.deb
+$ gh attestation verify ductus_0.8.0_amd64.deb -R thorst/ductus
+Loaded digest sha256:af5920040d86b9a656c27a81fe7d26b3328d3989962b0d52b90c18ff6d49edf0 for file://ductus_0.8.0_amd64.deb
 ✗ Loading attestations from GitHub API failed
 
-Error: HTTP 404: Not Found (https://api.github.com/repos/thorst/ductus/attestations/sha256:47d1c22ac062a11ac917de40568f36004d7467603461b8a99af3cbf5c3ab91d8?per_page=30&predicate_type=https://slsa.dev/provenance/v1)
+Error: HTTP 404: Not Found (https://api.github.com/repos/thorst/ductus/attestations/sha256:af5920040d86b9a656c27a81fe7d26b3328d3989962b0d52b90c18ff6d49edf0?per_page=30&predicate_type=https://slsa.dev/provenance/v1)
 ```
 
 The "404" is the point: no attestation exists for a file with that content. Don't install it;
@@ -165,7 +165,7 @@ download it again from the release page. The same happens for a file from anothe
 
 **In a script, check the exit code, not the text:** `gh` writes this report only to a terminal.
 Run from a script, a pipe or a CI job, it prints nothing at all and exits 0 (verified) or 1 (not):
-`gh attestation verify ductus_0.7.0_amd64.deb -R thorst/ductus || exit 1`. Add `--format json`
+`gh attestation verify ductus_0.8.0_amd64.deb -R thorst/ductus || exit 1`. Add `--format json`
 for the details as JSON.
 
 **When to use which:** the checksum always (it needs nothing but the system's own tools); the
@@ -180,13 +180,13 @@ format Dependency-Track, Microsoft Defender and most scanners import.
 
 | File | Lists |
 |---|---|
-| `ductus-0.7.0-linux-x64.cdx.json` | Every Rust crate compiled into the Linux binary (the .deb, .rpm and .tar.gz hold the same one) |
+| `ductus-0.8.0-linux-x64.cdx.json` | Every Rust crate compiled into the Linux binary (the .deb, .rpm and .tar.gz hold the same one) |
 | `ductus-0.8.0-linux-arm64.cdx.json` | The same for the arm64 Linux binary (from 0.8.0): x64's crates less two used only on x86 (`core_detect`, `curve25519-dalek-derive`) |
-| `ductus-0.7.0-windows-x64.cdx.json` | The same for `ductus.exe` (the .msi and .zip): a few crates differ by platform |
-| `ductus-0.7.0-web-ui.cdx.json` | The web UI's npm packages (the UI is built into both binaries) |
+| `ductus-0.8.0-windows-x64.cdx.json` | The same for `ductus.exe` (the .msi and .zip): a few crates differ by platform |
+| `ductus-0.8.0-web-ui.cdx.json` | The web UI's npm packages (the UI is built into both binaries) |
 
-On v0.7.0: 690 crates in the Linux binary's, 696 in the Windows one's, 95 npm packages in the
-web UI's, about 900 KB, 900 KB and 100 KB. They leave out the tools used only while building (code generators, the build scripts' own
+On v0.8.0: 694 crates in the x64 Linux binary's, 692 in the arm64 one's, 700 in the Windows
+one's, 95 npm packages in the web UI's; about 900 KB each, 100 KB for the web UI's. They leave out the tools used only while building (code generators, the build scripts' own
 libraries): those aren't in the program you run. The same lists, for reading, with the notable
 libraries first (V8, TypeScript, rustls, sqlx, tokio), are on
 [Libraries and versions](../reference/libraries.md); that page also counts build-time crates, so
@@ -196,9 +196,9 @@ v0.9.
 
 ## The docs as a download
 
-`ductus-docs-0.7.0.zip` is this site as it is for that version: unzip it anywhere, open
-`ductus-docs-0.7.0/index.html` in a browser. Every page says the version in its title. It's
-about 4 MB (4,070,748 bytes for 0.7.0). It's for:
+`ductus-docs-0.8.0.zip` is this site as it is for that version: unzip it anywhere, open
+`ductus-docs-0.8.0/index.html` in a browser. Every page says the version in its title. It's
+about 4.5 MB (4,491,544 bytes for 0.8.0). It's for:
 
 - **A server room or network without internet access**: the docs are with the download, nothing
   is fetched from anywhere.
