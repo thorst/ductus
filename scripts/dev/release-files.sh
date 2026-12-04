@@ -108,7 +108,7 @@ check "$msifile is ProductVersion $msi" \
   '[ "$(msiinfo export "$out/$msifile" Property | tr -d "\r" | sed -n "s/^ProductVersion\t//p")" = "$msi" ]'
 check "$pgmsi is ProductVersion $pgversion and holds postgres.exe, psql.exe, pg_basebackup.exe" \
   '[ "$(msiinfo export "$out/$pgmsi" Property | tr -d "\r" | sed -n "s/^ProductVersion\t//p")" = "$pgversion" ] &&
-   [ "$(msiinfo export "$out/$pgmsi" File | tr -d "\r" | grep -ciE "[\t|](postgres|psql|pg_basebackup)\.exe\t")" -ge 3 ]' # (SHORT~1.EXE|long.exe)
+   [ "$(msiinfo export "$out/$pgmsi" File | tr -d "\r" | grep -ciP "[\t|](postgres|psql|pg_basebackup)\.exe\t")" -ge 3 ]' # (SHORT~1.EXE|long.exe); -P: -E has no \t
 check "ductus-postgres-setup.sh is a script bash reads" 'bash -n "$out/ductus-postgres-setup.sh"'
 check "$zip holds ductus-$version/ductus.exe" 'unzip -Z1 "$out/$zip" | grep -Fx "ductus-$version/ductus.exe" >/dev/null'
 check "$zip holds ductus-$version/typescript/tsc.exe and its libs" \
