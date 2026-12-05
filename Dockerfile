@@ -15,7 +15,7 @@
 # Rocky's security fixes. CI scans the image built here (scripts/dev/scan-image.sh).
 
 # The web UI, embedded in the binary. The same files on every machine, so built on the builder's.
-FROM --platform=$BUILDPLATFORM node:24-trixie-slim@sha256:83079001d4ca6bf276035aa1c7b819b9542fc87a858a4fdc52ccc014bbf92143 AS ui
+FROM --platform=$BUILDPLATFORM node:26-trixie-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389 AS ui
 WORKDIR /src/ui
 COPY ui/package.json ui/package-lock.json ./
 RUN npm ci --no-audit --no-fund
@@ -25,7 +25,7 @@ RUN npm run build
 # The engine, built on Rocky Linux 9: it then needs glibc 2.34 or later, so the same binary runs
 # on RHEL 9 and its rebuilds, Ubuntu 22.04, Debian 12 and later, and in the image below (a binary
 # built on a newer system wouldn't start on older ones).
-FROM quay.io/rockylinux/rockylinux:9@sha256:bb5755f96bec05ff26165e779ec843d7167544be9e50770508f307019a6d05c4 AS engine
+FROM quay.io/rockylinux/rockylinux:10@sha256:d24beedc58f79b9e0e9289fedaa4fcbcbe692b1438883a86f177fd7c51053ca8 AS engine
 # amd64 or arm64; the names TypeScript's packages and our archive use for it (linux-x64, linux-arm64).
 ARG TARGETARCH
 RUN dnf install -y --setopt=install_weak_deps=False gcc gcc-c++ make perl python3 \
@@ -49,7 +49,7 @@ RUN --mount=type=cache,target=/root/.cargo/registry \
 # The .deb and .rpm (nfpm, packaging/linux/nfpm.yaml). Pinned by version and digest, so a release
 # can be packaged again the same way; bumped on purpose (the digest: docker buildx imagetools
 # inspect ghcr.io/goreleaser/nfpm:<version>).
-FROM ghcr.io/goreleaser/nfpm:v2.48.0@sha256:d57a1452e7a019896b355f7b1ec67262278f6c503631f652d4fce7aef9ac8df7 AS package-build
+FROM ghcr.io/goreleaser/nfpm:v2.49.0@sha256:9ea46a59c4d055ef7071b22f3520b53e8dad98e18043b2f881b53bd7ffec634e AS package-build
 ARG VERSION=0.0.0-dev
 # nfpm takes Go's names (amd64, arm64), Docker's too, and writes each format's own: the .deb is
 # _amd64/_arm64, the .rpm .x86_64/.aarch64.
