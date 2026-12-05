@@ -54,7 +54,8 @@ const READY_WITHIN: Duration = Duration::from_secs(5 * 60);
 /// start, tens of milliseconds after it sends; the answer goes as soon as it's there). 3 s was
 /// once too short on a busy database (a test run with three engines), and without the record the
 /// release file isn't stamped with where it went: a deploy already takes seconds, so wait longer.
-const RECORDED_WITHIN: Duration = Duration::from_secs(15);
+/// A stopping engine waits longer than this for its API's answers (`API_ANSWERS_WITHIN`).
+pub(crate) const RECORDED_WITHIN: Duration = Duration::from_secs(15);
 
 pub fn routes() -> OpenApiRouter<super::Shared> {
     OpenApiRouter::new().routes(routes!(deploy, runs))

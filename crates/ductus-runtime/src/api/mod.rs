@@ -18,6 +18,7 @@ mod alerts;
 mod audit;
 mod certificates;
 mod deployments;
+pub(crate) use deployments::RECORDED_WITHIN;
 mod hotspots;
 mod me;
 mod messages;
@@ -278,7 +279,8 @@ pub async fn serve(
             response
         }));
     }
-    // Until the engine ended, whatever is still open then (live-update streams never end).
+    // Until `shutdown` and the answers in flight then (live updates end with it), or until the
+    // engine ended (a caller that doesn't read its answer: `API_ANSWERS_WITHIN`).
     Ok(tokio::spawn(async move {
         let serving = crate::serve::serve(listener, router, shutdown.cancelled_owned());
         ended.run_until_cancelled_owned(serving).await;

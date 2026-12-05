@@ -679,6 +679,11 @@ pub(super) async fn run_check(
         .release_contents(&id)
         .await?
         .ok_or_else(|| ApiError::not_found("that release is no longer stored"))?;
+    // The gate compares the release with what runs here, as this engine's start recorded it: a
+    // check asked as the engine starts waits for that record, as a reload does (the start holds
+    // `recording` until it's written). Without it, an engine that had just started compared with
+    // the run before it and said an unchanged interface changes (demo-release, 2026-12-05).
+    drop(engine.recording.lock().await);
     let started = Instant::now();
     let report = gate(engine, &id, contents, all_tests).await?;
     // Hundredths, as `ductus release check --json` says them.

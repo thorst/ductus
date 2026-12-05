@@ -108,7 +108,7 @@ fn serve() -> Result<()> {
     mark_stopped(false);
     report(&status, ServiceState::StartPending, &checkpoint, PROGRESS, ServiceExitCode::Win32(0));
 
-    let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;
+    let runtime = ductus_runtime::runtime()?;
     // While starting or stopping, show the manager that we're alive.
     let ticker = {
         let (phase, checkpoint) = (phase.clone(), checkpoint.clone());

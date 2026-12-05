@@ -15,6 +15,10 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 pub const SWEEP_AFTER: Duration = Duration::from_secs(24 * 3600);
 
 const PREFIX: &str = "ductus_bench_";
+/// Postgres's `deadlock_detected`.
+const DEADLOCK: &str = "40P01";
+/// How many times the drop is tried when it deadlocks with the bench engine's last statements.
+const DROP_ATTEMPTS: u32 = 10;
 
 /// The scratch schema, made and not yet dropped.
 pub struct Scratch {
@@ -134,15 +138,29 @@ impl Scratch {
     }
 
     /// Drop the schema with everything in it. Waits for the bench's engine's last statements
-    /// (its locks) rather than failing: the engine has been stopped first.
+    /// (its locks) rather than failing: the engine has been stopped first. After Ctrl-C its
+    /// connections may still be finishing a statement, and the drop (a lock on every table) can
+    /// deadlock with one: Postgres cancels the drop, so it's tried again (2026-12-05: the schema
+    /// was left behind under load).
     pub async fn drop(self) -> Result<()> {
         let mut conn = connect(&self.url).await?;
-        sqlx::raw_sql(sqlx::AssertSqlSafe(format!("DROP SCHEMA IF EXISTS {} CASCADE", self.name)))
-            .execute(&mut conn)
-            .await
-            .with_context(|| {
-                format!("dropping the bench's schema {} (drop it by hand: DROP SCHEMA {0} CASCADE)", self.name)
-            })?;
+        let statement = format!("DROP SCHEMA IF EXISTS {} CASCADE", self.name);
+        let mut attempt = 1;
+        loop {
+            match sqlx::raw_sql(sqlx::AssertSqlSafe(statement.clone())).execute(&mut conn).await {
+                Ok(_) => break,
+                Err(sqlx::Error::Database(e)) if e.code().as_deref() == Some(DEADLOCK) && attempt < DROP_ATTEMPTS => {
+                    attempt += 1;
+                    tokio::time::sleep(Duration::from_millis(200)).await;
+                }
+                Err(e) => {
+                    return Err(anyhow::Error::new(e).context(format!(
+                        "dropping the bench's schema {} (drop it by hand: DROP SCHEMA {0} CASCADE)",
+                        self.name
+                    )));
+                }
+            }
+        }
         let _ = conn.close().await;
         Ok(())
     }

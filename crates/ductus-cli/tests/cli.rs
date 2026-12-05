@@ -3638,6 +3638,18 @@ async fn the_api_shows_the_engine_and_drains_it() {
         "{metrics}"
     );
 
+    // A browser's live updates, open across the stop: the stream ends with the engine's shutdown
+    // (the browser reconnects to whatever runs next) rather than hold the API's graceful stop,
+    // whose wait is for answers in flight, such as a deploy's (it waits for the new engine's record).
+    let mut live = get("/events", &viewer).await.unwrap();
+    let streamed = tokio::spawn(async move {
+        loop {
+            match live.chunk().await {
+                Ok(Some(_)) => {}
+                ended => return ended.map(|_| ()),
+            }
+        }
+    });
     let root = dir.path().to_path_buf();
     let (ok, out) = tokio::task::spawn_blocking(move || {
         ductus(&root, &["drain", "--wait", "--stop", "--api", &api_url, "--token", &admin])
@@ -3645,8 +3657,13 @@ async fn the_api_shows_the_engine_and_drains_it() {
     .await
     .unwrap();
     assert!(ok && out.contains("drained"), "{out}");
+    let answered = std::time::Instant::now();
     let exit = engine.0.wait().unwrap();
     assert!(exit.success(), "the engine exits cleanly once drained: {exit}");
+    let took = answered.elapsed();
+    assert!(took < std::time::Duration::from_secs(4), "not held by the open live updates: {took:?}");
+    let streamed = tokio::time::timeout(std::time::Duration::from_secs(5), streamed).await;
+    assert!(matches!(streamed, Ok(Ok(Ok(())))), "the live updates ended cleanly at the stop: {streamed:?}");
     assert_eq!(delivered.load(std::sync::atomic::Ordering::SeqCst), 3);
 }
 
@@ -5572,10 +5589,11 @@ async fn a_handover_refuses_nothing_and_a_failed_one_leaves_the_engine_running()
         reqwest::Client::new().get(url).bearer_auth(&token).send().await.unwrap().json().await.unwrap()
     };
     // The deployment is recorded beside the start, not before it: under check.sh's load it can
-    // come a moment after the API answers (2026-12-04). Wait for it.
+    // come a moment after the API answers (2026-12-04), and until then the API shows the first
+    // engine's (`start`). Wait for the handover's.
     let mut engine = get("/engine").await;
-    for _ in 0..50 {
-        if !engine["deployment"].is_null() {
+    for _ in 0..100 {
+        if engine["deployment"]["how"] == "handover" {
             break;
         }
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
@@ -6395,11 +6413,16 @@ async fn replay_compares_a_change_with_the_record_kept_outputs_and_the_version_b
     let tried: serde_json::Value = serde_json::from_str(&out).unwrap_or_else(|e| panic!("{e}: {out}"));
     let version = tried["trial"]["code_version"].as_str().unwrap_or_else(|| panic!("{tried}")).to_string();
     // The start records its deployment beside the start, not before it: under load the row can
-    // come after the first deliveries are read here (a flake in check.sh, 2026-12-04). Wait for it.
-    for _ in 0..50 {
-        let m = stored.last().unwrap();
-        let ds = store.deliveries(ductus_store::MessageRef { id: m.id, received_at: m.received_at }).await.unwrap();
-        if ds.iter().all(|d| d.deployed_by.is_some()) {
+    // come after the first deliveries are read here (a flake in check.sh, 2026-12-04). Wait for it
+    // on every message, as long as a deploy's answer waits for it (15 s; 5 s on one message was
+    // too short under check.sh's load, 2026-12-05).
+    for _ in 0..150 {
+        let mut recorded = true;
+        for m in &stored {
+            let at = ductus_store::MessageRef { id: m.id, received_at: m.received_at };
+            recorded &= store.deliveries(at).await.unwrap().iter().all(|d| d.deployed_by.is_some());
+        }
+        if recorded {
             break;
         }
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
@@ -7048,29 +7071,42 @@ async fn a_deploy_in_place_changes_one_interface_while_another_sends() {
     assert!(exited.success(), "the engine before stops cleanly: {exited}");
     let engine = Terminate(running().await);
 
-    // Both under traffic: 50 a second for 8 s each, A's numbered apart from B's.
-    let send = |port: u16, offset: &str| {
+    // A's code changes; B's doesn't. Its release is made before the traffic (making it isn't what's
+    // tested).
+    std::fs::write(dir.path().join(files(&a, "value.ts")), "export const TAG = \"A2\";\n").unwrap();
+    git(dir.path(), &["commit", "-qam", "A tags A2"]);
+    let two = release_json(dir.path(), &["-m", "A2"]);
+
+    // Both under traffic: 50 a second for 8 s each, A's numbered apart from B's. Under check.sh's
+    // load the deploy (its gate runs at a lower priority) could answer after the last message, so
+    // A also gets `EACH` of its own once it answered (2026-12-05).
+    const COUNT: usize = 400;
+    const EACH: usize = 20;
+    const A_ALL: usize = COUNT + EACH;
+    let send_n = |port: u16, offset: &str, count: usize| {
         Command::new(bin)
-            .args(["gen", "--to", &format!("127.0.0.1:{port}"), "--count", "400", "--rate", "50"])
+            .args(["gen", "--to", &format!("127.0.0.1:{port}"), "--count", &count.to_string(), "--rate", "50"])
             .args(["--patients", "20", "--offset", offset])
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped())
             .spawn()
             .unwrap()
     };
-    let (send_a, send_b) = (send(port_a, "0"), send(port_b, "100000"));
+    // The later rounds: 400 each (8 s).
+    let send = |port: u16, offset: &str| send_n(port, offset, 400);
+    let (send_a, send_b) = (send_n(port_a, "0", COUNT), send_n(port_b, "100000", COUNT));
     tokio::time::sleep(std::time::Duration::from_secs(3)).await;
 
-    // A's code changes; B's doesn't: in place, the same engine.
-    std::fs::write(dir.path().join(files(&a, "value.ts")), "export const TAG = \"A2\";\n").unwrap();
-    git(dir.path(), &["commit", "-qam", "A tags A2"]);
-    let two = release_json(dir.path(), &["-m", "A2"]);
+    // Deployed in place, the same engine.
     let (ok, out) = deploy(&[two["file"].as_str().unwrap(), "-m", "A tags A2", "--in-place-only"]);
     let answered = chrono::Utc::now();
     assert!(ok, "{out}\n{}", read(&log));
     assert!(out.contains(&format!("· {a}: code (in place)")) && out.contains("✓ applied in place"), "{out}");
     assert!(!out.contains(&format!("· {b}")), "B isn't changed: {out}");
     assert_eq!(running().await, engine.0, "the same engine runs both");
+    let more = send_n(port_a, "50000", EACH);
+    let more = tokio::task::spawn_blocking(move || more.wait_with_output().unwrap()).await.unwrap();
+    assert!(more.status.success(), "{}", String::from_utf8_lossy(&more.stderr));
 
     // Every message sent and delivered once; nothing refused, retried or dropped.
     let sent = |child: std::process::Child| {
@@ -7081,17 +7117,17 @@ async fn a_deploy_in_place_changes_one_interface_while_another_sends() {
     };
     let (said_a, said_b) = tokio::task::spawn_blocking(move || (sent(send_a), sent(send_b))).await.unwrap();
     for said in [&said_a, &said_b] {
-        assert!(said.contains("sent 400 messages"), "{said}");
+        assert!(said.contains(&format!("sent {COUNT} messages")), "{said}");
         assert!(said.contains("retries 0, rejected 0, refused 0, dropped 0"), "{said}");
     }
     let delivered = |name: &str| std::fs::read_dir(out_dir(name)).map_or(0, |d| d.count());
     for _ in 0..600 {
-        if delivered(&a) >= 400 && delivered(&b) >= 400 {
+        if delivered(&a) >= A_ALL && delivered(&b) >= COUNT {
             break;
         }
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     }
-    assert_eq!((delivered(&a), delivered(&b)), (400, 400), "each message delivered once");
+    assert_eq!((delivered(&a), delivered(&b)), (A_ALL, COUNT), "each message delivered once");
 
     // What decided each delivery: B one version throughout; A the old, then the new.
     let decided = async |name: &str| {
@@ -7136,8 +7172,8 @@ async fn a_deploy_in_place_changes_one_interface_while_another_sends() {
             .filter(|f| read(&f.path()).contains(&format!("|{tag}|")))
             .count()
     };
-    assert_eq!(tags(&b, "B1"), 400, "B's code is what it was");
-    assert_eq!(tags(&a, "A1") + tags(&a, "A2"), 400, "A's messages: some A1, then A2");
+    assert_eq!(tags(&b, "B1"), COUNT, "B's code is what it was");
+    assert_eq!(tags(&a, "A1") + tags(&a, "A2"), A_ALL, "A's messages: some A1, then A2");
     assert!(tags(&a, "A2") >= after.len(), "A2 from the new code");
 
     // An interface added in place (0.7.5.2.1): C, fed by a route from A (no source of its own),
@@ -7165,12 +7201,12 @@ async fn a_deploy_in_place_changes_one_interface_while_another_sends() {
     let said = tokio::task::spawn_blocking(move || sent(more)).await.unwrap();
     assert!(said.contains("sent 400 messages"), "{said}");
     for _ in 0..600 {
-        if delivered(&c) >= 400 && delivered(&a) >= 800 {
+        if delivered(&c) >= 400 && delivered(&a) >= A_ALL + 400 {
             break;
         }
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     }
-    assert_eq!((delivered(&a), delivered(&c)), (800, 400), "A delivers, and routes each message to C once");
+    assert_eq!((delivered(&a), delivered(&c)), (A_ALL + 400, 400), "A delivers, and routes each message to C once");
     let c_rows = decided(&c).await;
     assert!(c_rows.iter().all(|r| r.3.as_deref() == Some("C added")), "C's version came with its deploy");
 
@@ -7227,12 +7263,12 @@ async fn a_deploy_in_place_changes_one_interface_while_another_sends() {
         assert!(said.contains("retries 0, rejected 0, refused 0, dropped 0"), "{said}");
     }
     for _ in 0..600 {
-        if delivered(&d) >= 400 && delivered(&b) >= 800 {
+        if delivered(&d) >= 400 && delivered(&b) >= COUNT + 400 {
             break;
         }
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     }
-    assert_eq!((delivered(&d), delivered(&b)), (400, 800), "D delivers each message once; B went on");
+    assert_eq!((delivered(&d), delivered(&b)), (400, COUNT + 400), "D delivers each message once; B went on");
 
     // Both removed in place: their ports closed by the time the deploy answers.
     for name in [&d, &e] {
@@ -7576,17 +7612,21 @@ async fn a_thread_past_its_budget_of_replaced_code_is_renewed_under_traffic() {
     let pid = engine.0.id();
     let renewed = || read(&log).matches("renewed: its interfaces run in a fresh isolate").count();
 
-    // 12 s each: past the third reload, so its code takes messages too.
-    let send = |port: u16, offset: &str| {
+    // 12 s each, under which A is reloaded three times.
+    let send_n = |port: u16, offset: &str, count: usize| {
         Command::new(bin)
-            .args(["gen", "--to", &format!("127.0.0.1:{port}"), "--count", "600", "--rate", "50"])
+            .args(["gen", "--to", &format!("127.0.0.1:{port}"), "--count", &count.to_string(), "--rate", "50"])
             .args(["--patients", "20", "--offset", offset])
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped())
             .spawn()
             .unwrap()
     };
-    let (send_a, send_b) = (send(port_a, "0"), send(port_b, "100000"));
+    let (send_a, send_b) = (send_n(port_a, "0", 600), send_n(port_b, "100000", 600));
+    // After each reload, a few more of A's own, waited for: each reload's code takes messages
+    // however long the reloads take (under check.sh's load the third came after the 12 s, and
+    // A3's code took none: 2026-12-05).
+    const EACH: usize = 20;
     // H's caller: a GET every 10 ms until told to stop; each answer's count kept.
     let calling = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
     let caller = {
@@ -7629,7 +7669,9 @@ async fn a_thread_past_its_budget_of_replaced_code_is_renewed_under_traffic() {
             tokio::time::sleep(std::time::Duration::from_millis(100)).await;
         }
         assert_eq!(renewed(), round, "renewed after reload {round}:\n{}", read(&log));
-        tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+        let more = send_n(port_a, &(200_000 + round * 1000).to_string(), EACH);
+        let out = tokio::task::spawn_blocking(move || more.wait_with_output().unwrap()).await.unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     }
 
     let sent = |child: std::process::Child| {
@@ -7655,13 +7697,13 @@ async fn a_thread_past_its_budget_of_replaced_code_is_renewed_under_traffic() {
             .unwrap_or_default()
     };
     for _ in 0..600 {
-        if outputs(&a).len() >= 600 && outputs(&b).len() >= 600 {
+        if outputs(&a).len() >= 600 + 3 * EACH && outputs(&b).len() >= 600 {
             break;
         }
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     }
     let (out_a, out_b) = (outputs(&a), outputs(&b));
-    assert_eq!((out_a.len(), out_b.len()), (600, 600), "each message delivered once");
+    assert_eq!((out_a.len(), out_b.len()), (600 + 3 * EACH, 600), "each message delivered once");
     assert!(out_b.iter().all(|m| m.contains("|B1|")), "B ran its code throughout");
     for round in 0..=3 {
         assert!(out_a.iter().any(|m| m.contains(&format!("|A{round}|"))), "A ran A{round}'s code");
@@ -7802,6 +7844,12 @@ async fn a_reload_applies_the_folder_in_place_while_another_interface_sends() {
     assert_eq!(changed, [a.as_str()], "A alone: {said}");
     assert!(report["deployment"].is_i64(), "recorded: {said}");
     assert_eq!(running(&b).await, Some(pid), "the same engine runs both");
+    // A few more of A's own once it answered: under check.sh's load the reload could answer after
+    // the 12 s of traffic, and nothing came after it (2026-12-05).
+    const EACH: usize = 20;
+    let more = send(port_a, &EACH.to_string(), "50000");
+    let more = tokio::task::spawn_blocking(move || more.wait_with_output().unwrap()).await.unwrap();
+    assert!(more.status.success(), "{}", String::from_utf8_lossy(&more.stderr));
 
     let sent = |child: std::process::Child| {
         let out = child.wait_with_output().unwrap();
@@ -7820,16 +7868,16 @@ async fn a_reload_applies_the_folder_in_place_while_another_interface_sends() {
             .unwrap_or_default()
     };
     for _ in 0..600 {
-        if outputs(&a).len() >= 600 && outputs(&b).len() >= 600 {
+        if outputs(&a).len() >= 600 + EACH && outputs(&b).len() >= 600 {
             break;
         }
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     }
     let (out_a, out_b) = (outputs(&a), outputs(&b));
-    assert_eq!((out_a.len(), out_b.len()), (600, 600), "each message delivered once");
+    assert_eq!((out_a.len(), out_b.len()), (600 + EACH, 600), "each message delivered once");
     assert!(out_b.iter().all(|m| m.contains("|B1|")), "B ran its code throughout");
     let a2 = out_a.iter().filter(|m| m.contains("|A2|")).count();
-    assert!(a2 > 0 && a2 < 600, "A ran the old code, then the shared file's new text: {a2} of 600");
+    assert!(a2 > 0 && a2 < out_a.len(), "A ran the old code, then the shared file's new text: {a2} of {}", out_a.len());
     // Every A message received after the reload answered: decided by the new version.
     let page = ductus_store::Browse { interface: &a, status: None, before: None, limit: 500 };
     let mut late = 0;
@@ -9408,7 +9456,9 @@ fn bench_measures_in_a_schema_of_its_own_and_leaves_none_behind() {
         rt.block_on(ductus_store::testing::execute(&db, &format!("CREATE SCHEMA {name}"))).unwrap();
     }
 
-    let out = bench(&db, &["--seconds", "1", "--quick", "--json", "--yes"]);
+    // With a small pool (`--db-connections`, as `ductus run`'s): its 16-connection scenarios still
+    // run, waiting for a connection rather than failing.
+    let out = bench(&db, &["--seconds", "1", "--quick", "--json", "--yes", "--db-connections", "6"]);
     let (stdout, stderr) = (String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
     let left = rt.block_on(ductus_store::scratch::left(&db)).unwrap();
     rt.block_on(ductus_store::testing::execute(&db, &format!("DROP SCHEMA IF EXISTS {recent} CASCADE"))).unwrap();

@@ -42,6 +42,8 @@ pub struct Options {
     pub json: bool,
     /// Bench although an engine runs on this database.
     pub yes: bool,
+    /// The most connections the bench's engine opens to the database (`--db-connections`).
+    pub db_connections: u32,
 }
 
 /// Passes without `--quick`.
@@ -91,10 +93,11 @@ type Running = Arc<Mutex<Option<(CancellationToken, tokio::task::JoinHandle<Resu
 pub async fn run(o: Options) -> Result<()> {
     let began = Instant::now();
     let passes = if o.quick { 1 } else { PASSES };
-    let seconds = o.seconds;
-    let mut report =
-        in_scratch(&o.database_url, o.yes, move |url, schema, running| measure(url, schema, seconds, passes, running))
-            .await?;
+    let (seconds, connections) = (o.seconds, o.db_connections);
+    let mut report = in_scratch(&o.database_url, o.yes, move |url, schema, running| {
+        measure(url, schema, seconds, passes, connections, running)
+    })
+    .await?;
     report.took_s = began.elapsed().as_secs_f64();
     if o.json {
         println!("{}", serde_json::to_string_pretty(&report)?);
@@ -140,6 +143,12 @@ where
     };
     let stopped = stop(&running).await;
     let dropped = scratch.drop().await;
+    // Said even when the bench itself failed (Ctrl-C): a schema left behind is never silent.
+    if measured.is_err()
+        && let Err(e) = &dropped
+    {
+        eprintln!("{e:#}");
+    }
     let measured = measured?;
     stopped?;
     dropped?;
@@ -147,7 +156,14 @@ where
 }
 
 /// Everything measured, in the schema `url` searches.
-async fn measure(url: String, schema: String, seconds: u64, passes: usize, running: Running) -> Result<Report> {
+async fn measure(
+    url: String,
+    schema: String,
+    seconds: u64,
+    passes: usize,
+    db_connections: u32,
+    running: Running,
+) -> Result<Report> {
     let mut counter = Counter::connect(&url).await?;
     let (version, synchronous_commit) = counter.server().await?;
     let round_trip = counter.round_trip(20).await?;
@@ -164,6 +180,7 @@ async fn measure(url: String, schema: String, seconds: u64, passes: usize, runni
             seconds: Duration::from_secs(seconds),
             counter: &mut counter,
             running: &running,
+            db_connections,
         };
         for s in &INGEST {
             bench.say(&format!("MLLP {}: {seconds} s", s.name));
@@ -222,6 +239,8 @@ struct Pass<'a> {
     seconds: Duration,
     counter: &'a mut Counter,
     running: &'a Running,
+    /// The engine's pool (`--db-connections`).
+    db_connections: u32,
 }
 
 impl Pass<'_> {
@@ -252,7 +271,7 @@ impl Pass<'_> {
             s.durability
         );
         project(dir.path(), &name, &interface)?;
-        start(dir.path(), self.url, self.running).await?;
+        start(dir.path(), self.url, self.running, self.db_connections).await?;
         let to = format!("127.0.0.1:{port}");
         let warm = send(&to, s.connections, Budget::For(WARM_UP), 0).await;
         let (stored, waiting) = self.counter.messages(&name).await?;
@@ -292,7 +311,7 @@ impl Pass<'_> {
             interface += &format!("  d{d}: {{ file: {{ dir: out/d{d} }} }}\n");
         }
         project(dir.path(), &name, &interface)?;
-        start(dir.path(), self.url, self.running).await?;
+        start(dir.path(), self.url, self.running, self.db_connections).await?;
         let to = format!("127.0.0.1:{port}");
         let what = format!("fan-out to {destinations}");
         // Warmed up with a few messages each, all delivered before the measured ones go.
@@ -349,7 +368,7 @@ impl Pass<'_> {
         std::fs::write(folder.join("transform.ts"), "export function transform() {\n  return null;\n}\n")?;
         let input = folder.join("in");
         std::fs::create_dir_all(&input)?;
-        start(dir.path(), self.url, self.running).await?;
+        start(dir.path(), self.url, self.running, self.db_connections).await?;
         let rows = async {
             drop_csv(&input, "warm", 0, FILE_WARM_ROWS)?;
             self.stored(&name, FILE_WARM_ROWS as i64).await?;
@@ -405,7 +424,7 @@ impl Pass<'_> {
             "import type { HttpRequest } from \"@ductus/sdk\";\n\n\
              export function transform(req: HttpRequest) {\n  return { mrn: req.params.mrn, active: true };\n}\n",
         )?;
-        start(dir.path(), self.url, self.running).await?;
+        start(dir.path(), self.url, self.running, self.db_connections).await?;
         let url = format!("http://127.0.0.1:{port}/patients/");
         let mut runs = Vec::new();
         let mut measured = Ok(());
@@ -576,10 +595,14 @@ fn free_port() -> Result<u16> {
 }
 
 /// Start an engine in this process on `root`'s project and the schema `url` searches; returns
-/// once every interface is up. It is kept in `running` until [`stop`].
-async fn start(root: &Path, url: &str, running: &Running) -> Result<()> {
-    let options =
-        ductus_runtime::EngineOptions { env: ENV.into(), api_listen: Some("off".into()), ..Default::default() };
+/// once every interface is up, its pool `db_connections`. It is kept in `running` until [`stop`].
+async fn start(root: &Path, url: &str, running: &Running, db_connections: u32) -> Result<()> {
+    let options = ductus_runtime::EngineOptions {
+        env: ENV.into(),
+        api_listen: Some("off".into()),
+        db_connections,
+        ..Default::default()
+    };
     start_engine(root, url, running, options).await
 }
 

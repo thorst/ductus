@@ -100,7 +100,10 @@ for d in ui editors/vscode; do
   (cd "$d" && npm audit --omit=dev >/tmp/ductus-npm-audit.log 2>&1) || { cat /tmp/ductus-npm-audit.log; echo "NPM AUDIT FAILED ($d)"; exit 1; }
 done
 echo "== test"
-if cargo test --release -q 2>&1 | tee /tmp/ductus-test.log | grep -E 'test result: ok\. [1-9]|FAILED|panicked'; then :; fi
+# The engines tests start (dozens at once) take 8 database connections each, not the default 32:
+# under traffic their pools grew until Postgres's default 100 ran out ("too many clients
+# already", 2026-12-05). CI sets the same.
+if DUCTUS_DB_CONNECTIONS=8 cargo test --release -q 2>&1 | tee /tmp/ductus-test.log | grep -E 'test result: ok\. [1-9]|FAILED|panicked'; then :; fi
 if grep -qE 'FAILED|panicked|error\[' /tmp/ductus-test.log; then
   echo "TESTS FAILED (full log: /tmp/ductus-test.log)"
   exit 1

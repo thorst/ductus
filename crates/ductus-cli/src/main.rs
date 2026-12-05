@@ -966,6 +966,12 @@ enum Command {
         /// The database to bench, as a PostgreSQL URL: `postgres://ductus@db1/ductus?sslmode=verify-full`.
         #[arg(long, env = "DUCTUS_DATABASE_URL")]
         database_url: Option<String>,
+        /// The most connections the bench's engine opens to the database, as `ductus run
+        /// --db-connections` (the same variable): an engine run with fewer is benched with
+        /// fewer. Its lock and the bench's measuring take two more. `--budget` keeps its own, the
+        /// one its limits are set for.
+        #[arg(long, env = "DUCTUS_DB_CONNECTIONS", default_value_t = 32)]
+        db_connections: u32,
     },
     /// Send synthetic ADT messages over MLLP.
     Gen {
@@ -1571,7 +1577,8 @@ fn main() -> Result<()> {
     if !matches!(cli.command, Command::Run(_) | Command::Dev { .. } | Command::Gen { .. } | Command::Sink { .. }) {
         quiet_on_closed_pipe();
     }
-    tokio::runtime::Builder::new_multi_thread().enable_all().build()?.block_on(run(cli))
+    // Its threads have the stack an engine needs (`ductus_runtime::THREAD_STACK`).
+    ductus_runtime::runtime()?.block_on(run(cli))
 }
 
 #[cfg(windows)]
@@ -2039,9 +2046,9 @@ async fn run(cli: Cli) -> Result<()> {
             let database_url = tools::database_url(database_url)?;
             bench::budget::run(bench::budget::Options { database_url, json, yes }).await
         }
-        Command::Bench { face: None, budget: false, seconds, quick, json, yes, database_url } => {
+        Command::Bench { face: None, budget: false, seconds, quick, json, yes, database_url, db_connections } => {
             let database_url = tools::database_url(database_url)?;
-            bench::run(bench::Options { database_url, seconds, quick, json, yes }).await
+            bench::run(bench::Options { database_url, seconds, quick, json, yes, db_connections }).await
         }
     }
 }

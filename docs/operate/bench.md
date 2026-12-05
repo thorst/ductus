@@ -36,6 +36,12 @@ what production does is in [monitoring](monitoring.md).
   number you'll decide on
   ([nuance](../nuances/bench.md#one-pass-gives-a-number-not-a-range-and-two-quick-runs-differ-by-up-to-a-quarter-level-3)).
   The timed scenarios run 2 s each by default (`--seconds`).
+- **Its engine opens as many database connections as yours will**: up to 32 by default, or what
+  `DUCTUS_DB_CONNECTIONS` (`--db-connections`) says, the same setting `ductus run` reads. If you
+  lowered it for a database shared with others, bench with the same value, so the numbers are the
+  engine you'll run. The engine's lock and the bench's own measuring take two more (34 open at
+  the default, measured), so the database needs that many free (`ductus doctor` shows
+  `max_connections` and how many are open). Example: `ductus bench --db-connections 8`.
 
 ## A run
 

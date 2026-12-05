@@ -22,7 +22,12 @@ cargo build --release</code></pre>
 "#;
 
 fn main() {
-    let dist = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ui/dist");
+    // Read when the script runs, never `env!` (fixed when the script is compiled): worktrees share
+    // one target folder, and Cargo reuses a compiled build script across them, so `env!` embedded
+    // whichever worktree's `ui/dist` built it first (every binary from 2026-12-03 to 12-04 carried
+    // a stale UI). Cargo sets this to the crate being built on every run.
+    let manifest = env::var("CARGO_MANIFEST_DIR").expect("cargo sets CARGO_MANIFEST_DIR");
+    let dist = Path::new(&manifest).join("../../ui/dist");
     println!("cargo:rerun-if-changed={}", dist.display());
     println!("cargo:rerun-if-env-changed=DUCTUS_REQUIRE_UI");
     let out = PathBuf::from(env::var("OUT_DIR").unwrap()).join("ui");

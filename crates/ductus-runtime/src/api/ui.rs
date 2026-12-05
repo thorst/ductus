@@ -109,6 +109,21 @@ mod tests {
         assert!(!accepts_gzip(&HeaderMap::new()));
     }
 
+    /// The UI embedded is this checkout's `ui/dist`, not another worktree's (build.rs once took
+    /// the path it was first compiled in, and every binary served a stale UI with no error).
+    /// The index names the hashed bundles, so an older build differs here.
+    #[test]
+    fn the_embedded_ui_is_this_checkouts_build() {
+        let index = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ui/dist/index.html");
+        let Ok(built) = std::fs::read(&index) else { return }; // no UI built: the placeholder is embedded
+        let embedded = find("/index.html").expect("index.html is always embedded");
+        assert!(
+            embedded.body == built.as_slice(),
+            "the binary embeds a ui/dist other than {}: `cargo clean --release -p ductus-runtime`, then build again",
+            index.display()
+        );
+    }
+
     #[test]
     fn assets_are_sorted_and_have_an_index() {
         assert!(ASSETS.windows(2).all(|w| w[0].path < w[1].path), "binary search needs them sorted");

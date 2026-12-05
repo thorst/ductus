@@ -1627,13 +1627,18 @@ fn snapshot_interfaces(engine: &Engine, snapshot: &Snapshot) -> Vec<LiveInterfac
 /// Live updates (Server-Sent Events): an `update` event with every interface's queues, health and
 /// the drain state, sent at once (`complete`), then whenever a count or a health state changes or
 /// a delivery finishes (checked every 2 s) with only the interfaces that changed since the
-/// previous update. A client that reconnects gets everything again in its first update.
+/// previous update. A client that reconnects gets everything again in its first update. The
+/// stream ends when the engine stops (a browser reconnects, to the engine that took over).
 #[utoipa::path(
     get, path = "/events", tag = "engine",
     responses((status = 200, description = "`text/event-stream` of `update` events", body = LiveUpdate, content_type = "text/event-stream"))
 )]
 async fn events(engine: Eng, _caller: Caller) -> Sse<impl futures_util::Stream<Item = Result<Event, Infallible>>> {
+    use futures_util::StreamExt;
     let engine: Shared = engine.0;
+    // Ends with the engine's shutdown, so the API's graceful stop isn't held by a stream that
+    // would never end: the requests that are finite (a deploy's answer) get the time instead.
+    let stopped = engine.shutdown.clone().cancelled_owned();
     let queues = engine.watch_queues();
     let drain = engine.watch_drain();
     let stream = futures_util::stream::unfold(
@@ -1658,6 +1663,7 @@ async fn events(engine: Eng, _caller: Caller) -> Sse<impl futures_util::Stream<I
             let event = Event::default().event("update").json_data(&update).unwrap_or_default();
             Some((Ok(event), (engine, queues, drain, sent)))
         },
-    );
+    )
+    .take_until(stopped);
     Sse::new(stream).keep_alive(KeepAlive::default())
 }

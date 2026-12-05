@@ -359,7 +359,8 @@ export interface paths {
          * Live updates (Server-Sent Events): an `update` event with every interface's queues, health and
          *     the drain state, sent at once (`complete`), then whenever a count or a health state changes or
          *     a delivery finishes (checked every 2 s) with only the interfaces that changed since the
-         *     previous update. A client that reconnects gets everything again in its first update.
+         *     previous update. A client that reconnects gets everything again in its first update. The
+         *     stream ends when the engine stops (a browser reconnects, to the engine that took over).
          */
         get: operations["events"];
         put?: never;

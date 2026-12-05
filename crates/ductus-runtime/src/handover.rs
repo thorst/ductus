@@ -568,6 +568,11 @@ impl Control {
                     self.busy.store(false, Ordering::SeqCst);
                     continue;
                 }
+                // The new engine compares what it runs with this one's record: a handover asked
+                // as this engine starts waits for it, as a reload does (the start holds
+                // `recording` until it's written). Without it, a handover soon after a start
+                // recorded `changed: 1` for an interface that hadn't changed (2026-12-04).
+                drop(engine.recording.lock().await);
                 if let Some(successor) = start(requested, engine, how).await {
                     return successor; // busy for good: this engine stops
                 }

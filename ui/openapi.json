@@ -1148,7 +1148,7 @@
         "tags": [
           "engine"
         ],
-        "summary": "Live updates (Server-Sent Events): an `update` event with every interface's queues, health and\nthe drain state, sent at once (`complete`), then whenever a count or a health state changes or\na delivery finishes (checked every 2 s) with only the interfaces that changed since the\nprevious update. A client that reconnects gets everything again in its first update.",
+        "summary": "Live updates (Server-Sent Events): an `update` event with every interface's queues, health and\nthe drain state, sent at once (`complete`), then whenever a count or a health state changes or\na delivery finishes (checked every 2 s) with only the interfaces that changed since the\nprevious update. A client that reconnects gets everything again in its first update. The\nstream ends when the engine stops (a browser reconnects, to the engine that took over).",
         "operationId": "events",
         "responses": {
           "200": {

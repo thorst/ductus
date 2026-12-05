@@ -252,7 +252,7 @@ pub async fn run(root: &Path, database_url: &str, options: EngineOptions) -> Res
     handover::remember_executable();
     systemd::init();
     let (rebuild, stop) = (options.rebuild.clone(), options.stop_request.clone());
-    let mut ended = run_one(root.to_path_buf(), database_url.to_string(), options).await;
+    let mut ended = on_a_worker(run_one(root.to_path_buf(), database_url.to_string(), options)).await;
     loop {
         ended = match ended {
             Ok(Ended::Stopped) => {
@@ -279,7 +279,7 @@ pub async fn run(root: &Path, database_url: &str, options: EngineOptions) -> Res
                         Some(Ok(handover::Restart { root, database_url, mut options })) => {
                             // The service manager's stop reaches it too.
                             options.stop_request = stop.clone();
-                            run_one(root, database_url, options).await
+                            on_a_worker(run_one(root, database_url, options)).await
                         }
                         Some(Err(e)) => Err(e.context("reading the engine's settings again to start it again")),
                         None => Err(anyhow::anyhow!("{why}")),
@@ -295,6 +295,32 @@ pub async fn run(root: &Path, database_url: &str, options: EngineOptions) -> Res
                 return Err(e);
             }
         };
+    }
+}
+
+/// The stack of each thread an engine runs on (`runtime`): what Linux gives a main thread. An
+/// engine does deep work in its own task (a reload or a deploy applied in place runs in
+/// `run_one`'s future), and a debug build's frames are large: tokio's default 2 MB overflowed in
+/// an in-process handover's new engine at its first in-place deploy, while the first engine,
+/// then polled on the main thread, had 8 MB (2026-12-04). Virtual memory: only what's touched is used.
+pub const THREAD_STACK: usize = 8 << 20;
+
+/// The tokio runtime to run engines on (`ductus run`, the Windows service): multi-threaded, each
+/// thread with `THREAD_STACK`.
+pub fn runtime() -> std::io::Result<tokio::runtime::Runtime> {
+    tokio::runtime::Builder::new_multi_thread().enable_all().thread_stack_size(THREAD_STACK).build()
+}
+
+/// An engine, run as a task of its own: every engine runs on a runtime thread, the first as its
+/// successors do (an in-process handover spawns the new engine), never on the thread that called
+/// `run` (the main thread's stack is 1 MB on Windows; the service's thread is the system's).
+async fn on_a_worker(
+    engine: std::pin::Pin<Box<dyn std::future::Future<Output = Result<Ended>> + Send>>,
+) -> Result<Ended> {
+    match tokio::spawn(engine).await {
+        Ok(ended) => ended,
+        Err(e) if e.is_panic() => std::panic::resume_unwind(e.into_panic()),
+        Err(e) => Err(anyhow::anyhow!("the engine's task ended without an answer: {e}")),
     }
 }
 
@@ -1262,10 +1288,13 @@ async fn run_engine(root: &Path, database_url: &str, mut options: EngineOptions)
     if let Some(successor) = successor {
         next = successor.released(stop_took).await;
     }
-    // Answer the API requests in flight (a drain's own, say; a deploy's). Live-update streams
-    // never end by themselves, hence the limit: the server ends with the engine (`ended`).
-    if let Some(server) = api_server {
-        let _ = tokio::time::timeout(Duration::from_secs(5), server).await;
+    // Answer the API requests in flight (a drain's own, say; a deploy's, which waits for the new
+    // engine's record after the handover). Live updates ended with `shutdown`; the limit is for a
+    // caller that doesn't read its answer: past it the server ends with the engine (`ended`).
+    if let Some(server) = api_server
+        && tokio::time::timeout(API_ANSWERS_WITHIN, server).await.is_err()
+    {
+        tracing::warn!(limit = ?API_ANSWERS_WITHIN, "stopping with REST API requests still unanswered");
     }
     match (owner.taken_why(), next) {
         (Some(why), _) => Err(ownership::Refused(why).into()),
@@ -1273,6 +1302,13 @@ async fn run_engine(root: &Path, database_url: &str, mut options: EngineOptions)
         (None, None) => Ok(Ended::Stopped),
     }
 }
+
+/// How long a stopping engine waits for the REST API's requests in flight before it ends. The
+/// longest is a deploy by the handover: once the new engine runs, its answer waits for the new
+/// engine's record of the deployment (`RECORDED_WITHIN`) and writes the audit log. Was 5 s, under
+/// that wait: on a busy database the old engine ended first and the deploy's caller got a closed
+/// connection, not its answer (2026-12-04).
+const API_ANSWERS_WITHIN: Duration = api::RECORDED_WITHIN.saturating_add(Duration::from_secs(15));
 
 /// How long each step of a start took, logged at debug level as it goes (`RUST_LOG=ductus_runtime=debug`),
 /// so a slow start says where its time went.
