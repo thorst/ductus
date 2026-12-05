@@ -7,6 +7,9 @@ version = "0.8.0"
 edition = "2024"
 license = "Apache-2.0"
 repository = "https://github.com/thorst/ductus"
+# Never on crates.io: Ductus ships as a binary. Also tells cargo-deny (deny.toml) that our path
+# dependencies between these crates are fine.
+publish = false
 
 # tiberius with SSPI Negotiate (Kerberos or NTLM) on Windows and sspi 0.23 for NTLM on Linux (0.18
 # can't resolve next to russh): our fork's branch ductus-0.13, cut from v0.13.0 with only our

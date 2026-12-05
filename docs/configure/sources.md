@@ -32,8 +32,8 @@ source:
 The engine listens on `port`; senders connect, send HL7, and get an ACK once each message is
 stored (AA), or an AE when it can't be (the database is unreachable: they send it again). Each
 MLLP source has a port of its own; `ductus new interface` picks a free one from `ports.mllp`
-in ductus.yaml, and `ductus validate` reports two on one port. A sender may open any number of
-connections. An MLLP source always carries HL7.
+in ductus.yaml, and `ductus validate` reports two on one port. A sender may open several
+connections ([limits](#how-much-a-listener-takes)). An MLLP source always carries HL7.
 
 - **`host`**: which of the server's addresses to listen on: `0.0.0.0` (default, every IPv4
   address), `::` (IPv6 too), one address, or `127.0.0.1` (this machine only, for tests).
@@ -214,6 +214,28 @@ minute per address. **Without it, anyone who can reach the port may connect.**
 - **A sender that vanished** (a pulled cable, a paused virtual machine) is noticed in about 30
   seconds: every accepted connection has TCP keepalive on, so its lane isn't held by a dead
   connection for the operating system's two hours ([nuance](../nuances/allow.md#dead-connections-are-noticed-in-about-30-seconds-level-3)).
+
+## How much a listener takes
+
+```yaml
+# interfaces/results-in/interface.yaml, in part
+source:
+  mllp:
+    port: 6670
+    max_message_mb: 48   # results with PDFs in OBX
+```
+
+- **`max_message_mb`** on an MLLP or HTTP source is the largest message it takes, in MB: 16
+  unless it says otherwise, at most 63. A larger MLLP message closes its sender's connection with
+  no ACK (it keeps the message and tries again) and an error in the log; a larger HTTP body is
+  answered `413`. Nothing is stored or cut short. Raise it for feeds that carry documents
+  ([nuance](../nuances/listeners.md#a-message-over-max_message_mb-is-refused-not-cut-level-2)).
+- **Connections:** each listening port holds up to 1,000 at once (`listeners.max_connections` in
+  [ductus.yaml](ductus-yaml.md#listeners-connections-and-fetch)); past it, new ones are closed
+  before anything is read, so a flood on one port can't take the file descriptors every other
+  interface needs ([nuance](../nuances/listeners.md#a-listener-holds-at-most-1000-connections-level-3)).
+- **HTTP callers** have 30 seconds to send a request's head, and an idle kept-alive connection
+  closes after 30 ([nuance](../nuances/listeners.md#an-http-caller-has-30-seconds-to-send-a-requests-head-and-an-idle-connection-closes-after-30-level-3)).
 
 ## Formats
 

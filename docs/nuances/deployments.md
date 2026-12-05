@@ -8,7 +8,7 @@ What could surprise you here, why it is so, and what to do. Each entry has a lev
 - **What to do:** read a long list of changed interfaces after a deploy as "a shared file changed", and check which (`code_versions.files` lists each version's files with their hashes). Keep shared code that few interfaces need out of files every interface imports.
 
 ## Line ends and a byte order mark don't change a version (level 2)
-- **What:** each file is counted without a byte order mark and with `\n` line ends, so a Windows checkout of a commit (CRLF, Git's usual setting there) and a Linux one have the same versions. A file outside the project folder (an import reaching above it) is counted by its full path, so that interface's version differs between servers whose paths differ.
+- **What:** each file is counted without a byte order mark and with `\n` line ends, so a Windows checkout of a commit (CRLF, Git's usual setting there) and a Linux one have the same versions. An import reaching outside the project folder is refused since 0.9.3 ([code imports only the project's files](releases.md#code-imports-only-the-projects-own-files-level-2)), so every file counted is the project's own.
 - **Why:** the same commit must give the same version wherever it runs, or every engine would look changed.
 - **What to do:** keep interface code inside the project folder.
 

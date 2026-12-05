@@ -361,6 +361,9 @@ pub fn parse_yaml(text: &str) -> Result<Value> {
     Ok(serde_yaml_ng::from_str(&protect(text)?)?)
 }
 
+// Text that already holds the markers is parsed as it is, not refused: the engine parses its own
+// protected values again (a deploy's plan writes them as JSON for `history::parts`). Markers a
+// file holds itself read as references; `references` keeps them from overlapping.
 fn protect(text: &str) -> Result<String> {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
@@ -390,9 +393,18 @@ fn protect(text: &str) -> Result<String> {
 /// Find (protected) references in a scalar: (start, end, reference), as byte offsets.
 fn references(text: &str) -> Vec<(usize, usize, Ref)> {
     let mut out = Vec::new();
+    // Where the last reference ended: one never starts inside another (`protect` writes none
+    // that would; this keeps a slice from running backwards if one ever did).
+    let mut end = 0;
     for (start, c) in text.char_indices() {
+        if start < end {
+            continue;
+        }
         match c {
-            LITERAL => out.push((start, start + LITERAL.len_utf8(), Ref::Literal)),
+            LITERAL => {
+                end = start + LITERAL.len_utf8();
+                out.push((start, end, Ref::Literal));
+            }
             OPEN => {
                 let inner_start = start + OPEN.len_utf8();
                 let Some(len) = text[inner_start..].find(CLOSE) else { continue };
@@ -401,7 +413,8 @@ fn references(text: &str) -> Vec<(usize, usize, Ref)> {
                     Some(name) => Ref::Secret(name.to_string()),
                     None => Ref::Variable(inner.to_string()),
                 };
-                out.push((start, inner_start + len + CLOSE.len_utf8(), r));
+                end = inner_start + len + CLOSE.len_utf8();
+                out.push((start, end, r));
             }
             _ => {}
         }
@@ -439,6 +452,18 @@ mod tests {
         env.substitute(&mut v).unwrap();
         assert_eq!(v, plain("a: 10.1.1.5\nb: 6661\nc: 'tcp://10.1.1.5:6661/x'\nd: true\ne: [6661]\nf: 'cost ${5'"));
         assert!(v["b"].is_u64());
+    }
+
+    /// Found by the `interface_yaml` fuzz target (0.9.2): the private-use characters `protect`
+    /// writes for `${`/`}`, already in a file, made overlapping references, and `expand` panicked
+    /// slicing backwards. (A fuzz input cut down: a variable left unfilled, then text.)
+    #[test]
+    fn marker_characters_already_in_a_file_never_overlap_into_a_panic() {
+        let refs = references("\u{E000}a\u{E000}b\u{E001}c\u{E001}");
+        assert!(refs.windows(2).all(|w| w[1].0 >= w[0].1), "no reference starts inside another");
+        let env = Environment::with_variables("dev", &[("PORT", "6661")]);
+        let mut v = doc("b: \"n\u{E000}L\u{E000}PORT\u{E001} }x\"\n");
+        let _ = env.substitute(&mut v); // a missing variable `L\u{E000}PORT` is an error, not a panic
     }
 
     #[test]

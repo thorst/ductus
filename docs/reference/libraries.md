@@ -8,7 +8,7 @@ that only run while the binary is compiled (macros, build scripts), since they s
 Nothing on this page is downloaded when Ductus runs, except Postgres for `ductus dev` (below). The binary
 needs only the operating system's C library on Linux (glibc 2.34 or later).
 
-- Rust crates: **722** (695 in the Linux build, 706 in the Windows build)
+- Rust crates: **723** (696 in the Linux build, 707 in the Windows build)
 - npm packages in the web UI: **102**
 - TypeScript **7.0.2** (Microsoft, Apache-2.0): its compiler, `tsc` (a native program), ships beside the binary in every package, and `ductus validate` type-checks interface code with it
 
@@ -18,21 +18,21 @@ needs only the operating system's C library on Linux (glibc 2.34 or later).
 |---|---|---|---|---|
 | `v8` | 150.4.0 | MIT | Google's V8 JavaScript engine (V8 15.0.245.2): runs interface code | Linux, Windows |
 | `deno_core` | 0.412.0 | MIT | Embeds V8: modules, async calls, the bridge between interface code and the engine | Linux, Windows |
-| `rustls` | 0.23.45 | Apache-2.0 OR ISC OR MIT | TLS for every connection the engine makes or accepts | Linux, Windows |
+| `rustls` | 0.23.48 | Apache-2.0 OR ISC OR MIT | TLS for every connection the engine makes or accepts | Linux, Windows |
 | `aws-lc-rs` | 1.18.1 | ISC AND (Apache-2.0 OR ISC) | The cryptography under TLS (AWS-LC; post-quantum key exchange preferred) | Linux, Windows |
 | `rustls-platform-verifier` | 0.7.1 | MIT OR Apache-2.0 | Checks certificates against the operating system's trusted roots | Linux, Windows |
 | `sqlx` | 0.9.1 | MIT OR Apache-2.0 | PostgreSQL: the engine's store and queue, and `db()` calls to Postgres | Linux, Windows |
 | `tiberius` (fork) | 0.13.0 | MIT/Apache-2.0 | SQL Server for `db()` calls (our fork: Windows logins) | Linux, Windows |
-| `tokio` | 1.53.2 | MIT | The asynchronous runtime: sockets, timers, tasks | Linux, Windows |
+| `tokio` | 1.54.1 | MIT | The asynchronous runtime: sockets, timers, tasks | Linux, Windows |
 | `hyper` | 1.11.1 | MIT | HTTP/1 and HTTP/2, under the API, HTTP sources and destinations | Linux, Windows |
 | `axum` | 0.8.9 | MIT | The REST API and the web UI's server | Linux, Windows |
 | `reqwest` | 0.13.5 | MIT OR Apache-2.0 | Outgoing HTTP: destinations, `fetch()`, webhooks | Linux, Windows |
 | `russh` | 0.64.1 | Apache-2.0 | SFTP sources and destinations (SSH) | Linux, Windows |
 | `ldap3` | 0.12.1 | MIT/Apache-2.0 | Sign-in with LDAP or Active Directory | Linux, Windows |
-| `lettre` | 0.11.23 | MIT | Alert email (SMTP) | Linux, Windows |
+| `lettre` | 0.11.25 | MIT | Alert email (SMTP) | Linux, Windows |
 | `argon2` | 0.5.3, 0.6.0 | MIT OR Apache-2.0 | Hashes local accounts' passwords (argon2id) | Linux, Windows |
 | `chacha20poly1305` | 0.11.0 | Apache-2.0 OR MIT | Encrypts secrets files | Linux, Windows |
-| `postgresql_embedded` | 0.21.0 | (Apache-2.0 OR MIT) AND PostgreSQL | `ductus dev`: downloads and runs Postgres for a laptop | Linux, Windows |
+| `postgresql_embedded` | 0.22.0 | (Apache-2.0 OR MIT) AND PostgreSQL | `ductus dev`: downloads and runs Postgres for a laptop | Linux, Windows |
 | `serde_yaml_ng` | 0.10.0 | MIT | Reads the project's YAML files | Linux, Windows |
 | `gix` | 0.90.0 | MIT OR Apache-2.0 | Reads the project's git commit at each start (gitoxide; no `git` needed on the server) | Linux, Windows |
 | `clap` | 4.6.7 | MIT OR Apache-2.0 | The `ductus` command line | Linux, Windows |
@@ -74,6 +74,7 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | 0BSD | 1 | 1 |
 | Apache-2.0 OR BSL-1.0 | 2 |  |
 | BSD-3-Clause OR MIT OR Apache-2.0 | 2 |  |
+| CC0-1.0 OR MIT-0 OR Apache-2.0 | 2 |  |
 | MIT OR Zlib OR Apache-2.0 | 2 |  |
 | MPL-2.0 | 2 |  |
 | Zlib | 2 |  |
@@ -86,7 +87,6 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | Apache-2.0/MIT | 1 |  |
 | BSD-2-Clause OR Apache-2.0 OR MIT | 1 |  |
 | bzip2-1.0.6 | 1 |  |
-| CC0-1.0 OR MIT-0 OR Apache-2.0 | 1 |  |
 | CDLA-Permissive-2.0 | 1 |  |
 | ISC AND (Apache-2.0 OR ISC) | 1 |  |
 | ISC AND (Apache-2.0 OR ISC) AND Apache-2.0 AND MIT AND BSD-3-Clause AND (Apache-2.0 OR ISC OR MIT) AND (Apache-2.0 OR ISC OR MIT-0) | 1 |  |
@@ -200,6 +200,7 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | `connection-string` | 0.2.0 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `const-oid` | 0.9.6 | Apache-2.0 OR MIT | ✓ | ✓ |
 | `const-oid` | 0.10.2 | Apache-2.0 OR MIT | ✓ | ✓ |
+| `constant_time_eq` | 0.6.2 | CC0-1.0 OR MIT-0 OR Apache-2.0 | ✓ | ✓ |
 | `convert_case` | 0.10.0 | MIT | ✓ | ✓ |
 | `cooked-waker` | 5.0.0 | MPL-2.0 | ✓ | ✓ |
 | `core_detect` | 1.0.0 | MIT/Apache-2.0 | ✓ | ✓ |
@@ -216,7 +217,7 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | `crossbeam-queue` | 0.3.14 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `crossbeam-utils` | 0.8.23 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `crypto-bigint` | 0.5.5 | Apache-2.0 OR MIT | ✓ | ✓ |
-| `crypto-bigint` | 0.7.5 | Apache-2.0 OR MIT | ✓ | ✓ |
+| `crypto-bigint` | 0.7.11 | Apache-2.0 OR MIT | ✓ | ✓ |
 | `crypto-common` | 0.1.7 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `crypto-common` | 0.2.2 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `crypto-mac` | 0.11.0 | MIT OR Apache-2.0 | ✓ |  |
@@ -225,9 +226,9 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | `csv-core` | 0.1.13 | Unlicense/MIT | ✓ | ✓ |
 | `ctr` | 0.9.2 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `ctr` | 0.10.1 | MIT OR Apache-2.0 | ✓ | ✓ |
-| `ctutils` | 0.4.3 | Apache-2.0 OR MIT | ✓ | ✓ |
+| `ctutils` | 0.4.8 | Apache-2.0 OR MIT | ✓ | ✓ |
 | `curve25519-dalek` | 4.1.3 | BSD-3-Clause | ✓ | ✓ |
-| `curve25519-dalek` | 5.0.0 | BSD-3-Clause | ✓ | ✓ |
+| `curve25519-dalek` | 5.1.0 | BSD-3-Clause | ✓ | ✓ |
 | `curve25519-dalek-derive` | 0.1.1 | MIT/Apache-2.0 | ✓ | ✓ |
 | `cx448` | 0.1.1 | BSD-3-Clause | ✓ | ✓ |
 | `darling` | 0.20.11 | MIT | ✓ | ✓ |
@@ -281,7 +282,7 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | `elliptic-curve` | 0.13.8 | Apache-2.0 OR MIT | ✓ | ✓ |
 | `elliptic-curve` | 0.14.1 | Apache-2.0 OR MIT | ✓ | ✓ |
 | `email_address` | 0.2.9 | MIT | ✓ | ✓ |
-| `email-encoding` | 0.4.2 | MIT OR Apache-2.0 | ✓ | ✓ |
+| `email-encoding` | 0.4.3 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `embed-resource` | 3.0.12 | MIT | ✓ | ✓ |
 | `encoding_rs` | 0.8.42 | (Apache-2.0 OR MIT) AND BSD-3-Clause | ✓ | ✓ |
 | `enum_dispatch` | 0.3.13 | MIT OR Apache-2.0 | ✓ | ✓ |
@@ -300,7 +301,7 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | `flate2` | 1.1.10 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `fnv` | 1.0.7 | Apache-2.0 / MIT | ✓ | ✓ |
 | `foldhash` | 0.2.0 | Zlib | ✓ | ✓ |
-| `form_urlencoded` | 1.2.2 | MIT OR Apache-2.0 | ✓ | ✓ |
+| `form_urlencoded` | 1.2.3 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `from_variant` | 3.0.0 | Apache-2.0 | ✓ | ✓ |
 | `fs_extra` | 1.3.0 | MIT | ✓ | ✓ |
 | `fslock` | 0.2.1 | MIT | ✓ | ✓ |
@@ -435,7 +436,7 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | `lazy_static` | 1.5.1 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `lber` | 0.5.1 | MIT | ✓ | ✓ |
 | `ldap3` | 0.12.1 | MIT/Apache-2.0 | ✓ | ✓ |
-| `lettre` | 0.11.23 | MIT | ✓ | ✓ |
+| `lettre` | 0.11.25 | MIT | ✓ | ✓ |
 | `libbz2-rs-sys` | 0.2.7 | bzip2-1.0.6 | ✓ | ✓ |
 | `libc` | 0.2.190 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `libloading` | 0.8.9 | ISC | ✓ | ✓ |
@@ -523,7 +524,7 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | `picky-krb` | 0.12.4 | MIT OR Apache-2.0 | ✓ |  |
 | `pin-project` | 1.1.13 | Apache-2.0 OR MIT | ✓ | ✓ |
 | `pin-project-internal` | 1.1.13 | Apache-2.0 OR MIT | ✓ | ✓ |
-| `pin-project-lite` | 0.2.17 | Apache-2.0 OR MIT | ✓ | ✓ |
+| `pin-project-lite` | 0.2.19 | Apache-2.0 OR MIT | ✓ | ✓ |
 | `pkcs1` | 0.7.5 | Apache-2.0 OR MIT | ✓ | ✓ |
 | `pkcs1` | 0.8.0-rc.4 | Apache-2.0 OR MIT | ✓ | ✓ |
 | `pkcs5` | 0.8.1 | Apache-2.0 OR MIT | ✓ | ✓ |
@@ -533,9 +534,9 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | `poly1305` | 0.9.1 | Apache-2.0 OR MIT | ✓ | ✓ |
 | `polyval` | 0.6.2 | Apache-2.0 OR MIT | ✓ | ✓ |
 | `polyval` | 0.7.3 | Apache-2.0 OR MIT | ✓ | ✓ |
-| `postgresql_archive` | 0.21.0 | (Apache-2.0 OR MIT) AND PostgreSQL | ✓ | ✓ |
-| `postgresql_commands` | 0.21.0 | (Apache-2.0 OR MIT) AND PostgreSQL | ✓ | ✓ |
-| `postgresql_embedded` | 0.21.0 | (Apache-2.0 OR MIT) AND PostgreSQL | ✓ | ✓ |
+| `postgresql_archive` | 0.22.0 | (Apache-2.0 OR MIT) AND PostgreSQL | ✓ | ✓ |
+| `postgresql_commands` | 0.22.0 | (Apache-2.0 OR MIT) AND PostgreSQL | ✓ | ✓ |
+| `postgresql_embedded` | 0.22.0 | (Apache-2.0 OR MIT) AND PostgreSQL | ✓ | ✓ |
 | `potential_utf` | 0.1.6 | Unicode-3.0 | ✓ | ✓ |
 | `powerfmt` | 0.2.1 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `ppv-lite86` | 0.2.21 | MIT OR Apache-2.0 | ✓ | ✓ |
@@ -549,7 +550,7 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | `prost` | 0.14.6 | Apache-2.0 | ✓ | ✓ |
 | `prost-derive` | 0.14.6 | Apache-2.0 | ✓ | ✓ |
 | `psm` | 0.1.32 | MIT OR Apache-2.0 | ✓ | ✓ |
-| `quick-xml` | 0.41.0 | MIT | ✓ | ✓ |
+| `quick-xml` | 0.42.0 | MIT | ✓ | ✓ |
 | `quote` | 1.0.47 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `quoted_printable` | 0.5.2 | 0BSD | ✓ | ✓ |
 | `radium` | 0.7.0 | MIT | ✓ | ✓ |
@@ -589,11 +590,11 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | `rusticata-macros` | 4.1.0 | MIT/Apache-2.0 | ✓ | ✓ |
 | `rustix` | 0.38.44 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | ✓ | ✓ |
 | `rustix` | 1.1.5 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | ✓ | ✓ |
-| `rustls` | 0.23.45 | Apache-2.0 OR ISC OR MIT | ✓ | ✓ |
+| `rustls` | 0.23.48 | Apache-2.0 OR ISC OR MIT | ✓ | ✓ |
 | `rustls-native-certs` | 0.8.4 | Apache-2.0 OR ISC OR MIT | ✓ | ✓ |
 | `rustls-pki-types` | 1.15.1 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `rustls-platform-verifier` | 0.7.1 | MIT OR Apache-2.0 | ✓ | ✓ |
-| `rustls-webpki` | 0.103.15 | ISC | ✓ | ✓ |
+| `rustls-webpki` | 0.103.17 | ISC | ✓ | ✓ |
 | `rustversion` | 1.0.23 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `ryu` | 1.0.23 | Apache-2.0 OR BSL-1.0 | ✓ | ✓ |
 | `ryu-js` | 1.0.3 | Apache-2.0 OR BSL-1.0 | ✓ | ✓ |
@@ -705,7 +706,7 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | `sys_traits_macros` | 0.1.0 | MIT | ✓ | ✓ |
 | `tap` | 1.0.1 | MIT | ✓ | ✓ |
 | `tar` | 0.4.46 | MIT OR Apache-2.0 | ✓ | ✓ |
-| `target-triple` | 1.0.1 | MIT OR Apache-2.0 | ✓ | ✓ |
+| `target-tuple` | 1.0.2 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `tempfile` | 3.27.0 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `temporal_capi` | 0.2.6 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `temporal_rs` | 0.2.6 | MIT OR Apache-2.0 | ✓ | ✓ |
@@ -721,7 +722,7 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | `timezone_provider` | 0.2.6 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `tinystr` | 0.8.4 | Unicode-3.0 | ✓ | ✓ |
 | `tinyvec` | 1.13.3 | Zlib OR Apache-2.0 OR MIT | ✓ | ✓ |
-| `tokio` | 1.53.2 | MIT | ✓ | ✓ |
+| `tokio` | 1.54.1 | MIT | ✓ | ✓ |
 | `tokio-macros` | 2.7.2 | MIT | ✓ | ✓ |
 | `tokio-rustls` | 0.26.6 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `tokio-stream` | 0.1.19 | MIT | ✓ | ✓ |
@@ -745,7 +746,7 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | `try-lock` | 0.2.5 | MIT | ✓ | ✓ |
 | `tungstenite` | 0.29.0 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `twofish` | 0.7.1 | MIT OR Apache-2.0 | ✓ | ✓ |
-| `typed-path` | 0.12.3 | MIT OR Apache-2.0 | ✓ | ✓ |
+| `typed-path` | 0.13.0 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `typenum` | 1.20.1 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `uluru` | 3.1.0 | MPL-2.0 | ✓ | ✓ |
 | `unicode-bidi` | 0.3.18 | MIT OR Apache-2.0 | ✓ | ✓ |
@@ -762,7 +763,7 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | `unsafe-libyaml` | 0.2.11 | MIT | ✓ | ✓ |
 | `untrusted` | 0.7.1 | ISC | ✓ | ✓ |
 | `untrusted` | 0.9.0 | ISC | ✓ | ✓ |
-| `url` | 2.5.8 | MIT OR Apache-2.0 | ✓ | ✓ |
+| `url` | 2.5.9 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `utf8_iter` | 1.0.4 | Apache-2.0 OR MIT | ✓ | ✓ |
 | `utf8parse` | 0.2.2 | Apache-2.0 OR MIT | ✓ | ✓ |
 | `utoipa` | 6.0.0 | MIT OR Apache-2.0 | ✓ | ✓ |
@@ -775,7 +776,7 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | `walkdir` | 2.5.0 | Unlicense/MIT | ✓ | ✓ |
 | `want` | 0.3.2 | MIT | ✓ | ✓ |
 | `wasm_dep_analyzer` | 0.4.0 | MIT | ✓ | ✓ |
-| `webpki-roots` | 1.0.9 | CDLA-Permissive-2.0 | ✓ | ✓ |
+| `webpki-roots` | 1.0.12 | CDLA-Permissive-2.0 | ✓ | ✓ |
 | `which` | 6.0.3 | MIT | ✓ | ✓ |
 | `whoami` | 2.1.3 | Apache-2.0 OR BSL-1.0 OR MIT | ✓ | ✓ |
 | `widestring` | 1.2.1 | MIT OR Apache-2.0 | ✓ | ✓ |
@@ -815,7 +816,7 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | `zerotrie` | 0.2.5 | Unicode-3.0 | ✓ | ✓ |
 | `zerovec` | 0.11.8 | Unicode-3.0 | ✓ | ✓ |
 | `zerovec-derive` | 0.11.6 | Unicode-3.0 | ✓ | ✓ |
-| `zip` | 8.6.0 | MIT | ✓ | ✓ |
+| `zip` | 9.9.0 | MIT | ✓ | ✓ |
 | `zlib-rs` | 0.6.8 | Zlib | ✓ | ✓ |
 | `zmij` | 1.0.23 | MIT | ✓ | ✓ |
 | `zoneinfo64` | 0.3.0 | Unicode-3.0 | ✓ | ✓ |
@@ -922,7 +923,7 @@ The packages its production build bundles (the build tools and test tools aren't
 | `react-remove-scroll-bar` | 2.3.8 | MIT |
 | `react-style-singleton` | 2.2.3 | MIT |
 | `scheduler` | 0.28.0 | MIT |
-| `seroval` | 1.6.9 | MIT |
+| `seroval` | 1.8.5 | MIT |
 | `seroval-plugins` | 1.6.9 | MIT |
 | `tailwind-merge` | 3.7.0 | MIT |
 | `tslib` | 2.8.1 | 0BSD |
@@ -935,6 +936,6 @@ The packages its production build bundles (the build tools and test tools aren't
 Made by `scripts/dev/dependencies.sh` from these files (a test fails when either changes and this page
 isn't made again):
 
-<!-- made from: Cargo.lock 1d9fde78bed1d0ba8a77252b86bfe07d78b452fedf96817f8aa6717a88ba2e42 ui/package-lock.json aec4cea823c0e8b27156b1e5038d2521714f67461399e2431aebb321ea34ffa5 -->
-- `Cargo.lock`, SHA-256 `1d9fde78bed1d0ba8a77252b86bfe07d78b452fedf96817f8aa6717a88ba2e42`
-- `ui/package-lock.json`, SHA-256 `aec4cea823c0e8b27156b1e5038d2521714f67461399e2431aebb321ea34ffa5`
+<!-- made from: Cargo.lock 4a3f103574a1f8ea922ea782489a2aa9bafd3bb17bf0d99b5a9538fc6012d052 ui/package-lock.json b858795ed4da70f4a1c5aef3d2c1d14a81b38f800620b0df3eb0820a4f4a2054 -->
+- `Cargo.lock`, SHA-256 `4a3f103574a1f8ea922ea782489a2aa9bafd3bb17bf0d99b5a9538fc6012d052`
+- `ui/package-lock.json`, SHA-256 `b858795ed4da70f4a1c5aef3d2c1d14a81b38f800620b0df3eb0820a4f4a2054`

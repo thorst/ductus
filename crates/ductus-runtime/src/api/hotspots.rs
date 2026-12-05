@@ -100,6 +100,7 @@ pub struct LaneInfo {
 pub struct HeadInfo {
     /// The message (`GET /messages/{id}`).
     id: i64,
+    /// Absent for callers without the `payloads` permission (`keys_hidden`).
     ordering_key: Option<String>,
     received_at: DateTime<Utc>,
     waiting_s: u64,
@@ -131,6 +132,9 @@ pub struct HotspotPage {
     next_before: Option<String>,
     /// How many destinations with a backlog match `interface` and `q`, on every page.
     matched: usize,
+    /// The caller may not read payloads, so ordering keys are left out of the heads, the
+    /// summaries and the findings (keys are usually patient identifiers).
+    keys_hidden: bool,
 }
 
 /// Where each destination's backlog sits: the lanes messages wait in (the ordering key's
@@ -144,7 +148,7 @@ pub struct HotspotPage {
 )]
 async fn hotspots(
     engine: Eng,
-    _caller: Caller,
+    caller: Caller,
     Query(q): Query<HotspotQuery>,
     Query(search): Query<super::page::Search>,
 ) -> ApiResult<HotspotPage> {
@@ -190,7 +194,7 @@ async fn hotspots(
                 waiting: r.waiting.max(0) as u64,
                 head: Head {
                     id: r.head_id,
-                    key: r.ordering_key,
+                    key: caller.key(r.ordering_key),
                     received_at: r.received_at,
                     attempts: r.attempts,
                     last_error: r.last_error,
@@ -255,5 +259,5 @@ async fn hotspots(
                 .collect(),
         });
     }
-    Ok(Json(HotspotPage { destinations: out, next_before, matched }))
+    Ok(Json(HotspotPage { destinations: out, next_before, matched, keys_hidden: caller.keys_hidden() }))
 }

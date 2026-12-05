@@ -80,6 +80,24 @@ pub struct Settings {
     /// { ca: site-a-ca } } }`.
     #[serde(default)]
     pub link: Option<LinkSettings>,
+    /// Limits every listening port shares: the interfaces' MLLP and HTTP ports, the REST API's and
+    /// the link's. Default: `max_connections: 1000`.
+    #[serde(default)]
+    pub listeners: ListenerSettings,
+    /// Where interface code's `fetch()` may send requests: `allow:`, a list of host names
+    /// (`lab.example.org`), domains (`*.hie.org`: every name under it), addresses and subnets.
+    /// Anything else is refused with an error the message is quarantined with, and so is a
+    /// redirect to anything else. `api("name")` calls go to their resources.yaml URL and aren't
+    /// checked against it.
+    ///
+    /// Code can send a message wherever `fetch()` reaches; this makes "where" something the
+    /// release's reviewer reads in one place rather than in every interface's code, and stops
+    /// code that builds a URL from a message's contents from being sent anywhere a sender
+    /// chooses. Link-local addresses (`169.254.0.0/16`, where clouds answer with a server's own
+    /// credentials) are refused with or without it. Default: none (any `http`/`https` address but
+    /// link-local ones). Example: `fetch: { allow: [lab.example.org, "*.hie.org", 10.20.0.0/16] }`.
+    #[serde(default)]
+    pub fetch: Option<FetchSettings>,
     /// How long messages are kept, for every interface whose interface.yaml has no `retention`:
     /// `1w`, `3w` or `7w` (or the same in days: `7d`, `21d`, `49d`).
     ///
@@ -377,22 +395,31 @@ fn default_max() -> std::time::Duration {
     std::time::Duration::from_secs(7 * 86_400)
 }
 
-#[derive(Debug, Clone, Copy, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct PasswordSettings {
     /// The shortest password a local account may have, at least 8. Length matters more than
     /// mixing kinds of characters, so there's no rule for those (a few ordinary words together
-    /// work well); a password can't contain the username, be one character repeated, or be one
-    /// of the most common ones. Applies to new passwords; existing ones keep working. Default:
+    /// work well); a password can't contain the username, be one character repeated, be one of
+    /// the ~27,000 most common ones (from public breaches), or be little more than a word anyone
+    /// here would guess (`words`). Applies to new passwords; existing ones keep working. Default:
     /// `12`. Example: `min_length: 16`.
     #[serde(default = "default_min_length")]
     pub min_length: usize,
+    /// Words of your own that a password may not be made of, besides Ductus's (ductus,
+    /// hospital, health, clinic, hl7, interface, password, admin, welcome …): your organisation's
+    /// name and its short forms, the site, the city, a project's code name. A password that is
+    /// one of these words plus digits and symbols (`StMarys2026!`) is refused; one that uses
+    /// such a word among others of its own (`st marys tulip lantern`) is fine. Case doesn't
+    /// matter. Default: none. Example: `words: [stmarys, smh, riverside]`.
+    #[serde(default)]
+    pub words: Vec<String>,
 }
 
 impl Default for PasswordSettings {
     fn default() -> Self {
-        Self { min_length: default_min_length() }
+        Self { min_length: default_min_length(), words: Vec::new() }
     }
 }
 
@@ -472,6 +499,65 @@ impl Default for ApiSettings {
     fn default() -> Self {
         Self { listen: default_api_listen(), tls: None, allow: None }
     }
+}
+
+/// `fetch:` in ductus.yaml: where interface code's `fetch()` may go.
+#[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct FetchSettings {
+    /// The hosts `fetch()` may reach: names, `*.` and a domain, addresses, subnets. A name matches
+    /// the URL's host as written (`lab.example.org`, not its address); an address or subnet
+    /// matches a URL with an address, or a name that resolves into it. Required (with `fetch:`).
+    /// Example: `allow: [lab.example.org, "*.hie.org", 10.20.0.0/16]`.
+    pub allow: Vec<String>,
+}
+
+impl FetchSettings {
+    /// The list read.
+    pub fn destinations(&self) -> Result<crate::allow::Destinations> {
+        crate::allow::Destinations::parse(&self.allow)
+    }
+}
+
+impl Settings {
+    /// `fetch.allow` read (None: no list).
+    pub fn fetch_destinations(&self) -> Result<Option<crate::allow::Destinations>> {
+        self.fetch.as_ref().map(FetchSettings::destinations).transpose()
+    }
+}
+
+/// `max_connections`' default.
+pub const DEFAULT_MAX_CONNECTIONS: usize = 1000;
+
+/// `listeners:` in ductus.yaml: limits each listening port has.
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct ListenerSettings {
+    /// The most connections each listening port holds at once (each MLLP or HTTP port, the REST
+    /// API's, the link's). Past it a new connection is closed before anything is read, and the
+    /// log says so once a minute per port.
+    ///
+    /// Each connection holds a file descriptor and a little memory; without a limit, anyone who
+    /// can reach a port could open connections until the engine had no descriptor left to open
+    /// a file or a database connection with. A sender keeps one connection or a few open, so the
+    /// default leaves plenty of room. Raise it for an HTTP API many clients call at once with
+    /// connections kept open; keep the ports' sum under the engine's file limit (the Linux
+    /// service's `LimitNOFILE`, 65,536). Default: `1000`. Example: `listeners: {
+    /// max_connections: 5000 }`.
+    #[serde(default = "default_max_connections")]
+    pub max_connections: usize,
+}
+
+impl Default for ListenerSettings {
+    fn default() -> Self {
+        Self { max_connections: DEFAULT_MAX_CONNECTIONS }
+    }
+}
+
+fn default_max_connections() -> usize {
+    DEFAULT_MAX_CONNECTIONS
 }
 
 /// `link:` in ductus.yaml: where this engine takes messages from other Ductus engines.
@@ -681,6 +767,17 @@ impl Settings {
         let refuse = |key: &[&str], text: &str| -> Result<Self> {
             Err(crate::yaml::Located::rule(key, format!("in {}: {text}", file.display())).into())
         };
+        if let Some(fetch) = &settings.fetch
+            && let Err(e) = fetch.destinations()
+        {
+            return refuse(&["fetch", "allow"], &format!("{e:#}"));
+        }
+        if settings.listeners.max_connections == 0 {
+            return refuse(
+                &["listeners", "max_connections"],
+                "listeners.max_connections must be at least 1 (0 would refuse every sender)",
+            );
+        }
         if settings.isolates.heap_mb < 64 {
             return refuse(
                 &["isolates", "heap_mb"],
@@ -742,6 +839,9 @@ impl AuthSettings {
         if self.password.min_length < crate::password::MIN_LENGTH_FLOOR {
             bail!("auth.password.min_length must be at least {}", crate::password::MIN_LENGTH_FLOOR);
         }
+        if let Some(short) = self.password.words.iter().find(|w| w.trim().chars().count() < 3) {
+            bail!("auth.password.words: `{short}` is too short to refuse passwords by (3 letters at least)");
+        }
         if self.lockout.attempts == 0 {
             bail!("auth.lockout.attempts must be at least 1");
         }
@@ -792,6 +892,29 @@ mod tests {
         std::fs::write(dir.path().join(FILE), "ports:\n  http: 9000-8000\n").unwrap();
         let err = format!("{:#}", Settings::load(dir.path()).unwrap_err());
         assert!(err.contains("write it like 6661-6699"), "{err}");
+    }
+
+    #[test]
+    fn loads_the_listeners_connection_limit() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(Settings::load(dir.path()).unwrap().listeners.max_connections, 1000, "the default");
+        std::fs::write(dir.path().join(FILE), "listeners: { max_connections: 5000 }\n").unwrap();
+        assert_eq!(Settings::load(dir.path()).unwrap().listeners.max_connections, 5000);
+        std::fs::write(dir.path().join(FILE), "listeners: { max_connections: 0 }\n").unwrap();
+        let err = format!("{:#}", Settings::load(dir.path()).unwrap_err());
+        assert!(err.contains("at least 1"), "{err}");
+    }
+
+    #[test]
+    fn loads_where_fetch_may_go() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(Settings::load(dir.path()).unwrap().fetch.is_none(), "the default: no list");
+        std::fs::write(dir.path().join(FILE), "fetch: { allow: [lab.example.org, \"*.hie.org\"] }\n").unwrap();
+        let d = Settings::load(dir.path()).unwrap().fetch.unwrap().destinations().unwrap();
+        assert!(d.names_host("x.hie.org"));
+        std::fs::write(dir.path().join(FILE), "fetch: { allow: [] }\n").unwrap();
+        let err = format!("{:#}", Settings::load(dir.path()).unwrap_err());
+        assert!(err.contains("reach nothing"), "{err}");
     }
 
     #[test]

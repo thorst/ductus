@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
+publish.workspace = true
 
 [dependencies]
 anyhow = "1.0.104"
@@ -19,10 +20,10 @@ sha2 = "0.10.9"
 sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "postgres", "chrono", "migrate", "macros", "tls-rustls-aws-lc-rs"] }
 sqlx-core = { version = "0.9.1", default-features = false, features = ["rustls-native-certs"] }
 # Already in the tree through sqlx: its errors, read for plain words (`tls::refusal`).
-rustls = { version = "0.23.45", default-features = false }
-tokio = { version = "1.53.2", features = ["time"] }
+rustls = { version = "0.23.48", default-features = false }
+tokio = { version = "1.54.1", features = ["time"] }
 tracing = "0.1.44"
-url = "2.5.8"
+url = "2.5.9"
 
 [features]
 # Helpers for tests (deleting the accounts they made): never in the binary.
@@ -31,4 +32,4 @@ testing = ["tokio/rt"]
 [dev-dependencies]
 # The store's own tests use its `testing` helpers.
 ductus-store = { path = ".", features = ["testing"] }
-tokio = { version = "1.53.2", features = ["macros", "rt-multi-thread"] }
+tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread"] }

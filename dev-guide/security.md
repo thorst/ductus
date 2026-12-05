@@ -1,0 +1,80 @@
+# Security checks, advisories, fuzzing
+
+Read before changing: `deny.toml`, `.grype.yaml`, the supply-chain and fuzz workflows, `fuzz/`,
+`scripts/dev/security-tools.sh` / `scan-image.sh`, or a dependency's version because of an
+advisory. The public side (what runs, the severity scale) is `docs/operate/security.md`; findings
+are tracked privately in `ductus-enterprise/planning/security-findings.md` until a release fixes them.
+
+## When a check fails
+
+- **cargo deny, an advisory** (`error[vulnerability]`, `[unsound]`, `[yanked]`): first
+  `cargo update -p <crate>@<version>` (the advisory's "Solution" line). If our own `Cargo.toml`
+  names the crate, raise its minimum to the fixed version too, so nothing can resolve back.
+  `bash scripts/dev/dependencies.sh` after any Cargo.lock change. When a dependency's version
+  requirement blocks the fix ("dependents have version requirements that preclude updating"), look
+  for a newer release of *that* dependency (0.9.2: postgresql_embedded 0.22 took zip 9 and cleared
+  five zip advisories; `cargo info <crate>@<version>` or crates.io's `/dependencies` lists what it
+  needs). Only when no fix reaches us: read the advisory's affected functions and our use of the
+  crate, and if Ductus can't reach it, add an `ignore` entry in `deny.toml` with the date, the
+  finding's row (F-number) and the reason. Never to make CI green without that.
+- **cargo deny, a license**: read the crate's license; if it fits LICENSING.md (permissive, or
+  file-level copyleft shipped unmodified), add it to `allow` with a comment; else find another crate.
+- **cargo deny, sources or bans**: a git dependency or OpenSSL arrived; don't allow it without a
+  decision in `decisions.md`.
+- **npm audit**: `npm audit fix` in that folder (**not** with `--omit=dev`: that also deletes the
+  dev packages from `node_modules`, and check.sh's next run stops at once with "prettier: not
+  found"; `npm ci` puts them back), then `dependencies.sh` if it was `ui/`.
+- **Grype (the image)**: a Debian package with a fix means the base image digest is behind:
+  `docker buildx imagetools inspect debian:trixie-slim` and update the Dockerfile's digests (or
+  merge Dependabot's pull request). One that can't reach Ductus goes in `.grype.yaml` with a reason.
+- **The daily advisories issue**: the same as above on `main`. On the release tag, the fix ships in
+  the next release (SECURITY.md: no supported versions before 1.0); if a sender could reach it, it
+  is a finding, and the release notes and an advisory say so (0.9.6's procedure).
+- **Fuzz**: `fuzz/README.md`, "When one finds something". A fuzz crash is a bug like a failing
+  test: fixed with a unit test that fails without the fix.
+
+## Notes that cost a debugging session
+
+- **The first `cargo deny check` hides most of its findings below the first screen**: on 2026-12-04
+  it showed rustls's three advisories at the top and two dozen more (lettre's SMTP injection, url,
+  tokio, zip) further down. Read the whole list: `cargo deny --log-level error check 2>&1 | grep -E '^error|ID:'`.
+- **cargo-deny calls our path dependencies wildcards** unless the crates are `publish = false`
+  (`allow-wildcard-paths` only applies to private crates): the workspace sets it once in
+  `[workspace.package]` and each crate has `publish.workspace = true`. A new crate needs that line.
+- **The fuzz targets live in their own workspace** (`fuzz/Cargo.toml` has `[workspace]`), with
+  their own `Cargo.lock`, so the engine's lock and cargo-deny don't see libfuzzer. They depend
+  only on crates without V8 (core, hl7, mllp, link): that's why intake's key reader
+  (`document.rs`) and the record splitter (`split.rs`) live in `ductus-core`. A parser that should be
+  fuzzed goes in a crate without V8 too.
+- **`cargo fuzz` needs nightly and the repository pins stable** (`rust-toolchain.toml`): run
+  `cargo +nightly fuzz ... --fuzz-dir fuzz` from the root; ClusterFuzzLite's build.sh deletes the
+  toolchain file in its container. check.sh compiles the targets on stable (`cargo check`), which
+  works because libFuzzer is only linked, not checked.
+- **In a target, an async reader runs without a runtime**: `common.rs`'s `now()` polls once with a
+  no-op waker, since in-memory readers are always ready. A target that hits `Poll::Pending` is
+  using a real I/O type by mistake.
+- **A seeds.sh function fed by a pipe runs in a subshell**: a counter in it never moves, and every
+  piped seed overwrote the last (2026-12-04, link_frames had 1 seed of 9). Seeds are named by
+  their content's hash.
+- **`axum::serve` runs hyper with no timer**, so hyper's `header_read_timeout` (30 s by default)
+  never ran: hyper logs "timeout `header_read_timeout` has default, but no timer set" at trace
+  level and goes on. Every HTTP listener of ours (sources, the API) serves through
+  `runtime/src/serve.rs` (hyper-util's auto builder with `TokioTimer`, `ConnectInfo` put on each
+  request, graceful shutdown as axum's). A new HTTP listener uses `serve::serve`, never
+  `axum::serve` (tests' throwaway servers may).
+- **reqwest strips only `Authorization`, `Cookie` and `Proxy-Authorization` on a redirect to
+  another host** (its `remove_sensitive_headers`): a header like `x-api-key` follows the
+  redirect. Every client interface code reaches is built through `fetch_guard::guarded` (its
+  resolver and redirect policy); `api()` clients follow same-origin redirects only (F13).
+- **A guard refusal must not look like a network error**: inside reqwest it surfaces as a
+  connect or redirect error, which `http_fetch` would mark `TRANSIENT` (retry forever). The guard
+  wraps its reason in `fetch_guard::Refused` and `http_fetch` looks for it in the error's chain.
+- **A limit a fuzz target can only reach with a huge input** (MLLP's 16 MB) is made a parameter
+  (`Frames::new(max)`) that the target sets from the input's first bytes; `seeds.sh` writes those
+  bytes before each seed.
+- **The loader's project rule is the layout**: a module's project is the nearest folder above it
+  holding `interfaces/` (`loader::outside_project`). A test that writes a bare `.ts` file in a
+  temp folder has none and isn't held; one that builds a project and imports above it now fails.
+- **Actions are pinned by commit with the version as a comment** (`@<sha> # v7.0.1`): Dependabot
+  updates both. To pin a new one: `gh api repos/<owner>/<repo>/commits/<tag> --jq .sha`.
+  ClusterFuzzLite publishes only `v1` (no point releases), so its comment says `# v1`.

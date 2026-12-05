@@ -54,7 +54,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # mdBook, lychee and Pagefind, pinned by version and checksum (the script says how to bump them).
       - name: Install mdBook, lychee and Pagefind
         run: bash scripts/dev/docs-tools.sh
@@ -72,7 +72,7 @@ jobs:
           node scripts/dev/docs-search-check.cjs "$RUNNER_TEMP/pw/node_modules/playwright-core"
       # Kept only when the pages job will publish it.
       - if: ${{ vars.DOCS_PAGES == 'on' && (startsWith(github.ref, 'refs/tags/v') || (inputs.publish && startsWith(github.ref, 'refs/heads/docs-'))) }}
-        uses: actions/upload-pages-artifact@v5
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: target/site
 
@@ -83,7 +83,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install mdBook, lychee and Pagefind
         run: bash scripts/dev/docs-tools.sh
       - name: Check every link, other sites included
@@ -132,4 +132,4 @@ jobs:
       cancel-in-progress: false
     steps:
       - id: deployment
-        uses: actions/deploy-pages@v5
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

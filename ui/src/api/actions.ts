@@ -238,6 +238,11 @@ export async function unlockUser(id: number) {
   if (!response.ok) unwrap({ response, error });
 }
 
+/** Ends every session of a person's (admin); how many ended. */
+export async function endUserSessions(id: number) {
+  return unwrap(await api.DELETE("/users/{id}/sessions", { params: { path: { id } } }));
+}
+
 export async function changePassword(current: string, next: string) {
   const { response, error } = await api.POST("/me/password", { body: { current, new: next } });
   if (!response.ok) unwrap({ response, error });

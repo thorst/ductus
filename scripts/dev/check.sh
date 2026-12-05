@@ -4,7 +4,7 @@
 #   unit tests) -> TypeScript's tsc fetched (scripts/dev/tsc.sh, once) -> format -> build (incl. the ductus binary, with
 #   the UI embedded) -> the API document the UI is typed from is current -> the docs' reference
 #   pages, the docs site and its links (when mdBook and lychee are installed) -> clippy -D warnings
-#   -> all tests.
+#   -> the fuzz targets compile -> supply chain (cargo deny when installed, npm audit) -> all tests.
 #
 # Needs Node 24 for the UI (in WSL: a per-user install in ~/.local/node is picked up).
 #
@@ -80,6 +80,25 @@ else
   echo "(docs check skipped: mdBook and lychee aren't installed; bash scripts/dev/docs-tools.sh installs them)"
 fi
 echo "== clippy"; cargo clippy --release --all-targets -- -D warnings 2>&1 | grep -E '^(warning|error)|-->' || true
+# The fuzz targets (fuzz/, a workspace of their own) still compile against the parsers' API; they
+# run in CI (fuzz.yml) and by hand (fuzz/README.md).
+echo "== fuzz targets"
+cargo check -q --release --manifest-path fuzz/Cargo.toml --bins 2>&1 | grep -E '^(warning|error)|-->' || true
+cargo check -q --release --manifest-path fuzz/Cargo.toml --bins >/dev/null 2>&1 || { echo "FUZZ TARGETS DON'T BUILD"; exit 1; }
+# What the engine is built from: cargo-deny against deny.toml (advisories, licenses, sources,
+# banned crates) and npm audit of what the UI and the extension ship. Both read the network (the
+# advisory databases). cargo-deny only when installed (scripts/dev/security-tools.sh puts it in
+# ~/.local/bin); CI's supply-chain job always runs both. A failure: dev-guide/security.md.
+echo "== supply chain"
+if command -v cargo-deny >/dev/null; then
+  cargo deny --log-level error check 2>&1 | grep -E '^error|ID:|─ [a-z0-9_-]+ v[0-9]' || true
+  cargo deny --log-level error check >/dev/null 2>&1 || { echo "CARGO DENY FAILED (cargo deny check)"; exit 1; }
+else
+  echo "(cargo deny skipped: bash scripts/dev/security-tools.sh installs it)"
+fi
+for d in ui editors/vscode; do
+  (cd "$d" && npm audit --omit=dev >/tmp/ductus-npm-audit.log 2>&1) || { cat /tmp/ductus-npm-audit.log; echo "NPM AUDIT FAILED ($d)"; exit 1; }
+done
 echo "== test"
 if cargo test --release -q 2>&1 | tee /tmp/ductus-test.log | grep -E 'test result: ok\. [1-9]|FAILED|panicked'; then :; fi
 if grep -qE 'FAILED|panicked|error\[' /tmp/ductus-test.log; then

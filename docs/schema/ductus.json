@@ -49,6 +49,27 @@
       ],
       "markdownDescription": "The receiving side of the Ductus link (docs/link-protocol.md): where other Ductus engines connect to send to this engine's interfaces with `source: link`. One port for the whole engine (each sender names the interface it sends to), always TLS with a certificate on both sides. Needed only on an engine that receives over a link. Default: none (no link listener). Example: `link: { listen: 0.0.0.0:7701, tls: { certificate: engine-b, clients: { ca: site-a-ca } } }`."
     },
+    "listeners": {
+      "description": "Limits every listening port shares: the interfaces' MLLP and HTTP ports, the REST API's and the link's. Default: `max_connections: 1000`.",
+      "allOf": [
+        {
+          "$ref": "#/definitions/ListenerSettings"
+        }
+      ],
+      "markdownDescription": "Limits every listening port shares: the interfaces' MLLP and HTTP ports, the REST API's and the link's. Default: `max_connections: 1000`."
+    },
+    "fetch": {
+      "description": "Where interface code's `fetch()` may send requests: `allow:`, a list of host names (`lab.example.org`), domains (`*.hie.org`: every name under it), addresses and subnets. Anything else is refused with an error the message is quarantined with, and so is a redirect to anything else. `api(\"name\")` calls go to their resources.yaml URL and aren't checked against it.\n\nCode can send a message wherever `fetch()` reaches; this makes \"where\" something the release's reviewer reads in one place rather than in every interface's code, and stops code that builds a URL from a message's contents from being sent anywhere a sender chooses. Link-local addresses (`169.254.0.0/16`, where clouds answer with a server's own credentials) are refused with or without it. Default: none (any `http`/`https` address but link-local ones). Example: `fetch: { allow: [lab.example.org, \"*.hie.org\", 10.20.0.0/16] }`.",
+      "anyOf": [
+        {
+          "$ref": "#/definitions/FetchSettings"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "markdownDescription": "Where interface code's `fetch()` may send requests: `allow:`, a list of host names (`lab.example.org`), domains (`*.hie.org`: every name under it), addresses and subnets. Anything else is refused with an error the message is quarantined with, and so is a redirect to anything else. `api(\"name\")` calls go to their resources.yaml URL and aren't checked against it.\n\nCode can send a message wherever `fetch()` reaches; this makes \"where\" something the release's reviewer reads in one place rather than in every interface's code, and stops code that builds a URL from a message's contents from being sent anywhere a sender chooses. Link-local addresses (`169.254.0.0/16`, where clouds answer with a server's own credentials) are refused with or without it. Default: none (any `http`/`https` address but link-local ones). Example: `fetch: { allow: [lab.example.org, \"*.hie.org\", 10.20.0.0/16] }`."
+    },
     "retention": {
       "description": "How long messages are kept, for every interface whose interface.yaml has no `retention`: `1w`, `3w` or `7w` (or the same in days: `7d`, `21d`, `49d`).\n\nOnly these three, on purpose: each is a set of partitions of the message tables, and old messages go by dropping a whole partition at once, which costs nothing however busy the feed (deleting rows one by one would slow the busiest tables). A message is kept at least its window and is gone within a day (`1w`) or a week (`3w`, `7w`) after it. Messages still waiting for a destination, and quarantined ones (see `quarantined`), are never deleted: past the window they move to the held area until they're delivered or resolved.\n\nPick the window that covers how far back you look into problems; longer history belongs in the source system or an archive. Shortening it later deletes messages, so it waits for `ductus retention confirm <interface>`. Default: `7w`. Example: `retention: 3w`.",
       "anyOf": [
@@ -920,6 +941,41 @@
       ],
       "markdownDescription": "`link:` in ductus.yaml: where this engine takes messages from other Ductus engines."
     },
+    "ListenerSettings": {
+      "description": "`listeners:` in ductus.yaml: limits each listening port has.",
+      "type": "object",
+      "properties": {
+        "max_connections": {
+          "description": "The most connections each listening port holds at once (each MLLP or HTTP port, the REST API's, the link's). Past it a new connection is closed before anything is read, and the log says so once a minute per port.\n\nEach connection holds a file descriptor and a little memory; without a limit, anyone who can reach a port could open connections until the engine had no descriptor left to open a file or a database connection with. A sender keeps one connection or a few open, so the default leaves plenty of room. Raise it for an HTTP API many clients call at once with connections kept open; keep the ports' sum under the engine's file limit (the Linux service's `LimitNOFILE`, 65,536). Default: `1000`. Example: `listeners: { max_connections: 5000 }`.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0,
+          "default": 1000,
+          "markdownDescription": "The most connections each listening port holds at once (each MLLP or HTTP port, the REST API's, the link's). Past it a new connection is closed before anything is read, and the log says so once a minute per port.\n\nEach connection holds a file descriptor and a little memory; without a limit, anyone who can reach a port could open connections until the engine had no descriptor left to open a file or a database connection with. A sender keeps one connection or a few open, so the default leaves plenty of room. Raise it for an HTTP API many clients call at once with connections kept open; keep the ports' sum under the engine's file limit (the Linux service's `LimitNOFILE`, 65,536). Default: `1000`. Example: `listeners: { max_connections: 5000 }`."
+        }
+      },
+      "additionalProperties": false,
+      "markdownDescription": "`listeners:` in ductus.yaml: limits each listening port has."
+    },
+    "FetchSettings": {
+      "description": "`fetch:` in ductus.yaml: where interface code's `fetch()` may go.",
+      "type": "object",
+      "properties": {
+        "allow": {
+          "description": "The hosts `fetch()` may reach: names, `*.` and a domain, addresses, subnets. A name matches the URL's host as written (`lab.example.org`, not its address); an address or subnet matches a URL with an address, or a name that resolves into it. Required (with `fetch:`). Example: `allow: [lab.example.org, \"*.hie.org\", 10.20.0.0/16]`.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "markdownDescription": "The hosts `fetch()` may reach: names, `*.` and a domain, addresses, subnets. A name matches the URL's host as written (`lab.example.org`, not its address); an address or subnet matches a URL with an address, or a name that resolves into it. Required (with `fetch:`). Example: `allow: [lab.example.org, \"*.hie.org\", 10.20.0.0/16]`."
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "allow"
+      ],
+      "markdownDescription": "`fetch:` in ductus.yaml: where interface code's `fetch()` may go."
+    },
     "Quarantined": {
       "description": "What happens to quarantined messages when their retention window has passed.\n\n`keep` (the default): they move to the held area with anything still pending, and stay until someone resolves them: a quarantined message is a question nobody has answered yet. `purge`: they go with the regular messages when their partition expires (no second limit).",
       "type": "string",
@@ -1016,12 +1072,21 @@
       "type": "object",
       "properties": {
         "min_length": {
-          "description": "The shortest password a local account may have, at least 8. Length matters more than mixing kinds of characters, so there's no rule for those (a few ordinary words together work well); a password can't contain the username, be one character repeated, or be one of the most common ones. Applies to new passwords; existing ones keep working. Default: `12`. Example: `min_length: 16`.",
+          "description": "The shortest password a local account may have, at least 8. Length matters more than mixing kinds of characters, so there's no rule for those (a few ordinary words together work well); a password can't contain the username, be one character repeated, be one of the ~27,000 most common ones (from public breaches), or be little more than a word anyone here would guess (`words`). Applies to new passwords; existing ones keep working. Default: `12`. Example: `min_length: 16`.",
           "type": "integer",
           "format": "uint",
           "minimum": 0,
           "default": 12,
-          "markdownDescription": "The shortest password a local account may have, at least 8. Length matters more than mixing kinds of characters, so there's no rule for those (a few ordinary words together work well); a password can't contain the username, be one character repeated, or be one of the most common ones. Applies to new passwords; existing ones keep working. Default: `12`. Example: `min_length: 16`."
+          "markdownDescription": "The shortest password a local account may have, at least 8. Length matters more than mixing kinds of characters, so there's no rule for those (a few ordinary words together work well); a password can't contain the username, be one character repeated, be one of the ~27,000 most common ones (from public breaches), or be little more than a word anyone here would guess (`words`). Applies to new passwords; existing ones keep working. Default: `12`. Example: `min_length: 16`."
+        },
+        "words": {
+          "description": "Words of your own that a password may not be made of, besides Ductus's (ductus, hospital, health, clinic, hl7, interface, password, admin, welcome …): your organisation's name and its short forms, the site, the city, a project's code name. A password that is one of these words plus digits and symbols (`StMarys2026!`) is refused; one that uses such a word among others of its own (`st marys tulip lantern`) is fine. Case doesn't matter. Default: none. Example: `words: [stmarys, smh, riverside]`.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "markdownDescription": "Words of your own that a password may not be made of, besides Ductus's (ductus, hospital, health, clinic, hl7, interface, password, admin, welcome …): your organisation's name and its short forms, the site, the city, a project's code name. A password that is one of these words plus digits and symbols (`StMarys2026!`) is refused; one that uses such a word among others of its own (`st marys tulip lantern`) is fine. Case doesn't matter. Default: none. Example: `words: [stmarys, smh, riverside]`."
         }
       },
       "additionalProperties": false

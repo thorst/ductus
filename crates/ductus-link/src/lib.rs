@@ -17,6 +17,8 @@ pub const ALPN: &[u8] = b"ductus-link/1";
 pub const VERSIONS: &[u32] = &[1];
 /// A frame larger than this (its length field) is a protocol error.
 pub const MAX_FRAME: usize = 64 << 20;
+/// The most `decode` sets aside ahead of a frame's bytes arriving.
+const RESERVE_AHEAD: usize = 1 << 20;
 /// How many messages may be in flight unacknowledged when the receiver says nothing else.
 pub const DEFAULT_WINDOW: u32 = 256;
 /// An idle side sends `ping` this often...
@@ -296,7 +298,9 @@ pub fn decode(buf: &mut BytesMut) -> Result<Option<Frame>, Error> {
         return Err(Error::TooLarge(length));
     }
     if buf.len() < 4 + length {
-        buf.reserve(4 + length - buf.len());
+        // Room for what's coming, but not all of a length the peer only claims (up to 64 MiB on
+        // four bytes: security finding F1's note); reads grow the buffer as the bytes come.
+        buf.reserve((4 + length - buf.len()).min(RESERVE_AHEAD));
         return Ok(None);
     }
     let frame = parse(&buf[4..4 + length])?;
@@ -509,6 +513,13 @@ mod tests {
         buf.put_slice(&[12, b'{', b'}']);
         assert_eq!(decode(&mut buf), Err(Error::UnknownType(12)), "no optional frames in version 1");
         assert_eq!(buf.len(), 7, "an error leaves the bytes where they were");
+
+        // A length alone doesn't set aside its size: a peer claiming 64 MiB and sending nothing
+        // more costs at most `RESERVE_AHEAD`.
+        let mut buf = BytesMut::new();
+        buf.put_u32(MAX_FRAME as u32);
+        assert_eq!(decode(&mut buf), Ok(None));
+        assert!(buf.capacity() <= 4 + RESERVE_AHEAD + 64, "set aside {} bytes", buf.capacity());
 
         let big = Message { payload: vec![0; MAX_FRAME].into(), ..message(b"") };
         assert!(matches!(encode(&Frame::Message(big), &mut BytesMut::new()), Err(Error::TooLarge(_))));

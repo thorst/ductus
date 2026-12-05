@@ -6,13 +6,14 @@ The audit log records who did what, to what, from where, and how it ended: on th
 |---|---|
 | `session.sign_in` | Someone signed in to the web UI, with a password or a token. |
 | `session.failed` | A sign-in was refused: a wrong password, a locked or disabled account, or a name nobody has (recorded as `anonymous`: what was typed isn't kept, it may be a password). |
-| `session.sign_out` | Someone signed out (or signed out their other sessions). |
+| `session.sign_out` | Someone signed out, ended one of their other sessions, or all of them (`sessions`: how many, when not the one signing out). |
 | `password.change` | Someone changed their own password. |
 | `password.reset` | An admin set another person's password (they must change it at their next sign-in). |
 | `user.create` | An account was made: by an admin, at the command line, at a directory person's first sign-in, or by the engine for a directory person who owns something (`"reason": "owner"`). |
 | `user.update` | An admin changed an account's role, permissions, name or email. |
 | `user.disable` | An admin disabled or enabled an account (a disabled account's sessions and tokens stop at once). |
 | `user.unlock` | An admin unlocked an account locked by wrong passwords. |
+| `user.sign_out` | An admin signed a person out everywhere: all their sessions ended (`sessions`: how many; their tokens are untouched). |
 | `user.directory_change` | The directory changed an account: its role, permissions, name or email, a rename, a sign-in name moved aside for someone new, or let it back in. |
 | `user.directory_refused` | The directory said no to an account (removed from the groups, disabled or deleted): its sessions and tokens stopped. |
 | `token.create` | An API token was made (by an admin, at the command line, or by a person for themselves). |

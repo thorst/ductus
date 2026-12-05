@@ -60,8 +60,7 @@ destinations: { lab: { mllp: { host: ${LAB_HOST}, port: ${LAB_PORT} } } }
 - **Give every environment the same names.** `ductus validate` checks the environment you name,
   and a variable missing from it stops the start, naming it: run `ductus validate --env prod`
   before deploying to production.
-- **`$${` writes a literal `${`**, for the rare value that needs one.
-- **Not in the rest of ductus.yaml**: only its `alerts:` section is read per environment (mail
+- **`$${` writes a literal `${`**, for the rare value that needs one.- **Not in the rest of ductus.yaml**: only its `alerts:` section is read per environment (mail
   servers and webhooks differ; retention and sign-in rules shouldn't).
 - **Not in code**: an interface's TypeScript reads the environment's values with `env("NAME")`
   and its secrets with `secret("NAME")`, from the same files.

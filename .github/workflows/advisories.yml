@@ -1,0 +1,118 @@
+name: Advisories
+
+# Every day, the advisory checks against what's already out there: `main` and the latest release
+# (0.9.2; decisions.md "0.9 plan" Q4). An advisory published on a quiet week is seen the next
+# morning, not at the next push. A hit opens an issue (or comments on the open one for that ref),
+# which GitHub mails; the issue is the record of when it was seen and what was done.
+# What to do then: dev-guide/security.md ("When a check fails"), docs/operate/security.md for
+# what users are told.
+#   gh workflow run advisories.yml       # run it now
+on:
+  schedule:
+    - cron: "23 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  refs:
+    runs-on: ubuntu-latest
+    outputs:
+      refs: ${{ steps.refs.outputs.refs }}
+    steps:
+      - id: refs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The newest release, pre-releases included (no supported versions before 1.0: SECURITY.md).
+          latest=$(gh release list -R "$GITHUB_REPOSITORY" --exclude-drafts --limit 1 --json tagName --jq '.[0].tagName // empty')
+          refs='["main"'
+          [ -n "$latest" ] && refs="$refs,\"$latest\""
+          echo "refs=$refs]" >>"$GITHUB_OUTPUT"
+          echo "checking: $refs]"
+
+  check:
+    needs: refs
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: ${{ fromJSON(needs.refs.outputs.refs) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ matrix.ref }}
+      # The tools and rules from main, whatever the ref: an old release's deny.toml may predate a
+      # rule, and its ignores are the ones to judge it by only if it has them.
+      - name: The checks' tools (main's scripts/dev/security-tools.sh)
+        run: |
+          git fetch --depth 1 origin main
+          git show origin/main:scripts/dev/security-tools.sh >"$RUNNER_TEMP/security-tools.sh"
+          bash "$RUNNER_TEMP/security-tools.sh" && echo "$HOME/.local/bin" >>"$GITHUB_PATH"
+          [ -f deny.toml ] || git show origin/main:deny.toml >deny.toml
+      - name: Rust
+        run: rustup toolchain install && rustc --version
+      - id: cargo
+        name: Rust crates (cargo deny check advisories)
+        continue-on-error: true
+        run: cargo deny check advisories 2>&1 | tee "$RUNNER_TEMP/cargo.txt"; exit "${PIPESTATUS[0]}"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - id: npm
+        name: npm packages shipped (web UI, VS Code extension)
+        continue-on-error: true
+        run: |
+          status=0
+          for d in ui editors/vscode; do
+            [ -f "$d/package-lock.json" ] || continue
+            echo "## $d" | tee -a "$RUNNER_TEMP/npm.txt"
+            (cd "$d" && npm audit --omit=dev) 2>&1 | tee -a "$RUNNER_TEMP/npm.txt" || status=1
+          done
+          exit $status
+      - name: An issue for a hit (opened, or a comment on the open one)
+        if: steps.cargo.outcome == 'failure' || steps.npm.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF: ${{ matrix.ref }}
+        run: |
+          title="Advisory check failed on $REF"
+          # Which advisories: a day that finds the same ones as the open issue already lists adds
+          # nothing (a release keeps its advisories until the next one; no daily noise).
+          ids=$(cat "$RUNNER_TEMP"/cargo.txt "$RUNNER_TEMP"/npm.txt 2>/dev/null |
+            grep -oE 'RUSTSEC-[0-9]{4}-[0-9]{4}|GHSA(-[0-9a-z]{4}){3}' | sort -u | tr '\n' ' ')
+          open=$(gh issue list -R "$GITHUB_REPOSITORY" --state open --search "in:title \"$title\"" --json number --jq '.[0].number // empty')
+          if [ -n "$open" ]; then
+            seen=$(gh issue view "$open" -R "$GITHUB_REPOSITORY" --json body,comments --jq '[.body] + [.comments[].body] | .[]' |
+              sed -n 's/^Advisories: //p' | tail -1)
+            if [ "$seen" = "$ids" ]; then
+              echo "issue #$open already lists these: $ids"
+              exit 0
+            fi
+          fi
+          {
+            echo "The daily advisory check found something on \`$REF\` ($(date -u +%F))."
+            echo
+            echo "Advisories: $ids"
+            echo
+            echo "Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            echo "What to do: dev-guide/security.md, \"When a check fails\"."
+            for f in cargo npm; do
+              [ -s "$RUNNER_TEMP/$f.txt" ] || continue
+              echo; echo "<details><summary>$f</summary>"; echo; echo '```'
+              grep -vE '^\s*$' "$RUNNER_TEMP/$f.txt" | head -150
+              echo '```'; echo "</details>"
+            done
+          } >"$RUNNER_TEMP/body.md"
+          if [ -n "$open" ]; then
+            gh issue comment "$open" -R "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/body.md"
+          else
+            gh issue create -R "$GITHUB_REPOSITORY" --title "$title" --body-file "$RUNNER_TEMP/body.md"
+          fi
+      - name: The run fails too (red in the Actions list)
+        if: steps.cargo.outcome == 'failure' || steps.npm.outcome == 'failure'
+        run: exit 1
+    permissions:
+      contents: read
+      issues: write

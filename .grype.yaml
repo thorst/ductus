@@ -1,0 +1,16 @@
+# Grype's settings for scripts/dev/scan-image.sh (the container image scan). A vulnerability
+# that doesn't reach Ductus is ignored here with its id, the package, the date it was looked at
+# and why, the way deny.toml ignores a Rust advisory. Never ignore one to make CI green without
+# that reason. Each entry is scoped to the file it was found in, so the same package elsewhere
+# still fails.
+ignore:
+  # 2026-12-04 (0.9.2, security-findings F11). golang.org/x/text 0.38 inside TypeScript 7.0.2's
+  # native `tsc` (written in Go; we ship it for `validate` and the deploy gate): Unicode
+  # normalization can loop forever on invalid UTF-8. `tsc` only reads the project's own
+  # TypeScript, never a message, so the worst is a developer's malformed file hanging a validate.
+  # No stable TypeScript has x/text 0.39 yet (7.0.2 is the latest; 7.1 is in beta): bump
+  # scripts/dev/tsc.sh when one ships, and this entry goes.
+  - vulnerability: GO-2026-5970
+    package:
+      name: golang.org/x/text
+      location: "/usr/local/lib/ductus/typescript/tsc"

@@ -5,6 +5,7 @@ import { useState } from "react";
 import { dismissQuarantined, resendQuarantined, useCanOperate, useRefresh, type Picked } from "@/api/actions";
 import { interfaces, loadedInterfaces, quarantine } from "@/api/queries";
 import { ActionDialog } from "@/components/action-dialog";
+import { HiddenKey } from "@/components/hidden-key";
 import { Loaded, PageHeader } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { Table, Td, Th } from "@/components/ui/table";
@@ -26,6 +27,7 @@ export function QuarantinePage() {
   const all = useInfiniteQuery(interfaces({ quarantined: true, sort: "name" }, 1000));
   const query = useInfiniteQuery(quarantine(search));
   const rows = query.data?.pages.flatMap((p) => p.deliveries) ?? [];
+  const keysHidden = query.data?.pages[0]?.keys_hidden ?? false;
   const canOperate = useCanOperate();
   const refresh = useRefresh();
   const [picked, setPicked] = useState<Map<string, Picked>>(new Map());
@@ -180,7 +182,9 @@ export function QuarantinePage() {
                         <Td className="text-right tabular-nums">{r.attempts}</Td>
                         <Td className="tabular-nums">{timestamp(r.quarantined_at)}</Td>
                         <Td className="font-mono text-xs">{r.control_id ?? ""}</Td>
-                        <Td className="font-mono text-xs">{r.ordering_key ?? ""}</Td>
+                        <Td className="font-mono text-xs">
+                          <HiddenKey value={r.ordering_key} hidden={keysHidden} />
+                        </Td>
                       </tr>
                     ))}
                   </tbody>

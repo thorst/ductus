@@ -66,6 +66,20 @@ RestrictSUIDSGID=yes
 RestrictNamespaces=yes
 LockPersonality=yes
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictRealtime=yes
+RemoveIPC=yes
+# Other accounts' processes are invisible to it (the engine sees its own: the handover's).
+ProtectProc=invisible
+# Files the engine makes (backups, certificates) are its own and its group's; it sets 0600 itself
+# on private keys.
+UMask=0027
+# Only the system calls a service needs: no mounting, rebooting, module loading, clock setting,
+# swap or other privileged calls. A refused one fails (EPERM) rather than killing the engine.
+# `systemd-analyze security ductus` scores what's left (0.9.4: scripts/demo-packages.sh checks it).
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged
+SystemCallErrorNumber=EPERM
 CapabilityBoundingSet=
 # Listening below port 1024 (an MLLP port of 104, say) needs this instead of root:
 # AmbientCapabilities=CAP_NET_BIND_SERVICE

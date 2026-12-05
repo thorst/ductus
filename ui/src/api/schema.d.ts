@@ -1137,11 +1137,15 @@ export interface paths {
         put?: never;
         /**
          * Sign a browser in with a username and password, or a token: answers with a session cookie
-         *     (`ductus_session`), which then stands in for them. Needs the `X-Ductus: 1` header. After too
-         *     many wrong passwords for one username the account refuses sign-in for a while (429).
+         *     (`__Host-ductus_session`), which then stands in for them; a session the browser already had
+         *     ends. Needs the `X-Ductus: 1` header. After too many wrong passwords for one username the
+         *     account refuses sign-in for a while (429).
          */
         post: operations["sign_in"];
-        /** Sign out: the session ends at once and the cookie is cleared. */
+        /**
+         * Sign out: the session ends at once, the cookie is cleared, and the browser is told to drop
+         *     what it cached from this engine (`Clear-Site-Data: "cache"`).
+         */
         delete: operations["sign_out"];
         options?: never;
         head?: never;
@@ -1282,6 +1286,27 @@ export interface paths {
          */
         post: operations["reset_password"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/users/{id}/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Sign a person out everywhere: every session of theirs ends at once (yours too, if it's you).
+         *     For a stolen laptop, or someone who left before their account was disabled. Their tokens keep
+         *     working: revoke those separately. Admin.
+         */
+        delete: operations["end_user_sessions"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2267,6 +2292,13 @@ export interface components {
              */
             replaced: string[];
         };
+        EndedSessions: {
+            /**
+             * Format: int64
+             * @description How many sessions ended.
+             */
+            ended: number;
+        };
         EngineInfo: {
             deployment?: components["schemas"]["DeploymentInfo"] | null;
             drain: components["schemas"]["DrainStatus"];
@@ -2364,6 +2396,7 @@ export interface components {
             /** Format: date-time */
             last_attempt_at?: string | null;
             last_error?: string | null;
+            /** @description Absent for callers without the `payloads` permission (`keys_hidden`). */
             ordering_key?: string | null;
             /** Format: date-time */
             received_at: string;
@@ -2673,6 +2706,11 @@ export interface components {
         HotspotPage: {
             /** @description Most waiting first (then by interface and destination). */
             destinations: components["schemas"]["DestinationHotspots"][];
+            /**
+             * @description The caller may not read payloads, so ordering keys are left out of the heads, the
+             *     summaries and the findings (keys are usually patient identifiers).
+             */
+            keys_hidden: boolean;
             /** @description How many destinations with a backlog match `interface` and `q`, on every page. */
             matched: number;
             /**
@@ -3101,13 +3139,15 @@ export interface components {
             /**
              * @description The message as received (bytes that aren't UTF-8 are replaced). Absent when the caller
              *     doesn't have the `payloads` permission (`payload_hidden` is then true), and so are the
-             *     deliveries' `output`s.
+             *     deliveries' `output`s and the `ordering_key`.
              */
             payload?: string | null;
-            /** @description The payload (and saved outputs) were left out: the caller may not read them. */
+            /** @description The payload, saved outputs and ordering key were left out: the caller may not read them. */
             payload_hidden: boolean;
         };
         MessagePage: {
+            /** @description The caller may not read payloads, so `ordering_key` is left out of every message. */
+            keys_hidden: boolean;
             /** @description Newest first. */
             messages: components["schemas"]["MessageSummary"][];
             /**
@@ -3124,6 +3164,10 @@ export interface components {
             interface: string;
             /** @description Why it was quarantined or filtered (per destination when there are several). */
             last_error?: string | null;
+            /**
+             * @description Absent for callers without the `payloads` permission (keys are usually patient
+             *     identifiers): the answer's `keys_hidden` (`payload_hidden` for one message) is then true.
+             */
             ordering_key?: string | null;
             /**
              * Format: int64
@@ -3419,6 +3463,11 @@ export interface components {
         QuarantinePage: {
             /** @description Newest message first; a message quarantined by two destinations is listed twice. */
             deliveries: components["schemas"]["QuarantinedDelivery"][];
+            /**
+             * @description The caller may not read payloads, so `ordering_key` is left out (keys are usually patient
+             *     identifiers).
+             */
+            keys_hidden: boolean;
             /** @description Pass as `before` for the next page; absent on the last page. */
             next_before?: string | null;
         };
@@ -3436,6 +3485,7 @@ export interface components {
             interface: string;
             /** @description Why. */
             last_error?: string | null;
+            /** @description Absent for callers without the `payloads` permission (`keys_hidden`). */
             ordering_key?: string | null;
             /** Format: date-time */
             quarantined_at: string;
@@ -7008,6 +7058,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    end_user_sessions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EndedSessions"];
                 };
             };
             403: {

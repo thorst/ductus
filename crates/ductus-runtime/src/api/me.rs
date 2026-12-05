@@ -82,7 +82,7 @@ async fn change_password(
     if change.new == change.current {
         return Err(ApiError::bad_request("the new password is the same as the current one"));
     }
-    ductus_core::password::check_policy(&caller.who.name, &change.new, engine.auth.password.min_length)
+    ductus_core::password::check_policy(&caller.who.name, &change.new, &engine.auth.password)
         .map_err(ApiError::bad_request)?;
     let hash = hash_password(change.new).await?;
     engine
@@ -144,7 +144,7 @@ async fn sessions(engine: Eng, caller: Caller, Query(cursor): Query<super::page:
 #[utoipa::path(delete, path = "/me/sessions", tag = "me", operation_id = "end_other_sessions", responses((status = 204), (status = 403, body = super::ErrorBody)))]
 async fn end_other_sessions(engine: Eng, caller: Caller) -> Result<StatusCode, ApiError> {
     let id = caller.user_id()?;
-    engine.store.end_other_sessions(id, caller.cookie.as_deref()).await?;
+    engine.store.end_sessions(id, caller.cookie.as_deref(), &caller.audit("session.sign_out")).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -156,7 +156,7 @@ async fn end_other_sessions(engine: Eng, caller: Caller) -> Result<StatusCode, A
 )]
 async fn end_session(engine: Eng, caller: Caller, Path(session): Path<i32>) -> Result<StatusCode, ApiError> {
     let id = caller.user_id()?;
-    if !engine.store.end_user_session(id, session).await? {
+    if !engine.store.end_user_session(id, session, &caller.audit("session.sign_out")).await? {
         return Err(ApiError::not_found("no such session of yours"));
     }
     Ok(StatusCode::NO_CONTENT)

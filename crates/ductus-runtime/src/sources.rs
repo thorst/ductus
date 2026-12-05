@@ -153,10 +153,11 @@ impl Sources {
         let intake = || intake.clone().with_context(|| format!("interface `{name}` has no intake"));
         let stop = self.ended.child_token();
         let (task, listens) = match &config.source {
-            Source::Mllp { host, port, tls, allow } => {
+            Source::Mllp { host, port, tls, allow, .. } => {
                 let label = mllp_label(name);
                 let admission = self.admission(&label, host, *port, allow.as_ref())?;
                 let accepting = crate::accepting::Accepting::new(&label, self.server_tls(tls, &[])?, admission);
+                accepting.set_max_message(config.source.max_message().unwrap_or(ductus_mllp::DEFAULT_MAX));
                 let address = (host.clone(), *port);
                 let task = crate::ingest::spawn_mllp(intake()?, address, accepting.clone(), stop.clone()).await?;
                 (task, Some(Listening { host: host.clone(), port: *port, accepting }))
@@ -251,7 +252,7 @@ impl Sources {
         self.look_up(new).await;
         match (&old.source, &new.source) {
             // Its address stays: what it accepts with changes in the running listener.
-            (Source::Mllp { host: was_host, port: was_port, .. }, Source::Mllp { host, port, tls, allow })
+            (Source::Mllp { host: was_host, port: was_port, .. }, Source::Mllp { host, port, tls, allow, .. })
                 if was_host == host && was_port == port =>
             {
                 let accepting = {
@@ -259,9 +260,11 @@ impl Sources {
                     started.get(name).and_then(|s| s.listens.as_ref()).map(|l| l.accepting.clone())
                 }
                 .with_context(|| format!("`{name}`: its MLLP listener isn't running"))?;
+                // Connections accepted from now on take the new limit; open ones keep theirs.
+                accepting.set_max_message(new.source.max_message().unwrap_or(ductus_mllp::DEFAULT_MAX));
                 let admission = self.admission(&mllp_label(name), host, *port, allow.as_ref())?;
                 let closed = accepting.swap(self.server_tls(tls, &[])?, admission);
-                tracing::info!(interface = %name, closed, "its MLLP listener's TLS or allow: changed in place");
+                tracing::info!(interface = %name, closed, "its MLLP listener's TLS, allow: or max_message_mb changed in place");
                 return Ok(());
             }
             (Source::Http { .. }, Source::Http { .. }) => {
@@ -329,6 +332,7 @@ impl Sources {
             path: path.clone(),
             route,
             listen: Listen { tls: tls.clone(), allow: allow.clone() },
+            max_body: config.source.max_message().unwrap_or(crate::http::DEFAULT_MAX_BODY),
             tls: self.server_tls(tls, HTTP1)?,
             admission: self.admission(&format!("{protocol} {host}:{port}"), host, *port, allow.as_ref())?,
         })

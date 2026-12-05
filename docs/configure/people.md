@@ -54,22 +54,50 @@ person choose their own at the first sign-in. Admins also manage accounts on the
 page. **Give everyone an `--email`**: that's how owner texts (`about.owner: ana@hospital.org`) and
 alerts reach them.
 
-- **Passwords** are at least 12 characters (`auth.password.min_length`, never below 8), can't be
-  the username, one character repeated or a common one; there's no rule for mixing kinds of
-  characters (length matters more). Stored as argon2id hashes.
+- **Passwords** are at least 12 characters (`auth.password.min_length`, never below 8, any
+  characters, 64 and more welcome, pasting and password managers fine). A new one can't contain
+  the username, be one character repeated, be one of the ~27,000 most common passwords from public
+  breaches, or be a word anyone here would guess with digits and symbols around it
+  (`Hospital2026!`): Ductus's own words (ductus, hospital, health, clinic, hl7, interface,
+  password, admin, welcome …) and yours in `auth.password.words`. There's no rule for mixing kinds
+  of characters (length matters more), and passwords never expire. Stored as argon2id hashes.
 - **Lockout**: five wrong passwords for one username within 15 minutes lock it for 15 minutes
   (`auth.lockout`); `ductus user unlock ben` or the Users page unlocks it at once
   ([nuance](../nuances/people.md#passwords-lockout-and-what-a-disabled-account-loses-level-2)).
+  This is the defence against guessing: by username, not by address (everyone comes through the
+  same proxy), and at most four passwords are checked at once, so a flood of sign-ins can't take
+  the engine's processors. Someone who knows a username can keep its person locked out by
+  guessing: an admin unlocks it, and the audit log's `session.failed` rows show from where.
 - **Disable** (`ductus user disable ben`, or the Users page) ends their sessions at once and stops
   every token of theirs. Accounts are never deleted: their history in the audit log stays theirs.
-  The last admin can't be disabled or demoted.
-- **Sessions** in the browser last 12 hours unused and 7 days at most (`auth.session`).
+  The last admin can't be disabled or demoted. **Sign out everywhere** on the Users page ends
+  someone's sessions and leaves the account (a lost laptop).
+- **Sessions** in the browser last 12 hours unused and 7 days at most (`auth.session`). A
+  password is one factor (NIST SP 800-63B's AAL1), for which the guideline asks a new sign-in at
+  least every 30 days; the defaults are well inside that, and shorter suits shared screens. A
+  person may have any number of sessions at once (one per browser); they're listed, and can be
+  ended, under Account. Signing in ends the session the browser had before.
+- **No second factor yet.** Ductus has no one-time codes; a directory sign-in is a password too.
+  Where a second factor is required, sign in through the directory and keep the engine's port
+  reachable only from where your second factor already guards the way in (a VPN, a jump host).
+
+**The ways in**, and what each one is held to:
+
+| Way in | Who | Held to |
+|---|---|---|
+| Username and password, local account | people | the password rules and lockout above |
+| Username and password, the directory | people | the directory's password, Ductus's lockout as well ([Signing in with the directory](#signing-in-with-the-directory)) |
+| A token, in the sign-in page | people with a token | the token's role; off with `auth.token_sign_in: false` |
+| A token, `Authorization: Bearer` | scripts | the token's role and permissions; revocable, logged when refused |
+
+There's no other: no default account, no back door. The server's command line (`ductus user`)
+works on the database directly, so it's for whoever already has the engine's database login.
 
 ```yaml
 # ductus.yaml, in part
 auth:
   session: { idle: 8h, max: 1d }
-  password: { min_length: 14 }
+  password: { min_length: 14, words: [stmarys, smh] }
   lockout: { attempts: 5, window: 15m, for: 15m }
   token_sign_in: false
   user_tokens: true

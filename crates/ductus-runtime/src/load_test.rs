@@ -25,11 +25,11 @@
 //! counted by HTTP status.
 
 use crate::services::{EngineServices, SharedServices};
-use crate::split::{Records, Splitter};
 use crate::worker::{self, Outcome};
 use anyhow::{Context, Result, anyhow, bail};
 use ductus_core::config::{Isolation, Source, Split};
 use ductus_core::format::Format;
+use ductus_core::split::{Records, Splitter};
 use ductus_core::{Environment, InterfaceConfig};
 use ductus_script::{BoxFuture, FetchRequest, FetchResponse, Function, FunctionId, Isolate, Runaway, Services};
 use ductus_store::MessageRef;
@@ -405,6 +405,7 @@ impl Real {
             bail!("{}", missing.join("\n"));
         }
         let certificates = crate::tls::Certificates::load(&resources.certificates)?;
+        let settings = ductus_core::settings::Settings::load(root)?;
         let io = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .thread_name("bench-io")
@@ -414,7 +415,10 @@ impl Real {
         let shared = {
             let _guard = io.enter();
             // The services keep an environment of their own (a deploy can swap it).
-            Arc::new(SharedServices::new(Environment::load(root, &env.name)?, &resources, &certificates)?)
+            Arc::new(
+                SharedServices::new(Environment::load(root, &env.name)?, &resources, &certificates)?
+                    .fetch_allow(settings.fetch_destinations()?),
+            )
         };
         let own = {
             let _guard = io.enter();

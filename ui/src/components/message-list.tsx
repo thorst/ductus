@@ -4,6 +4,7 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { useEffect, useRef } from "react";
 import { messages, STATUSES, type MessageStatus } from "@/api/queries";
 import { StatusBadge } from "@/components/health-badge";
+import { HiddenKey } from "@/components/hidden-key";
 import { Loaded } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { bytes, timestamp } from "@/lib/format";
@@ -27,6 +28,7 @@ export function MessageList({
 }) {
   const query = useInfiniteQuery(messages(name, status));
   const rows = query.data?.pages.flatMap((p) => p.messages) ?? [];
+  const keysHidden = query.data?.pages[0]?.keys_hidden ?? false;
   const scroller = useRef<HTMLDivElement>(null);
   // TanStack Virtual's API returns functions the React compiler can't memoize; that's expected.
   // eslint-disable-next-line react-hooks/incompatible-library
@@ -108,7 +110,7 @@ export function MessageList({
                             {m.control_id ?? ""}
                           </div>
                           <div role="cell" className="truncate px-3 font-mono text-xs">
-                            {m.ordering_key ?? ""}
+                            <HiddenKey value={m.ordering_key} hidden={keysHidden} />
                           </div>
                           <div role="cell" className="px-3 text-xs tabular-nums">
                             {bytes(m.size)}

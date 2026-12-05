@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
+publish.workspace = true
 
 [dependencies]
 anyhow = "1.0.104"
@@ -14,7 +15,6 @@ axum = { version = "0.8.9", features = ["ws"] }
 base64 = "0.23.1"
 bytes = "1.12.1"
 chrono = { version = "0.4.45", features = ["serde"] }
-csv = "1.4.0"
 ductus-core = { path = "../ductus-core" }
 ductus-hl7 = { path = "../ductus-hl7" }
 ductus-link = { path = "../ductus-link" }
@@ -22,6 +22,11 @@ ductus-mllp = { path = "../ductus-mllp" }
 ductus-script = { path = "../ductus-script" }
 ductus-store = { path = "../ductus-store" }
 futures-util = "0.3"
+# Already in the tree through axum: our own HTTP serve loop (`serve.rs`), because axum's sets no
+# timer, so hyper's header-read timeout never ran and a slow sender held a connection forever
+# (0.9.3).
+hyper = { version = "1.11.1", default-features = false, features = ["server", "http1", "http2"] }
+hyper-util = { version = "0.1.21", default-features = false, features = ["server-auto", "tokio", "service"] }
 # The project's git commit at each start (`git.rs`): reading `.git` only, SHA-1 repositories, no
 # network or `status` (+2.1 MB, measured 2026-11-04; decisions.md "0.7.3 answers"). `excludes`
 # (git's index and ignore rules): which files a release would leave out are new, not ignored (0.7.4.3.2).
@@ -31,15 +36,15 @@ flate2 = "1.1.10"
 tar = "0.4.46"
 ldap3 = { version = "0.12.1", default-features = false, features = ["tls-rustls-aws-lc-rs"] }
 rcgen = { version = "0.14.10", default-features = false, features = ["aws_lc_rs", "crypto", "pem"] }
-lettre = { version = "0.11.23", default-features = false, features = ["smtp-transport", "pool", "builder", "hostname", "tokio1", "tokio1-rustls", "rustls-platform-verifier", "aws-lc-rs"] }
+lettre = { version = "0.11.25", default-features = false, features = ["smtp-transport", "pool", "builder", "hostname", "tokio1", "tokio1-rustls", "rustls-platform-verifier", "aws-lc-rs"] }
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "http2"] }
 # prefer-post-quantum (rustls's own default): the hybrid X25519MLKEM768 key exchange first, for
 # every TLS connection in the binary (features unify); peers without it fall back at no extra cost.
-rustls = { version = "0.23.45", default-features = false, features = ["aws_lc_rs", "std", "tls12", "prefer-post-quantum"] }
+rustls = { version = "0.23.48", default-features = false, features = ["aws_lc_rs", "std", "tls12", "prefer-post-quantum"] }
 rustls-native-certs = "0.8.4"
 rustls-platform-verifier = "0.7.1"
 # Already in the tree through rustls: its errors, read for plain words (`tls::outbound_failure`).
-rustls-webpki = { version = "0.103.15", default-features = false }
+rustls-webpki = { version = "0.103.17", default-features = false }
 # OpenPGP on file and SFTP sources and destinations (`pgp.rs`, 0.7.8.1): rPGP, pure Rust (MIT or
 # Apache-2.0), so Linux and Windows decrypt alike with nothing to install. Its default `bzip2` reads
 # files a partner's tool compressed that way.
@@ -62,14 +67,14 @@ sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio
 # winauth: Windows logins on Windows through SSPI (Negotiate: Kerberos, else NTLM; our fork, see the
 # workspace's [patch.crates-io]).
 tiberius = { version = "0.13.0", default-features = false, features = ["tds80", "rustls", "chrono", "sql-browser-tokio", "winauth"] }
-tokio = { version = "1.53.2", features = ["full"] }
-tokio-util = { version = "0.7", features = ["compat"] }
+tokio = { version = "1.54.1", features = ["full"] }
+tokio-util = { version = "0.7", features = ["compat", "rt"] }
 tokio-rustls = "0.26.6"
 # Already in the tree through axum: an HTTP source's routes answered by the router current at each
 # request (`http.rs`: a deploy in place swaps it; `oneshot`).
 tower = { version = "0.5.3", default-features = false, features = ["util"] }
 tracing = "0.1.44"
-url = "2.5.8"
+url = "2.5.9"
 utoipa = { version = "6.0.0", features = ["chrono"] }
 utoipa-axum = "0.3.0"
 x509-parser = "0.18.1"

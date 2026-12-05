@@ -74,6 +74,12 @@ Which of that CA's certificates are taken: a certificate matching any one patter
 
 Who may connect: addresses (`10.1.30.15`), subnets (`10.1.20.0/24`) and host names (looked up at start and every 5 minutes). Anyone else is disconnected before a byte is read and logged once a minute per address. A second line of defence beside the firewall, and the way to say "only the lab's interface engine". Default: anyone who can reach the port. Example: `allow: [10.1.20.0/24, epic-bridge01.hospital.org]`.
 
+### `source.mllp.max_message_mb`
+
+**Type:** number
+
+The largest message taken, in MB (MiB). A sender's message over it closes its connection unanswered, with an error in the log naming the sender; the sender keeps the message and tries again, so the feed waits until someone raises this or the sender splits the message. Without a limit, a sender (or anyone who can reach the port) could fill the engine's memory with one message that never ends. Raise it for a feed that carries documents (a PDF in an OBX segment); at most 63, so a Ductus link (64 MB frames) can carry anything taken. Default: `16`. Example: `max_message_mb: 48`.
+
 ### `source.http`
 
 **Type:** settings, below
@@ -126,6 +132,12 @@ The HTTP method this interface answers: `GET`, `POST`, `PUT`, `PATCH` or `DELETE
 - `respond`: run the code on the request and send its result back as the response, at once. Nothing is stored or queued, and there's no destination; if something fails, the caller gets an error status and decides whether to try again. For REST APIs and lookups that other systems call and wait on.
 
 Default: `queue`. Example: `mode: respond`.
+
+### `source.http.max_message_mb`
+
+**Type:** number
+
+The largest request body taken, in MB (MiB). A larger one is answered `413 Payload Too Large` before it is stored or reaches the code, so the caller knows. Bodies are read whole into memory: the limit keeps one caller from filling it. Raise it for an API that takes documents (a FHIR bundle with attachments); at most 63, so a Ductus link (64 MB frames) can carry anything taken. Default: `16`. Example: `max_message_mb: 32`.
 
 ### `source.file`
 

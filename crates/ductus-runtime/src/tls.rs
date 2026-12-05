@@ -164,6 +164,24 @@ fn hash(parts: &[&[u8]]) -> [u8; 32] {
     h.finalize().into()
 }
 
+/// The file's permissions when every account on the server may read it (Unix; 0.9.3, the
+/// secrets and keys review): a private key so is one any local user, or a compromised service
+/// beside the engine, can copy. None on Windows, where a file takes its folder's ACL (the
+/// installer's data folder is the service's and administrators' only).
+pub fn others_can_read(file: &Path) -> Option<u32> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(file).ok()?.permissions().mode() & 0o777;
+        (mode & 0o004 != 0).then_some(mode)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = file;
+        None
+    }
+}
+
 /// A `certificates:` pair: what a listener presents. Renewed in place from its files.
 #[derive(Debug)]
 pub struct Pair {
@@ -362,6 +380,9 @@ impl Certificates {
         match entry.pem() {
             Some(Pem::Files { cert, key }) => {
                 let loaded = load_pair(&read(cert)?, &read(key)?)?;
+                if let Some(mode) = others_can_read(key) {
+                    tracing::warn!(certificate = name, file = %key.display(), mode = %format!("{mode:o}"), "its private key file can be read by every account on this server: `chmod 640` it (its owner and the engine's group) or `chmod 600`");
+                }
                 self.add_pair(name, loaded, Some((cert.to_path_buf(), key.to_path_buf())))
             }
             Some(Pem::Text { cert, key }) => self.add_pair(name, load_pair(cert.as_bytes(), key.as_bytes())?, None),
@@ -1093,7 +1114,7 @@ impl Refusals {
     }
 
     /// Whether a refusal from `ip` at `listener` should be logged now (none in the last minute).
-    fn due(&self, listener: &str, ip: IpAddr) -> bool {
+    pub(crate) fn due(&self, listener: &str, ip: IpAddr) -> bool {
         let now = Instant::now();
         let mut last = self.last.lock().expect("refusals lock");
         if last.len() > 10_000 {
@@ -1284,11 +1305,11 @@ impl Listener {
                         },
                         _ = tx.closed() => return,
                     };
-                    let Some(settings) = accepting.admits(&stream, peer) else { continue };
-                    let tls = settings.tls.is_some();
+                    let Some(admit) = accepting.admits(&stream, peer) else { continue };
+                    let tls = admit.settings.tls.is_some();
                     let (accepting, tx) = (accepting.clone(), tx.clone());
                     let open = async move {
-                        if let Some(conn) = accepting.open(&settings, stream, peer).await {
+                        if let Some(conn) = accepting.open(admit, stream, peer).await {
                             let _ = tx.send((conn, peer)).await;
                         }
                     };
@@ -1786,6 +1807,21 @@ mod tests {
         assert!(err(missing).contains("reading /nonexistent/x.pem"));
         let ca = CertificateEntry { ca: Some("nothing".into()), ..Default::default() };
         assert!(err(ca).contains("no certificate in it"));
+    }
+
+    /// A key file any account can read is told apart from one kept to its owner and group.
+    #[cfg(unix)]
+    #[test]
+    fn a_key_file_others_can_read_is_noticed() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let key = dir.path().join("k.key");
+        std::fs::write(&key, "x").unwrap();
+        for (mode, seen) in [(0o644, Some(0o644)), (0o604, Some(0o604)), (0o640, None), (0o600, None)] {
+            std::fs::set_permissions(&key, std::fs::Permissions::from_mode(mode)).unwrap();
+            assert_eq!(others_can_read(&key), seen, "{mode:o}");
+        }
+        assert_eq!(others_can_read(&dir.path().join("missing")), None);
     }
 
     #[tokio::test]

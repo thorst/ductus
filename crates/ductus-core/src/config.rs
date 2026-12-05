@@ -264,6 +264,15 @@ pub enum Source {
         /// can reach the port. Example: `allow: [10.1.20.0/24, epic-bridge01.hospital.org]`.
         #[serde(default)]
         allow: Option<crate::allow::Allow>,
+        /// The largest message taken, in MB (MiB). A sender's message over it closes its
+        /// connection unanswered, with an error in the log naming the sender; the sender keeps
+        /// the message and tries again, so the feed waits until someone raises this or the
+        /// sender splits the message. Without a limit, a sender (or anyone who can reach the
+        /// port) could fill the engine's memory with one message that never ends. Raise it for a
+        /// feed that carries documents (a PDF in an OBX segment); at most 63, so a Ductus link
+        /// (64 MB frames) can carry anything taken. Default: `16`. Example: `max_message_mb: 48`.
+        #[serde(default = "defaults::max_message_mb")]
+        max_message_mb: usize,
     },
     /// An HTTP endpoint: the engine listens on `port` for requests to `path`. In `queue` mode the
     /// body is stored as a message and answered `202 Accepted`; in `respond` mode the code
@@ -309,6 +318,13 @@ pub enum Source {
         /// Default: `queue`. Example: `mode: respond`.
         #[serde(default)]
         mode: HttpMode,
+        /// The largest request body taken, in MB (MiB). A larger one is answered `413 Payload
+        /// Too Large` before it is stored or reaches the code, so the caller knows. Bodies are
+        /// read whole into memory: the limit keeps one caller from filling it. Raise it for an
+        /// API that takes documents (a FHIR bundle with attachments); at most 63, so a Ductus link
+        /// (64 MB frames) can carry anything taken. Default: `16`. Example: `max_message_mb: 32`.
+        #[serde(default = "defaults::max_message_mb")]
+        max_message_mb: usize,
     },
     /// Files dropped in a folder on this server (or a share it mounts): each file, or each record
     /// in it with `split: records`, becomes a message. A file is moved or deleted only after
@@ -370,7 +386,23 @@ impl Source {
             _ => None,
         }
     }
+
+    /// The largest message a listening source takes, in bytes (`max_message_mb`).
+    pub fn max_message(&self) -> Option<usize> {
+        match self {
+            Source::Mllp { max_message_mb, .. } | Source::Http { max_message_mb, .. } => {
+                Some(max_message_mb.saturating_mul(1 << 20))
+            }
+            _ => None,
+        }
+    }
 }
+
+/// `max_message_mb`'s default: the MLLP framing's own (16 MiB, as `fetch()`'s answers).
+pub const DEFAULT_MAX_MESSAGE_MB: usize = 16;
+/// `max_message_mb`'s ceiling: under the Ductus link's largest frame (64 MiB with its header), so
+/// any message taken can be passed on to another engine.
+pub const MAX_MESSAGE_MB: usize = 63;
 
 /// Watch a folder for files. Each file (or each record in it, with `split: records`) becomes a
 /// message. A file is moved or deleted only after everything in it is stored.
@@ -1327,6 +1359,9 @@ mod defaults {
     pub fn host() -> String {
         "0.0.0.0".into()
     }
+    pub fn max_message_mb() -> usize {
+        super::DEFAULT_MAX_MESSAGE_MB
+    }
     pub fn timeout_ms() -> u64 {
         10_000
     }
@@ -1448,6 +1483,15 @@ impl InterfaceConfig {
                 ["format"],
                 "an MLLP source carries HL7: `format: {}` needs another source type",
                 self.format.name()
+            );
+        }
+        if let Some(bytes) = self.source.max_message()
+            && !(1..=MAX_MESSAGE_MB).contains(&(bytes >> 20))
+        {
+            refuse!(
+                ["source", self.source.kind(), "max_message_mb"],
+                "`max_message_mb` is {}: it must be 1 to {MAX_MESSAGE_MB} (MB), so a Ductus link can carry any message taken",
+                bytes >> 20
             );
         }
         if let Some(old) = &self.removed_destination {

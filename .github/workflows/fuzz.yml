@@ -1,0 +1,51 @@
+name: Fuzz
+
+# The fuzz targets in fuzz/ (0.9.2), by ClusterFuzzLite (.clusterfuzzlite/: the build OSS-Fuzz
+# would use too), with AddressSanitizer:
+# - every push to main that changes code: ten minutes in all (about a minute each), from the
+#   corpus earlier runs kept: a change that breaks a parser fails here the day it lands;
+# - every night: an hour in all, which grows the corpus.
+# A crash fails the run and the run's `crashes` artifact holds the input: reproduce it with
+# `cargo +nightly fuzz run <target> <file>` (fuzz/README.md), fix it with a test that fails
+# without the fix, and add the input to the test, not to fuzz/corpus.
+on:
+  push:
+    branches: [main]
+    paths: ["**", "!**/*.md"]
+  schedule:
+    - cron: "7 3 * * *"
+  workflow_dispatch:
+    inputs:
+      seconds:
+        description: Seconds of fuzzing in all (split between the targets)
+        default: "600"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fuzz-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      # The corpus and the crashes are kept as this workflow's artifacts.
+      actions: write
+    steps:
+      - name: Build the fuzz targets
+        uses: google/clusterfuzzlite/actions/build_fuzzers@884713a6c30a92e5e8544c39945cd7cb630abcd1 # v1
+        with:
+          language: rust
+          sanitizer: address
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Fuzz
+        uses: google/clusterfuzzlite/actions/run_fuzzers@884713a6c30a92e5e8544c39945cd7cb630abcd1 # v1
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          mode: batch
+          sanitizer: address
+          fuzz-seconds: ${{ github.event_name == 'schedule' && 3600 || inputs.seconds || 600 }}

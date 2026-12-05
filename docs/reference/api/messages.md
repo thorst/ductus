@@ -275,6 +275,7 @@ When a version was deployed, by whom and why.
 
 | Field | Type | |
 |---|---|---|
+| `keys_hidden` | true or false | The caller may not read payloads, so `ordering_key` is left out of every message. |
 | `messages` | list of [`MessageSummary`](#messagesummary) | Newest first. |
 | `next_before` (optional) | number or null | Pass as `before` for the next (older) page; absent on the last page. |
 
@@ -286,7 +287,7 @@ When a version was deployed, by whom and why.
 | `id` | number |  |
 | `interface` | text |  |
 | `last_error` (optional) | text or null | Why it was quarantined or filtered (per destination when there are several). |
-| `ordering_key` (optional) | text or null |  |
+| `ordering_key` (optional) | text or null | Absent for callers without the `payloads` permission (keys are usually patient identifiers): the answer's `keys_hidden` (`payload_hidden` for one message) is then true. |
 | `origin` (optional) | number or null | Routed from another interface: the id of the message there (`GET /messages/{origin}`). |
 | `received_at` | time (RFC 3339) |  |
 | `size` | number | Payload size in bytes. |
@@ -298,6 +299,7 @@ When a version was deployed, by whom and why.
 | Field | Type | |
 |---|---|---|
 | `deliveries` | list of [`QuarantinedDelivery`](#quarantineddelivery) | Newest message first; a message quarantined by two destinations is listed twice. |
+| `keys_hidden` | true or false | The caller may not read payloads, so `ordering_key` is left out (keys are usually patient identifiers). |
 | `next_before` (optional) | text or null | Pass as `before` for the next page; absent on the last page. |
 
 ### `QuarantinedDelivery`
@@ -310,7 +312,7 @@ When a version was deployed, by whom and why.
 | `id` | number | The message's id. |
 | `interface` | text |  |
 | `last_error` (optional) | text or null | Why. |
-| `ordering_key` (optional) | text or null |  |
+| `ordering_key` (optional) | text or null | Absent for callers without the `payloads` permission (`keys_hidden`). |
 | `quarantined_at` | time (RFC 3339) |  |
 | `received_at` | time (RFC 3339) |  |
 | `size` | number | Payload size in bytes. |

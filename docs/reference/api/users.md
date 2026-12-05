@@ -77,6 +77,24 @@ Give a user a new temporary password (their sessions end; they must change it wh
 - `403` (application/json): [`ErrorBody`](#errorbody)
 - `404` (application/json): [`ErrorBody`](#errorbody)
 
+## `DELETE /api/v1/users/{id}/sessions`
+
+Sign a person out everywhere: every session of theirs ends at once (yours too, if it's you). For a stolen laptop, or someone who left before their account was disabled. Their tokens keep working: revoke those separately. Admin.
+
+**Who may call it:** an admin.
+
+**Parameters**
+
+| | In | Type | |
+|---|---|---|---|
+| `id` (required) | path | number | User id. |
+
+**Answers**
+
+- `200` (application/json): [`EndedSessions`](#endedsessions)
+- `403` (application/json): [`ErrorBody`](#errorbody)
+- `404` (application/json): [`ErrorBody`](#errorbody)
+
 ## `POST /api/v1/users/{id}/unlock`
 
 Let a user who was locked out after wrong passwords try again. Admin.
@@ -98,6 +116,12 @@ Let a user who was locked out after wrong passwords try again. Admin.
 ## Shapes
 
 The JSON bodies the operations above take and return.
+
+### `EndedSessions`
+
+| Field | Type | |
+|---|---|---|
+| `ended` | number | How many sessions ended. |
 
 ### `ErrorBody`
 

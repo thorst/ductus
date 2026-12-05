@@ -44,6 +44,30 @@ permissions:
   packages: read
 
 jobs:
+  # What the engine is built from (0.9.2): cargo-deny against deny.toml (advisories, licenses,
+  # banned crates, sources) and npm audit of what the web UI and the VS Code extension ship. About
+  # a minute; a new advisory against an unchanged tree is the daily advisories.yml's to report.
+  # What to do when it fails: dev-guide/security.md.
+  supply-chain:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Rust
+        run: rustup toolchain install && rustc --version
+      - name: cargo-deny and Grype (scripts/dev/security-tools.sh, pinned by checksum)
+        run: bash scripts/dev/security-tools.sh && echo "$HOME/.local/bin" >>"$GITHUB_PATH"
+      - name: Rust crates (cargo deny check)
+        run: cargo deny check
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: The web UI's packages (npm audit, what the build ships)
+        working-directory: ui
+        run: npm audit --omit=dev
+      - name: The VS Code extension's packages (npm audit, what it ships)
+        working-directory: editors/vscode
+        run: npm audit --omit=dev
+
   test:
     runs-on: ${{ inputs.runner || 'ubuntu-latest' }}
     # The database is `ductus dev`'s own Postgres (started after the build, below): every push runs
@@ -54,7 +78,7 @@ jobs:
       MSSQL_SA_PASSWORD: Ductus-ci-1
       DUCTUS_TEST_SQLSERVER_TLS: /home/runner/.local/share/ductus-mssql
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # SQL Server 2025 presenting a test CA's certificate (TLS verified, TDS 8 strict): not a
       # service, which can't be given files before it starts. Pulled and started while the rest
       # builds; "Wait for SQL Server" below waits for its logins.
@@ -66,11 +90,11 @@ jobs:
       # Cache per runner image (ImageOS, e.g. ubuntu24): build outputs from a newer image must never be
       # restored on an older one, or the other way round.
       - run: echo "RUNNER_IMAGE=$ImageOS" >> "$GITHUB_ENV"
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: ${{ env.RUNNER_IMAGE }}
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm
@@ -97,7 +121,7 @@ jobs:
 
       # `ductus dev`'s Postgres binaries (Maven Central, ~60 MB), kept between runs; a change to
       # dev.rs (its pinned version) fetches them again.
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ductus/postgres
           key: ductus-dev-postgres-${{ runner.os }}-${{ hashFiles('crates/ductus-cli/src/dev.rs') }}
@@ -160,7 +184,7 @@ jobs:
         run: |
           target/release/ductus bench --quick
           target/release/ductus bench --quick --json >bench-x64.json
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: bench-x64
           path: bench-x64.json
@@ -283,7 +307,7 @@ jobs:
 
       - name: Web UI report (on failure)
         if: failure()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ui-report
           path: |
@@ -299,7 +323,7 @@ jobs:
   packaging:
     runs-on: ${{ inputs.runner || 'ubuntu-latest' }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # On a tag or a dry run: RELEASE_VERSION (a tag must match Cargo.toml; a dry run makes this
       # checkout build 0.0.0-dryrun.<run>). Nothing on other runs.
@@ -311,6 +335,11 @@ jobs:
 
       - name: Image (build; compose with Postgres; docker compose stop mid-stream re-sends nothing)
         run: bash scripts/demo-docker.sh
+
+      # The image the demo built (ductus:dev): fails on a high or critical vulnerability that has
+      # a fix (in Debian's packages or the binary's crates); lists the ones without.
+      - name: Image scan (Grype; scripts/dev/scan-image.sh)
+        run: bash scripts/dev/scan-image.sh ductus:dev
 
       - name: Linux packages (systemd in containers; install, upgrade under traffic, stop, remove; Ubuntu and Rocky; the portable archive's upgrade --check)
         run: bash scripts/demo-packages.sh
@@ -330,7 +359,7 @@ jobs:
           ls -l dist/release
 
       # The .deb, .rpm and .tar.gz: the release's on a tag or a dry run, else the demo's newer pair.
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: linux-packages
           path: ${{ env.RELEASE_VERSION != '' && 'dist/release/*' || 'dist/*-dev.2/*' }}
@@ -345,14 +374,14 @@ jobs:
   test-arm64:
     runs-on: ubuntu-24.04-arm
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Rust
         run: rustup toolchain install && rustc --version
       - run: echo "RUNNER_IMAGE=$ImageOS-arm64" >> "$GITHUB_ENV"
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: ${{ env.RUNNER_IMAGE }}
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm
@@ -372,7 +401,7 @@ jobs:
       - name: TypeScript's tsc (scripts/dev/tsc.sh, linux-arm64)
         run: bash scripts/dev/tsc.sh
 
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ductus/postgres
           key: ductus-dev-postgres-${{ runner.os }}-arm64-${{ hashFiles('crates/ductus-cli/src/dev.rs') }}
@@ -412,7 +441,7 @@ jobs:
         run: |
           target/release/ductus bench --quick
           target/release/ductus bench --quick --json >bench-arm64.json
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: bench-arm64
           path: bench-arm64.json
@@ -444,7 +473,7 @@ jobs:
   packaging-arm64:
     runs-on: ubuntu-24.04-arm
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: The release's version
         run: bash scripts/dev/release-version.sh "$GITHUB_REF" "${{ inputs.dry_run }}" "$GITHUB_RUN_NUMBER" --apply >>"$GITHUB_ENV"
 
@@ -474,7 +503,7 @@ jobs:
           [ "$said" = "ductus $RELEASE_VERSION" ]
           "$RUNNER_TEMP/a/ductus-$RELEASE_VERSION/typescript/tsc" --version
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: linux-packages-arm64
           path: ${{ env.RELEASE_VERSION != '' && 'dist/release/*' || 'dist/*-dev.2/*' }}
@@ -488,16 +517,16 @@ jobs:
   windows-tests:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Rust
         run: rustup toolchain install && rustc --version
       # Shared with `windows`, saved here: this job's build covers that one's. The cold build is
       # long: keep it when a test fails.
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: windows
           cache-on-failure: true
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm
@@ -531,7 +560,7 @@ jobs:
         shell: bash
         run: bash scripts/dev/tsc.sh
 
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~\AppData\Local\ductus\postgres
           key: ductus-dev-postgres-${{ runner.os }}-${{ hashFiles('crates/ductus-cli/src/dev.rs') }}
@@ -584,7 +613,7 @@ jobs:
   windows:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # On a tag or a dry run: RELEASE_VERSION, as in `packaging` (the dry run's rebuilds our crates
       # here, its version being new to the cache; a tag's doesn't).
       - name: The release's version
@@ -593,11 +622,11 @@ jobs:
       - name: Rust
         run: rustup toolchain install && rustc --version
       # One Windows cache for both Windows jobs, saved by `windows-tests` (its build covers this one's).
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: windows
           save-if: false
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm
@@ -678,7 +707,7 @@ jobs:
       # ductus-postgres (0.8.9): PostgreSQL for the engine on Windows, its own installer, from
       # EDB's binaries (scripts/dev/pg-windows.sh; the ~390 MB zip kept between runs). Two
       # builds of one version, so the demo's upgrade is a real one.
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ductus/edb
           key: ductus-pg-windows-${{ hashFiles('scripts/dev/pg-windows.sh') }}
@@ -699,7 +728,7 @@ jobs:
         run: ./scripts/demo-windows-postgres.ps1 -Msi (Get-Item dist-pg/*.msi).FullName -UpgradeMsi (Get-Item dist-pg-upgrade/*.msi).FullName -Ductus target/release/ductus.exe -LogDir "$env:RUNNER_TEMP/demo-logs/postgres"
 
       # The installers and the zip (the release takes these), and the demo's logs on their own.
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-installer
           path: |
@@ -707,7 +736,7 @@ jobs:
             dist/*.zip
             dist-pg/*.msi
           if-no-files-found: error
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: windows-demo-logs
@@ -722,7 +751,7 @@ jobs:
   # version 0.0.0-dryrun.<run>, kept as the run's `release` artifact with the notes; no release, no
   # attestation, nothing public.
   release:
-    needs: [test, packaging, test-arm64, packaging-arm64, windows-tests, windows]
+    needs: [supply-chain, test, packaging, test-arm64, packaging-arm64, windows-tests, windows]
     if: ${{ startsWith(github.ref, 'refs/tags/v') || inputs.dry_run }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -733,26 +762,26 @@ jobs:
       id-token: write
       attestations: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: The release's version
         run: bash scripts/dev/release-version.sh "$GITHUB_REF" "${{ inputs.dry_run }}" "$GITHUB_RUN_NUMBER" --apply >>"$GITHUB_ENV"
       # cargo-cyclonedx reads the dependency tree through cargo.
       - name: Rust
         run: rustup toolchain install && rustc --version
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
       - name: Tools (mdBook, lychee, cargo-cyclonedx, rpm, msitools)
         run: bash scripts/dev/docs-tools.sh && bash scripts/dev/release-tools.sh
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: linux-packages
           path: artifacts/linux
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: linux-packages-arm64
           path: artifacts/linux-arm64
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: windows-installer
           path: artifacts/windows
@@ -773,7 +802,7 @@ jobs:
           fi
       - name: Attest every file (who built it, from which commit and workflow)
         if: env.RELEASE_KIND == 'tag'
-        uses: actions/attest-build-provenance@v4
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: release/*
       - name: The draft pre-release
@@ -783,7 +812,7 @@ jobs:
         run: |
           gh release create "v$RELEASE_VERSION" release/* --draft --prerelease --verify-tag \
             --title "Ductus $RELEASE_VERSION" --notes-file release-notes.md
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release
           path: |

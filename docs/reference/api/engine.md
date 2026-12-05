@@ -393,7 +393,7 @@ The first message waiting in a lane: the next one its worker handles.
 | `id` | number | The message (`GET /messages/{id}`). |
 | `last_attempt_at` (optional) | time (RFC 3339) or null |  |
 | `last_error` (optional) | text or null |  |
-| `ordering_key` (optional) | text or null |  |
+| `ordering_key` (optional) | text or null | Absent for callers without the `payloads` permission (`keys_hidden`). |
 | `received_at` | time (RFC 3339) |  |
 | `waiting_s` | number |  |
 
@@ -555,6 +555,7 @@ One page of destinations with a backlog.
 | Field | Type | |
 |---|---|---|
 | `destinations` | list of [`DestinationHotspots`](#destinationhotspots) | Most waiting first (then by interface and destination). |
+| `keys_hidden` | true or false | The caller may not read payloads, so ordering keys are left out of the heads, the summaries and the findings (keys are usually patient identifiers). |
 | `matched` | number | How many destinations with a backlog match `interface` and `q`, on every page. |
 | `next_before` (optional) | text or null | Pass as `before` for the next page; absent on the last page. A destination whose backlog changes between two pages can be listed twice or missed once. |
 

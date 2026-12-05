@@ -8,9 +8,14 @@
 # x64 or arm64: whichever machine builds it (Docker's TARGETARCH, amd64 or arm64). CI builds each
 # on its own runner (an arm64 runner for arm64), never under emulation: V8 and the engine would
 # take hours under QEMU. The base images are all multi-arch.
+#
+# Each base image is pinned by its digest (the multi-arch index's: `docker buildx imagetools
+# inspect <image>`), so a rebuild of a commit uses the same bases; Dependabot (.github/
+# dependabot.yml) proposes the new digest each week, which is how the image gets Debian's and
+# Rocky's security fixes. CI scans the image built here (scripts/dev/scan-image.sh).
 
 # The web UI, embedded in the binary. The same files on every machine, so built on the builder's.
-FROM --platform=$BUILDPLATFORM node:24-trixie-slim AS ui
+FROM --platform=$BUILDPLATFORM node:24-trixie-slim@sha256:83079001d4ca6bf276035aa1c7b819b9542fc87a858a4fdc52ccc014bbf92143 AS ui
 WORKDIR /src/ui
 COPY ui/package.json ui/package-lock.json ./
 RUN npm ci --no-audit --no-fund
@@ -20,7 +25,7 @@ RUN npm run build
 # The engine, built on Rocky Linux 9: it then needs glibc 2.34 or later, so the same binary runs
 # on RHEL 9 and its rebuilds, Ubuntu 22.04, Debian 12 and later, and in the image below (a binary
 # built on a newer system wouldn't start on older ones).
-FROM quay.io/rockylinux/rockylinux:9 AS engine
+FROM quay.io/rockylinux/rockylinux:9@sha256:bb5755f96bec05ff26165e779ec843d7167544be9e50770508f307019a6d05c4 AS engine
 # amd64 or arm64; the names TypeScript's packages and our archive use for it (linux-x64, linux-arm64).
 ARG TARGETARCH
 RUN dnf install -y --setopt=install_weak_deps=False gcc gcc-c++ make perl python3 \
@@ -62,7 +67,7 @@ RUN mkdir /out \
 # TypeScript's compiler in `typescript/` beside it, the license, and the unit and settings file as
 # samples; for `ductus upgrade --check` before installing, and servers without a package manager's
 # access.
-FROM debian:trixie-slim AS archive-build
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS archive-build
 ARG VERSION=0.0.0-dev
 ARG TARGETARCH
 COPY scripts/dev/tsc.sh /tmp/tsc.sh
@@ -77,7 +82,7 @@ COPY --from=package-build /out/ /
 COPY --from=archive-build /out/ /
 
 # The image (the default target).
-FROM debian:trixie-slim
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 # CA certificates: TLS to receivers, APIs and databases is verified against the system's.
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates tzdata \
     && rm -rf /var/lib/apt/lists/* \

@@ -25,6 +25,8 @@ pub struct MessageSummary {
     /// `pending`, `sent`, `filtered`, `quarantined` or `duplicate`: the overall status (pending
     /// until every destination is done).
     status: &'static str,
+    /// Absent for callers without the `payloads` permission (keys are usually patient
+    /// identifiers): the answer's `keys_hidden` (`payload_hidden` for one message) is then true.
     ordering_key: Option<String>,
     /// MSH-10 for HL7.
     control_id: Option<String>,
@@ -60,6 +62,16 @@ pub struct MessagePage {
     messages: Vec<MessageSummary>,
     /// Pass as `before` for the next (older) page; absent on the last page.
     next_before: Option<i64>,
+    /// The caller may not read payloads, so `ordering_key` is left out of every message.
+    keys_hidden: bool,
+}
+
+impl MessageSummary {
+    fn for_caller(row: MessageRow, caller: &Caller) -> Self {
+        let mut summary = Self::from(row);
+        summary.ordering_key = caller.key(summary.ordering_key);
+        summary
+    }
 }
 
 #[derive(Deserialize, IntoParams)]
@@ -81,7 +93,7 @@ pub struct ListQuery {
 )]
 async fn list(
     engine: Eng,
-    _caller: Caller,
+    caller: Caller,
     Path(name): Path<String>,
     Query(q): Query<ListQuery>,
 ) -> ApiResult<MessagePage> {
@@ -98,7 +110,8 @@ async fn list(
     let limit = q.limit.unwrap_or(50).clamp(1, MAX_PAGE);
     let rows = engine.store.browse(&Browse { interface: &name, status, before: q.before, limit }).await?;
     let next_before = (rows.len() as i64 == limit).then(|| rows.last().map(|r| r.id)).flatten();
-    Ok(Json(MessagePage { messages: rows.into_iter().map(Into::into).collect(), next_before }))
+    let messages = rows.into_iter().map(|r| MessageSummary::for_caller(r, &caller)).collect();
+    Ok(Json(MessagePage { messages, next_before, keys_hidden: caller.keys_hidden() }))
 }
 
 #[derive(Serialize, ToSchema)]
@@ -142,9 +155,9 @@ pub struct MessageDetail {
     message: MessageSummary,
     /// The message as received (bytes that aren't UTF-8 are replaced). Absent when the caller
     /// doesn't have the `payloads` permission (`payload_hidden` is then true), and so are the
-    /// deliveries' `output`s.
+    /// deliveries' `output`s and the `ordering_key`.
     payload: Option<String>,
-    /// The payload (and saved outputs) were left out: the caller may not read them.
+    /// The payload, saved outputs and ordering key were left out: the caller may not read them.
     payload_hidden: bool,
     deliveries: Vec<DeliveryInfo>,
     /// What people did to it (resends, edits), oldest first.
@@ -238,5 +251,6 @@ async fn message(engine: Eng, caller: Caller, Path(id): Path<i64>) -> ApiResult<
         .collect();
     let copy_of = made_by.first().map(|a| a.message_id);
     let payload = may_read.then(|| String::from_utf8_lossy(&payload).into_owned());
-    Ok(Json(MessageDetail { message: row.into(), payload, payload_hidden: !may_read, deliveries, actions, copy_of }))
+    let message = MessageSummary::for_caller(row, &caller);
+    Ok(Json(MessageDetail { message, payload, payload_hidden: !may_read, deliveries, actions, copy_of }))
 }

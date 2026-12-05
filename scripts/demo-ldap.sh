@@ -114,13 +114,13 @@ signin() { # username password
   code=$(curl -s -D "$P/headers" -o "$P/answer" -w '%{http_code}' -H 'X-Ductus: 1' -H 'Content-Type: application/json' \
     -d "{\"username\": \"$1\", \"password\": \"$2\"}" "$API/api/v1/session")
   local cookie
-  cookie=$(sed -n 's/^[Ss]et-[Cc]ookie: ductus_session=\([^;]*\).*/\1/p' "$P/headers" | tr -d '\r')
+  cookie=$(sed -n 's/^[Ss]et-[Cc]ookie: __Host-ductus_session=\([^;]*\).*/\1/p' "$P/headers" | tr -d '\r')
   # A refused sign-in sets no cookie: the session from before stays the one to use.
   [ -n "$cookie" ] && echo "$cookie" >"$P/$1.cookie"
   echo "$code"
 }
 as() { # username path → status and body in $P/answer
-  curl -s -o "$P/answer" -w '%{http_code}' -H "Cookie: ductus_session=$(cat "$P/$1.cookie")" "$API/api/v1$2"
+  curl -s -o "$P/answer" -w '%{http_code}' -H "Cookie: __Host-ductus_session=$(cat "$P/$1.cookie")" "$API/api/v1$2"
 }
 js() { python3 -c "import json, sys; d = json.load(open(sys.argv[1])); print($1)" "$P/answer"; }
 wait_for() { # seconds condition
@@ -179,7 +179,7 @@ echo "== the directory's certificate is watched like the others"
 code=$(as test-user-ada /certificates)
 echo "   $(js "[f\"{c['resource']} {c['host']}:{c['port']} {c['state']}\" for c in d['certificates']]")"
 curl -s -o "$P/answer" -X POST -H 'X-Ductus: 1' -H 'Content-Type: application/json' \
-  -H "Cookie: ductus_session=$(cat "$P/test-user-ada.cookie")" -d '{"mode": "certificates"}' "$API/api/v1/doctor"
+  -H "Cookie: __Host-ductus_session=$(cat "$P/test-user-ada.cookie")" -d '{"mode": "certificates"}' "$API/api/v1/doctor"
 [ "$(js "[c['certificate']['trusted'] for c in d['checks'] if c['what'] == 'directory corp-directory']")" = "[True]" ] ||
   fail+=" doctor($(head -c 400 "$P/answer"))"
 as test-user-ada "/certificates?q=corp-directory" >/dev/null
@@ -267,7 +267,7 @@ code=$(signin test-user-anna new-anna-password)
 new_id=$(q "SELECT id FROM users WHERE username = 'test-user-anna'")
 echo "   the new Anna signs in: $code, account $new_id (the earlier one was $anna_id)"
 [ "$code" = 200 ] && [ "$new_id" != "$anna_id" ] || fail+=" reused($code $new_id)"
-earlier=$(curl -s -o /dev/null -w '%{http_code}' -H "Cookie: ductus_session=$(cat "$P/earlier-anna.cookie")" "$API/api/v1/session")
+earlier=$(curl -s -o /dev/null -w '%{http_code}' -H "Cookie: __Host-ductus_session=$(cat "$P/earlier-anna.cookie")" "$API/api/v1/session")
 aside=$(q "SELECT username || ' ' || (directory_refused_at IS NOT NULL) FROM users WHERE id = $anna_id")
 echo "   the earlier Anna's session: $earlier; her account: $aside"
 [ "$earlier" = 401 ] || fail+=" earlier-session($earlier)"

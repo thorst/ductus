@@ -94,7 +94,7 @@ pub fn listeners<'a>(configs: impl IntoIterator<Item = &'a InterfaceConfig>) -> 
     let mut out: Vec<Listener> = configs
         .into_iter()
         .filter_map(|c| match &c.source {
-            Source::Mllp { host, port, tls, allow } => Some(Listener {
+            Source::Mllp { host, port, tls, allow, .. } => Some(Listener {
                 port: *port,
                 host: host.clone(),
                 protocol: if tls.is_some() { "MLLP over TLS" } else { "MLLP" },
@@ -103,7 +103,7 @@ pub fn listeners<'a>(configs: impl IntoIterator<Item = &'a InterfaceConfig>) -> 
                 tls: listen_tls(tls.as_ref()),
                 allow: allowed(allow.as_ref()),
             }),
-            Source::Http { host, port, path, method, mode, tls, allow } => Some(Listener {
+            Source::Http { host, port, path, method, mode, tls, allow, .. } => Some(Listener {
                 port: *port,
                 host: host.clone(),
                 protocol: if tls.is_some() { "HTTPS" } else { "HTTP" },

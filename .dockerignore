@@ -6,3 +6,6 @@ ui/playwright-report
 ui/test-results
 **/.ductus
 dist
+fuzz/target
+fuzz/corpus
+fuzz/artifacts

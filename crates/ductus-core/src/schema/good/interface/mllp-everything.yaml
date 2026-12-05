@@ -11,6 +11,7 @@ source:
       certificate: ductus-mllp
       clients: { ca: hospital-ca, subjects: ["CN=bridges*.hospital.org", "O=Quest, OU=Lab"] }
     allow: [10.1.20.0/24, 10.1.30.15, epic-bridge01.hospital.org]
+    max_message_mb: 48
 script: transform.ts
 format: hl7
 output: hl7

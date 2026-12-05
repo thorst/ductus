@@ -19,8 +19,10 @@ include!(concat!(env!("OUT_DIR"), "/ui/assets.rs"));
 
 /// The page may load only its own files and talk only to this engine; no framing (clickjacking).
 /// Styles allow inline `style` attributes, which the component library sets for positioning.
+/// No plugins at all (`object-src 'none'`, ASVS 3.4.3: `default-src` alone would allow our own).
 const CSP: &str = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; \
-                   font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
+                   font-src 'self'; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; \
+                   form-action 'self'";
 
 fn find(path: &str) -> Option<&'static Asset> {
     ASSETS.binary_search_by(|a| a.path.cmp(path)).ok().map(|n| &ASSETS[n])

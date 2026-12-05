@@ -81,6 +81,14 @@ test("XML: rejects malformed documents", () => {
   expect(() => parseXml("<a>")).toThrow("unclosed");
 });
 
+test("XML: nests as deep as intake's reader, and deeper is an error, not a stack overflow", () => {
+  const nested = (n: number) => "<a>".repeat(n) + "</a>".repeat(n);
+  expect(parseXml(nested(256)).name).toBe("a");
+  expect(parseXml(`<r>${nested(255)}${nested(255)}</r>`).children.length).toBe(2);
+  expect(() => parseXml(nested(257))).toThrow("nested deeper than 256");
+  expect(() => parseXml("<a>".repeat(1_000_000))).toThrow("nested deeper than 256");
+});
+
 const ADT = "MSH|^~\\&|EPIC|HOSP|DUCTUS|HOSP|20261005120000||ADT^A08|1|P|2.5\rPID|1||123^^^MRN||SMITH^JOHN\r";
 const json = { kind: "json" } as const;
 const hl7 = { kind: "hl7" } as const;

@@ -15,7 +15,7 @@ Who is calling, and as what. Works while a password change is still required.
 
 ## `POST /api/v1/session`
 
-Sign a browser in with a username and password, or a token: answers with a session cookie (`ductus_session`), which then stands in for them. Needs the `X-Ductus: 1` header. After too many wrong passwords for one username the account refuses sign-in for a while (429).
+Sign a browser in with a username and password, or a token: answers with a session cookie (`__Host-ductus_session`), which then stands in for them; a session the browser already had ends. Needs the `X-Ductus: 1` header. After too many wrong passwords for one username the account refuses sign-in for a while (429).
 
 **Who may call it:** anyone, without signing in.
 
@@ -30,7 +30,7 @@ Sign a browser in with a username and password, or a token: answers with a sessi
 
 ## `DELETE /api/v1/session`
 
-Sign out: the session ends at once and the cookie is cleared.
+Sign out: the session ends at once, the cookie is cleared, and the browser is told to drop what it cached from this engine (`Clear-Site-Data: "cache"`).
 
 **Who may call it:** anyone, without signing in.
 

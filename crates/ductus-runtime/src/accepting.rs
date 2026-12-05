@@ -15,18 +15,36 @@
 //!   middle of sending a frame has it read whole, stored and ACKed first. An HTTP connection
 //!   between requests closes at once; a response written in several flushes (a large
 //!   respond-mode body) can be cut short, and the caller sees a closed connection.
+//! - **At most `listeners.max_connections` at once** (ductus.yaml; 0.9.3): past it a new
+//!   connection is closed unread, logged once a minute per listener. Each connection holds a file
+//!   descriptor and buffers: with no cap, anyone who could reach a port could take them all, and
+//!   the engine could then open no file or database connection either.
 
 use crate::tls::{Admission, Conn};
 use std::collections::HashMap;
 use std::future::Future;
 use std::net::SocketAddr;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, RwLock, Weak};
 use std::task::{Context, Poll, Waker};
+use std::time::{Duration, Instant};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::TcpStream;
 use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
+
+/// The most connections each listener holds at once: `listeners.max_connections` in ductus.yaml,
+/// set once at the engine's start (`set_max_connections`), before any listener is made; each
+/// takes it when made. One value for the process: every listener shares its file descriptors.
+static MAX_CONNECTIONS: AtomicUsize = AtomicUsize::new(ductus_core::settings::DEFAULT_MAX_CONNECTIONS);
+
+/// Hold every listener to `max` connections from now on (the engine's start).
+pub fn set_max_connections(max: usize) {
+    MAX_CONNECTIONS.store(max.max(1), Relaxed);
+}
+
+/// How often a listener at its limit says so.
+const FULL_LOGGED_EVERY: Duration = Duration::from_secs(60);
 
 /// A listener's TLS (none: plain) and who may connect (none: anyone who can reach it).
 pub struct Settings {
@@ -42,6 +60,29 @@ pub struct Accepting {
     /// Each open connection's peer and its revocation.
     open: Mutex<HashMap<u64, (SocketAddr, CancellationToken)>>,
     next: AtomicU64,
+    /// Connections admitted and not yet closed, handshakes included (`Slot`s).
+    held: Arc<AtomicUsize>,
+    /// When it last said it was full, and how many it refused since.
+    full: Mutex<(Option<Instant>, u64)>,
+    /// The largest message an MLLP listener takes (`max_message_mb`; swapped in place).
+    max_message: AtomicUsize,
+    /// `MAX_CONNECTIONS` when it was made.
+    max_connections: usize,
+}
+
+/// A connection a listener admitted, counted against its limit until dropped.
+pub struct Admit {
+    pub settings: Arc<Settings>,
+    slot: Slot,
+}
+
+/// One of a listener's `max_connections`, given back when its connection closes.
+struct Slot(Arc<AtomicUsize>);
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Relaxed);
+    }
 }
 
 impl Accepting {
@@ -51,7 +92,20 @@ impl Accepting {
             settings: RwLock::new(Arc::new(Settings { tls: tls.map(tokio_rustls::TlsAcceptor::from), admission })),
             open: Mutex::default(),
             next: AtomicU64::new(0),
+            held: Arc::default(),
+            full: Mutex::default(),
+            max_message: AtomicUsize::new(ductus_mllp::DEFAULT_MAX),
+            max_connections: MAX_CONNECTIONS.load(Relaxed),
         })
+    }
+
+    /// The largest message an MLLP connection accepted from now on takes.
+    pub fn set_max_message(&self, bytes: usize) {
+        self.max_message.store(bytes, Relaxed);
+    }
+
+    pub fn max_message(&self) -> usize {
+        self.max_message.load(Relaxed)
     }
 
     pub fn label(&self) -> &str {
@@ -64,31 +118,50 @@ impl Accepting {
     }
 
     /// A connection just accepted: keepalive on, and the settings to open it with when its
-    /// address may connect (None: drop it unread, the refusal counted and logged).
-    pub fn admits(&self, tcp: &TcpStream, peer: SocketAddr) -> Option<Arc<Settings>> {
+    /// address may connect and the listener isn't full (None: drop it unread, the refusal counted
+    /// and logged).
+    pub fn admits(&self, tcp: &TcpStream, peer: SocketAddr) -> Option<Admit> {
         crate::allow::keepalive(tcp);
         let settings = self.settings();
-        settings.admission.as_ref().is_none_or(|a| a.admits(peer)).then_some(settings)
+        if !settings.admission.as_ref().is_none_or(|a| a.admits(peer)) {
+            return None;
+        }
+        let max = self.max_connections;
+        if self.held.fetch_add(1, Relaxed) >= max {
+            self.held.fetch_sub(1, Relaxed);
+            self.refused_full(max, peer);
+            return None;
+        }
+        Some(Admit { settings, slot: Slot(self.held.clone()) })
     }
 
-    /// Open an admitted connection with `settings` (its TLS handshake, within the handshake's
-    /// timeout; a refused one is logged) and keep it among the open ones. None: the handshake
-    /// failed.
-    pub async fn open(self: &Arc<Self>, settings: &Settings, tcp: TcpStream, peer: SocketAddr) -> Option<Admitted> {
-        let conn = match &settings.tls {
+    /// Log a connection refused for the limit: the first, then once a minute with the count.
+    fn refused_full(&self, max: usize, peer: SocketAddr) {
+        let mut full = self.full.lock().unwrap_or_else(|e| e.into_inner());
+        full.1 += 1;
+        if full.0.is_none_or(|at| at.elapsed() >= FULL_LOGGED_EVERY) {
+            tracing::warn!(listener = %self.label, %peer, max, refused = full.1, "refusing connections: the listener holds its `listeners.max_connections` already (ductus.yaml); a sender opening connections it never closes, or a flood");
+            *full = (Some(Instant::now()), 0);
+        }
+    }
+
+    /// Open an admitted connection (its TLS handshake, within the handshake's timeout; a refused
+    /// one is logged) and keep it among the open ones. None: the handshake failed.
+    pub async fn open(self: &Arc<Self>, admit: Admit, tcp: TcpStream, peer: SocketAddr) -> Option<Admitted> {
+        let conn = match &admit.settings.tls {
             None => Conn::Plain(tcp),
             Some(acceptor) => Conn::Tls(Box::new(crate::tls::handshake(acceptor, &self.label, tcp, peer).await?)),
         };
-        Some(self.register(conn, peer))
+        Some(self.register(conn, peer, admit.slot))
     }
 
     /// `admits` then `open`: what an MLLP listener does on each connection's own task.
     pub async fn accept(self: &Arc<Self>, tcp: TcpStream, peer: SocketAddr) -> Option<Admitted> {
-        let settings = self.admits(&tcp, peer)?;
-        self.open(&settings, tcp, peer).await
+        let admit = self.admits(&tcp, peer)?;
+        self.open(admit, tcp, peer).await
     }
 
-    fn register(self: &Arc<Self>, conn: Conn, peer: SocketAddr) -> Admitted {
+    fn register(self: &Arc<Self>, conn: Conn, peer: SocketAddr, slot: Slot) -> Admitted {
         let token = CancellationToken::new();
         let id = self.next.fetch_add(1, Relaxed);
         self.open.lock().unwrap_or_else(|e| e.into_inner()).insert(id, (peer, token.clone()));
@@ -103,7 +176,7 @@ impl Accepting {
             answered: true,
             wrote: false,
             reader: None,
-            _open: Registration { accepting: Arc::downgrade(self), id },
+            _open: Registration { accepting: Arc::downgrade(self), id, _slot: slot },
         }
     }
 
@@ -132,10 +205,12 @@ impl Accepting {
     }
 }
 
-/// Takes an `Admitted` connection off its listener's open ones when it closes.
+/// Takes an `Admitted` connection off its listener's open ones when it closes, and gives its
+/// slot back.
 struct Registration {
     accepting: Weak<Accepting>,
     id: u64,
+    _slot: Slot,
 }
 
 impl Drop for Registration {
@@ -330,6 +405,30 @@ mod tests {
         let mut new = connect_from("127.0.0.3", addr).await;
         let _ = new.write_all(b"four\n").await;
         assert_eq!(read_line(&mut new).await, None);
+    }
+
+    /// At its limit a listener closes new connections unread; one closing makes room again.
+    #[tokio::test]
+    async fn past_its_limit_a_listener_refuses_until_a_connection_closes() {
+        let accepting =
+            Arc::new(Accepting { max_connections: 2, ..Arc::into_inner(Accepting::new("test", None, None)).unwrap() });
+        let addr = echo(accepting.clone()).await;
+        let mut first = TcpStream::connect(addr).await.unwrap();
+        let mut second = TcpStream::connect(addr).await.unwrap();
+        for tcp in [&mut first, &mut second] {
+            tcp.write_all(b"in\n").await.unwrap();
+            assert_eq!(read_line(tcp).await.as_deref(), Some("in\n"));
+        }
+        let mut third = TcpStream::connect(addr).await.unwrap();
+        let _ = third.write_all(b"full\n").await;
+        assert_eq!(read_line(&mut third).await, None, "refused unread");
+
+        drop(first);
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        let mut fourth = TcpStream::connect(addr).await.unwrap();
+        fourth.write_all(b"room\n").await.unwrap();
+        assert_eq!(read_line(&mut fourth).await.as_deref(), Some("room\n"));
+        assert_eq!(accepting.held.load(Relaxed), 2);
     }
 
     /// Revoked while idle (nothing unanswered): closed at once.

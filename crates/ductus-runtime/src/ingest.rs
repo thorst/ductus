@@ -692,9 +692,11 @@ pub async fn spawn_mllp(
             async move { receive_hl7(&intake, &frame).await.map(Bytes::from) }
         }
     };
+    // Each connection takes the largest message its source said when it was accepted.
+    let label = accepting.label().to_string();
     let open = move |tcp: TcpStream, peer: std::net::SocketAddr| {
         let accepting = accepting.clone();
-        async move { accepting.accept(tcp, peer).await }
+        async move { accepting.accept(tcp, peer).await.map(|conn| (conn, accepting.max_message())) }
     };
     // Until `stop`: after the engine's stop its gate stays closed, and this would wait forever.
     Ok(tokio::spawn(async move {
@@ -719,7 +721,7 @@ pub async fn spawn_mllp(
             // a big engine; the `started` line counts them, and `ductus ports` lists them.
             tracing::debug!(interface = %name, address = %listener.local_addr().map(|a| a.to_string()).unwrap_or_default(), "listening (MLLP)");
             let serving = ductus_mllp::CancellationToken::new();
-            let serve = ductus_mllp::serve_with(listener, open.clone(), handler.clone(), serving.clone());
+            let serve = ductus_mllp::serve_with(listener, &label, open.clone(), handler.clone(), serving.clone());
             tokio::pin!(serve);
             tokio::select! {
                 result = &mut serve => {

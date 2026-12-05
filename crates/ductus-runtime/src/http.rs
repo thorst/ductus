@@ -9,7 +9,7 @@ use crate::ingest::{Accepted, Intake};
 use anyhow::{Context, Result, anyhow, bail};
 use axum::Router;
 use axum::body::Bytes;
-use axum::extract::RawPathParams;
+use axum::extract::{DefaultBodyLimit, RawPathParams};
 use axum::http::{HeaderMap, Method, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{MethodFilter, on};
@@ -42,6 +42,9 @@ pub struct Endpoint {
     /// Its `tls:` and `allow:` as written: a server whose differ from what an endpoint joining
     /// or changing it says takes the endpoint's (`Server::reroute`).
     pub listen: Listen,
+    /// The largest request body it takes (`max_message_mb`): larger is answered 413 before
+    /// the body is read whole.
+    pub max_body: usize,
     /// HTTPS (every endpoint on a port has the same: `check_endpoints`).
     pub tls: Option<Arc<rustls::ServerConfig>>,
     /// Who may connect (the port's `allow:`, the same on every endpoint: `check_endpoints`).
@@ -56,6 +59,10 @@ pub struct Listen {
 }
 
 const RESPOND_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// `max_message_mb`'s default in bytes. Before 0.9.3 an HTTP source took axum's default, 2 MB,
+/// unwritten anywhere.
+pub const DEFAULT_MAX_BODY: usize = ductus_core::config::DEFAULT_MAX_MESSAGE_MB << 20;
 
 /// One HTTP server: an address, its routes, and its own stop.
 pub struct Server {
@@ -104,26 +111,31 @@ fn routes(port: u16, endpoints: &[Endpoint]) -> Result<Router> {
     let mut router = Router::new();
     let mut seen = HashSet::new();
     // Group methods per path: axum wants one route per path.
-    let mut by_path: BTreeMap<&str, Vec<(String, &Route)>> = BTreeMap::new();
+    let mut by_path: BTreeMap<&str, Vec<(String, &Endpoint)>> = BTreeMap::new();
     for e in endpoints {
         let method = e.method.to_ascii_uppercase();
         if !seen.insert((method.clone(), e.path.as_str())) {
             bail!("two interfaces both handle {method} {} on port {port}", e.path);
         }
-        by_path.entry(&e.path).or_default().push((method, &e.route));
+        by_path.entry(&e.path).or_default().push((method, e));
     }
     for (path, endpoints) in by_path {
         let mut method_router = axum::routing::MethodRouter::new();
-        for (method, route) in endpoints {
+        for (method, endpoint) in endpoints {
             let filter = MethodFilter::try_from(Method::from_bytes(method.as_bytes())?)
                 .map_err(|e| anyhow!("unsupported HTTP method: {e}"))?;
-            let route = route.clone();
-            method_router = method_router.merge(on(
-                filter,
-                move |params: RawPathParams, method: Method, uri: Uri, headers: HeaderMap, body: Bytes| {
-                    handle(route.clone(), params, method, uri, headers, body)
-                },
-            ));
+            let (route, max_body) = (endpoint.route.clone(), endpoint.max_body);
+            let answer = move |params: RawPathParams, method: Method, uri: Uri, headers: HeaderMap, body: BodyRead| {
+                let route = route.clone();
+                async move {
+                    match body {
+                        Ok(body) => handle(route, params, method, uri, headers, body).await,
+                        Err(e) => refused_body(route.interface(), &e, max_body),
+                    }
+                }
+            };
+            // Each interface's own limit, though several share the port.
+            method_router = method_router.merge(on(filter, answer).layer(DefaultBodyLimit::max(max_body)));
         }
         router = router.route(path, method_router);
     }
@@ -159,11 +171,7 @@ impl Server {
         });
         let own = stop.child_token();
         let shutdown = own.clone().cancelled_owned();
-        let task = tokio::spawn(async move {
-            if let Err(e) = axum::serve(listener, app).with_graceful_shutdown(shutdown).await {
-                tracing::error!(error = %e, "HTTP server stopped");
-            }
-        });
+        let task = tokio::spawn(crate::serve::serve(listener, app, shutdown));
         Ok(Self { host, port, endpoints, router, accepting, listen, stop: own, task })
     }
 
@@ -195,6 +203,26 @@ impl Server {
 
 fn json(status: StatusCode, body: serde_json::Value) -> Response {
     (status, [("content-type", "application/json")], body.to_string()).into_response()
+}
+
+/// A request's body, or why it couldn't be read (over `max_message_mb`, cut off).
+type BodyRead = Result<Bytes, axum::extract::rejection::BytesRejection>;
+
+/// The answer to a body that couldn't be read, as JSON like every other answer here: over the
+/// limit is a 413 naming it, logged once a minute per interface (so whoever runs the engine sees
+/// a caller hitting it; a `Content-Length` alone is refused, so it costs a caller nothing to repeat).
+fn refused_body(interface: &str, e: &axum::extract::rejection::BytesRejection, max_body: usize) -> Response {
+    let status = e.status();
+    if status == StatusCode::PAYLOAD_TOO_LARGE {
+        let mb = max_body >> 20;
+        let any = std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED);
+        if crate::tls::Refusals::global().due(&format!("{interface} (413)"), any) {
+            tracing::warn!(%interface, limit_mb = mb, "refused a request body over the interface's `max_message_mb` (413; logged once a minute)");
+        }
+        let error = format!("the request body is over this endpoint's limit of {mb} MB");
+        return json(status, serde_json::json!({ "error": error }));
+    }
+    json(status, serde_json::json!({ "error": e.body_text() }))
 }
 
 async fn handle(
@@ -314,5 +342,56 @@ pub(crate) fn status_of_error(error: &str) -> StatusCode {
         StatusCode::SERVICE_UNAVAILABLE
     } else {
         StatusCode::INTERNAL_SERVER_ERROR
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tower::ServiceExt;
+
+    /// A respond-mode endpoint at `path` taking bodies of up to `max_body`, answering 200 with
+    /// the body's length.
+    fn endpoint(path: &str, max_body: usize) -> Endpoint {
+        let (calls, mut rx) = mpsc::channel::<HttpCall>(8);
+        tokio::spawn(async move {
+            while let Some(call) = rx.recv().await {
+                let body =
+                    serde_json::from_str::<serde_json::Value>(&call.envelope).unwrap()["body"].as_str().unwrap().len();
+                let _ = call.reply.send(Ok(format!(r#"{{"status":200,"headers":{{}},"body":"{body}"}}"#)));
+            }
+        });
+        Endpoint {
+            host: "127.0.0.1".into(),
+            port: 0,
+            method: "POST".into(),
+            path: path.into(),
+            route: Route::Respond { interface: path.trim_start_matches('/').into(), calls },
+            listen: Listen::default(),
+            max_body,
+            tls: None,
+            admission: None,
+        }
+    }
+
+    async fn post(router: &Router, path: &str, bytes: usize) -> (StatusCode, String) {
+        let request = axum::http::Request::post(path).body(axum::body::Body::from(vec![b'a'; bytes])).unwrap();
+        let response = router.clone().oneshot(request).await.unwrap();
+        let status = response.status();
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        (status, String::from_utf8(body.to_vec()).unwrap())
+    }
+
+    /// Each endpoint's own `max_message_mb`, though two share a port: over it a 413 in JSON,
+    /// before the code sees the request.
+    #[tokio::test]
+    async fn each_endpoint_takes_bodies_up_to_its_own_limit() {
+        let router = routes(0, &[endpoint("/small", 1024), endpoint("/large", 4 << 20)]).unwrap();
+        assert_eq!(post(&router, "/small", 1024).await, (StatusCode::OK, "1024".into()));
+        let (status, body) = post(&router, "/small", 1025).await;
+        assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+        assert!(body.contains(r#""error":"the request body is over this endpoint's limit"#), "{body}");
+        // Past axum's own default (2 MB), which applied before 0.9.3.
+        assert_eq!(post(&router, "/large", 3 << 20).await, (StatusCode::OK, (3 << 20).to_string()));
     }
 }

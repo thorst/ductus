@@ -101,6 +101,32 @@ By default the API and the console listen on this machine only. Anyone else reac
 set `api.listen` to an address on the network, and then they need `tls`
 ([nuance](../nuances/drain-and-api.md#the-api-listens-on-this-machine-only-until-you-open-it-level-4)).
 
+## Listeners' connections and `fetch()`
+
+```yaml
+# ductus.yaml, in part
+listeners: { max_connections: 1000 }                  # the default
+fetch: { allow: [lab.example.org, "*.hie.org", 10.20.0.0/16] }
+```
+
+[`listeners`](../reference/config/ductus.md#listeners) holds limits every listening port shares;
+[`fetch`](../reference/config/ductus.md#fetch), where interface code's `fetch()` may go.
+
+- **[`listeners.max_connections`](../reference/config/ductus.md#listenersmax_connections)** is the
+  most connections each listening port holds at once (each MLLP or HTTP port, the API's, the
+  link's): past it, a new one is closed unread and logged once a minute. It keeps a flood on one
+  port from taking the file descriptors every other interface and the database need. The default,
+  1,000, is far above what senders use; raise it for an HTTP API many clients keep connections
+  open to ([nuance](../nuances/listeners.md#a-listener-holds-at-most-1000-connections-level-3)).
+- **[`fetch.allow`](../reference/config/ductus.md#fetchallow)** lists where interface code's
+  `fetch()` may send: host names, `*.` and a domain, addresses, subnets. Anything else, and a
+  redirect to anything else, fails with the reason and the message is quarantined. **Without it**,
+  code may reach any `http`/`https` address except link-local ones (`169.254.x.x`, where clouds
+  answer with the server's own credentials), which are refused always. `api("name")` calls go to
+  their resources.yaml URL and aren't held to it. Set it so a release's reviewer reads where
+  messages can go in one place, and so code that builds a URL from a message can't be sent
+  somewhere a sender chooses ([nuance](../nuances/databases-and-apis.md#fetch-reaches-only-what-fetchallow-lists-and-never-a-link-local-address-level-3)).
+
 ## Signing in
 
 [`auth`](../reference/config/ductus.md#auth) sets how people sign in to the web UI and the API:

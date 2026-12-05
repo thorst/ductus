@@ -276,7 +276,9 @@ impl<'a> Message<'a> {
     pub fn get(&self, path: &Path) -> &'a str {
         let Some(segment) = self.segment(&path.segment) else { return "" };
         if path.segment == "MSH" && path.field == 1 {
-            return &segment[3..3 + self.delims.field.len_utf8()];
+            // Not there when the field separator is a line break (`MSH\r^~\&`): the segment is
+            // then `MSH` alone (fuzzing found it, 0.9.2: it panicked).
+            return segment.get(3..3 + self.delims.field.len_utf8()).unwrap_or("");
         }
         // MSH-1 is the field separator itself, so MSH field n sits at split index n-1.
         let index = if path.segment == "MSH" { path.field - 1 } else { path.field };
@@ -369,6 +371,17 @@ mod tests {
         assert_eq!(m.value("PID-3.1"), "123456");
         assert_eq!(m.value("PID-5.2"), "JOHN");
         assert_eq!(m.value("PID-8"), "M");
+    }
+
+    /// Found by the `hl7_message` fuzz target (0.9.2): a line break as the field separator left
+    /// MSH-1 past the end of a segment that is `MSH` alone, and reading it panicked.
+    #[test]
+    fn a_line_break_as_the_field_separator_reads_empty_not_a_panic() {
+        for raw in ["MSH\r^~\\&|A", "MSH\n^~\\&"] {
+            let m = Message::parse(raw).unwrap();
+            assert_eq!(m.value("MSH-1"), "");
+            assert_eq!(m.value("MSH-10"), "");
+        }
     }
 
     #[test]

@@ -73,8 +73,12 @@ test("a wrong password is refused without saying which part was wrong", async ({
 test("without the payloads permission a message is shown without its content", async ({ page, browser }) => {
   await signInAs(page, viewer, "/interfaces/orders?tab=messages");
   await page.getByRole("button", { name: "quarantined" }).click();
-  await page.getByRole("table", { name: "orders messages" }).getByRole("row").nth(1).getByRole("link").click();
+  // Ordering keys are usually patient identifiers: hidden too, and said to be (not a blank).
+  const first = page.getByRole("table", { name: "orders messages" }).getByRole("row").nth(1);
+  await expect(first).toContainText("hidden");
+  await first.getByRole("link").click();
   await expect(page.getByRole("heading", { level: 1 })).toContainText("quarantined");
+  await expect(page.getByTitle("Ordering keys need the payloads permission")).toBeVisible();
   // The why is there; the patient's message is not.
   await expect(page.getByText("unknown patient").first()).toBeVisible();
   await expect(page.getByText("You don’t have permission to read payloads")).toBeVisible();
@@ -89,6 +93,7 @@ test("without the payloads permission a message is shown without its content", a
   const other = await elsewhere(browser);
   await signInAs(other.page, operator, new URL(url).pathname);
   await expect(other.page.getByText("You don’t have permission to read payloads")).toHaveCount(0);
+  await expect(other.page.getByTitle("Ordering keys need the payloads permission")).toHaveCount(0);
   await other.page.getByRole("button", { name: "Raw" }).click();
   await expect(other.page.locator("pre")).toContainText("PID|1||");
   await other.context.close();
@@ -168,6 +173,15 @@ test("an admin makes an account; its person must choose their own password befor
   await p.getByRole("button", { name: "Done" }).click();
   await expect(tokens.getByRole("table")).toContainText(`${name}/deploy`);
   await p.screenshot({ path: "test-results/account.png", fullPage: true });
+
+  // An admin signs them out everywhere (a lost laptop): the session ends, the token keeps working.
+  await page.getByRole("button", { name: `Sign out everywhere ${name}` }).click();
+  await expect(row.getByRole("button", { name: /Signed out \(1\)/ })).toBeVisible();
+  await p.reload();
+  await expect(p).toHaveURL(/\/sign-in/);
+  const kept = await p.request.get("/api/v1/interfaces", { headers: { Authorization: `Bearer ${secret}` } });
+  expect(kept.status()).toBe(200);
+  await signInAs(p, { user: name, password: "a brand new phrase" });
 
   // Disabling ends their session at once, and their token with it.
   await page.getByRole("button", { name: `Disable ${name}` }).click();

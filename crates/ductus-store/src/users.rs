@@ -441,25 +441,46 @@ impl Store {
         .context("reading sessions")
     }
 
-    /// End one of a user's sessions (theirs only). False if it isn't theirs or is gone.
-    pub async fn end_user_session(&self, user_id: i32, session_id: i32) -> Result<bool> {
+    /// End one of a user's sessions (theirs only), logged as `audit` in the same transaction.
+    /// False if it isn't theirs or is gone (nothing logged).
+    pub async fn end_user_session(&self, user_id: i32, session_id: i32, audit: &Audit<'_>) -> Result<bool> {
+        let mut tx = self.pool.begin().await.context("ending the session")?;
         let done = sqlx::query("DELETE FROM api_sessions WHERE id = $1 AND user_id = $2")
             .bind(session_id)
             .bind(user_id)
-            .execute(&self.pool)
+            .execute(&mut *tx)
             .await
             .context("ending the session")?;
-        Ok(done.rows_affected() > 0)
+        if done.rows_affected() == 0 {
+            return Ok(false);
+        }
+        let detail = serde_json::json!({ "sessions": 1 });
+        audit::insert(&mut tx, &Audit { detail: Some(detail), ..audit.clone() }).await?;
+        tx.commit().await.context("ending the session")?;
+        Ok(true)
     }
 
-    /// End all of a user's sessions but the one named by `keep`.
-    pub async fn end_other_sessions(&self, user_id: i32, keep: Option<&str>) -> Result<u64> {
+    /// End a user's sessions but the one named by `keep` (a cookie's secret: the person asking is
+    /// using it), logged as `audit` (with how many, the user's name as its subject) in the same
+    /// transaction. Their tokens, and sessions signed in with them, are left: revoke a token to
+    /// end those.
+    pub async fn end_sessions(&self, user_id: i32, keep: Option<&str>, audit: &Audit<'_>) -> Result<u64> {
+        let mut tx = self.pool.begin().await.context("ending the sessions")?;
         let done = sqlx::query("DELETE FROM api_sessions WHERE user_id = $1 AND ($2::bytea IS NULL OR hash <> $2)")
             .bind(user_id)
             .bind(keep.map(crate::api::hash_secret))
-            .execute(&self.pool)
+            .execute(&mut *tx)
             .await
             .context("ending the sessions")?;
+        let name: Option<String> = sqlx::query_scalar("SELECT username FROM users WHERE id = $1")
+            .bind(user_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .context("ending the sessions")?;
+        let detail = serde_json::json!({ "sessions": done.rows_affected() });
+        let row = Audit { subject: name.as_deref(), detail: Some(detail), ..audit.clone() };
+        audit::insert(&mut tx, &row).await?;
+        tx.commit().await.context("ending the sessions")?;
         Ok(done.rows_affected())
     }
 

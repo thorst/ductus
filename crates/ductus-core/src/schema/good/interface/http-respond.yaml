@@ -9,6 +9,7 @@ source:
     path: /patients/{mrn}
     method: GET
     mode: respond
+    max_message_mb: 2
 script: lookup.ts
 format: json
 output: { csv: { delimiter: "|", header: false } }

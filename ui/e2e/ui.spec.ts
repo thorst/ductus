@@ -81,8 +81,8 @@ test("a wrong token is refused; the right one signs in and comes back to the pag
   await expect(page.getByRole("heading", { level: 1 })).toContainText("adt");
 
   // The session is a cookie page scripts can't read; the token isn't kept anywhere.
-  const cookie = (await context.cookies()).find((c) => c.name === "ductus_session");
-  expect(cookie).toMatchObject({ httpOnly: true, sameSite: "Strict", path: "/api" });
+  const cookie = (await context.cookies()).find((c) => c.name === "__Host-ductus_session");
+  expect(cookie).toMatchObject({ httpOnly: true, secure: true, sameSite: "Strict", path: "/" });
   expect(await page.evaluate(() => document.cookie)).not.toContain("ductus_session");
   expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain("dux_");
 });

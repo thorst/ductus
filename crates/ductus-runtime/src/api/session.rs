@@ -1,8 +1,8 @@
 //! Browser sign-in. A browser can't keep a token or a password safely (anything page scripts can
 //! read, injected script can too), so it signs in once, with a username and password or with a
 //! token, and gets a session cookie scripts can't read (`HttpOnly`), that's only sent to this
-//! engine's API (`SameSite=Strict`, `Path=/api`) and that ends (12 hours idle, 7 days at most, or
-//! as `auth.session` says). The session acts as its user or token, and disabling the user or
+//! engine (`__Host-`, `SameSite=Strict`) and that ends (12 hours idle, 7 days at most, or as
+//! `auth.session` says). The session acts as its user or token, and disabling the user or
 //! revoking the token ends it.
 
 use super::{ApiError, ApiResult, BROWSER_HEADER, Eng, MustChange, Shared};
@@ -61,8 +61,10 @@ pub async fn hash_password(password: String) -> anyhow::Result<String> {
     tokio::task::spawn_blocking(move || ductus_core::password::hash(&password)).await?
 }
 
-/// The session cookie's name.
-pub const COOKIE: &str = "ductus_session";
+/// The session cookie's name. `__Host-`: browsers take it only from a secure page, with `Secure`,
+/// `Path=/` and no `Domain`, so another host (a neighbour under the same domain) can't set or
+/// shadow it (ASVS 3.3.3). Before 0.9 it was `ductus_session` on `Path=/api`.
+pub const COOKIE: &str = "__Host-ductus_session";
 
 /// The session cookie's value, if the request has one.
 pub fn cookie(parts: &Parts) -> Option<&str> {
@@ -80,10 +82,11 @@ fn from_headers(headers: &HeaderMap) -> Option<&str> {
 }
 
 /// `Secure`: browsers keep it only over https, and over plain http to `localhost`/`127.0.0.1`
-/// (both count as secure). Opening the engine to other machines means a TLS proxy in front of
-/// it anyway (no TLS on our listeners until v0.6).
+/// (both count as secure). Opening the engine to other machines means TLS (`api.tls`, or a proxy
+/// in front). `Path=/` is what `__Host-` requires; the pages' requests carry it too, harmlessly
+/// (only `/api` reads it).
 fn set_cookie(value: &str, max_age: i64) -> String {
-    format!("{COOKIE}={value}; Path=/api; HttpOnly; Secure; SameSite=Strict; Max-Age={max_age}")
+    format!("{COOKIE}={value}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age={max_age}")
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -130,8 +133,9 @@ pub fn describe(who: &Principal, ends_at: Option<DateTime<Utc>>) -> Session {
 const WRONG: &str = "wrong username or password";
 
 /// Sign a browser in with a username and password, or a token: answers with a session cookie
-/// (`ductus_session`), which then stands in for them. Needs the `X-Ductus: 1` header. After too
-/// many wrong passwords for one username the account refuses sign-in for a while (429).
+/// (`__Host-ductus_session`), which then stands in for them; a session the browser already had
+/// ends. Needs the `X-Ductus: 1` header. After too many wrong passwords for one username the
+/// account refuses sign-in for a while (429).
 #[utoipa::path(
     post, path = "/session", tag = "session", security(()), request_body = SignIn,
     responses((status = 200, body = Session), (status = 401, body = super::ErrorBody), (status = 403, body = super::ErrorBody), (status = 429, body = super::ErrorBody))
@@ -181,6 +185,11 @@ async fn sign_in(
         SessionFor::Token(id) => By::token(id, who.user_id, &who.name, "session", ip),
         SessionFor::User(id) => By::user(id, &who.name, "session", ip),
     };
+    // A browser signing in again leaves no session behind it (ASVS 7.2.4): the one its cookie
+    // named ends, whoever it was.
+    if let Some(earlier) = from_headers(&headers) {
+        engine.store.end_session(earlier, ip).await?;
+    }
     let audit = Audit::new(by, "session.sign_in").detail(serde_json::json!({ "with": audit_for }));
     let (secret, ends_at) = engine.store.create_session(owner, limits(&engine), &audit).await?;
     tracing::info!(who = %who.name, kind = if who.token_id.is_some() { "token" } else { "user" }, "signed in to the web UI");
@@ -376,13 +385,18 @@ async fn whoami(MustChange(caller): MustChange) -> ApiResult<Session> {
     Ok(Json(describe(&caller.who, caller.session)))
 }
 
-/// Sign out: the session ends at once and the cookie is cleared.
+/// Sign out: the session ends at once, the cookie is cleared, and the browser is told to drop
+/// what it cached from this engine (`Clear-Site-Data: "cache"`).
 #[utoipa::path(delete, path = "/session", tag = "session", security(()), responses((status = 204)))]
 async fn sign_out(engine: Eng, parts: Parts, headers: HeaderMap) -> Result<impl IntoResponse, ApiError> {
     if let Some(secret) = from_headers(&headers) {
         engine.store.end_session(secret, super::peer(&parts)).await?;
     }
-    Ok((StatusCode::NO_CONTENT, AppendHeaders([(SET_COOKIE, set_cookie("", 0))])))
+    // Not "storage": the theme kept in localStorage is no one's data, and losing it flashes the
+    // page light. Answers are `no-store` already; "cache" covers what an older engine let in.
+    let headers =
+        [(SET_COOKIE, set_cookie("", 0)), (header::HeaderName::from_static("clear-site-data"), "\"cache\"".into())];
+    Ok((StatusCode::NO_CONTENT, AppendHeaders(headers)))
 }
 
 #[cfg(test)]
@@ -393,12 +407,14 @@ mod tests {
     #[test]
     fn the_cookie_is_found_among_others() {
         let mut headers = HeaderMap::new();
-        headers.append(header::COOKIE, HeaderValue::from_static("theme=dark; ductus_session_old=x"));
+        headers.append(header::COOKIE, HeaderValue::from_static("theme=dark; __Host-ductus_session_old=x"));
         assert_eq!(from_headers(&headers), None, "a longer name isn't ours");
-        headers.append(header::COOKIE, HeaderValue::from_static("a=1; ductus_session=dus_abc; b=2"));
+        headers.append(header::COOKIE, HeaderValue::from_static("ductus_session=dus_old"));
+        assert_eq!(from_headers(&headers), None, "the name before 0.9 is no longer read");
+        headers.append(header::COOKIE, HeaderValue::from_static("a=1; __Host-ductus_session=dus_abc; b=2"));
         assert_eq!(from_headers(&headers), Some("dus_abc"));
         let mut empty = HeaderMap::new();
-        empty.append(header::COOKIE, HeaderValue::from_static("ductus_session="));
+        empty.append(header::COOKIE, HeaderValue::from_static("__Host-ductus_session="));
         assert_eq!(from_headers(&empty), None);
     }
 }

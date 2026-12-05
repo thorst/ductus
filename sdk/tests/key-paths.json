@@ -1,5 +1,5 @@
 {
-  "about": "Key paths and what they read: the engine's intake (crates/ductus-runtime/src/keys.rs) and the SDK (msg.get, XmlElement.get, getPath; sdk/tests/paths.test.ts) both run every case, so a path means the same in interface.yaml and in code. `refused`: neither accepts the path. A message written as an object is a JSON document.",
+  "about": "Key paths and what they read: the engine's intake (crates/ductus-core/src/document.rs) and the SDK (msg.get, XmlElement.get, getPath; sdk/tests/paths.test.ts) both run every case, so a path means the same in interface.yaml and in code. `refused`: neither accepts the path. A message written as an object is a JSON document.",
   "messages": {
     "adt": "MSH|^~\\&|EPIC|EAST|DUCTUS|HOSP|20261005120000||ADT^A08|MSG1|P|2.5\rPID|1||999^^^SSA^SS~123^^^HOSP&1.2.3&ISO^MR~456^^^CLINIC^PI~A\\T\\B^^^ESC^XX||SMITH^JOHN\r",
     "patient": {

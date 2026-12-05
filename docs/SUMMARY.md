@@ -65,6 +65,7 @@
   - [Measuring this machine: ductus bench](operate/bench.md)
   - [Sizing a server](operate/sizing.md)
   - [Reference architectures](operate/reference-architectures.md)
+  - [Security: the threat model](operate/security.md)
 
 # Upgrade and troubleshoot
 
@@ -100,6 +101,7 @@
   - [Alerts](nuances/alerts.md)
   - [TLS on what the engine listens on](nuances/tls-listening.md)
   - [Who may connect (`allow:`)](nuances/allow.md)
+  - [Listeners' limits](nuances/listeners.md)
   - [TLS on what the engine connects to](nuances/tls-connecting.md)
   - [TLS to Postgres](nuances/tls-postgres.md)
   - [TLS to SQL Server](nuances/tls-sqlserver.md)

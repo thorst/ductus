@@ -67,7 +67,11 @@ until grep "started interfaces=" "$P/run.log" >/dev/null; do kill -0 $ENGINE || 
 echo "engine log: $P/run.log"
 # A token of this name left by an earlier run (process ids repeat after a reboot) would refuse the new one.
 "$BIN" token revoke "demo-$$" >/dev/null 2>&1 || true
-export DUCTUS_API_TOKEN=$("$BIN" token create "demo-$$" --role operator 2>/dev/null)
+"$BIN" token revoke "demo-$$-blind" >/dev/null 2>&1 || true
+# Naming the hot key takes `payloads` (keys are usually MRNs; 0.9.4): the person triaging has it.
+export DUCTUS_API_TOKEN=$("$BIN" token create "demo-$$" --role operator --permission payloads 2>/dev/null)
+# A viewer without it: the same hotspots, keys left out.
+blind=$("$BIN" token create "demo-$$-blind" --role viewer 2>/dev/null)
 
 echo "== pause the archive, then $COUNT ADT messages (20 patients, MRN 100000 is 70% of them)"
 "$BIN" pause adt archive --reason "demo: let a hot patient pile up" | sed 's/^/   /'
@@ -92,6 +96,7 @@ lab_sent=$(q "SELECT count(*) FROM $D WHERE t.interface = 'adt' AND t.name = 'la
 echo "   (database: lab's blocked message $blocked_id in lane $blocked_lane = worker $((blocked_lane % 4)); lab sent $lab_sent; hot lane $hot_lane)"
 
 json=$(curl -s -H "Authorization: Bearer $DUCTUS_API_TOKEN" "$DUCTUS_API_URL/api/v1/hotspots?interface=adt")
+unnamed=$(curl -s -H "Authorization: Bearer $blind" "$DUCTUS_API_URL/api/v1/hotspots?interface=adt")
 missing=$("$BIN" hotspots nosuch 2>&1 || true)
 
 echo "== resume the archive"
@@ -119,7 +124,9 @@ grep "lane $hot_lane has [0-9]*% of the backlog (.*key 100000 at its head)" <<<"
 grep "worker $((hot_lane % 4)) has [0-9]*% of the backlog" <<<"$archive" >/dev/null || fail+=" uneven-worker"
 grep '"kind":"blocked"' <<<"$json" >/dev/null && grep '"kind":"all_blocked"' <<<"$json" >/dev/null || fail+=" api-json"
 grep "no interface named \`nosuch\`" <<<"$missing" >/dev/null || fail+=" unknown-interface"
+{ grep -q '"keys_hidden":true' <<<"$unnamed" && ! grep -q 100000 <<<"$unnamed"; } || fail+=" keys-shown-without-payloads"
 grep "^adt → archive" <<<"$after" >/dev/null && fail+=" archive-still-listed"
 grep "^adt → lab: .*blocked by message $blocked_id" <<<"$after" >/dev/null || fail+=" lab-still-blocked"
 "$BIN" token revoke "demo-$$" >/dev/null 2>&1 || true
+"$BIN" token revoke "demo-$$-blind" >/dev/null 2>&1 || true
 if [ -z "$fail" ]; then echo PASS; else echo "FAIL:$fail"; tail -20 "$P/run.log"; exit 1; fi

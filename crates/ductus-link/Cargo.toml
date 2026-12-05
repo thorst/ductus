@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
+publish.workspace = true
 description = "The Ductus link protocol's frames (docs/link-protocol.md): encoding and decoding, no I/O"
 
 [dependencies]

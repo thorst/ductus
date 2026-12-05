@@ -2986,7 +2986,7 @@ export function key(msg: Message): string {
     let token_name = format!("{name}-viewer");
     let _tokens = Tokens::new([token_name.clone()]);
     let out = Command::new(env!("CARGO_BIN_EXE_ductus"))
-        .args(["token", "create", &token_name, "--role", "viewer"])
+        .args(["token", "create", &token_name, "--role", "viewer", "--permission", "payloads"]) // keys need it (0.9.4)
         .env("DUCTUS_DATABASE_URL", &db)
         .output()
         .unwrap();
@@ -3347,7 +3347,7 @@ async fn the_api_shows_the_engine_and_drains_it() {
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
     let name = format!("api-test-{nanos}");
     let config = format!(
-        "name: {name}\nsource: {{ mllp: {{ host: 127.0.0.1, port: {mllp} }} }}\nabout: {{ owner: Lab team }}\nmonitor: {{ behind: 2 }}\ndestinations:\n  lab: {{ mllp: {{ host: 127.0.0.1, port: {receiver}, timeout_ms: 500 }} }}\n"
+        "name: {name}\nsource: {{ mllp: {{ host: 127.0.0.1, port: {mllp} }} }}\nabout: {{ owner: Lab team }}\nordering: {{ key: PID-3.1 }}\nmonitor: {{ behind: 2 }}\ndestinations:\n  lab: {{ mllp: {{ host: 127.0.0.1, port: {receiver}, timeout_ms: 500 }} }}\n"
     );
     let dir = project(&[(format!("interfaces/{name}/interface.yaml").as_str(), config.as_str())]);
     let run = |args: &[&str]| {
@@ -3362,8 +3362,12 @@ async fn the_api_shows_the_engine_and_drains_it() {
         assert!(ok, "{out}");
         out.lines().next().unwrap().to_string()
     };
-    let _tokens = Tokens::new(["admin", "viewer"].map(|role| format!("{name}-{role}")));
+    let _tokens = Tokens::new(["admin", "viewer", "blind"].map(|role| format!("{name}-{role}")));
     let (admin, viewer) = (token("admin"), token("viewer"));
+    // A viewer without `payloads`: no payloads, and no ordering keys either (usually MRNs).
+    let (ok, out) = run(&["token", "create", &format!("{name}-blind"), "--role", "viewer"]);
+    assert!(ok, "{out}");
+    let blind = out.lines().next().unwrap().to_string();
 
     let mut engine = Child(
         Command::new(env!("CARGO_BIN_EXE_ductus"))
@@ -3494,6 +3498,14 @@ async fn the_api_shows_the_engine_and_drains_it() {
     assert!(rest["next_before"].is_null(), "{rest}");
     let one = json(&format!("/messages/{}", rest["messages"][0]["id"]), &viewer).await;
     assert!(one["payload"].as_str().unwrap().contains("PID|1||MRN1"), "{one}");
+    assert_eq!((&one["ordering_key"], &page["keys_hidden"]), (&"MRN1".into(), &false.into()), "{one} {page}");
+    // Without `payloads`: the same messages, with neither the payload nor the key (and saying so).
+    let hidden = json(&format!("/interfaces/{name}/messages?limit=2"), &blind).await;
+    assert_eq!(hidden["keys_hidden"], true, "{hidden}");
+    assert!(hidden["messages"].as_array().unwrap().iter().all(|m| m["ordering_key"].is_null()), "{hidden}");
+    let other = json(&format!("/messages/{}", rest["messages"][0]["id"]), &blind).await;
+    assert_eq!((&other["payload_hidden"], &other["ordering_key"]), (&true.into(), &serde_json::Value::Null));
+    assert!(!other.to_string().contains("MRN"), "{other}");
     assert_eq!(
         (&one["deliveries"][0]["destination"], &one["deliveries"][0]["status"]),
         (&"lab".into(), &"pending".into())
@@ -3507,6 +3519,11 @@ async fn the_api_shows_the_engine_and_drains_it() {
     assert_eq!((&hot[0]["destination"], &hot[0]["waiting"]), (&"lab".into(), &3.into()), "{hot}");
     assert_eq!(hot[0]["lanes"].as_array().map(Vec::len), hot[0]["lanes_waiting"].as_u64().map(|n| n as usize));
     assert_eq!(get("/hotspots?interface=nope", &viewer).await.unwrap().status(), 404);
+    // Keys appear in the hotspots' heads and texts: not for a caller without `payloads`.
+    assert!(json(&format!("/hotspots?interface={name}"), &viewer).await.to_string().contains("MRN"));
+    let blind_hot = json(&format!("/hotspots?interface={name}"), &blind).await;
+    assert_eq!(blind_hot["keys_hidden"], true, "{blind_hot}");
+    assert!(!blind_hot.to_string().contains("MRN"), "{blind_hot}");
     let (ok, out) = ductus(dir.path(), &["hotspots", &name, "--api", &api_url, "--token", &viewer]);
     assert!(ok && out.contains("3 waiting in"), "{out}");
 
@@ -4104,6 +4121,93 @@ async fn messages_are_resent_and_corrected_through_the_api() {
     }
 }
 
+/// Every operation does what its `ACCESS` row says (ASVS 8.2.1): each one is called by the caller
+/// just below what the row asks for, and must be refused: no credentials → 401; a viewer's token
+/// for `operator` rows, and for `user` rows (a token isn't a person); an operator's for `admin`,
+/// and, without the permission, for `audit`, `deploy` and `download`. Only refusals are asked
+/// for, so a passing run changes nothing; a handler that forgets its check fails here (with
+/// whatever it answered instead), and so does one that answers 404 or 400 before checking who
+/// asks (which tells a stranger what exists).
+#[tokio::test(flavor = "multi_thread")]
+async fn every_operation_refuses_whoever_its_access_row_leaves_out() {
+    let Ok(db) = std::env::var("DUCTUS_TEST_DATABASE_URL") else { return };
+    let api = free_port();
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+    let name = format!("access-test-{nanos}");
+    let dir = project(&[(
+        format!("interfaces/{name}/interface.yaml").as_str(),
+        format!("name: {name}\nsource: {{ mllp: {{ host: 127.0.0.1, port: {} }} }}\ndestinations: {{ files: {{ file: {{ dir: out }} }} }}\n", free_port()).as_str(),
+    )]);
+    let token = |role: &str| {
+        let out = Command::new(env!("CARGO_BIN_EXE_ductus"))
+            .args(["token", "create", &format!("{name}-{role}"), "--role", role])
+            .env("DUCTUS_DATABASE_URL", &db)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8_lossy(&out.stdout).lines().next().unwrap().trim().to_string()
+    };
+    let _tokens = Tokens::new(["viewer", "operator"].map(|role| format!("{name}-{role}")));
+    let (viewer, operator) = (token("viewer"), token("operator"));
+    let _engine = Child(
+        Command::new(env!("CARGO_BIN_EXE_ductus"))
+            .args(["run", "--root", &dir.path().to_string_lossy(), "--threads", "1"])
+            .args(["--api-listen", &format!("127.0.0.1:{api}")])
+            .env("DUCTUS_DATABASE_URL", &db)
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
+    let base = format!("http://127.0.0.1:{api}/api/v1");
+    let http = reqwest::Client::new();
+    let mut up = false;
+    for _ in 0..100 {
+        if http.get(format!("{base}/health")).send().await.is_ok_and(|r| r.status().is_success()) {
+            up = true;
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    assert!(up, "the API never came up");
+
+    let mut wrong = Vec::new();
+    let mut asked = 0;
+    for (method, path, access) in ductus_runtime::api::ACCESS {
+        // Real names where the path has them (a 404 must not come first), a plausible id elsewhere.
+        let url = format!("{base}{}", path.replace("{name}", &name).replace("{destination}", "files"))
+            .replace("{id}", "1")
+            .replace("{check}", "1");
+        let below = match *access {
+            "public" => continue,
+            "signed" => vec![(None, 401)],
+            "user" => vec![(None, 401), (Some(&viewer), 403)],
+            "operator" => vec![(None, 401), (Some(&viewer), 403)],
+            "admin" | "audit" | "deploy" | "download" => vec![(None, 401), (Some(&operator), 403)],
+            other => panic!("{method} {path}: unknown access `{other}`"),
+        };
+        for (who, expected) in below {
+            let method = reqwest::Method::from_bytes(method.as_bytes()).unwrap();
+            let mut request = http.request(method.clone(), &url);
+            if method != reqwest::Method::GET && method != reqwest::Method::DELETE {
+                request = request.json(&serde_json::json!({}));
+            }
+            if let Some(token) = who {
+                request = request.bearer_auth(token);
+            }
+            let answer = request.send().await.unwrap();
+            asked += 1;
+            if answer.status().as_u16() != expected {
+                let caller = if who.is_some() { "a token below it" } else { "nobody" };
+                let status = answer.status();
+                let body = answer.text().await.unwrap_or_default();
+                wrong.push(format!("{method} {path} ({access}) by {caller}: {status} {body}"));
+            }
+        }
+    }
+    assert!(asked > 100, "only {asked} calls made: did ACCESS change shape?");
+    assert!(wrong.is_empty(), "operations that don't refuse as their ACCESS row says:\n{}", wrong.join("\n"));
+}
+
 /// The web UI comes with the engine: any path outside `/api` is the app (its router shows the
 /// page), with a CSP and the right caching. A browser signs in with a token and gets a session
 /// cookie that stands in for it; changes made with the cookie need the `X-Ductus` header (so
@@ -4176,8 +4280,19 @@ async fn the_ui_is_served_and_a_browser_signs_in_with_a_session() {
     let signed_in = sign_in(&token, true).await.unwrap();
     assert_eq!(signed_in.status(), 200);
     let set_cookie = signed_in.headers()["set-cookie"].to_str().unwrap().to_string();
-    for part in ["ductus_session=dus_", "HttpOnly", "Secure", "SameSite=Strict", "Path=/api", "Max-Age=6047"] {
+    for part in ["__Host-ductus_session=dus_", "HttpOnly", "Secure", "SameSite=Strict", "Path=/;", "Max-Age=6047"] {
         assert!(set_cookie.contains(part), "{part} missing from {set_cookie}");
+    }
+    // Every API answer, signed in or not, tells the browser not to keep, sniff, frame or run it.
+    let refused = http.get(format!("{base}/interfaces")).send().await.unwrap();
+    assert_eq!(refused.status(), 401);
+    for answer in [&signed_in, &refused] {
+        let h = answer.headers();
+        assert_eq!(h["x-content-type-options"], "nosniff");
+        assert_eq!(h["cache-control"], "no-store");
+        let csp = h["content-security-policy"].to_str().unwrap();
+        assert!(csp.contains("default-src 'none'") && csp.contains("sandbox"), "{csp}");
+        assert!(csp.contains("frame-ancestors 'none'"), "{csp}");
     }
     let me: serde_json::Value = signed_in.json().await.unwrap();
     assert_eq!((&me["name"], &me["role"]), (&format!("{name}-ops").into(), &"operator".into()), "{me}");
@@ -4201,13 +4316,22 @@ async fn the_ui_is_served_and_a_browser_signs_in_with_a_session() {
     assert_eq!(events.headers()["content-type"], "text/event-stream");
     drop(events);
 
-    // Signing out ends it at once; so does revoking the token.
+    // Signing out ends it at once, and has the browser drop what it cached; so does revoking the
+    // token.
     let out = http.delete(format!("{base}/session")).header("cookie", &cookie).send().await.unwrap();
     assert_eq!(out.status(), 204);
     assert!(out.headers()["set-cookie"].to_str().unwrap().contains("Max-Age=0"));
+    assert_eq!(out.headers()["clear-site-data"], "\"cache\"");
     assert_eq!(get("/interfaces").await.unwrap().status(), 401);
     let again = sign_in(&token, true).await.unwrap();
     let cookie = again.headers()["set-cookie"].to_str().unwrap().split(';').next().unwrap().to_string();
+    assert_eq!(http.get(format!("{base}/session")).header("cookie", &cookie).send().await.unwrap().status(), 200);
+    // Signing in again from a browser that has a session ends that one (no session left behind).
+    let request = http.post(format!("{base}/session")).header("X-Ductus", "1").header("cookie", &cookie);
+    let third = request.json(&serde_json::json!({ "token": token })).send().await.unwrap();
+    assert_eq!(third.status(), 200);
+    assert_eq!(http.get(format!("{base}/session")).header("cookie", &cookie).send().await.unwrap().status(), 401);
+    let cookie = third.headers()["set-cookie"].to_str().unwrap().split(';').next().unwrap().to_string();
     assert_eq!(http.get(format!("{base}/session")).header("cookie", &cookie).send().await.unwrap().status(), 200);
     run(&["token", "revoke", &format!("{name}-ops")]);
     let ended = http.get(format!("{base}/session")).header("cookie", &cookie).send().await.unwrap();
@@ -4789,7 +4913,7 @@ async fn listeners_speak_tls_with_the_certificates_resources_yaml_names() {
         reqwest::Client::builder().tls_certs_only([reqwest::Certificate::from_pem(&pem).unwrap()]).build().unwrap();
     let health = https.get(format!("https://localhost:{api}/api/v1/health")).send().await.unwrap();
     assert!(health.status().is_success());
-    assert_eq!(health.headers()["strict-transport-security"], "max-age=31536000");
+    assert_eq!(health.headers()["strict-transport-security"], "max-age=31536000; includeSubDomains");
     assert!(reqwest::get(format!("http://127.0.0.1:{api}/api/v1/health")).await.is_err());
 
     // An HTTPS source in queue mode stores what it's sent.
@@ -5447,7 +5571,16 @@ async fn a_handover_refuses_nothing_and_a_failed_one_leaves_the_engine_running()
         let url = format!("http://127.0.0.1:{api}/api/v1{path}");
         reqwest::Client::new().get(url).bearer_auth(&token).send().await.unwrap().json().await.unwrap()
     };
-    let engine = get("/engine").await;
+    // The deployment is recorded beside the start, not before it: under check.sh's load it can
+    // come a moment after the API answers (2026-12-04). Wait for it.
+    let mut engine = get("/engine").await;
+    for _ in 0..50 {
+        if !engine["deployment"].is_null() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        engine = get("/engine").await;
+    }
     let interface = get(&format!("/interfaces/{name}")).await;
     assert_eq!(engine["handover"]["from_pid"], old_pid, "{engine}");
     assert!(engine["handover"]["sending_paused_ms"].as_u64().is_some(), "{engine}");
@@ -6261,11 +6394,28 @@ async fn replay_compares_a_change_with_the_record_kept_outputs_and_the_version_b
     assert!(ok, "{out}");
     let tried: serde_json::Value = serde_json::from_str(&out).unwrap_or_else(|e| panic!("{e}: {out}"));
     let version = tried["trial"]["code_version"].as_str().unwrap_or_else(|| panic!("{tried}")).to_string();
+    // The start records its deployment beside the start, not before it: under load the row can
+    // come after the first deliveries are read here (a flake in check.sh, 2026-12-04). Wait for it.
+    for _ in 0..50 {
+        let m = stored.last().unwrap();
+        let ds = store.deliveries(ductus_store::MessageRef { id: m.id, received_at: m.received_at }).await.unwrap();
+        if ds.iter().all(|d| d.deployed_by.is_some()) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
     for m in &stored {
         for d in store.deliveries(ductus_store::MessageRef { id: m.id, received_at: m.received_at }).await.unwrap() {
             let by = d.code_version.as_deref().map(ductus_runtime::code::hex);
             assert_eq!(by.as_deref(), Some(version.as_str()), "message {} to {}", m.id, d.destination);
-            assert!(d.deployed_by.is_some_and(|by| !by.is_empty()), "the deployment that brought it");
+            assert!(
+                d.deployed_by.as_ref().is_some_and(|by| !by.is_empty()),
+                "the deployment that brought it: message {} to {} (at {:?}, by {:?})",
+                m.id,
+                d.destination,
+                d.deployed_at,
+                d.deployed_by
+            );
         }
     }
     let lab = tried["trial"]["destinations"].as_array().unwrap().iter().find(|d| d["destination"] == "lab").unwrap();
@@ -6565,7 +6715,8 @@ fn a_release_is_the_commit_with_its_versions_and_tests() {
     std::fs::remove_file(dir.path().join("lib/extra.ts")).unwrap();
     git(dir.path(), &["commit", "-qam", "no extra"]);
 
-    // Code imported from outside the project (by an absolute path, which loads anywhere here).
+    // Code imported from outside the project (by an absolute path): refused as it loads (0.9.3;
+    // before, it loaded and the release's check of the files refused it).
     #[cfg(unix)]
     {
         let elsewhere = tempfile::tempdir().unwrap();
@@ -6577,10 +6728,7 @@ fn a_release_is_the_commit_with_its_versions_and_tests() {
             .unwrap();
         git(dir.path(), &["commit", "-qam", "shared from elsewhere"]);
         let (ok, out) = without_a_database(dir.path(), &["release", "--no-tests"]);
-        assert!(
-            !ok && out.contains("from outside the project") && out.contains(&shared.display().to_string()),
-            "{out}"
-        );
+        assert!(!ok && out.contains("outside the project") && out.contains(&shared.display().to_string()), "{out}");
     }
 }
 
@@ -7641,7 +7789,8 @@ async fn a_reload_applies_the_folder_in_place_while_another_interface_sends() {
             .spawn()
             .unwrap()
     };
-    let (send_a, send_b) = (send(port_a, "300", "0"), send(port_b, "300", "100000"));
+    let (send_a, send_b) = (send(port_a, "600", "0"), send(port_b, "600", "100000"));
+    // 12 s of traffic: the reload begins at 2 s and, under check.sh's load, can take several to answer.
     tokio::time::sleep(std::time::Duration::from_secs(2)).await;
     std::fs::write(dir.path().join("lib/stamp.ts"), "export const TAG = \"A2\";\n").unwrap();
     let (ok, report, said) = reload(&["-m", "A tags A2"], false);
@@ -7662,7 +7811,7 @@ async fn a_reload_applies_the_folder_in_place_while_another_interface_sends() {
     };
     let (said_a, said_b) = tokio::task::spawn_blocking(move || (sent(send_a), sent(send_b))).await.unwrap();
     for said in [&said_a, &said_b] {
-        assert!(said.contains("sent 300 messages"), "{said}");
+        assert!(said.contains("sent 600 messages"), "{said}");
         assert!(said.contains("retries 0, rejected 0, refused 0, dropped 0"), "{said}");
     }
     let outputs = |name: &str| -> Vec<String> {
@@ -7671,16 +7820,16 @@ async fn a_reload_applies_the_folder_in_place_while_another_interface_sends() {
             .unwrap_or_default()
     };
     for _ in 0..600 {
-        if outputs(&a).len() >= 300 && outputs(&b).len() >= 300 {
+        if outputs(&a).len() >= 600 && outputs(&b).len() >= 600 {
             break;
         }
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     }
     let (out_a, out_b) = (outputs(&a), outputs(&b));
-    assert_eq!((out_a.len(), out_b.len()), (300, 300), "each message delivered once");
+    assert_eq!((out_a.len(), out_b.len()), (600, 600), "each message delivered once");
     assert!(out_b.iter().all(|m| m.contains("|B1|")), "B ran its code throughout");
     let a2 = out_a.iter().filter(|m| m.contains("|A2|")).count();
-    assert!(a2 > 0 && a2 < 300, "A ran the old code, then the shared file's new text: {a2} of 300");
+    assert!(a2 > 0 && a2 < 600, "A ran the old code, then the shared file's new text: {a2} of 600");
     // Every A message received after the reload answered: decided by the new version.
     let page = ductus_store::Browse { interface: &a, status: None, before: None, limit: 500 };
     let mut late = 0;

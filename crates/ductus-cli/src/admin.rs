@@ -3,6 +3,7 @@
 //! pause`, `ductus retention`, `ductus hotspots`.
 
 use anyhow::{Context, Result, bail};
+use ductus_core::settings::PasswordSettings;
 use ductus_store::{Audit, AuditFilter, By, Role, Store};
 use serde_json::Value;
 use std::time::Duration;
@@ -99,7 +100,7 @@ pub enum UserCommand {
 }
 
 /// A password from stdin (one line), or asked for twice without showing it.
-fn read_password(from_stdin: bool, username: &str, min_length: usize) -> Result<String> {
+fn read_password(from_stdin: bool, username: &str, policy: &PasswordSettings) -> Result<String> {
     use std::io::BufRead;
     let password = if from_stdin {
         let mut line = String::new();
@@ -113,14 +114,14 @@ fn read_password(from_stdin: bool, username: &str, min_length: usize) -> Result<
         }
         first
     };
-    ductus_core::password::check_policy(username, &password, min_length).map_err(|why| anyhow::anyhow!(why))?;
+    ductus_core::password::check_policy(username, &password, policy).map_err(|why| anyhow::anyhow!(why))?;
     Ok(password)
 }
 
 /// `ductus user ...`: accounts, straight in the engine's database.
 pub async fn user(database_url: &str, root: &std::path::Path, command: UserCommand) -> Result<()> {
     let settings = ductus_core::settings::Settings::load(root)?;
-    let min_length = settings.auth.password.min_length;
+    let policy = &settings.auth.password;
     let store = Store::connect(database_url, 2).await?;
     let who = os_user();
     let by = By::cli(&who);
@@ -134,7 +135,7 @@ pub async fn user(database_url: &str, root: &std::path::Path, command: UserComma
         UserCommand::Create { username, role, display_name, email, permissions, password_stdin, must_change } => {
             let role =
                 Role::parse(&role).with_context(|| format!("unknown role `{role}` (viewer, operator or admin)"))?;
-            let password = read_password(password_stdin, &username, min_length)?;
+            let password = read_password(password_stdin, &username, policy)?;
             let hash = ductus_core::password::hash(&password)?;
             let user = store
                 .create_user(
@@ -197,7 +198,7 @@ pub async fn user(database_url: &str, root: &std::path::Path, command: UserComma
         }
         UserCommand::Password { username, password_stdin } => {
             let user = find(username).await?;
-            let password = read_password(password_stdin, &user.username, min_length)?;
+            let password = read_password(password_stdin, &user.username, policy)?;
             let hash = ductus_core::password::hash(&password)?;
             store.set_password(user.id, &hash, true, None, &Audit::new(by, "password.reset")).await?;
             println!("`{}` has a new temporary password; they must change it at their next sign-in", user.username);

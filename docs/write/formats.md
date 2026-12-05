@@ -287,6 +287,9 @@ export function transform(doc: XmlElement) {
 - **The `<?xml …?>` declaration is kept**; comments and processing instructions are dropped, and
   whitespace between elements is formatting, not content.
 - **An XML file is always one message**: `split: records` doesn't split XML.
+- **Elements nest at most 256 deep**: deeper is an error (the message is quarantined), so a
+  hostile document can't run the parser out of stack
+  ([nuance](../nuances/transforms.md#xml-nested-deeper-than-256-elements-isnt-read-level-3)).
 
 ## Reading by the keys' paths
 

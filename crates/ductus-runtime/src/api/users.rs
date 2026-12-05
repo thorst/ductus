@@ -19,6 +19,7 @@ pub fn routes() -> OpenApiRouter<Shared> {
         .routes(routes!(update))
         .routes(routes!(reset_password))
         .routes(routes!(unlock))
+        .routes(routes!(end_sessions))
 }
 
 #[derive(Serialize, ToSchema)]
@@ -148,7 +149,7 @@ pub struct NewUserRequest {
 async fn create(engine: Eng, caller: Caller, Json(new): Json<NewUserRequest>) -> ApiResult<UserInfo> {
     caller.require(Role::Admin)?;
     let role = role_of(new.role.as_deref().unwrap_or("viewer"))?;
-    ductus_core::password::check_policy(&new.username, &new.password, engine.auth.password.min_length)
+    ductus_core::password::check_policy(&new.username, &new.password, &engine.auth.password)
         .map_err(ApiError::bad_request)?;
     let password_hash = hash_password(new.password).await?;
     let permissions = new.permissions.unwrap_or_default();
@@ -242,7 +243,7 @@ async fn reset_password(
 ) -> Result<StatusCode, ApiError> {
     caller.require(Role::Admin)?;
     let user = engine.store.user(id).await?.ok_or_else(|| ApiError::not_found(format!("no user {id}")))?;
-    ductus_core::password::check_policy(&user.username, &reset.password, engine.auth.password.min_length)
+    ductus_core::password::check_policy(&user.username, &reset.password, &engine.auth.password)
         .map_err(ApiError::bad_request)?;
     let hash = hash_password(reset.password).await?;
     engine.store.set_password(id, &hash, true, None, &caller.audit("password.reset")).await.map_err(bad)?;
@@ -262,6 +263,28 @@ async fn unlock(engine: Eng, caller: Caller, Path(id): Path<i32>) -> Result<Stat
     engine.store.unlock_user(id, &caller.audit("user.unlock")).await?;
     tracing::warn!(by = caller.name(), user = %user.username, "user unlocked");
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Sign a person out everywhere: every session of theirs ends at once (yours too, if it's you).
+/// For a stolen laptop, or someone who left before their account was disabled. Their tokens keep
+/// working: revoke those separately. Admin.
+#[utoipa::path(
+    delete, path = "/users/{id}/sessions", tag = "users", operation_id = "end_user_sessions",
+    params(("id" = i32, Path, description = "User id")),
+    responses((status = 200, body = EndedSessions), (status = 403, body = super::ErrorBody), (status = 404, body = super::ErrorBody))
+)]
+async fn end_sessions(engine: Eng, caller: Caller, Path(id): Path<i32>) -> ApiResult<EndedSessions> {
+    caller.require(Role::Admin)?;
+    let user = engine.store.user(id).await?.ok_or_else(|| ApiError::not_found(format!("no user {id}")))?;
+    let ended = engine.store.end_sessions(id, None, &caller.audit("user.sign_out")).await?;
+    tracing::warn!(by = caller.name(), user = %user.username, ended, "user signed out everywhere");
+    Ok(Json(EndedSessions { ended }))
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct EndedSessions {
+    /// How many sessions ended.
+    ended: u64,
 }
 
 /// Is `password` this user's current one? (Used by `/me/password`.)

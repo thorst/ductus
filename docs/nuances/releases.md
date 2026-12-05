@@ -22,10 +22,10 @@ What could surprise you here, why it is so, and what to do. Each entry has a lev
 - **Why:** a release is copied to CI, to servers and (from 0.7.4.3.3) into the database: a key in it is readable by everyone who handles it.
 - **What to do:** `git rm --cached <file>` and commit; keep keys out of the project (`*.key` is in the `.gitignore` `ductus init` writes) and name them in resources.yaml by a path on the server. The key stays in git's history: if the repository was shared, replace the key.
 
-## Code imported from outside the project refuses the release (level 2)
-- **What:** an interface whose code imports a file outside the project folder (an absolute path, or `../` reaching above the project) can't be released: the release can only carry the project. An absolute import is named in the refusal; a relative one that reaches out fails to load from the unpacked copy, with the path it looked for.
-- **Why:** the release must run the same code wherever it goes; a file outside it would be whatever that server has at that path.
-- **What to do:** move shared code into the project (`lib/` is the place) and import it from there.
+## Code imports only the project's own files (level 2)
+- **What:** an import that leads outside the project folder (an absolute path, `../` reaching above it, or a symbolic link inside the project pointing out) fails wherever the code loads (the engine, `ductus test`, `validate`, a release), with `` `/opt/shared/x.ts` is outside the project folder (/srv/project): interface code may only import the project's own files and @ductus/sdk ``. The project folder is the one holding `interfaces/`. A release refuses such code before it gets that far. Until 0.9.3 the engine loaded it.
+- **Why:** the release must run the same code wherever it goes, and a file outside it would be whatever that server has at that path. It's also the sandbox's line: code from outside the project is code no one reviewed with it, and an import could run any `.js` file the engine's account can read.
+- **What to do:** move shared code into the project (`lib/` is the place) and import it from there; replace a link with the file.
 
 ## The gate tests what the release changes there, by code version (level 2)
 - **What:** `ductus release check --env prod` runs the tests of the interfaces whose code version differs from what runs on prod's database (and those new there). An interface whose code is unchanged isn't tested again, even if its tests changed: they ran when the release was made, on the same code. A change only to the project's own files (resources.yaml, environments, secrets) selects no tests: `validate` checks those. Without the database, or for a release made with `--no-tests`, every test runs.

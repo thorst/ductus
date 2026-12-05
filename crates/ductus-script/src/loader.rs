@@ -159,7 +159,7 @@ impl ModuleLoader for Loader {
         if specifier == SDK_SPECIFIER {
             return ModuleSpecifier::parse(SDK_URL).map_err(JsErrorBox::from_err);
         }
-        resolve(specifier, referrer).map_err(JsErrorBox::from_err)
+        resolve(specifier, referrer)
     }
 
     fn load(
@@ -235,18 +235,71 @@ pub fn generation_query(generation: u64) -> Option<String> {
 
 /// `resolve_import`, keeping the referrer's generation on the project file it resolves to: what a
 /// module of generation 3 imports is generation 3 too, so the whole graph loads again from disk.
-/// The SDK (`ductus:`) has none: it never changes while the engine runs.
-pub(crate) fn resolve(specifier: &str, referrer: &str) -> Result<ModuleSpecifier, deno_core::ModuleResolutionError> {
-    let mut url = resolve_import(specifier, referrer)?;
+/// The SDK (`ductus:`) has none: it never changes while the engine runs. A project file may only
+/// import files of its own project (`outside_project`).
+pub(crate) fn resolve(specifier: &str, referrer: &str) -> Result<ModuleSpecifier, JsErrorBox> {
+    let mut url = resolve_import(specifier, referrer).map_err(JsErrorBox::from_err)?;
     if url.scheme() == "file"
-        && url.query().is_none()
         && let Ok(from) = ModuleSpecifier::parse(referrer)
         && from.scheme() == "file"
-        && let Some(query) = from.query()
     {
-        url.set_query(Some(query));
+        if let Some(why) = outside_project(&from, &url) {
+            return Err(JsErrorBox::generic(why));
+        }
+        if url.query().is_none()
+            && let Some(query) = from.query()
+        {
+            url.set_query(Some(query));
+        }
     }
     Ok(url)
+}
+
+/// Why `to` can't be imported from `from`, when it's outside `from`'s project (0.9.3, the sandbox
+/// review): a path, `..` or a symbolic link leading out of the project folder would run (and, in
+/// a code version, store) a file of the server's that no one reviewed with the project. A
+/// project is the nearest folder above `from` that holds an `interfaces` folder (its layout:
+/// `<project>/interfaces/<name>/`); a file with none above it (a test's bare file) isn't held.
+fn outside_project(from: &ModuleSpecifier, to: &ModuleSpecifier) -> Option<String> {
+    let (from, to) = (from.to_file_path().ok()?, to.to_file_path().ok()?);
+    let root = from.ancestors().skip(1).find(|dir| dir.join("interfaces").is_dir())?;
+    let (root_real, to_real) = (real_path(root), real_path(&to));
+    (!to_real.starts_with(&root_real)).then(|| {
+        format!(
+            "`{}` is outside the project folder ({}): interface code may only import the project's own files and @ductus/sdk",
+            to.display(),
+            root.display()
+        )
+    })
+}
+
+/// `path` with its symbolic links and `..` resolved, as far as it exists (a file not written yet
+/// is its existing folder's real path and the rest).
+fn real_path(path: &std::path::Path) -> std::path::PathBuf {
+    let mut rest = Vec::new();
+    let mut at = path;
+    loop {
+        if let Ok(real) = at.canonicalize() {
+            let mut out = real;
+            for part in rest.iter().rev() {
+                match part {
+                    std::path::Component::ParentDir => {
+                        out.pop();
+                    }
+                    std::path::Component::Normal(p) => out.push(p),
+                    _ => {}
+                }
+            }
+            return out;
+        }
+        match (at.parent(), at.components().next_back()) {
+            (Some(parent), Some(last)) => {
+                rest.push(last);
+                at = parent;
+            }
+            _ => return path.to_path_buf(),
+        }
+    }
 }
 
 /// A project file the loader hasn't read (yet): an `import("...")` that hasn't run. None when it
@@ -318,6 +371,46 @@ fn generic(e: anyhow::Error) -> JsErrorBox {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 0.9.3: a project file imports its project's files (shared code too), and nothing outside
+    /// the project folder: not by `..`, an absolute path or a symbolic link.
+    #[test]
+    fn imports_stay_inside_the_project_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("project");
+        for d in ["interfaces/adt", "shared"] {
+            std::fs::create_dir_all(project.join(d)).unwrap();
+        }
+        std::fs::create_dir_all(dir.path().join("elsewhere")).unwrap();
+        for f in ["project/interfaces/adt/transform.ts", "project/shared/names.ts", "elsewhere/x.ts"] {
+            std::fs::write(dir.path().join(f), "export const x = 1;\n").unwrap();
+        }
+        let from = ModuleSpecifier::from_file_path(project.join("interfaces/adt/transform.ts")).unwrap();
+        let shared = resolve("../../shared/names.ts", from.as_str()).unwrap();
+        resolve("./names.ts", shared.as_str()).expect("shared code imports shared code");
+        resolve("../../shared/not-written-yet.ts", from.as_str()).expect("a missing file fails when loaded, not here");
+
+        let outside = dir.path().join("elsewhere/x.ts");
+        for specifier in
+            ["../../../elsewhere/x.ts".to_string(), ModuleSpecifier::from_file_path(&outside).unwrap().to_string()]
+        {
+            let err = resolve(&specifier, from.as_str()).unwrap_err().to_string();
+            assert!(err.contains("outside the project folder"), "{specifier}: {err}");
+        }
+        let err = resolve("../../../elsewhere/x.ts", shared.as_str()).unwrap_err().to_string();
+        assert!(err.contains("outside the project folder"), "from shared code too: {err}");
+
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&outside, project.join("shared/link.ts")).unwrap();
+            let err = resolve("../../shared/link.ts", from.as_str()).unwrap_err().to_string();
+            assert!(err.contains("outside the project folder"), "a link out: {err}");
+        }
+
+        // A bare file with no project above it (tests) isn't held.
+        let bare = ModuleSpecifier::from_file_path(dir.path().join("elsewhere/y.ts")).unwrap();
+        resolve("../project/shared/names.ts", bare.as_str()).unwrap();
+    }
 
     #[test]
     fn the_sdk_is_transpiled_once_and_as_before() {

@@ -17,6 +17,7 @@ pub mod deployment;
 mod destination;
 pub mod doctor;
 pub mod events;
+mod fetch_guard;
 mod files;
 pub mod gate;
 pub mod git;
@@ -47,10 +48,10 @@ pub mod reload;
 pub mod replay;
 pub mod retention;
 mod schedule;
+mod serve;
 mod services;
 mod sftp;
 pub mod sources;
-mod split;
 pub mod stats;
 pub mod systemd;
 pub mod tls;
@@ -387,6 +388,8 @@ async fn run_engine(root: &Path, database_url: &str, mut options: EngineOptions)
     let settings = ductus_core::settings::Settings::from_text(root, project_files.text(SETTINGS))?;
     let alert_settings = settings.alerts(&env)?;
     let otlp_settings = settings.telemetry(&env)?.otlp;
+    // Before any listener is made: each takes the limit when made.
+    accepting::set_max_connections(settings.listeners.max_connections);
     let heap_mb = settings.isolates.heap_mb;
     let superseded_bytes = settings.isolates.superseded_bytes();
     let api_address = settings.api.address(options.api_listen.as_deref())?;
@@ -667,6 +670,7 @@ async fn run_engine(root: &Path, database_url: &str, mut options: EngineOptions)
                 path: path.clone(),
                 route,
                 listen: http::Listen { tls: tls.clone(), allow: allow.clone() },
+                max_body: config.source.max_message().unwrap_or(http::DEFAULT_MAX_BODY),
                 tls: server_tls(tls, HTTP1)?,
                 admission: match http_admissions.get(&(host.clone(), *port)) {
                     Some(a) => a.clone(),
@@ -712,7 +716,8 @@ async fn run_engine(root: &Path, database_url: &str, mut options: EngineOptions)
         interfaces.push((config, wake, destination_ids, health, gate, stats, destination_stats, lanes));
     }
 
-    let services = Arc::new(services::SharedServices::new(env, &resources, &certificates)?);
+    let fetch_allow = settings.fetch_destinations()?;
+    let services = Arc::new(services::SharedServices::new(env, &resources, &certificates)?.fetch_allow(fetch_allow));
     activity.watch_heaps(services.isolates());
     let (ready_tx, ready_rx) = std::sync::mpsc::channel();
     let mut jobs = 0;

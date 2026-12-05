@@ -9,7 +9,9 @@ crates/ductus-core     config, yaml (loading project files with places: `Located
                        host/subnet matching), impact, owners (report + in-place reassign), schedule timing, ports,
                        settings (ductus.yaml), deprecated (settings going away, found in a project), keys
                        (`ordering.key`/`dedupe.keys` as written and compiled per format: JSON/XML paths, filters,
-                       `{ regex }`; read by runtime keys.rs; the cases both readers run: sdk/tests/key-paths.json)
+                       `{ regex }`; the cases both readers run: sdk/tests/key-paths.json), document (keys read from
+                       a message at intake: `Document`, the small XML reader), split (a file's records as a stream);
+                       those two read what senders send, so they live here, without V8, for the fuzzers (`fuzz/`)
 crates/ductus-hl7      HL7 paths (`PID-3[.5=MR].4.1`), field lookup + ACKs (ingest)
 crates/ductus-mllp     MLLP framing/listener/client
 crates/ductus-link     the Ductus link's frames (docs/link-protocol.md): encode/decode, stream ids; no I/O
@@ -36,9 +38,9 @@ crates/ductus-runtime  engine: lib.rs (startup, its phases timed), code.rs (code
                        preview, doctor), retention, releases (stored, listed, checked by running `release check`), tokens, users, me (own account), metrics, hotspots,
                        session (browser sign-in), ui (serves the embedded web UI; build.rs embeds ui/dist)),
                        project.rs (what code uses, via the type checker), ingest.rs (also the receiving
-                       side of routes: accept_routed), http.rs, files.rs + split.rs (file/SFTP sources), sftp.rs,
-                       schedule.rs, worker.rs, health.rs (stopped interfaces), destination.rs, keys.rs (reading
-                       keys from a message parsed once: `Document`), key_functions.rs (`{ script: key.ts }`: the
+                       side of routes: accept_routed), http.rs, files.rs (file/SFTP sources; records: core's split.rs), sftp.rs,
+                       schedule.rs, worker.rs, health.rs (stopped interfaces), destination.rs, keys.rs (re-exports
+                       core's keys.rs and document.rs), key_functions.rs (`{ script: key.ts }`: the
                        engine's one key thread and isolate, loads and calls, why a key failed),
                        allow.rs (who may connect: admissions per listener, the one task keeping host names
                        resolved, TCP keepalive), systemd.rs (every listener's socket: kept in systemd's

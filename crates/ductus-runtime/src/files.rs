@@ -17,12 +17,12 @@
 use crate::gate::Closed;
 use crate::ingest::Intake;
 use crate::sftp::{self, Connection};
-use crate::split::{Records, Splitter};
 use anyhow::{Context, Result, bail};
 use ductus_core::InterfaceConfig;
 use ductus_core::config::{After, FileSource, Source, Split};
 use ductus_core::format::Format;
 use ductus_core::resources::SftpServer;
+use ductus_core::split::{Records, Splitter};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};

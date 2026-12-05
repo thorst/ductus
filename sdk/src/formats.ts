@@ -414,9 +414,13 @@ export class XmlElement {
   }
 }
 
+/** The deepest elements nest in `parseXml`: as intake's key reader (`document.rs`), whose rules it shares. */
+const MAX_XML_DEPTH = 256;
+
 /**
  * Parse an XML document into its root element. Comments and processing instructions are dropped.
- * `names`: how paths match its names (default `local`, the prefix ignored).
+ * `names`: how paths match its names (default `local`, the prefix ignored). Elements nested
+ * deeper than 256 are an error.
  */
 export function parseXml(text: string, options: { names?: XmlNames } = {}): XmlElement {
   const names = options.names ?? "local";
@@ -455,8 +459,12 @@ export function parseXml(text: string, options: { names?: XmlNames } = {}): XmlE
     } else break;
   }
 
+  // As intake's reader (`MAX_XML_DEPTH`, security finding F2): deeper is refused with a reason,
+  // not left to run out of stack.
+  let depth = 0;
   const parseElement = (): XmlElement => {
     if (text[i] !== "<") fail("expected <");
+    if (++depth > MAX_XML_DEPTH) fail(`elements nested deeper than ${MAX_XML_DEPTH}`);
     i++;
     const el = new XmlElement(readName());
     el.names = names;
@@ -464,6 +472,7 @@ export function parseXml(text: string, options: { names?: XmlNames } = {}): XmlE
       skipSpace();
       if (text.startsWith("/>", i)) {
         i += 2;
+        depth--;
         return el;
       }
       if (text[i] === ">") {
@@ -492,6 +501,7 @@ export function parseXml(text: string, options: { names?: XmlNames } = {}): XmlE
         skipSpace();
         if (text[i] !== ">") fail("expected >");
         i++;
+        depth--;
         return el;
       }
       if (text.startsWith("<![CDATA[", i)) {

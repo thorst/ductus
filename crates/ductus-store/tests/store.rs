@@ -3441,7 +3441,7 @@ async fn password_changes_end_other_sessions() {
     assert_eq!(listed.len(), 2);
     assert_eq!(listed.iter().filter(|s| s.current).count(), 1);
     let not_mine = store.user_sessions(other.id, None, limits.idle).await.unwrap()[0].id;
-    assert!(!store.end_user_session(user.id, not_mine).await.unwrap(), "someone else's session");
+    assert!(!store.end_user_session(user.id, not_mine, &quiet()).await.unwrap(), "someone else's session");
 
     store.set_password(user.id, "$argon2id$new", false, Some(&mine), &quiet()).await.unwrap();
     assert!(store.authenticate_session(&mine, limits).await.unwrap().is_some(), "the one changing it stays");
@@ -3457,6 +3457,25 @@ async fn password_changes_end_other_sessions() {
     store.set_password(user.id, "$argon2id$mine", false, Some(&again), &quiet()).await.unwrap();
     let (who, _) = store.authenticate_session(&again, limits).await.unwrap().unwrap();
     assert!(!who.must_change_password);
+
+    // An admin ends someone's sessions (ASVS 7.4.5); it's in the audit log with how many.
+    let (later, _) = store.create_session(SessionFor::User(user.id), limits, &quiet()).await.unwrap();
+    let by = ductus_store::By::user(other.id, &other.username, "session", None);
+    let ended = store.end_sessions(user.id, None, &ductus_store::Audit::new(by, "user.sign_out")).await.unwrap();
+    assert_eq!(ended, 2);
+    assert!(store.authenticate_session(&again, limits).await.unwrap().is_none());
+    assert!(store.authenticate_session(&later, limits).await.unwrap().is_none());
+    assert!(store.authenticate_session(&theirs, limits).await.unwrap().is_some(), "only theirs");
+    let filter = ductus_store::AuditFilter {
+        actor: Some(&other.username),
+        action: Some("user.sign_out"),
+        limit: 10,
+        ..Default::default()
+    };
+    let rows = store.audit_log(&filter).await.unwrap();
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(rows[0].subject.as_deref(), Some(user.username.as_str()));
+    assert_eq!(rows[0].detail.as_deref(), Some(r#"{"sessions": 2}"#), "{rows:?}");
     people.forget().await.unwrap();
 }
 
@@ -4075,6 +4094,62 @@ async fn the_docs_snapshot_follows_the_project() {
     store.save_docs_snapshot(&[]).await.unwrap();
     assert!(read().await.is_empty());
     sqlx::query("DELETE FROM docs_history WHERE name LIKE '%' || $1 || '%'").bind(&p).execute(&pool).await.unwrap();
+}
+
+/// Two projects on one database, and a handover in one of them between their saves: neither save
+/// removes the other project's interfaces, though no live engine runs them in the gap (the old
+/// engine let go, the new one hasn't claimed yet). Before 0.9.1 the other save wrote a false
+/// "removed" and the next start an "added" (`history_tells_who_changed_what_and_why` flaked on
+/// it under check.sh's parallel run).
+#[tokio::test]
+async fn another_projects_save_leaves_a_handovers_interfaces_alone() {
+    let Some(store) = store().await else { return };
+    let pool = sqlx::PgPool::connect(&std::env::var("DUCTUS_TEST_DATABASE_URL").unwrap()).await.unwrap();
+    let _docs = DOCS.lock().await;
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+    let base = format!("test-docs-pair-{}-{nanos}", std::process::id());
+    let (env_p, env_q) = (format!("{base}-p"), format!("{base}-q"));
+    let (a, b, x) = (format!("{env_p}-a"), format!("{env_p}-b"), format!("{env_q}-x"));
+    let (va, vb, vx) = (
+        TestVersion::new(&a, &[("interfaces/a/interface.yaml", &a)]),
+        TestVersion::new(&b, &[("interfaces/b/interface.yaml", &b)]),
+        TestVersion::new(&x, &[("interfaces/x/interface.yaml", &x)]),
+    );
+    let row =
+        |name: &str| ductus_store::DocsRow { kind: "interface", name: name.into(), docs: r#"{"custom": {}}"#.into() };
+    let none = Default::default();
+    let snapshot = || async {
+        sqlx::query_scalar::<_, String>("SELECT name FROM docs_snapshot WHERE name LIKE $1 || '%' ORDER BY name")
+            .bind(&base)
+            .fetch_all(&pool)
+            .await
+            .unwrap()
+    };
+    let removed = || async {
+        sqlx::query_scalar::<_, String>(
+            "SELECT name FROM docs_history WHERE name LIKE $1 || '%' AND docs IS NULL ORDER BY id",
+        )
+        .bind(&base)
+        .fetch_all(&pool)
+        .await
+        .unwrap()
+    };
+
+    deploy_with(&store, &env_p, "todd", &[&va, &vb], &none, Some(&[row(&a), row(&b)])).await.unwrap();
+    // P is between its old engine and its new one: no live engine runs a or b. Q starts.
+    deploy_with(&store, &env_q, "todd", &[&vx], &none, Some(&[row(&x)])).await.unwrap();
+    assert_eq!(snapshot().await, [a.clone(), b.clone(), x.clone()], "Q's start keeps P's interfaces");
+    assert!(removed().await.is_empty(), "and writes no false removal: {:?}", removed().await);
+
+    // P's new engine takes over without b: b left P, so it goes; x is Q's and stays.
+    deploy_with(&store, &env_p, "todd", &[&va], &none, Some(&[row(&a)])).await.unwrap();
+    assert_eq!(snapshot().await, [a.clone(), x.clone()]);
+    assert_eq!(removed().await, std::slice::from_ref(&b), "one removal, P's own");
+    // Q restarts while P is again between engines: still nothing of P's goes.
+    deploy_with(&store, &env_q, "todd", &[&vx], &none, Some(&[row(&x)])).await.unwrap();
+    assert_eq!(snapshot().await, [a.clone(), x.clone()]);
+    assert_eq!(removed().await, std::slice::from_ref(&b));
+    forget_deployments(&pool, &base).await;
 }
 
 /// A code version made up for a test: `(interface, [(path, text)])`, hashed as the engine would

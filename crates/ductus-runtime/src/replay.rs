@@ -136,9 +136,12 @@ pub async fn start(options: Options) -> Result<(Vec<String>, mpsc::Receiver<Resu
     if !missing.is_empty() {
         bail!("{}", missing.join("\n"));
     }
-    let heap_mb = ductus_core::settings::Settings::load(&options.root)?.isolates.heap_mb;
+    let settings = ductus_core::settings::Settings::load(&options.root)?;
+    let heap_mb = settings.isolates.heap_mb;
     let certificates = crate::tls::Certificates::load(&resources.certificates)?;
-    let shared = Arc::new(SharedServices::read_only(env, &resources, &certificates)?);
+    let shared = Arc::new(
+        SharedServices::read_only(env, &resources, &certificates)?.fetch_allow(settings.fetch_destinations()?),
+    );
     let store = Store::connect_read_only(&options.database_url).await?;
     let names = configs.iter().map(|c| c.name.clone()).collect();
 

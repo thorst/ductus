@@ -60,18 +60,28 @@ pub(crate) async fn save(tx: &mut sqlx::PgConnection, rows: &[DocsRow], deployme
     .execute(&mut *tx)
     .await
     .context("saving the documentation snapshot")?;
-    // Entries the project no longer has go, except an interface another live engine runs (engines
-    // with projects of their own on one database: removing each other's entries made every start
-    // a "removed" and the other's next start an "added" in the history). Resources record no
-    // owner: the last start's project wins for those (a nuance).
+    // Entries the project no longer has go, but only the saving project's own: engines with
+    // projects of their own on one database removing each other's entries made every start a
+    // "removed" and the other's next start an "added" in the history. An interface is another
+    // project's when a live engine runs it, or when the last deployment that ran it shared no
+    // interface with this project. The second is what holds during a handover or a restart, when
+    // the old engine has let go of its interfaces and the new one hasn't claimed them yet (0.9.1).
+    // An interface no deployment ever ran (saved without one, or before 0.7.3.3) is decided by the
+    // first alone. Resources record no owner: the last start's project wins for those (a nuance).
+    let ours: Vec<&str> = rows.iter().filter(|r| r.kind == "interface").map(|r| r.name.as_str()).collect();
     sqlx::query(sqlx::AssertSqlSafe(format!(
         "WITH gone AS (
              DELETE FROM docs_snapshot d
              WHERE NOT EXISTS (SELECT 1 FROM unnest($1::text[], $2::text[]) AS u(kind, name)
                                WHERE u.kind = d.kind AND u.name = d.name)
-               AND NOT (d.kind = 'interface' AND EXISTS (
-                   SELECT 1 FROM interface_owners o JOIN engines e ON e.instance = o.instance
-                   WHERE o.interface = d.name AND e.stopped_at IS NULL AND {}))
+               AND NOT (d.kind = 'interface' AND (
+                   EXISTS (SELECT 1 FROM interface_owners o JOIN engines e ON e.instance = o.instance
+                           WHERE o.interface = d.name AND e.stopped_at IS NULL AND {})
+                   OR EXISTS (SELECT 1 FROM (SELECT s.interfaces FROM deployments p
+                                             JOIN interface_sets s ON s.id = p.interface_set
+                                             WHERE s.interfaces @> ARRAY[d.name]
+                                             ORDER BY p.id DESC LIMIT 1) last
+                              WHERE NOT last.interfaces && $4::text[])))
              RETURNING kind, name
          )
          INSERT INTO docs_history (deployment_id, kind, name, docs)
@@ -81,6 +91,7 @@ pub(crate) async fn save(tx: &mut sqlx::PgConnection, rows: &[DocsRow], deployme
     .bind(&kinds)
     .bind(&names)
     .bind(deployment)
+    .bind(&ours)
     .execute(&mut *tx)
     .await
     .context("removing documentation of entries the project no longer has")?;

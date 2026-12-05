@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
+publish.workspace = true
 
 [dependencies]
 anyhow = "1.0.104"
@@ -12,6 +13,8 @@ base64 = "0.23.1"
 chrono = "0.4.45"
 croner = "4.0.1"
 chacha20poly1305 = "0.11.0"
+# A CSV message's first record, for its keys at intake (`document.rs`).
+csv = "1.4.0"
 # `timezone:` (`zone.rs`): the IANA zone database built into the binary, so Windows, Linux and a
 # container without zone files read `America/Chicago` alike.
 chrono-tz = "0.10.4"
@@ -30,9 +33,12 @@ serde_json = "1.0.151"
 # through axum.
 serde_path_to_error = "0.1.20"
 serde_yaml_ng = "0.10.0"
-url = "2.5.8"
+# A file's records read as a stream (`split.rs`): the async read traits only, no runtime.
+tokio = { version = "1.54.1", features = ["io-util"] }
+url = "2.5.9"
 
 [dev-dependencies]
+tokio = { version = "1.54.1", features = ["io-util", "rt", "macros"] }
 # The configuration files' JSON Schemas are made from the config types by a test (`schema.rs`): the
 # binary carries the committed text, never schemars.
 jsonschema = { version = "0.60.2", default-features = false }

@@ -12,11 +12,13 @@ link:
   listen: 0.0.0.0:7701
   tls: { certificate: engine-b, clients: { ca: site-a-ca } }
   allow: [10.2.0.0/16]
+listeners: { max_connections: 5000 }
+fetch: { allow: [lab.example.org, "*.hie.org", 10.20.0.0/16] }
 retention: 3w
 quarantined: purge
 auth:
   session: { idle: 30m, max: 1d }
-  password: { min_length: 16 }
+  password: { min_length: 16, words: [stmarys, smh] }
   lockout: { attempts: 10, window: 1h, for: 30m }
   token_sign_in: false
   user_tokens: false

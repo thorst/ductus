@@ -85,7 +85,12 @@ export async function enterpriseId(mrn: string): Promise<string> {
   (the token) and TLS added by the engine: credentials never pass through your code. Prefer it
   to `fetch()` for anything with a token ([nuance](../nuances/databases-and-apis.md#api-headers-the-apis-then-yours-level-2)).
 - **`fetch(url, options)`** for a URL of its own: `method`, `headers`, `body` (an object is sent as
-  JSON), `query`, `timeout` (ms, default 30 s).
+  JSON), `query`, `timeout` (ms, default 30 s). Where it may go is `fetch.allow` in ductus.yaml
+  when the project sets one, and never a link-local address such as a cloud's metadata service
+  ([nuance](../nuances/databases-and-apis.md#fetch-reaches-only-what-fetchallow-lists-and-never-a-link-local-address-level-3)).
+- **Redirects**: `api()` follows one only on its API's own host, so its token can't be sent
+  elsewhere; `fetch()` never from `https` to `http`. One not followed comes back as its `3xx`
+  ([nuance](../nuances/databases-and-apis.md#a-redirect-is-followed-only-where-it-cant-leak-level-3)).
 - **Temporary failures wait and retry by default**: a network error, a timeout, 408, 429 or a 5xx
   makes the message wait (in order) and try again later, so an API that's down for ten minutes
   costs ten minutes, not a quarantine ([nuance](../nuances/databases-and-apis.md#fetch-and-api-retry-5xx-408-and-429-by-default-level-3)).

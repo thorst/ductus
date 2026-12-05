@@ -305,11 +305,11 @@ mod tests {
         let port = listener.local_addr().unwrap().port();
         let open = move |tcp, peer| {
             let acceptor = acceptor.clone();
-            async move { crate::tls::handshake(&acceptor, "test", tcp, peer).await }
+            async move { crate::tls::handshake(&acceptor, "test", tcp, peer).await.map(|s| (s, ductus_mllp::DEFAULT_MAX)) }
         };
         let ack =
             |_m: bytes::Bytes| async { Some(bytes::Bytes::from_static(b"MSH|^~\\&|R||||||ACK|1|P|2.5\rMSA|AA|1\r")) };
-        tokio::spawn(ductus_mllp::serve_with(listener, open, ack, ductus_mllp::CancellationToken::new()));
+        tokio::spawn(ductus_mllp::serve_with(listener, "test", open, ack, ductus_mllp::CancellationToken::new()));
         port
     }
 

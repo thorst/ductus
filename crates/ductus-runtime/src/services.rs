@@ -57,7 +57,12 @@ pub struct SharedServices {
     db_tls: HashMap<String, DbTls>,
     databases: HashMap<String, Pool>,
     apis: BTreeMap<String, Api>,
+    /// `fetch()`'s client and what it may reach (`fetch.allow`; `fetch_guard`).
     http: reqwest::Client,
+    fetch_guard: Arc<crate::fetch_guard::Guard>,
+    /// `api()`'s client for APIs without TLS settings of their own: redirects stay on the
+    /// API's origin, so its headers (tokens) go nowhere else.
+    api_plain: reqwest::Client,
     /// APIs that name a CA or client certificate have a client of their own.
     api_http: BTreeMap<String, reqwest::Client>,
     /// Each resource's calls: counted and timed.
@@ -113,18 +118,30 @@ impl SharedServices {
             let client = api_client(api, certificates).map_err(|e| anyhow!("api `{name}`: {e:#}"))?;
             api_http.insert(name.clone(), client);
         }
+        let fetch_guard = crate::fetch_guard::Guard::fetch(None);
         Ok(Self {
             env: std::sync::RwLock::new(Arc::new(env)),
             definitions: resources.databases.clone(),
             db_tls,
             databases,
             apis: resources.apis.clone(),
-            http: http_client(),
+            http: fetch_client(&fetch_guard),
+            fetch_guard,
+            api_plain: crate::fetch_guard::guarded(http_builder(), &crate::fetch_guard::Guard::api(), true)
+                .build()
+                .expect("building the HTTP client"),
             api_http,
             calls: Arc::new(ResourceCalls::new(resources.databases.keys().cloned(), resources.apis.keys().cloned())),
             isolates: Arc::default(),
             io: tokio::runtime::Handle::current(),
         })
+    }
+
+    /// `fetch()` reaches only what `allow` lists (`fetch.allow` in ductus.yaml), link-local
+    /// addresses never.
+    pub fn fetch_allow(self, allow: Option<ductus_core::allow::Destinations>) -> Self {
+        let fetch_guard = crate::fetch_guard::Guard::fetch(allow);
+        Self { http: fetch_client(&fetch_guard), fetch_guard, ..self }
     }
 
     /// The environment the code reads now.
@@ -191,13 +208,16 @@ fn http_builder() -> reqwest::ClientBuilder {
         .connect_timeout(Duration::from_secs(10))
 }
 
-pub(crate) fn http_client() -> reqwest::Client {
-    http_builder().build().expect("building the HTTP client")
+/// `fetch()`'s client, reaching what `guard` allows.
+fn fetch_client(guard: &Arc<crate::fetch_guard::Guard>) -> reqwest::Client {
+    crate::fetch_guard::guarded(http_builder(), guard, false).build().expect("building the HTTP client")
 }
 
-/// The client for calls to `api` (one of its own when it names a CA or client certificate).
+/// The client for calls to `api` (one of its own when it names a CA or client certificate):
+/// link-local addresses refused, redirects only on the API's own origin.
 pub(crate) fn api_client(api: &Api, certificates: &crate::tls::Certificates) -> Result<reqwest::Client> {
-    certificates.http(&api.tls(), http_builder())
+    let builder = crate::fetch_guard::guarded(http_builder(), &crate::fetch_guard::Guard::api(), true);
+    certificates.http(&api.tls(), builder)
 }
 
 /// The URL for messages: without query string, fragment or password (they may carry secrets).
@@ -231,8 +251,14 @@ fn resolve_api(apis: &BTreeMap<String, Api>, mut r: FetchRequest) -> Result<Fetc
 }
 
 /// One HTTP request for interface code. Network errors and timeouts are temporary (the message
-/// retries); every status is returned as a response, and the SDK decides what to retry.
-async fn http_fetch(client: &reqwest::Client, r: FetchRequest) -> Result<FetchResponse> {
+/// retries); every status is returned as a response, and the SDK decides what to retry. A
+/// request `guard` refuses (here, or at a name's addresses or a redirect: `fetch_guard`) is a
+/// permanent error.
+async fn http_fetch(
+    client: &reqwest::Client,
+    guard: &crate::fetch_guard::Guard,
+    r: FetchRequest,
+) -> Result<FetchResponse> {
     let timeout_ms = r.timeout_ms.unwrap_or(30_000).max(1);
     let url = reqwest::Url::parse(&r.url).map_err(|e| anyhow!("fetch: invalid URL: {e}"))?;
     if !matches!(url.scheme(), "http" | "https") {
@@ -241,6 +267,9 @@ async fn http_fetch(client: &reqwest::Client, r: FetchRequest) -> Result<FetchRe
     let method = reqwest::Method::from_bytes(r.method.as_bytes())
         .map_err(|_| anyhow!("fetch: invalid method `{}`", r.method))?;
     let label = format!("{method} {}", shown(&url));
+    if let Err(why) = guard.url(&url) {
+        bail!("{label}: {why}");
+    }
     let mut request = client.request(method, url).timeout(Duration::from_millis(timeout_ms));
     for (name, value) in &r.headers {
         request = request.header(name, value);
@@ -251,6 +280,9 @@ async fn http_fetch(client: &reqwest::Client, r: FetchRequest) -> Result<FetchRe
     let failed = |e: reqwest::Error| {
         if e.is_builder() {
             return anyhow!("{label}: {}", e.without_url());
+        }
+        if let Some(refused) = crate::fetch_guard::Refused::in_chain(&e) {
+            return anyhow!("{label}: {refused}");
         }
         let why = if e.is_timeout() {
             format!("timed out after {timeout_ms} ms")
@@ -498,8 +530,16 @@ impl Services for EngineServices {
         self.shared.spawn(async move {
             let api = request.api.clone();
             let stats = shared.calls.http(api.as_deref());
-            let client = api.as_ref().and_then(|a| shared.api_http.get(a)).unwrap_or(&shared.http);
-            SharedServices::timed(stats, async { http_fetch(client, resolve_api(&shared.apis, request)?).await }).await
+            // `api()` on its API's client (its own when it names TLS settings); `fetch()` on the
+            // guarded one.
+            let (client, guard) = match &api {
+                Some(a) => {
+                    (shared.api_http.get(a).unwrap_or(&shared.api_plain), &crate::fetch_guard::Guard::LINK_LOCAL)
+                }
+                None => (&shared.http, &*shared.fetch_guard),
+            };
+            SharedServices::timed(stats, async { http_fetch(client, guard, resolve_api(&shared.apis, request)?).await })
+                .await
         })
     }
 
@@ -674,6 +714,13 @@ mod tests {
         assert_ne!(Some(before.as_str().unwrap().to_string()), after, "the renewed certificate is presented");
     }
 
+    use crate::fetch_guard::Guard;
+
+    /// `fetch()`'s client with no list.
+    fn http_client() -> reqwest::Client {
+        fetch_client(&Guard::fetch(None))
+    }
+
     fn request(url: &str, timeout_ms: u64) -> FetchRequest {
         FetchRequest {
             api: None,
@@ -706,11 +753,15 @@ mod tests {
         );
 
         r.headers.clear();
-        let response = http_fetch(&client, resolve_api(&resources.apis, r.clone()).unwrap()).await.unwrap();
+        let response =
+            http_fetch(&client, &Guard::LINK_LOCAL, resolve_api(&resources.apis, r.clone()).unwrap()).await.unwrap();
         assert_eq!(response.body, "from-api:hello", "the API's header was sent");
 
         r.url = "/slow".into();
-        let err = http_fetch(&client, resolve_api(&resources.apis, r.clone()).unwrap()).await.unwrap_err().to_string();
+        let err = http_fetch(&client, &Guard::LINK_LOCAL, resolve_api(&resources.apis, r.clone()).unwrap())
+            .await
+            .unwrap_err()
+            .to_string();
         assert!(err.contains("timed out after 300 ms"), "{err}");
 
         r.api = Some("nope".into());
@@ -798,6 +849,13 @@ mod tests {
                 }),
             )
             .route("/slow", post(|| async { tokio::time::sleep(Duration::from_secs(2)).await }))
+            // A redirect (307: the method and body kept) to the URL in `to`.
+            .route(
+                "/to",
+                axum::routing::any(|q: axum::extract::Query<HashMap<String, String>>| async move {
+                    axum::response::Redirect::temporary(&q["to"])
+                }),
+            )
             .route("/big", get(|| async { "x".repeat(MAX_RESPONSE + 1) }));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
@@ -809,12 +867,12 @@ mod tests {
     async fn sends_requests_and_returns_any_status() {
         let base = server().await;
         let client = http_client();
-        let r = http_fetch(&client, request(&format!("{base}/echo?q=1"), 5000)).await.unwrap();
+        let r = http_fetch(&client, &Guard::LINK_LOCAL, request(&format!("{base}/echo?q=1"), 5000)).await.unwrap();
         assert_eq!((r.status, r.body.as_str()), (200, "abc:hello"));
         assert_eq!(r.headers["x-seen"], "abc, twice");
 
         // A status is never an error here: the SDK decides what to retry.
-        let r = http_fetch(&client, request(&format!("{base}/missing"), 5000)).await.unwrap();
+        let r = http_fetch(&client, &Guard::LINK_LOCAL, request(&format!("{base}/missing"), 5000)).await.unwrap();
         assert_eq!(r.status, 404);
     }
 
@@ -822,22 +880,83 @@ mod tests {
     async fn network_failures_are_temporary_and_never_show_the_query() {
         let base = server().await;
         let client = http_client();
-        let err =
-            http_fetch(&client, request(&format!("{base}/slow?api_key=SECRET"), 200)).await.unwrap_err().to_string();
+        let err = http_fetch(&client, &Guard::LINK_LOCAL, request(&format!("{base}/slow?api_key=SECRET"), 200))
+            .await
+            .unwrap_err()
+            .to_string();
         assert!(err.starts_with(TRANSIENT) && err.contains("/slow failed: timed out after 200 ms"), "{err}");
         assert!(!err.contains("SECRET"), "{err}");
 
-        let err =
-            http_fetch(&client, request("http://127.0.0.1:1/x?api_key=SECRET", 5000)).await.unwrap_err().to_string();
+        let err = http_fetch(&client, &Guard::LINK_LOCAL, request("http://127.0.0.1:1/x?api_key=SECRET", 5000))
+            .await
+            .unwrap_err()
+            .to_string();
         assert!(err.starts_with(TRANSIENT) && err.contains("POST http://127.0.0.1:1/x failed"), "{err}");
         assert!(!err.contains("SECRET"), "{err}");
 
         let mut big = request(&format!("{base}/big"), 5000);
         big.method = "GET".into();
-        let err = http_fetch(&client, big).await.unwrap_err().to_string();
+        let err = http_fetch(&client, &Guard::LINK_LOCAL, big).await.unwrap_err().to_string();
         assert!(!err.contains(TRANSIENT) && err.contains("larger than 16 MB"), "{err}");
 
-        let err = http_fetch(&client, request("file:///etc/passwd", 5000)).await.unwrap_err().to_string();
+        let err =
+            http_fetch(&client, &Guard::LINK_LOCAL, request("file:///etc/passwd", 5000)).await.unwrap_err().to_string();
         assert!(err.contains("only http and https"), "{err}");
+    }
+
+    /// F13: an `api()`'s redirect to another origin isn't followed, so its headers (a token)
+    /// never reach it: the code gets the 307. A `fetch()`'s is followed, as before.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_api_s_headers_never_follow_a_redirect_to_another_origin() {
+        let (base, elsewhere) = (server().await, server().await);
+        let resources: Resources = serde_yaml_ng::from_str(&format!(
+            "apis:\n  echo: {{ url: '{base}/', headers: {{ X-Token: api-secret }} }}\n"
+        ))
+        .unwrap();
+        let shared = Arc::new(
+            SharedServices::new(Environment::with_variables("dev", &[]), &resources, &Default::default()).unwrap(),
+        );
+        let services = EngineServices::new(shared, Default::default());
+        let away = format!("/to?to={elsewhere}/echo");
+        let mut via_api = request(&away, 5000);
+        (via_api.api, via_api.headers) = (Some("echo".into()), BTreeMap::new());
+        let r = services.fetch(via_api).await.unwrap();
+        assert_eq!(r.status, 307, "not followed: {}", r.body);
+        assert!(!r.body.contains("api-secret"));
+
+        // On its own origin it's followed.
+        let mut home = request(&format!("/to?to={base}/echo"), 5000);
+        (home.api, home.headers) = (Some("echo".into()), BTreeMap::new());
+        assert_eq!(services.fetch(home).await.unwrap().body, "api-secret:hello");
+
+        let r = services.fetch(request(&format!("{base}{away}"), 5000)).await.unwrap();
+        assert_eq!((r.status, r.body.as_str()), (200, "abc:hello"), "fetch() follows it");
+    }
+
+    /// Link-local addresses are refused always; with `fetch.allow`, what it doesn't list, a
+    /// redirect included. Each is permanent (the message is quarantined with why), not retried.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn fetch_reaches_only_what_it_may() {
+        let base = server().await;
+        let open =
+            SharedServices::new(Environment::with_variables("dev", &[]), &Resources::default(), &Default::default())
+                .unwrap();
+        let services = EngineServices::new(Arc::new(open), Default::default());
+        let err = services.fetch(request("http://169.254.169.254/latest/meta-data/", 2000)).await.unwrap_err();
+        assert!(!err.to_string().starts_with(TRANSIENT) && err.to_string().contains("link-local"), "{err}");
+
+        // Only `localhost` by name: the same server by its address isn't on the list.
+        let by_name = base.replace("127.0.0.1", "localhost");
+        let entries = vec!["localhost".to_string()];
+        let listed =
+            SharedServices::new(Environment::with_variables("dev", &[]), &Resources::default(), &Default::default())
+                .unwrap()
+                .fetch_allow(Some(ductus_core::allow::Destinations::parse(&entries).unwrap()));
+        let services = EngineServices::new(Arc::new(listed), Default::default());
+        assert_eq!(services.fetch(request(&format!("{by_name}/echo"), 5000)).await.unwrap().status, 200, "listed");
+        let err = services.fetch(request(&format!("{base}/echo"), 5000)).await.unwrap_err().to_string();
+        assert!(!err.starts_with(TRANSIENT) && err.contains("`127.0.0.1` isn't on `fetch.allow`"), "{err}");
+        let err = services.fetch(request(&format!("{by_name}/to?to={base}/echo"), 5000)).await.unwrap_err().to_string();
+        assert!(!err.starts_with(TRANSIENT) && err.contains("redirected to 127.0.0.1"), "{err}");
     }
 }

@@ -1,0 +1,92 @@
+# The fuzz targets: every parser that reads what a sender, a peer engine or a project's files hand
+# the engine, run with libFuzzer by `cargo fuzz` (fuzz/README.md) and by ClusterFuzzLite in CI
+# (.clusterfuzzlite/, .github/workflows/fuzz.yml). A workspace of its own: it builds with a nightly
+# Rust and sanitizers, and depends only on the crates without V8, so a target builds in a minute.
+[package]
+name = "ductus-fuzz"
+version = "0.0.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+bytes = "1.12.1"
+ductus-core = { path = "../crates/ductus-core" }
+ductus-hl7 = { path = "../crates/ductus-hl7" }
+ductus-link = { path = "../crates/ductus-link" }
+ductus-mllp = { path = "../crates/ductus-mllp" }
+libfuzzer-sys = "0.4.10"
+serde_yaml_ng = "0.10.0"
+tokio = { version = "1.54.1", features = ["io-util"] }
+
+[workspace]
+members = ["."]
+
+[profile.release]
+debug = 1
+
+[[bin]]
+name = "mllp_frames"
+path = "fuzz_targets/mllp_frames.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "hl7_message"
+path = "fuzz_targets/hl7_message.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "link_frames"
+path = "fuzz_targets/link_frames.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "keys_xml"
+path = "fuzz_targets/keys_xml.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "keys_json"
+path = "fuzz_targets/keys_json.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "keys_csv"
+path = "fuzz_targets/keys_csv.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "file_records"
+path = "fuzz_targets/file_records.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "key_paths"
+path = "fuzz_targets/key_paths.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "interface_yaml"
+path = "fuzz_targets/interface_yaml.rs"
+test = false
+doc = false
+bench = false

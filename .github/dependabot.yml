@@ -1,0 +1,60 @@
+# Dependabot (0.9.2; Todd's answer, decisions.md "0.9 plan" Q3): version updates once a week,
+# grouped into one pull request per ecosystem so a week's updates are one review and one CI run,
+# and security updates as soon as an advisory names a version we use (those come on their own,
+# outside the weekly group; turned on in the repository's settings, "Dependabot security
+# updates"). A pull request runs ci.yml like any other; merging it is a person's decision, after
+# CI is green and the libraries page is made again (scripts/dev/dependencies.sh: Dependabot can't
+# run it, so `the_libraries_page_is_current` fails on its pull request until someone does).
+# What to do with each kind: dev-guide/security.md.
+version: 2
+updates:
+  # The engine's crates (Cargo.lock). Semver-compatible updates grouped; a new major version (or
+  # a 0.x minor) is a pull request of its own, since it may need code changes.
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+      day: saturday
+    open-pull-requests-limit: 10
+    groups:
+      cargo:
+        update-types: [minor, patch]
+  # The fuzz targets' own lock file (fuzz/, a workspace of its own).
+  - package-ecosystem: cargo
+    directory: /fuzz
+    schedule:
+      interval: weekly
+      day: saturday
+    groups:
+      fuzz:
+        patterns: ["*"]
+  # The web UI and the VS Code extension: what they ship and their build and test tools.
+  - package-ecosystem: npm
+    directories: [/ui, /editors/vscode]
+    schedule:
+      interval: weekly
+      day: saturday
+    open-pull-requests-limit: 10
+    groups:
+      npm:
+        update-types: [minor, patch]
+  # The workflows' actions: pinned by commit (Scorecard's "pinned dependencies"); Dependabot moves
+  # the pin and its `# vX.Y.Z` comment together.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: saturday
+    groups:
+      actions:
+        patterns: ["*"]
+  # The image's base images (pinned by digest in the Dockerfile) and ClusterFuzzLite's builder:
+  # a new digest is how Debian's and Rocky's security fixes reach the image.
+  - package-ecosystem: docker
+    directories: [/, /.clusterfuzzlite]
+    schedule:
+      interval: weekly
+      day: saturday
+    groups:
+      docker:
+        patterns: ["*"]

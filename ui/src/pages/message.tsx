@@ -7,6 +7,7 @@ import type { Schemas } from "@/api/client";
 import { message, messageReaders } from "@/api/queries";
 import { ActionDialog } from "@/components/action-dialog";
 import { StatusBadge } from "@/components/health-badge";
+import { HiddenKey } from "@/components/hidden-key";
 import { Field, Loaded, PageHeader } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader, CardTitle } from "@/components/ui/card";
@@ -62,7 +63,9 @@ export function MessagePage() {
               <CardBody>
                 <dl className="grid grid-cols-2 gap-x-6 gap-y-4 md:grid-cols-4">
                   <Field label="Control id">{m.control_id ?? "–"}</Field>
-                  <Field label="Ordering key">{m.ordering_key ?? "–"}</Field>
+                  <Field label="Ordering key">
+                    <HiddenKey value={m.ordering_key} hidden={m.payload_hidden} empty="–" />
+                  </Field>
                   <Field label="Size">{bytes(m.size)}</Field>
                   <Field label="Last change">{timestamp(m.updated_at)}</Field>
                   {m.origin != null && (

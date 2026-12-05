@@ -115,7 +115,8 @@ fn parts() -> (axum::Router<Shared>, utoipa::openapi::OpenApi) {
         .split_for_parts()
 }
 
-/// Who may call what, in one place. Every operation in the API document has a row (and the other
+/// Who may call what, in one place, and enforced from here (`enforce`, before the handler reads
+/// anything; handlers check again). Every operation in the API document has a row (and the other
 /// way round: a test), so an endpoint can't ship without someone deciding its access, and the
 /// reference pages (`ductus reference`) say it: `public` needs nothing, `signed` any signed-in
 /// caller (a person or a token), `user` a person signed in with a password, `operator` and
@@ -190,6 +191,7 @@ pub const ACCESS: &[(&str, &str, &str)] = &[
     ("PATCH", "/users/{id}", "admin"),
     ("POST", "/users/{id}/password", "admin"),
     ("POST", "/users/{id}/unlock", "admin"),
+    ("DELETE", "/users/{id}/sessions", "admin"),
     ("GET", "/releases", "signed"),
     ("POST", "/releases", "deploy"),
     ("GET", "/releases/{id}", "signed"),
@@ -219,8 +221,30 @@ pub fn router(engine: Shared) -> (Router, utoipa::openapi::OpenApi) {
     let spec = doc.clone();
     let api = api
         .route("/openapi.json", axum::routing::get(move || async move { Json(spec) }))
+        .route_layer(axum::middleware::from_fn_with_state(engine.clone(), enforce))
         .fallback(|| async { ApiError::not_found("no such API path (the reference is at /api/v1/openapi.json)") });
-    (Router::new().nest("/api/v1", api.with_state(engine)).fallback(ui::serve), doc)
+    let router = Router::new().nest("/api/v1", api.with_state(engine)).fallback(ui::serve);
+    (router.layer(axum::middleware::map_response(protect)), doc)
+}
+
+/// What every API answer says to a browser, so none can be turned against the person reading it:
+/// never sniff a type (`nosniff`), never keep it (`no-store`: answers carry patient data and the
+/// browser's disk cache would hold it after sign-out), never frame it, run it or load anything
+/// from it if opened directly (`default-src 'none'; frame-ancestors 'none'; sandbox`). The web UI's
+/// pages set their own (`ui.rs`).
+const API_CSP: &str = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; sandbox";
+
+async fn protect(mut response: Response) -> Response {
+    let h = response.headers_mut();
+    if !h.contains_key(header::CONTENT_SECURITY_POLICY) {
+        h.insert(header::CONTENT_SECURITY_POLICY, header::HeaderValue::from_static(API_CSP));
+        if !h.contains_key(header::CACHE_CONTROL) {
+            h.insert(header::CACHE_CONTROL, header::HeaderValue::from_static("no-store"));
+        }
+        h.insert(header::REFERRER_POLICY, header::HeaderValue::from_static("no-referrer"));
+    }
+    h.insert(header::X_CONTENT_TYPE_OPTIONS, header::HeaderValue::from_static("nosniff"));
+    response
 }
 
 /// Serve the API at `host:port` (HTTPS with `tls`) until the engine shuts down. The task ends
@@ -234,33 +258,30 @@ pub async fn serve(
     admission: crate::tls::Admission,
 ) -> anyhow::Result<tokio::task::JoinHandle<()>> {
     use anyhow::Context;
-    use axum::serve::ListenerExt;
     let listener = crate::systemd::listen(host, port).await.with_context(|| {
         format!("binding the REST API to {host}:{port} (`api.listen` in ductus.yaml; `off` to run without it)")
     })?;
     let https = tls.is_some();
-    // `tap_io` gives the listener axum's connect info (the caller's address, for the audit log).
-    let listener = crate::tls::Listener::new(listener, tls, "the REST API", admission)?.tap_io(|_| {});
+    // `serve` puts the caller's address on each request (`ConnectInfo`, for the audit log).
+    let listener = crate::tls::Listener::new(listener, tls, "the REST API", admission)?;
     tracing::info!(%host, port, https, "REST API listening (/api/v1)");
     let (shutdown, ended) = (engine.shutdown.clone(), engine.ended.clone());
     let (mut router, _) = router(engine);
     if https {
-        // Browsers that have seen HTTPS here never try plain HTTP again (a year).
+        // Browsers that have seen HTTPS here never try plain HTTP again (a year), nor to names
+        // under this one (ASVS 3.4.1, level 2).
         router = router.layer(axum::middleware::map_response(|mut response: axum::response::Response| async {
             response.headers_mut().insert(
                 axum::http::header::STRICT_TRANSPORT_SECURITY,
-                axum::http::HeaderValue::from_static("max-age=31536000"),
+                axum::http::HeaderValue::from_static("max-age=31536000; includeSubDomains"),
             );
             response
         }));
     }
     // Until the engine ended, whatever is still open then (live-update streams never end).
     Ok(tokio::spawn(async move {
-        let app = router.into_make_service_with_connect_info::<SocketAddr>();
-        let serving = axum::serve(listener, app).with_graceful_shutdown(shutdown.cancelled_owned());
-        if let Some(Err(e)) = ended.run_until_cancelled_owned(serving.into_future()).await {
-            tracing::error!(error = %e, "REST API stopped");
-        }
+        let serving = crate::serve::serve(listener, router, shutdown.cancelled_owned());
+        ended.run_until_cancelled_owned(serving).await;
     }))
 }
 
@@ -311,6 +332,7 @@ pub type ApiResult<T> = Result<Json<T>, ApiError>;
 
 /// Who is calling: a user (signed in with a password) or a token, directly or through a
 /// browser's session (`session` is then when it ends, and `cookie` its secret).
+#[derive(Clone)]
 pub struct Caller {
     pub who: Principal,
     pub session: Option<DateTime<Utc>>,
@@ -319,7 +341,35 @@ pub struct Caller {
     pub via: &'static str,
     /// The address the connection came from (a proxy's, when there is one).
     pub ip: Option<IpAddr>,
+    /// The method and path called (`POST /api/v1/drain`), for a refusal's log line.
+    pub request: String,
 }
+
+/// Refusals of one kind, logged at most once a minute: the first at once, then the next one a
+/// minute or more later with how many there were in between (`refused`).
+struct Refusals(std::sync::Mutex<(Option<std::time::Instant>, u64)>);
+
+impl Refusals {
+    const fn new() -> Self {
+        Self(std::sync::Mutex::new((None, 0)))
+    }
+
+    fn note(&self, log: impl FnOnce(u64)) {
+        let mut seen = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        seen.1 += 1;
+        if seen.0.is_none_or(|at| at.elapsed() >= std::time::Duration::from_secs(60)) {
+            log(seen.1);
+            *seen = (Some(std::time::Instant::now()), 0);
+        }
+    }
+}
+
+/// Calls refused for a role or permission the caller lacks.
+static REFUSED_CALLS: Refusals = Refusals::new();
+/// Calls with a token nobody has (wrong, revoked, or a guess).
+static UNKNOWN_TOKENS: Refusals = Refusals::new();
+/// Calls with a session cookie that's no longer live (ended, expired, or a guess).
+static ENDED_SESSIONS: Refusals = Refusals::new();
 
 impl Caller {
     /// Who this is, for the audit log.
@@ -336,26 +386,38 @@ impl Caller {
         Audit::new(self.by(), action)
     }
 
-    /// Refuse unless the caller's role is at least `role`.
+    /// Refuse unless the caller's role is at least `role` (a refusal is logged).
     pub fn require(&self, role: Role) -> Result<(), ApiError> {
         if self.who.role >= role {
             return Ok(());
         }
+        self.refused(role.label());
         Err(ApiError::new(
             StatusCode::FORBIDDEN,
             format!("`{}` is a {}; this needs {}", self.who.name, self.who.role.label(), role.label()),
         ))
     }
 
-    /// Refuse unless the caller was given `permission` (admins have them all).
+    /// Refuse unless the caller was given `permission` (admins have them all; a refusal is logged).
     pub fn require_permission(&self, permission: &str) -> Result<(), ApiError> {
         if self.who.can(permission) {
             return Ok(());
         }
+        self.refused(permission);
         Err(ApiError::new(
             StatusCode::FORBIDDEN,
             format!("`{}` doesn't have the `{permission}` permission: ask an admin for it", self.who.name),
         ))
+    }
+
+    /// A refused call, in the engine's log (ASVS 16.3.2): who, from where, what, and what it
+    /// needed. Not the audit log, which is for what was done; at most once a minute, with how many
+    /// since, so a script retrying in a loop can't flood it.
+    fn refused(&self, needed: &str) {
+        let ip = self.ip.map(|ip| ip.to_string()).unwrap_or_default();
+        REFUSED_CALLS.note(|count| {
+            tracing::warn!(who = %self.who.name, %ip, request = %self.request, needed, refused = count, "API call refused: not allowed");
+        });
     }
 
     pub fn name(&self) -> &str {
@@ -365,6 +427,18 @@ impl Caller {
     /// Whether the caller was given `permission` (admins have them all).
     pub fn can(&self, permission: &str) -> bool {
         self.who.can(permission)
+    }
+
+    /// Ordering keys are patient identifiers more often than not (an MRN), so they're for callers
+    /// who may read payloads (ASVS 8.2.3: field-level access). True: the caller gets none, and the
+    /// answer says so (`keys_hidden`), so an empty key isn't read as "no key".
+    pub fn keys_hidden(&self) -> bool {
+        !self.who.can("payloads")
+    }
+
+    /// `key` if the caller may see ordering keys, else none.
+    pub fn key(&self, key: Option<String>) -> Option<String> {
+        key.filter(|_| !self.keys_hidden())
     }
 
     /// The signed-in person, for what only a person has (a password, sessions, settings).
@@ -416,10 +490,20 @@ async fn identify(parts: &Parts, engine: &Shared) -> Result<Caller, ApiError> {
         ApiError::new(StatusCode::UNAUTHORIZED, format!("{message} (create a token with `ductus token create`)"))
     };
     let ip = peer(parts);
+    let request = format!("{} {}", parts.method, parts.uri.path());
+    // A failed authentication is logged (ASVS 16.3.1), never what was sent: a token typed into
+    // the wrong place may be a real one of someone else's.
+    fn failed(kind: &'static Refusals, what: &str, ip: Option<IpAddr>, request: &str) {
+        let ip = ip.map(|ip| ip.to_string()).unwrap_or_default();
+        kind.note(|count| tracing::warn!(%ip, request, refused = count, "API call refused: {what}"));
+    }
     if let Some(secret) = bearer(parts) {
         return match engine.store.authenticate(secret).await? {
-            Some(who) => Ok(Caller { who, session: None, cookie: None, via: "token", ip }),
-            None => Err(unauthorized("unknown or revoked token")),
+            Some(who) => Ok(Caller { who, session: None, cookie: None, via: "token", ip, request }),
+            None => {
+                failed(&UNKNOWN_TOKENS, "unknown or revoked token", ip, &request);
+                Err(unauthorized("unknown or revoked token"))
+            }
         };
     }
     let Some(secret) = session::cookie(parts) else {
@@ -433,17 +517,74 @@ async fn identify(parts: &Parts, engine: &Shared) -> Result<Caller, ApiError> {
     }
     match engine.store.authenticate_session(secret, session::limits(engine)).await? {
         Some((who, ends)) => {
-            Ok(Caller { who, session: Some(ends), cookie: Some(secret.to_string()), via: "session", ip })
+            Ok(Caller { who, session: Some(ends), cookie: Some(secret.to_string()), via: "session", ip, request })
         }
-        None => Err(ApiError::new(StatusCode::UNAUTHORIZED, "the session has ended: sign in again")),
+        None => {
+            failed(&ENDED_SESSIONS, "the session has ended (or never was)", ip, &request);
+            Err(ApiError::new(StatusCode::UNAUTHORIZED, "the session has ended: sign in again"))
+        }
     }
+}
+
+/// The `ACCESS` row of `method` `path` (the route's pattern, `/messages/{id}`), if it has one.
+pub fn access_of(method: &str, path: &str) -> Option<&'static str> {
+    ACCESS.iter().find(|(m, p, _)| *m == method && *p == path).map(|(_, _, a)| *a)
+}
+
+/// Whether `caller` passes `access` (an `ACCESS` value): the same rules the handlers apply.
+fn allowed(access: &str, caller: &Caller) -> Result<(), ApiError> {
+    match access {
+        "public" | "signed" => Ok(()),
+        "user" => caller.user_id().map(|_| ()),
+        "operator" => caller.require(Role::Operator),
+        "admin" => caller.require(Role::Admin),
+        "audit" => caller.require_permission("audit"),
+        "deploy" => caller.require_permission("deploy"),
+        // Another engine's token pulling releases; anyone who may deploy may also download.
+        "download" if caller.can("download") => Ok(()),
+        "download" => caller.require_permission("deploy"),
+        other => Err(ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, format!("unknown access `{other}`"))),
+    }
+}
+
+/// `ACCESS` enforced before the handler runs (ASVS 8.2.1): who isn't allowed by its row is
+/// refused before anything of the request is read (its body, its path's values), so a handler
+/// can't answer 404 or 422 to someone who may not call it at all, and a handler that forgot its
+/// own check is still covered. The caller found is kept for the handler (`Caller`'s extractor
+/// takes it from here), so a call still costs one look-up. Handlers keep their own checks.
+async fn enforce(
+    State(engine): State<Shared>,
+    matched: Option<axum::extract::MatchedPath>,
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Response {
+    let path = matched.as_ref().map(|m| m.as_str().trim_start_matches("/api/v1")).unwrap_or("");
+    let Some(access) = access_of(request.method().as_str(), path) else {
+        return next.run(request).await;
+    };
+    if access == "public" {
+        return next.run(request).await;
+    }
+    let (mut parts, body) = request.into_parts();
+    let caller = match identify(&parts, &engine).await {
+        Ok(caller) => caller,
+        Err(refused) => return refused.into_response(),
+    };
+    if let Err(refused) = allowed(access, &caller) {
+        return refused.into_response();
+    }
+    parts.extensions.insert(caller);
+    next.run(axum::extract::Request::from_parts(parts, body)).await
 }
 
 impl FromRequestParts<Shared> for Caller {
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, engine: &Shared) -> Result<Self, ApiError> {
-        let caller = identify(parts, engine).await?;
+        let caller = match parts.extensions.get::<Caller>() {
+            Some(found) => found.clone(),
+            None => identify(parts, engine).await?,
+        };
         if caller.who.must_change_password {
             return Err(ApiError::new(
                 StatusCode::FORBIDDEN,
@@ -458,7 +599,10 @@ impl FromRequestParts<Shared> for MustChange {
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, engine: &Shared) -> Result<Self, ApiError> {
-        identify(parts, engine).await.map(MustChange)
+        match parts.extensions.get::<Caller>() {
+            Some(found) => Ok(MustChange(found.clone())),
+            None => identify(parts, engine).await.map(MustChange),
+        }
     }
 }
 
@@ -513,6 +657,7 @@ mod tests {
                 ["public", "signed", "user", "operator", "admin", "audit", "deploy", "download"].contains(access),
                 "{method} {path}: {access}"
             );
+            assert_eq!(super::access_of(method, path), Some(*access), "{method} {path} is listed twice");
         }
     }
 

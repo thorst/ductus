@@ -70,3 +70,6 @@ What each state means exactly, and when it shows:
   [reference architectures](reference-architectures.md).
 - **A shorter retention** deletes messages, so it waits for a confirmation
   ([retention](retention.md#changing-retention)).
+- **A security review or a vendor questionnaire**: what Ductus protects, from whom, what it
+  defends at each boundary and what it leaves to the server, the database and you, and where its
+  audit stands ([security: the threat model](security.md)).

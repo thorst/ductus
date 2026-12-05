@@ -3632,7 +3632,7 @@
         "tags": [
           "session"
         ],
-        "summary": "Sign a browser in with a username and password, or a token: answers with a session cookie\n(`ductus_session`), which then stands in for them. Needs the `X-Ductus: 1` header. After too\nmany wrong passwords for one username the account refuses sign-in for a while (429).",
+        "summary": "Sign a browser in with a username and password, or a token: answers with a session cookie\n(`__Host-ductus_session`), which then stands in for them; a session the browser already had\nends. Needs the `X-Ductus: 1` header. After too many wrong passwords for one username the\naccount refuses sign-in for a while (429).",
         "operationId": "sign_in",
         "requestBody": {
           "content": {
@@ -3690,7 +3690,7 @@
         "tags": [
           "session"
         ],
-        "summary": "Sign out: the session ends at once and the cookie is cleared.",
+        "summary": "Sign out: the session ends at once, the cookie is cleared, and the browser is told to drop\nwhat it cached from this engine (`Clear-Site-Data: \"cache\"`).",
         "operationId": "sign_out",
         "responses": {
           "204": {}
@@ -4179,6 +4179,56 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/users/{id}/sessions": {
+      "delete": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Sign a person out everywhere: every session of theirs ends at once (yours too, if it's you).\nFor a stolen laptop, or someone who left before their account was disabled. Their tokens keep\nworking: revoke those separately. Admin.",
+        "operationId": "end_user_sessions",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "User id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EndedSessions"
                 }
               }
             }
@@ -6609,6 +6659,20 @@
           }
         }
       },
+      "EndedSessions": {
+        "type": "object",
+        "required": [
+          "ended"
+        ],
+        "properties": {
+          "ended": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many sessions ended.",
+            "minimum": 0
+          }
+        }
+      },
       "EngineInfo": {
         "type": "object",
         "required": [
@@ -6840,7 +6904,8 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "Absent for callers without the `payloads` permission (`keys_hidden`)."
           },
           "received_at": {
             "type": "string",
@@ -7579,7 +7644,8 @@
         "description": "One page of destinations with a backlog.",
         "required": [
           "destinations",
-          "matched"
+          "matched",
+          "keys_hidden"
         ],
         "properties": {
           "destinations": {
@@ -7588,6 +7654,10 @@
               "$ref": "#/components/schemas/DestinationHotspots"
             },
             "description": "Most waiting first (then by interface and destination)."
+          },
+          "keys_hidden": {
+            "type": "boolean",
+            "description": "The caller may not read payloads, so ordering keys are left out of the heads, the\nsummaries and the findings (keys are usually patient identifiers)."
           },
           "matched": {
             "type": "integer",
@@ -8665,11 +8735,11 @@
                   "string",
                   "null"
                 ],
-                "description": "The message as received (bytes that aren't UTF-8 are replaced). Absent when the caller\ndoesn't have the `payloads` permission (`payload_hidden` is then true), and so are the\ndeliveries' `output`s."
+                "description": "The message as received (bytes that aren't UTF-8 are replaced). Absent when the caller\ndoesn't have the `payloads` permission (`payload_hidden` is then true), and so are the\ndeliveries' `output`s and the `ordering_key`."
               },
               "payload_hidden": {
                 "type": "boolean",
-                "description": "The payload (and saved outputs) were left out: the caller may not read them."
+                "description": "The payload, saved outputs and ordering key were left out: the caller may not read them."
               }
             }
           }
@@ -8678,9 +8748,14 @@
       "MessagePage": {
         "type": "object",
         "required": [
-          "messages"
+          "messages",
+          "keys_hidden"
         ],
         "properties": {
+          "keys_hidden": {
+            "type": "boolean",
+            "description": "The caller may not read payloads, so `ordering_key` is left out of every message."
+          },
           "messages": {
             "type": "array",
             "items": {
@@ -8734,7 +8809,8 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "Absent for callers without the `payloads` permission (keys are usually patient\nidentifiers): the answer's `keys_hidden` (`payload_hidden` for one message) is then true."
           },
           "origin": {
             "type": [
@@ -9526,7 +9602,8 @@
       "QuarantinePage": {
         "type": "object",
         "required": [
-          "deliveries"
+          "deliveries",
+          "keys_hidden"
         ],
         "properties": {
           "deliveries": {
@@ -9535,6 +9612,10 @@
               "$ref": "#/components/schemas/QuarantinedDelivery"
             },
             "description": "Newest message first; a message quarantined by two destinations is listed twice."
+          },
+          "keys_hidden": {
+            "type": "boolean",
+            "description": "The caller may not read payloads, so `ordering_key` is left out (keys are usually patient\nidentifiers)."
           },
           "next_before": {
             "type": [
@@ -9590,7 +9671,8 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "Absent for callers without the `payloads` permission (`keys_hidden`)."
           },
           "quarantined_at": {
             "type": "string",
@@ -11307,7 +11389,7 @@
       "session": {
         "type": "apiKey",
         "in": "cookie",
-        "name": "ductus_session"
+        "name": "__Host-ductus_session"
       },
       "token": {
         "type": "http",

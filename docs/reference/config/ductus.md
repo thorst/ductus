@@ -130,6 +130,34 @@ Its settings are those of [`api.tls`](#apitls).
 
 Who may connect: addresses, subnets and host names (the sending engines' servers). Anyone else is disconnected before the handshake. Default: anyone who can reach `listen` (the certificates still decide). Example: `allow: [10.2.0.0/16]`.
 
+### `listeners`
+
+**Type:** settings, below
+
+Limits every listening port shares: the interfaces' MLLP and HTTP ports, the REST API's and the link's. Default: `max_connections: 1000`.
+
+### `listeners.max_connections`
+
+**Type:** number
+
+The most connections each listening port holds at once (each MLLP or HTTP port, the REST API's, the link's). Past it a new connection is closed before anything is read, and the log says so once a minute per port.
+
+Each connection holds a file descriptor and a little memory; without a limit, anyone who can reach a port could open connections until the engine had no descriptor left to open a file or a database connection with. A sender keeps one connection or a few open, so the default leaves plenty of room. Raise it for an HTTP API many clients call at once with connections kept open; keep the ports' sum under the engine's file limit (the Linux service's `LimitNOFILE`, 65,536). Default: `1000`. Example: `listeners: { max_connections: 5000 }`.
+
+### `fetch`
+
+**Type:** settings, below
+
+Where interface code's `fetch()` may send requests: `allow:`, a list of host names (`lab.example.org`), domains (`*.hie.org`: every name under it), addresses and subnets. Anything else is refused with an error the message is quarantined with, and so is a redirect to anything else. `api("name")` calls go to their resources.yaml URL and aren't checked against it.
+
+Code can send a message wherever `fetch()` reaches; this makes "where" something the release's reviewer reads in one place rather than in every interface's code, and stops code that builds a URL from a message's contents from being sent anywhere a sender chooses. Link-local addresses (`169.254.0.0/16`, where clouds answer with a server's own credentials) are refused with or without it. Default: none (any `http`/`https` address but link-local ones). Example: `fetch: { allow: [lab.example.org, "*.hie.org", 10.20.0.0/16] }`.
+
+### `fetch.allow`
+
+**Type:** list of text · **Required**
+
+The hosts `fetch()` may reach: names, `*.` and a domain, addresses, subnets. A name matches the URL's host as written (`lab.example.org`, not its address); an address or subnet matches a URL with an address, or a name that resolves into it. Required (with `fetch:`). Example: `allow: [lab.example.org, "*.hie.org", 10.20.0.0/16]`.
+
 ### `retention`
 
 **Type:** 1w, 3w or 7w
@@ -182,7 +210,13 @@ What a local account's password must be (`min_length`). Directory accounts follo
 
 **Type:** number
 
-The shortest password a local account may have, at least 8. Length matters more than mixing kinds of characters, so there's no rule for those (a few ordinary words together work well); a password can't contain the username, be one character repeated, or be one of the most common ones. Applies to new passwords; existing ones keep working. Default: `12`. Example: `min_length: 16`.
+The shortest password a local account may have, at least 8. Length matters more than mixing kinds of characters, so there's no rule for those (a few ordinary words together work well); a password can't contain the username, be one character repeated, be one of the ~27,000 most common ones (from public breaches), or be little more than a word anyone here would guess (`words`). Applies to new passwords; existing ones keep working. Default: `12`. Example: `min_length: 16`.
+
+### `auth.password.words`
+
+**Type:** list of text
+
+Words of your own that a password may not be made of, besides Ductus's (ductus, hospital, health, clinic, hl7, interface, password, admin, welcome …): your organisation's name and its short forms, the site, the city, a project's code name. A password that is one of these words plus digits and symbols (`StMarys2026!`) is refused; one that uses such a word among others of its own (`st marys tulip lantern`) is fine. Case doesn't matter. Default: none. Example: `words: [stmarys, smh, riverside]`.
 
 ### `auth.lockout`
 

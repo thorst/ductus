@@ -505,6 +505,7 @@ pub struct QuarantinedDelivery {
     /// Why.
     last_error: Option<String>,
     quarantined_at: DateTime<Utc>,
+    /// Absent for callers without the `payloads` permission (`keys_hidden`).
     ordering_key: Option<String>,
     /// MSH-10 for HL7.
     control_id: Option<String>,
@@ -518,6 +519,9 @@ pub struct QuarantinePage {
     deliveries: Vec<QuarantinedDelivery>,
     /// Pass as `before` for the next page; absent on the last page.
     next_before: Option<String>,
+    /// The caller may not read payloads, so `ordering_key` is left out (keys are usually patient
+    /// identifiers).
+    keys_hidden: bool,
 }
 
 /// Quarantined deliveries across this engine's interfaces (or one interface or destination),
@@ -527,7 +531,7 @@ pub struct QuarantinePage {
     params(QuarantineQuery),
     responses((status = 200, body = QuarantinePage), (status = 400, body = super::ErrorBody), (status = 404, body = super::ErrorBody))
 )]
-async fn quarantine(engine: Eng, _caller: Caller, Query(q): Query<QuarantineQuery>) -> ApiResult<QuarantinePage> {
+async fn quarantine(engine: Eng, caller: Caller, Query(q): Query<QuarantineQuery>) -> ApiResult<QuarantinePage> {
     let interface = q.interface.as_deref().filter(|s| !s.is_empty());
     let destination = q.destination.as_deref().filter(|s| !s.is_empty());
     if let Some(name) = interface
@@ -569,12 +573,12 @@ async fn quarantine(engine: Eng, _caller: Caller, Query(q): Query<QuarantineQuer
             attempts: r.attempts,
             last_error: r.last_error,
             quarantined_at: r.quarantined_at,
-            ordering_key: r.ordering_key,
+            ordering_key: caller.key(r.ordering_key),
             control_id: r.control_id,
             size: r.size,
         })
         .collect();
-    Ok(Json(QuarantinePage { deliveries, next_before }))
+    Ok(Json(QuarantinePage { deliveries, next_before, keys_hidden: caller.keys_hidden() }))
 }
 
 /// `next_before`: `<message id>.<destination id>`.

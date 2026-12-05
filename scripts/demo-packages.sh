@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The Linux packages, end to end, on real systemd (a container per distribution, Postgres in a
 # container of its own as on a separate database server):
-#   install (not started) -> configure -> enable --now -> messages delivered
+#   install (not started) -> configure -> enable --now (hardening scored) -> messages delivered
 #   -> the gap a sender sees: a restart without systemd's socket store (refused), with it, and a
 #      kill -9 (none refused: systemd keeps the listening sockets)
 #   -> systemctl reload under traffic (the handover: none refused, nothing lost, twice or out of
@@ -17,6 +17,9 @@ cd "$(dirname "$0")/.."
 source scripts/dev/systemd-box.sh
 DIST=$PWD/dist
 NET=ductus-pkg
+# `systemd-analyze security`'s score for the unit may not rise above this (0.9.4 measured 1.4 on
+# Debian and Rocky; lower it when the unit tightens).
+MAX_EXPOSURE=1.5
 WORK=$(mktemp -d)
 cleanup() {
   docker rm -f ductus-pkg-db ductus-pkg-deb ductus-pkg-rpm >/dev/null 2>&1 || true
@@ -117,6 +120,13 @@ lifecycle() {
   echo "   configured and started: $(on "journalctl -u ductus --no-pager -o cat | grep -o 'started interfaces=[0-9]*' | tail -1")"
   # Type=notify: systemd heard READY=1 (`systemctl start` waited for every interface).
   check "$ext-notify-ready" '[ "$(on "systemctl show -p StatusText --value ductus")" = "running 1 interface" ]'
+  # The unit's hardening as systemd scores it (0 is the most confined, 10 none at all), running
+  # under its system call filter (0.9.4). A setting loosened by mistake raises the score.
+  local exposure
+  exposure=$(on "systemd-analyze security ductus --no-pager 2>/dev/null" |
+    sed -n 's/.*Overall exposure level for ductus.service: \([0-9.]*\).*/\1/p')
+  echo "   systemd-analyze security: exposure $exposure"
+  check "$ext-hardened" 'awk -v e="$exposure" "BEGIN { exit !(e != \"\" && e + 0 <= $MAX_EXPOSURE) }"'
 
   # What a sender sees while systemd restarts or kills the engine (gap, systemd-box.sh); the
   # example dedupes MSH-10.

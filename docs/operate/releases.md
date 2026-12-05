@@ -83,7 +83,7 @@ Each refusal names the files and says what to do. None of them writes anything.
 |---|---|---|
 | A file changed, deleted, added or new and not ignored, not in HEAD | The release is the commit: a file only on your disk would ship code nobody can find in git ([nuance](../nuances/releases.md#a-release-is-the-commit-not-the-folder-level-1)) | Commit it; add it to `.gitignore` if it's yours alone; or `--uncommitted` to try a release out |
 | A private key (a PEM `PRIVATE KEY`, or a `.key`, `.p12`, `.pfx`, `.jks` file) | A release is copied to CI and servers: the key would be readable by everyone handling it ([nuance](../nuances/releases.md#a-committed-private-key-refuses-the-release-level-1)) | `git rm --cached <file>`, keep keys out of the project, name them in resources.yaml by a path on the server |
-| Code imported from outside the project | The release can't carry it; each server would run whatever it has at that path ([nuance](../nuances/releases.md#code-imported-from-outside-the-project-refuses-the-release-level-2)) | Move it into the project (`lib/`) |
+| Code imported from outside the project | The release can't carry it; each server would run whatever it has at that path ([nuance](../nuances/releases.md#code-imports-only-the-projects-own-files-level-2)) | Move it into the project (`lib/`) |
 | A failing test | A release is something you'd ship | Fix it, or `--no-tests` (said in the release) |
 | A symbolic link or a git submodule | A release carries files only | Commit the file itself |
 

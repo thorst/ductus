@@ -1,7 +1,15 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { KeyRound, Lock, LockOpen, Network, Pencil, Plus, UserRoundX, UserRoundCheck } from "lucide-react";
+import { KeyRound, Lock, LockOpen, LogOut, Network, Pencil, Plus, UserRoundX, UserRoundCheck } from "lucide-react";
 import { useState } from "react";
-import { createUser, resetPassword, unlockUser, updateUser, useIsAdmin, useRefresh } from "@/api/actions";
+import {
+  createUser,
+  endUserSessions,
+  resetPassword,
+  unlockUser,
+  updateUser,
+  useIsAdmin,
+  useRefresh,
+} from "@/api/actions";
 import type { Schemas } from "@/api/client";
 import { loaded, session, users } from "@/api/queries";
 import { ActionDialog } from "@/components/action-dialog";
@@ -151,6 +159,7 @@ function Users() {
                                 Unlock<span className="sr-only"> {u.username}</span>
                               </Button>
                             )}
+                            {!u.disabled && <SignOutEverywhere user={u} />}
                             <Button
                               size="sm"
                               variant="ghost"
@@ -202,6 +211,26 @@ function Users() {
 }
 
 /** The state in words and an icon: never color alone. */
+/**
+ * Ends every session the person has, at once: for a lost laptop, or someone who has left. Their
+ * tokens keep working (revoke those on the Tokens page). Says how many ended.
+ */
+function SignOutEverywhere({ user }: { user: Schemas["UserInfo"] }) {
+  const [ended, setEnded] = useState<number | null>(null);
+  return (
+    <Button
+      size="sm"
+      variant="ghost"
+      title="End all of their sessions now; their tokens keep working"
+      onClick={() => void endUserSessions(user.id).then((r) => setEnded(r.ended))}
+    >
+      <LogOut aria-hidden />
+      {ended === null ? "Sign out everywhere" : `Signed out (${count(ended)})`}
+      <span className="sr-only"> {user.username}</span>
+    </Button>
+  );
+}
+
 function State({ user }: { user: Schemas["UserInfo"] }) {
   if (user.disabled)
     return (

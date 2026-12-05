@@ -157,9 +157,12 @@ pub async fn run(options: Options) -> Result<Trial> {
     if !missing.is_empty() && without.is_none() {
         bail!("{}", missing.join("\n"));
     }
-    let heap_mb = ductus_core::settings::Settings::load(&options.root)?.isolates.heap_mb;
+    let settings = ductus_core::settings::Settings::load(&options.root)?;
+    let heap_mb = settings.isolates.heap_mb;
     let certificates = crate::tls::Certificates::load(&resources.certificates)?;
-    let shared = Arc::new(SharedServices::read_only(env, &resources, &certificates)?);
+    let shared = Arc::new(
+        SharedServices::read_only(env, &resources, &certificates)?.fetch_allow(settings.fetch_destinations()?),
+    );
     let (done, result) = tokio::sync::oneshot::channel();
     std::thread::Builder::new()
         .name("try".into())

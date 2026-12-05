@@ -20,7 +20,10 @@ pub const ACTIONS: &[(&str, &str)] = &[
         "session.failed",
         "A sign-in was refused: a wrong password, a locked or disabled account, or a name nobody has (recorded as `anonymous`: what was typed isn't kept, it may be a password).",
     ),
-    ("session.sign_out", "Someone signed out (or signed out their other sessions)."),
+    (
+        "session.sign_out",
+        "Someone signed out, ended one of their other sessions, or all of them (`sessions`: how many, when not the one signing out).",
+    ),
     ("password.change", "Someone changed their own password."),
     ("password.reset", "An admin set another person's password (they must change it at their next sign-in)."),
     (
@@ -33,6 +36,10 @@ pub const ACTIONS: &[(&str, &str)] = &[
         "An admin disabled or enabled an account (a disabled account's sessions and tokens stop at once).",
     ),
     ("user.unlock", "An admin unlocked an account locked by wrong passwords."),
+    (
+        "user.sign_out",
+        "An admin signed a person out everywhere: all their sessions ended (`sessions`: how many; their tokens are untouched).",
+    ),
     (
         "user.directory_change",
         "The directory changed an account: its role, permissions, name or email, a rename, a sign-in name moved aside for someone new, or let it back in.",

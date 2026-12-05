@@ -4,6 +4,7 @@ import { CircleAlert, CircleCheck, CirclePause } from "lucide-react";
 import { useState } from "react";
 import type { Schemas } from "@/api/client";
 import { hotspots, loaded } from "@/api/queries";
+import { HiddenKey } from "@/components/hidden-key";
 import { Loaded, PageHeader } from "@/components/page";
 import { LoadMore } from "@/components/paged";
 import { Button } from "@/components/ui/button";
@@ -68,6 +69,7 @@ export function HotspotsPage() {
                 <DestinationHotspots
                   key={`${d.interface}/${d.destination}`}
                   d={d}
+                  keysHidden={query.data?.pages[0]?.keys_hidden ?? false}
                   onAllLanes={allLanes ? undefined : () => setAllLanes(true)}
                 />
               ))}
@@ -80,7 +82,15 @@ export function HotspotsPage() {
   );
 }
 
-function DestinationHotspots({ d, onAllLanes }: { d: Schemas["DestinationHotspots"]; onAllLanes?: () => void }) {
+function DestinationHotspots({
+  d,
+  keysHidden,
+  onAllLanes,
+}: {
+  d: Schemas["DestinationHotspots"];
+  keysHidden: boolean;
+  onAllLanes?: () => void;
+}) {
   const name = `${d.interface} → ${d.destination}`;
   const more = d.findings.filter((f) => !d.summary.includes(f.text));
   return (
@@ -120,7 +130,7 @@ function DestinationHotspots({ d, onAllLanes }: { d: Schemas["DestinationHotspot
         )}
         {d.workers.length > 1 && <Workers workers={d.workers} lanes={d.lanes} />}
       </CardBody>
-      <Lanes d={d} onAllLanes={onAllLanes} />
+      <Lanes d={d} keysHidden={keysHidden} onAllLanes={onAllLanes} />
     </Card>
   );
 }
@@ -154,7 +164,15 @@ function Workers({ workers, lanes }: { workers: Schemas["WorkerInfo"][]; lanes: 
   );
 }
 
-function Lanes({ d, onAllLanes }: { d: Schemas["DestinationHotspots"]; onAllLanes?: () => void }) {
+function Lanes({
+  d,
+  keysHidden,
+  onAllLanes,
+}: {
+  d: Schemas["DestinationHotspots"];
+  keysHidden: boolean;
+  onAllLanes?: () => void;
+}) {
   const more = d.lanes_waiting - d.lanes.length;
   return (
     <>
@@ -191,7 +209,9 @@ function Lanes({ d, onAllLanes }: { d: Schemas["DestinationHotspots"]; onAllLane
                     {l.head.id}
                   </Link>
                 </Td>
-                <Td className="font-mono text-xs">{l.head.ordering_key ?? ""}</Td>
+                <Td className="font-mono text-xs">
+                  <HiddenKey value={l.head.ordering_key} hidden={keysHidden} />
+                </Td>
                 <Td className="tabular-nums">{duration(l.head.waiting_s)}</Td>
                 <Td className={cn("text-right tabular-nums", l.head.attempts > 0 && "font-semibold text-bad")}>
                   {l.head.attempts}

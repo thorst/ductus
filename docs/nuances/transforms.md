@@ -20,6 +20,11 @@ What could surprise you here, why it is so, and what to do. Each entry has a lev
 - **Why:** a prefix is the sender's shorthand, not part of the meaning, and senders change them (an upgrade, a different library); paths written with them broke on that, silently reading `""`.
 - **What to do:** nothing, usually. Where one document uses the same local name for two different things under two namespaces (an `id` in the document's namespace and an `sdtc:id` extension), tell them apart with a filter on what differs (`id[@root=…]`), or set `format: { xml: { names: qualified } }` so names match exactly, prefixes included (`parseXml(text, { names: "qualified" })` in code).
 
+## XML nested deeper than 256 elements isn't read (level 3)
+- **What:** `parseXml` (and an XML message the engine parses for your code) throws `invalid XML at position …: elements nested deeper than 256`, and the message is quarantined with it; intake's key reader treats such a document as not XML (its keys read empty). Real documents nest a few dozen deep at most (a CDA is under 20).
+- **Why:** a sender's document of a million `<a>` inside each other would otherwise have the parser recurse a million times. In intake that once overflowed the engine's stack and stopped it (security finding F2); in code it would end in a stack error. A limit both readers share keeps them agreeing on what a document is.
+- **What to do:** nothing for real documents. One that really nests deeper (unheard of) can be read as `format: text` and parsed by hand.
+
 ## Imports used only for their side effects are removed (level 2)
 - **What:** TypeScript drops `import { x } from "./m.ts"` if `x` is never used, so code that runs when `m.ts` loads won't run.
 - **What to do:** write `import "./m.ts";` when you need a module only for what it does on load.

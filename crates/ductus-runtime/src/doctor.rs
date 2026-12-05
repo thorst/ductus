@@ -2465,7 +2465,7 @@ pub fn plan(
     for c in configs {
         let me = Some(c.name.as_str());
         match &c.source {
-            Source::Mllp { host, port, tls, allow } | Source::Http { host, port, tls, allow, .. } => {
+            Source::Mllp { host, port, tls, allow, .. } | Source::Http { host, port, tls, allow, .. } => {
                 let protocol = match (&c.source, tls) {
                     (Source::Mllp { .. }, None) => "MLLP",
                     (Source::Mllp { .. }, Some(_)) => "MLLP over TLS",

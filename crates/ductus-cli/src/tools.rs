@@ -211,13 +211,14 @@ pub async fn sink(port: u16, reject: Vec<String>, delay: Option<Duration>, tls: 
     let open = move |tcp: tokio::net::TcpStream, peer| {
         let acceptor = acceptor.clone();
         async move {
-            match acceptor {
+            let conn = match acceptor {
                 None => Some(Conn::Plain(tcp)),
                 Some(a) => ductus_runtime::tls::handshake(&a, "sink", tcp, peer).await.map(|s| Conn::Tls(Box::new(s))),
-            }
+            };
+            conn.map(|c| (c, ductus_mllp::DEFAULT_MAX))
         }
     };
-    tokio::spawn(ductus_mllp::serve_with(listener, open, handler, ductus_mllp::CancellationToken::new()));
+    tokio::spawn(ductus_mllp::serve_with(listener, "sink", open, handler, ductus_mllp::CancellationToken::new()));
 
     let report = |s: &SinkStats| {
         format!(

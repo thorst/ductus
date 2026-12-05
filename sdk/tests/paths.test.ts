@@ -1,6 +1,6 @@
 // SDK tests: run inside the real engine by `cargo test -p ductus-script`.
 // The shared table (key-paths.json) is run by the engine's key reader too
-// (crates/ductus-runtime/src/keys.rs): a path reads the same in interface.yaml and in code.
+// (crates/ductus-core/src/document.rs): a path reads the same in interface.yaml and in code.
 import { expect, fixture, getPath, parse, parseXml, test, XmlElement } from "@ductus/sdk";
 
 interface Case {
