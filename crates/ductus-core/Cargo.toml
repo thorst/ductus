@@ -41,6 +41,6 @@ url = "2.5.9"
 tokio = { version = "1.54.1", features = ["io-util", "rt", "macros"] }
 # The configuration files' JSON Schemas are made from the config types by a test (`schema.rs`): the
 # binary carries the committed text, never schemars.
-jsonschema = { version = "0.60.2", default-features = false }
+jsonschema = { version = "0.61.2", default-features = false }
 schemars = "1.2.3"
 tempfile = "3.27.0"
