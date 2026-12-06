@@ -2071,7 +2071,7 @@ dependencies = [
  "libc",
  "pgp",
  "prost",
- "rand 0.8.8",
+ "rand 0.10.3",
  "rcgen",
  "reqwest",
  "russh",
