@@ -268,7 +268,7 @@
     "eslint": "^10.16.0",
     "mocha": "^12.0.3",
     "prettier": "^3.10.1",
-    "typescript": "~6.0.3",
+    "typescript": "~7.0.2",
     "typescript-eslint": "^8.74.0"
   },
   "//overrides": "vsce 4.1 and mocha 12 (their latest) still ask for minimatch 10 and glob 13, which have advisories fixed only in minimatch 11.0.8 and glob 14.0.6 (F30, 2026-12-05). Both only glob our own files. Drop these once vsce and mocha take the fixed majors.",
