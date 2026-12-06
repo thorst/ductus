@@ -52,6 +52,12 @@ updates:
       # moving to that Node, not before.
       - dependency-name: "@types/node"
         update-types: [version-update:semver-major]
+      # TypeScript 7 (the native compiler) for the UI's and the extension's own builds: waits for
+      # typescript-eslint, whose 8.74 accepts TypeScript < 6.1 only (2026-12-06). `validate` already
+      # type-checks interface code with TypeScript 7 (scripts/dev/tsc.sh); this is only our tooling.
+      # Drop this once typescript-eslint's peer range takes 7.
+      - dependency-name: typescript
+        update-types: [version-update:semver-major]
   # The workflows' actions: pinned by commit (Scorecard's "pinned dependencies"); Dependabot moves
   # the pin and its `# vX.Y.Z` comment together.
   - package-ecosystem: github-actions

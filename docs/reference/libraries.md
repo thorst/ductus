@@ -8,7 +8,7 @@ that only run while the binary is compiled (macros, build scripts), since they s
 Nothing on this page is downloaded when Ductus runs, except Postgres for `ductus dev` (below). The binary
 needs only the operating system's C library on Linux (glibc 2.34 or later).
 
-- Rust crates: **722** (695 in the Linux build, 706 in the Windows build)
+- Rust crates: **724** (697 in the Linux build, 708 in the Windows build)
 - npm packages in the web UI: **102**
 - TypeScript **7.0.2** (Microsoft, Apache-2.0): its compiler, `tsc` (a native program), ships beside the binary in every package, and `ductus validate` type-checks interface code with it
 
@@ -57,9 +57,9 @@ How many libraries use each license expression (`A OR B`: the library may be use
 
 | License | Rust crates | npm packages |
 |---|---|---|
-| MIT OR Apache-2.0 | 349 |  |
+| MIT OR Apache-2.0 | 350 |  |
 | MIT | 120 | 98 |
-| Apache-2.0 OR MIT | 89 |  |
+| Apache-2.0 OR MIT | 90 |  |
 | Apache-2.0 | 45 | 1 |
 | MIT/Apache-2.0 | 27 |  |
 | Unicode-3.0 | 25 |  |
@@ -212,7 +212,7 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | `crc-catalog` | 2.5.0 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `crc24` | 0.1.6 | MIT/Apache-2.0 | ✓ | ✓ |
 | `crc32fast` | 1.5.2 | MIT OR Apache-2.0 | ✓ | ✓ |
-| `croner` | 4.0.1 | MIT | ✓ | ✓ |
+| `croner` | 5.0.1 | MIT | ✓ | ✓ |
 | `crossbeam-channel` | 0.5.17 | MIT OR Apache-2.0 |  | ✓ |
 | `crossbeam-queue` | 0.3.14 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `crossbeam-utils` | 0.8.23 | MIT OR Apache-2.0 | ✓ | ✓ |
@@ -502,6 +502,7 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | `parking_lot` | 0.12.5 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `parking_lot_core` | 0.9.12 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `password-hash` | 0.5.0 | MIT OR Apache-2.0 | ✓ | ✓ |
+| `password-hash` | 0.6.1 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `paste` | 1.0.15 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `pastey` | 0.2.3 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `pathdiff` | 0.2.3 | MIT/Apache-2.0 | ✓ | ✓ |
@@ -511,6 +512,7 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | `pem-rfc7468` | 1.0.0 | Apache-2.0 OR MIT | ✓ | ✓ |
 | `percent-encoding` | 2.3.2 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `pgp` | 0.21.1 | MIT OR Apache-2.0 | ✓ | ✓ |
+| `phc` | 0.6.1 | Apache-2.0 OR MIT | ✓ | ✓ |
 | `phf` | 0.11.3 | MIT | ✓ | ✓ |
 | `phf` | 0.12.1 | MIT | ✓ | ✓ |
 | `phf_generator` | 0.11.3 | MIT | ✓ | ✓ |
@@ -912,7 +914,7 @@ The packages its production build bundles (the build tools and test tools aren't
 | `detect-node-es` | 1.1.0 | MIT |
 | `get-nonce` | 1.0.1 | MIT |
 | `isbot` | 5.2.2 | Unlicense |
-| `lucide-react` | 1.86.0 | ISC |
+| `lucide-react` | 1.87.0 | ISC |
 | `openapi-fetch` | 0.17.0 | MIT |
 | `openapi-typescript-helpers` | 0.1.0 | MIT |
 | `radix-ui` | 1.8.1 | MIT |
@@ -935,6 +937,6 @@ The packages its production build bundles (the build tools and test tools aren't
 Made by `scripts/dev/dependencies.sh` from these files (a test fails when either changes and this page
 isn't made again):
 
-<!-- made from: Cargo.lock 6f611ffa17c139b070f66144d9647d4e1f9e3a9512d00fd89d4770143f16f79d ui/package-lock.json 1f517707d5335784c0e0b8b134bdeddd289d5dfb187361f56fd082f787ff37a3 -->
-- `Cargo.lock`, SHA-256 `6f611ffa17c139b070f66144d9647d4e1f9e3a9512d00fd89d4770143f16f79d`
-- `ui/package-lock.json`, SHA-256 `1f517707d5335784c0e0b8b134bdeddd289d5dfb187361f56fd082f787ff37a3`
+<!-- made from: Cargo.lock ed3ae02fa0fb057e497766bc47229344124c12df255b833d9139d3235376f9aa ui/package-lock.json 9a768b0ea8b02bb4bfeb01abf89e38f996a9542cd309385703fc5f9d0b78b8d0 -->
+- `Cargo.lock`, SHA-256 `ed3ae02fa0fb057e497766bc47229344124c12df255b833d9139d3235376f9aa`
+- `ui/package-lock.json`, SHA-256 `9a768b0ea8b02bb4bfeb01abf89e38f996a9542cd309385703fc5f9d0b78b8d0`

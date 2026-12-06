@@ -139,7 +139,11 @@ destinations: { quest: { sftp: { server: quest, dir: census }, script: census.ts
 
 No input: the code runs on the timer and what it returns becomes the message. `every: 15m` runs
 at start, then at that interval (for polling); `cron` runs at the times a five-field expression
-gives (for a time of day). A run is skipped while the previous one's message is still waiting,
+gives (for a time of day): minute, hour, day of month, month, day of week. Day names (`MON`) go
+only in the last field and month names (`JAN`) only in the fourth; anything else is refused by
+`ductus validate`, not run on the wrong days
+([nuance](../nuances/files.md#a-cron-with-a-name-in-the-wrong-field-is-refused-and-sun-sun-is-sundays-level-2)).
+A run is skipped while the previous one's message is still waiting,
 and runs missed while the engine was down are made up by one run, not one per missed time
 ([nuance](../nuances/files.md#missed-runs-collapse-to-one-a-run-waits-for-the-one-before-level-3)).
 

@@ -35,7 +35,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [Checking connections (`ductus doctor`)](doctor.md) (8)
 - [Measuring this machine (`ductus bench`)](bench.md) (6)
 - [Load testing an interface (`ductus bench interface`)](load-testing.md) (6)
-- [Files, SFTP and schedules](files.md) (6)
+- [Files, SFTP and schedules](files.md) (7)
 - [Operations: drain mode and the REST API](drain-and-api.md) (6)
 - [The web UI](web-ui.md) (3)
 - [Monitoring](monitoring.md) (16)
@@ -108,7 +108,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [The installer isn't signed yet: SmartScreen says "unknown publisher"](windows.md#the-installer-isnt-signed-yet-smartscreen-says-unknown-publisher-level-1) (Windows)
 - [Certificate files: write the drive](windows.md#certificate-files-write-the-drive-level-1) (Windows)
 
-## Level 2: Practitioner (142)
+## Level 2: Practitioner (143)
 
 - [Stopping the engine: what finishes and what waits](delivery.md#stopping-the-engine-what-finishes-and-what-waits-level-2) (Messages and delivery)
 - [A start waits 30 s for a database that refuses, then says why](store.md#a-start-waits-30-s-for-a-database-that-refuses-then-says-why-level-2) (The store (Postgres))
@@ -159,6 +159,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [Lookups are mocks unless `--real`, and `--real` never runs against production by name](load-testing.md#lookups-are-mocks-unless---real-and---real-never-runs-against-production-by-name-level-2) (Load testing an interface (`ductus bench interface`))
 - [A lookup answering nothing takes the code's other path](load-testing.md#a-lookup-answering-nothing-takes-the-codes-other-path-level-2) (Load testing an interface (`ductus bench interface`))
 - [Cron and monitor times are on the site's clock: the server's, unless you set `timezone`](files.md#cron-and-monitor-times-are-on-the-sites-clock-the-servers-unless-you-set-timezone-level-2) (Files, SFTP and schedules)
+- [A cron with a name in the wrong field is refused, and `SUN-SUN` is Sundays](files.md#a-cron-with-a-name-in-the-wrong-field-is-refused-and-sun-sun-is-sundays-level-2) (Files, SFTP and schedules)
 - [On Linux the service can write only `/var/lib/ductus` until you add a folder](files.md#on-linux-the-service-can-write-only-varlibductus-until-you-add-a-folder-level-2) (Files, SFTP and schedules)
 - [A start logs one line, not one per listener](drain-and-api.md#a-start-logs-one-line-not-one-per-listener-level-2) (Operations: drain mode and the REST API)
 - [A console session acts as whoever signed in](web-ui.md#a-console-session-acts-as-whoever-signed-in-level-2) (The web UI)

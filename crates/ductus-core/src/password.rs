@@ -4,17 +4,18 @@
 
 use anyhow::{Result, anyhow};
 use argon2::Argon2;
-use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
+use argon2::password_hash::phc::PasswordHash;
+use argon2::password_hash::{PasswordHasher, PasswordVerifier};
 
 /// The shortest password the policy can be set to allow.
 pub const MIN_LENGTH_FLOOR: usize = 8;
 
-/// A new hash (`$argon2id$...`) with a random salt.
+/// A new hash (`$argon2id$...`) with a random 16-byte salt.
 pub fn hash(password: &str) -> Result<String> {
     let mut salt = [0u8; 16];
     getrandom::fill(&mut salt).map_err(|e| anyhow!("the operating system has no random numbers: {e}"))?;
-    let salt = SaltString::encode_b64(&salt).map_err(|e| anyhow!("salt: {e}"))?;
-    let hash = Argon2::default().hash_password(password.as_bytes(), &salt).map_err(|e| anyhow!("hashing: {e}"))?;
+    let hash: PasswordHash =
+        Argon2::default().hash_password_with_salt(password.as_bytes(), &salt).map_err(|e| anyhow!("hashing: {e}"))?;
     Ok(hash.to_string())
 }
 
@@ -169,6 +170,19 @@ mod tests {
         assert!(!verify("correct horse batterx", &stored));
         assert!(!verify("correct horse battery", "not a hash"));
         assert_ne!(stored, hash("correct horse battery").unwrap(), "each hash has its own salt");
+    }
+
+    /// Accounts keep the hash they were given: one made by an older argon2 (0.5.3, 0.9.4.3's
+    /// upgrade to 0.6) must still verify after the library moves, or everyone is locked out.
+    #[test]
+    fn a_hash_from_an_older_library_still_verifies() {
+        const ARGON2_0_5_3: &str =
+            "$argon2id$v=19$m=19456,t=2,p=1$+Og9PxbeovZnMAGbcS0F/Q$qBURIf9NlArsbz8mIPF5zfwt3njhfxPAMoh+9PQlgk4";
+        assert!(verify("tulip river lantern", ARGON2_0_5_3));
+        assert!(!verify("tulip river lanterns", ARGON2_0_5_3));
+        // New hashes keep the same algorithm and cost, so old and new accounts sign in alike.
+        let new = hash("tulip river lantern").unwrap();
+        assert!(new.starts_with("$argon2id$v=19$m=19456,t=2,p=1$"), "{new}");
     }
 
     use crate::settings::PasswordSettings;

@@ -160,6 +160,35 @@ mod tests {
         assert!(yaml.unwrap_err().to_string().contains("unknown time zone `Central`"));
     }
 
+    /// Patterns that used to parse and ran on a schedule nobody meant (croner 4) are refused since
+    /// croner 5 (0.9.4.3): a month name in the day-of-week field ran on the weekday with its number
+    /// (`jan` = 1, Mondays), and a bare `L` there never ran at all. `validate` and the start say so.
+    #[test]
+    fn names_in_the_wrong_field_and_a_bare_l_are_refused() {
+        for cron in ["0 0 * * jan", "mon 0 * * *", "0 0 * * L", "0 0 * * 1,L"] {
+            let err = timing(None, Some(cron)).unwrap_err().to_string();
+            assert!(err.contains(&format!("invalid cron `{cron}`")), "{cron}: {err}");
+        }
+        // Names in their own fields, and `L` after a weekday or in day-of-month, are fine.
+        for cron in ["0 0 * jan mon", "0 0 L * *", "0 0 * * 5L"] {
+            assert!(timing(None, Some(cron)).is_ok(), "{cron}");
+        }
+    }
+
+    /// `SUN-SUN` is Sundays (croner 4 read it as 0-7: every day); `SAT-SUN` is the weekend.
+    #[test]
+    fn weekday_ranges_ending_on_sunday() {
+        // 2026-11-23 is a Monday.
+        assert_eq!(
+            runs("0 9 * * SUN-SUN", "UTC", "2026-11-23T00:00:00Z", 2),
+            ["2026-11-29T09:00:00+00:00", "2026-12-06T09:00:00+00:00"]
+        );
+        assert_eq!(
+            runs("0 9 * * SAT-SUN", "UTC", "2026-11-23T00:00:00Z", 3),
+            ["2026-11-28T09:00:00+00:00", "2026-11-29T09:00:00+00:00", "2026-12-05T09:00:00+00:00"]
+        );
+    }
+
     #[test]
     fn cron_reads_its_own_zone_or_the_engines() {
         let chicago = Zone::parse("America/Chicago").unwrap();
