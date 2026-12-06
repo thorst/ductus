@@ -445,6 +445,16 @@ about:
     }
 
     #[test]
+    fn a_block_scalar_is_placed_at_its_indicator() {
+        // saphyr-parser 0.4 (0.9.4.4) starts a block scalar at its `|` or `>`, as libyaml does: the
+        // line the key or `-` is on, where a reader looks, not the first line of its text.
+        let text = "query: |\n  SELECT 1\nsteps:\n  - >\n    folded\n  - plain\n";
+        assert_eq!(locate_value(text, &key("query")).map(|s| (s.start.line, s.start.column)), Some((1, 8)));
+        assert_eq!(at(text, "steps.0"), Some((4, 5)));
+        assert_eq!(at(text, "steps.1"), Some((6, 5)));
+    }
+
+    #[test]
     fn a_key_the_file_lacks_points_at_the_deepest_part_it_has() {
         assert_eq!(at(YAML, "about.to"), Some((9, 1)), "about");
         assert_eq!(at(YAML, "destinations.billing.http.path"), Some((8, 5)), "http");

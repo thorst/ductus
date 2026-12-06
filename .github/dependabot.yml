@@ -23,6 +23,17 @@ updates:
       # Only the CLI tests' WebSocket client; it stays on the version axum's ws uses, so the tree
       # holds one tungstenite. Moved by hand when axum moves (crates/ductus-cli/Cargo.toml).
       - dependency-name: tokio-tungstenite
+      # pgp 0.21 (OpenPGP files) takes its random numbers from rand 0.8's traits (rand_core 0.6),
+      # and pgp.rs hands it `rand::thread_rng()`, so ours must be the same rand. Moved by hand when
+      # pgp moves (0.9.4.4: #30 offered 0.10, which doesn't build).
+      - dependency-name: rand
+        update-types: [version-update:semver-major, version-update:semver-minor]
+      # Windows' system calls (service, Event Log, sockets). The tree already holds three
+      # windows-sys versions (0.52, 0.59, 0.61, through tokio, mio and others); ours stays on the
+      # newest of those, so a new one isn't a fourth copy to compile. Moved by hand when tokio
+      # moves (0.9.4.4: #31 offered 0.101).
+      - dependency-name: windows-sys
+        update-types: [version-update:semver-major, version-update:semver-minor]
   # The fuzz targets' own lock file (fuzz/, a workspace of its own).
   - package-ecosystem: cargo
     directory: /fuzz

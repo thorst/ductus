@@ -8,7 +8,7 @@ that only run while the binary is compiled (macros, build scripts), since they s
 Nothing on this page is downloaded when Ductus runs, except Postgres for `ductus dev` (below). The binary
 needs only the operating system's C library on Linux (glibc 2.34 or later).
 
-- Rust crates: **724** (697 in the Linux build, 708 in the Windows build)
+- Rust crates: **727** (698 in the Linux build, 711 in the Windows build)
 - npm packages in the web UI: **102**
 - TypeScript **7.0.2** (Microsoft, Apache-2.0): its compiler, `tsc` (a native program), ships beside the binary in every package, and `ductus validate` type-checks interface code with it
 
@@ -34,7 +34,7 @@ needs only the operating system's C library on Linux (glibc 2.34 or later).
 | `chacha20poly1305` | 0.11.0 | Apache-2.0 OR MIT | Encrypts secrets files | Linux, Windows |
 | `postgresql_embedded` | 0.22.0 | (Apache-2.0 OR MIT) AND PostgreSQL | `ductus dev`: downloads and runs Postgres for a laptop | Linux, Windows |
 | `serde_yaml_ng` | 0.10.0 | MIT | Reads the project's YAML files | Linux, Windows |
-| `gix` | 0.90.0 | MIT OR Apache-2.0 | Reads the project's git commit at each start (gitoxide; no `git` needed on the server) | Linux, Windows |
+| `gix` | 0.91.0 | MIT OR Apache-2.0 | Reads the project's git commit at each start (gitoxide; no `git` needed on the server) | Linux, Windows |
 | `clap` | 4.6.10 | MIT OR Apache-2.0 | The `ductus` command line | Linux, Windows |
 | `windows-service` | 0.8.1 | MIT OR Apache-2.0 | Runs as a Windows service | Windows |
 | TypeScript | 7.0.2 | Apache-2.0 | Type-checks interface code (`validate`, and so the deploy gate): its `tsc` in a `typescript` folder beside the binary, pinned by `scripts/dev/tsc.sh` | Linux, Windows |
@@ -57,8 +57,8 @@ How many libraries use each license expression (`A OR B`: the library may be use
 
 | License | Rust crates | npm packages |
 |---|---|---|
-| MIT OR Apache-2.0 | 350 |  |
-| MIT | 120 | 98 |
+| MIT OR Apache-2.0 | 352 |  |
+| MIT | 121 | 98 |
 | Apache-2.0 OR MIT | 90 |  |
 | Apache-2.0 | 45 | 1 |
 | MIT/Apache-2.0 | 27 |  |
@@ -292,7 +292,7 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | `errno` | 0.3.14 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `etcetera` | 0.11.0 | MIT OR Apache-2.0 |  | ✓ |
 | `event-listener` | 5.4.2 | Apache-2.0 OR MIT | ✓ | ✓ |
-| `faster-hex` | 0.10.1 | MIT | ✓ | ✓ |
+| `faster-hex` | 2.1.0 | MIT | ✓ | ✓ |
 | `fastrand` | 2.5.0 | Apache-2.0 OR MIT | ✓ | ✓ |
 | `ff` | 0.13.1 | MIT/Apache-2.0 | ✓ | ✓ |
 | `ff` | 0.14.0 | MIT/Apache-2.0 | ✓ | ✓ |
@@ -324,60 +324,58 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | `getrandom` | 0.4.3 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `ghash` | 0.5.1 | Apache-2.0 OR MIT | ✓ | ✓ |
 | `ghash` | 0.6.0 | Apache-2.0 OR MIT | ✓ | ✓ |
-| `gix` | 0.90.0 | MIT OR Apache-2.0 | ✓ | ✓ |
-| `gix-actor` | 0.44.1 | MIT OR Apache-2.0 | ✓ | ✓ |
-| `gix-bitmap` | 0.6.1 | MIT OR Apache-2.0 | ✓ | ✓ |
-| `gix-chunk` | 0.10.1 | MIT OR Apache-2.0 | ✓ | ✓ |
-| `gix-command` | 0.12.1 | MIT OR Apache-2.0 | ✓ | ✓ |
-| `gix-commitgraph` | 0.42.0 | MIT OR Apache-2.0 | ✓ | ✓ |
-| `gix-config` | 0.62.2 | MIT OR Apache-2.0 | ✓ | ✓ |
-| `gix-config-value` | 0.21.1 | MIT OR Apache-2.0 | ✓ | ✓ |
-| `gix-date` | 0.18.1 | MIT OR Apache-2.0 | ✓ | ✓ |
-| `gix-diff` | 0.70.0 | MIT OR Apache-2.0 | ✓ | ✓ |
-| `gix-discover` | 0.57.1 | MIT OR Apache-2.0 | ✓ | ✓ |
-| `gix-error` | 0.5.2 | MIT OR Apache-2.0 | ✓ | ✓ |
-| `gix-fs` | 0.24.1 | MIT OR Apache-2.0 | ✓ | ✓ |
-| `gix-glob` | 0.29.1 | MIT OR Apache-2.0 | ✓ | ✓ |
-| `gix-hash` | 0.28.1 | MIT OR Apache-2.0 | ✓ | ✓ |
-| `gix-hashtable` | 0.18.1 | MIT OR Apache-2.0 | ✓ | ✓ |
-| `gix-ignore` | 0.24.1 | MIT OR Apache-2.0 | ✓ | ✓ |
-| `gix-index` | 0.58.0 | MIT OR Apache-2.0 | ✓ | ✓ |
-| `gix-lock` | 26.0.1 | MIT OR Apache-2.0 | ✓ | ✓ |
-| `gix-macros` | 0.2.1 | MIT OR Apache-2.0 | ✓ | ✓ |
-| `gix-object` | 0.66.1 | MIT OR Apache-2.0 | ✓ | ✓ |
-| `gix-odb` | 0.87.0 | MIT OR Apache-2.0 | ✓ | ✓ |
-| `gix-pack` | 0.77.0 | MIT OR Apache-2.0 | ✓ | ✓ |
-| `gix-packetline` | 0.24.1 | MIT OR Apache-2.0 | ✓ | ✓ |
-| `gix-parallel` | 0.50.1 | MIT OR Apache-2.0 | ✓ | ✓ |
-| `gix-path` | 0.14.1 | MIT OR Apache-2.0 | ✓ | ✓ |
-| `gix-protocol` | 0.68.0 | MIT OR Apache-2.0 | ✓ | ✓ |
-| `gix-quote` | 0.10.1 | MIT OR Apache-2.0 | ✓ | ✓ |
-| `gix-ref` | 0.69.1 | MIT OR Apache-2.0 | ✓ | ✓ |
-| `gix-refspec` | 0.47.1 | MIT OR Apache-2.0 | ✓ | ✓ |
-| `gix-revision` | 0.52.0 | MIT OR Apache-2.0 | ✓ | ✓ |
-| `gix-revwalk` | 0.38.0 | MIT OR Apache-2.0 | ✓ | ✓ |
-| `gix-sec` | 0.16.1 | MIT OR Apache-2.0 | ✓ | ✓ |
-| `gix-shallow` | 0.15.1 | MIT OR Apache-2.0 | ✓ | ✓ |
-| `gix-tempfile` | 26.0.1 | MIT OR Apache-2.0 | ✓ | ✓ |
-| `gix-trace` | 0.3.1 | MIT OR Apache-2.0 | ✓ | ✓ |
-| `gix-transport` | 0.62.0 | MIT OR Apache-2.0 | ✓ | ✓ |
-| `gix-traverse` | 0.64.0 | MIT OR Apache-2.0 | ✓ | ✓ |
-| `gix-url` | 0.40.1 | MIT OR Apache-2.0 | ✓ | ✓ |
-| `gix-utils` | 0.5.2 | MIT OR Apache-2.0 | ✓ | ✓ |
-| `gix-validate` | 0.13.1 | MIT OR Apache-2.0 | ✓ | ✓ |
-| `gix-worktree` | 0.59.0 | MIT OR Apache-2.0 | ✓ | ✓ |
-| `gix-zlib` | 0.4.0 | MIT OR Apache-2.0 | ✓ | ✓ |
+| `gix` | 0.91.0 | MIT OR Apache-2.0 | ✓ | ✓ |
+| `gix-actor` | 0.45.0 | MIT OR Apache-2.0 | ✓ | ✓ |
+| `gix-bitmap` | 0.6.2 | MIT OR Apache-2.0 | ✓ | ✓ |
+| `gix-chunk` | 0.10.2 | MIT OR Apache-2.0 | ✓ | ✓ |
+| `gix-command` | 0.12.2 | MIT OR Apache-2.0 | ✓ | ✓ |
+| `gix-commitgraph` | 0.43.0 | MIT OR Apache-2.0 | ✓ | ✓ |
+| `gix-config` | 0.63.0 | MIT OR Apache-2.0 | ✓ | ✓ |
+| `gix-config-value` | 0.21.2 | MIT OR Apache-2.0 | ✓ | ✓ |
+| `gix-date` | 0.19.0 | MIT OR Apache-2.0 | ✓ | ✓ |
+| `gix-diff` | 0.71.0 | MIT OR Apache-2.0 | ✓ | ✓ |
+| `gix-discover` | 0.58.0 | MIT OR Apache-2.0 | ✓ | ✓ |
+| `gix-error` | 0.5.3 | MIT OR Apache-2.0 | ✓ | ✓ |
+| `gix-fs` | 1.0.0 | MIT OR Apache-2.0 | ✓ | ✓ |
+| `gix-glob` | 0.30.0 | MIT OR Apache-2.0 | ✓ | ✓ |
+| `gix-hash` | 0.29.0 | MIT OR Apache-2.0 | ✓ | ✓ |
+| `gix-hashtable` | 0.19.0 | MIT OR Apache-2.0 | ✓ | ✓ |
+| `gix-ignore` | 0.25.0 | MIT OR Apache-2.0 | ✓ | ✓ |
+| `gix-index` | 0.59.0 | MIT OR Apache-2.0 | ✓ | ✓ |
+| `gix-lock` | 27.0.0 | MIT OR Apache-2.0 | ✓ | ✓ |
+| `gix-macros` | 0.2.2 | MIT OR Apache-2.0 | ✓ | ✓ |
+| `gix-object` | 0.67.0 | MIT OR Apache-2.0 | ✓ | ✓ |
+| `gix-odb` | 0.88.0 | MIT OR Apache-2.0 | ✓ | ✓ |
+| `gix-pack` | 0.78.0 | MIT OR Apache-2.0 | ✓ | ✓ |
+| `gix-packetline` | 0.24.2 | MIT OR Apache-2.0 | ✓ | ✓ |
+| `gix-parallel` | 0.50.2 | MIT OR Apache-2.0 | ✓ | ✓ |
+| `gix-path` | 0.14.2 | MIT OR Apache-2.0 | ✓ | ✓ |
+| `gix-protocol` | 0.69.0 | MIT OR Apache-2.0 | ✓ | ✓ |
+| `gix-quote` | 0.10.2 | MIT OR Apache-2.0 | ✓ | ✓ |
+| `gix-ref` | 0.70.0 | MIT OR Apache-2.0 | ✓ | ✓ |
+| `gix-refspec` | 0.48.0 | MIT OR Apache-2.0 | ✓ | ✓ |
+| `gix-revision` | 0.53.0 | MIT OR Apache-2.0 | ✓ | ✓ |
+| `gix-revwalk` | 0.39.0 | MIT OR Apache-2.0 | ✓ | ✓ |
+| `gix-sec` | 0.17.0 | MIT OR Apache-2.0 | ✓ | ✓ |
+| `gix-shallow` | 0.16.0 | MIT OR Apache-2.0 | ✓ | ✓ |
+| `gix-tempfile` | 27.0.0 | MIT OR Apache-2.0 | ✓ | ✓ |
+| `gix-trace` | 0.3.2 | MIT OR Apache-2.0 | ✓ | ✓ |
+| `gix-transport` | 0.63.0 | MIT OR Apache-2.0 | ✓ | ✓ |
+| `gix-traverse` | 0.65.0 | MIT OR Apache-2.0 | ✓ | ✓ |
+| `gix-url` | 0.41.0 | MIT OR Apache-2.0 | ✓ | ✓ |
+| `gix-utils` | 0.5.3 | MIT OR Apache-2.0 | ✓ | ✓ |
+| `gix-validate` | 0.13.2 | MIT OR Apache-2.0 | ✓ | ✓ |
+| `gix-worktree` | 0.60.0 | MIT OR Apache-2.0 | ✓ | ✓ |
+| `gix-zlib` | 0.4.1 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `glob` | 0.3.4 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `group` | 0.13.0 | MIT/Apache-2.0 | ✓ | ✓ |
 | `group` | 0.14.0 | MIT/Apache-2.0 | ✓ | ✓ |
 | `gzip-header` | 1.1.0 | MIT/Apache-2.0 | ✓ | ✓ |
 | `h2` | 0.4.19 | MIT | ✓ | ✓ |
-| `hash32` | 0.3.1 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `hashbrown` | 0.14.5 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `hashbrown` | 0.16.1 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `hashbrown` | 0.17.1 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `hashlink` | 0.11.1 | MIT OR Apache-2.0 | ✓ | ✓ |
-| `heapless` | 0.8.0 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `heck` | 0.5.0 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `hex` | 0.4.3 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `hex-literal` | 1.1.0 | MIT OR Apache-2.0 | ✓ | ✓ |
@@ -424,10 +422,10 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | `itertools` | 0.13.0 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `itoa` | 1.0.18 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `ixdtf` | 0.6.6 | Unicode-3.0 | ✓ | ✓ |
-| `jiff` | 0.2.39 | Unlicense OR MIT | ✓ | ✓ |
-| `jiff-core` | 0.1.2 | Unlicense OR MIT | ✓ | ✓ |
-| `jiff-tzdb` | 0.1.9 | Unlicense OR MIT |  | ✓ |
-| `jiff-tzdb-platform` | 0.1.3 | Unlicense OR MIT |  | ✓ |
+| `jiff` | 1.1.0 | Unlicense OR MIT | ✓ | ✓ |
+| `jiff-core` | 1.1.0 | Unlicense OR MIT | ✓ | ✓ |
+| `jiff-tzdb` | 1.0.0 | Unlicense OR MIT |  | ✓ |
+| `jiff-tzdb-platform` | 1.0.0 | Unlicense OR MIT |  | ✓ |
 | `jobserver` | 0.1.35 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `k256` | 0.13.4 | Apache-2.0 OR MIT | ✓ | ✓ |
 | `keccak` | 0.1.6 | Apache-2.0 OR MIT | ✓ | ✓ |
@@ -447,6 +445,7 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | `linux-raw-sys` | 0.12.1 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | ✓ | ✓ |
 | `litemap` | 0.8.3 | Unicode-3.0 | ✓ | ✓ |
 | `lock_api` | 0.4.14 | MIT OR Apache-2.0 | ✓ | ✓ |
+| `lock_api` | 0.5.0 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `log` | 0.4.34 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `matchers` | 0.2.0 | MIT | ✓ | ✓ |
 | `matchit` | 0.8.4 | MIT AND BSD-3-Clause | ✓ | ✓ |
@@ -500,7 +499,9 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | `par-core` | 2.0.0 | Apache-2.0 | ✓ | ✓ |
 | `parking` | 2.2.1 | Apache-2.0 OR MIT | ✓ | ✓ |
 | `parking_lot` | 0.12.5 | MIT OR Apache-2.0 | ✓ | ✓ |
+| `parking_lot` | 0.13.0 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `parking_lot_core` | 0.9.12 | MIT OR Apache-2.0 | ✓ | ✓ |
+| `parking_lot_core` | 0.10.0 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `password-hash` | 0.5.0 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `password-hash` | 0.6.1 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `paste` | 1.0.15 | MIT OR Apache-2.0 | ✓ | ✓ |
@@ -602,7 +603,7 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | `ryu-js` | 1.0.3 | Apache-2.0 OR BSL-1.0 | ✓ | ✓ |
 | `salsa20` | 0.11.0 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `same-file` | 1.0.6 | Unlicense/MIT | ✓ | ✓ |
-| `saphyr-parser` | 0.3.3 | MIT OR Apache-2.0 | ✓ | ✓ |
+| `saphyr-parser` | 0.4.1 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `schannel` | 0.1.29 | MIT |  | ✓ |
 | `scoped-tls` | 1.0.1 | MIT/Apache-2.0 | ✓ | ✓ |
 | `scopeguard` | 1.2.0 | MIT OR Apache-2.0 | ✓ | ✓ |
@@ -629,7 +630,7 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | `sha1-checked` | 0.10.0 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `sha1dc` | 0.1.5 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `sha2` | 0.10.9 | MIT OR Apache-2.0 | ✓ | ✓ |
-| `sha2` | 0.11.0 | MIT OR Apache-2.0 | ✓ | ✓ |
+| `sha2` | 0.11.3 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `sha3` | 0.10.9 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `sha3` | 0.11.0 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `sha3` | 0.12.0 | MIT OR Apache-2.0 | ✓ | ✓ |
@@ -794,11 +795,13 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | `windows-result` | 0.4.1 | MIT OR Apache-2.0 |  | ✓ |
 | `windows-service` | 0.8.1 | MIT OR Apache-2.0 |  | ✓ |
 | `windows-strings` | 0.5.1 | MIT OR Apache-2.0 |  | ✓ |
+| `windows-sys` | 0.52.0 | MIT OR Apache-2.0 |  | ✓ |
 | `windows-sys` | 0.59.0 | MIT OR Apache-2.0 |  | ✓ |
 | `windows-sys` | 0.61.2 | MIT OR Apache-2.0 |  | ✓ |
 | `windows-targets` | 0.52.6 | MIT OR Apache-2.0 |  | ✓ |
 | `windows-threading` | 0.2.1 | MIT OR Apache-2.0 |  | ✓ |
 | `winnow` | 1.0.4 | MIT | ✓ | ✓ |
+| `winreg` | 0.56.0 | MIT |  | ✓ |
 | `wnaf` | 0.14.1 | Apache-2.0 OR MIT | ✓ | ✓ |
 | `writeable` | 0.6.4 | Unicode-3.0 | ✓ | ✓ |
 | `wyz` | 0.5.1 | MIT | ✓ | ✓ |
@@ -899,11 +902,11 @@ The packages its production build bundles (the build tools and test tools aren't
 | `@tanstack/react-router` | 1.170.46 | MIT |
 | `@tanstack/react-store` | 0.11.2 | MIT |
 | `@tanstack/react-table` | 9.3.1 | MIT |
-| `@tanstack/react-virtual` | 3.14.31 | MIT |
+| `@tanstack/react-virtual` | 3.14.32 | MIT |
 | `@tanstack/router-core` | 1.171.39 | MIT |
 | `@tanstack/store` | 0.11.2 | MIT |
 | `@tanstack/table-core` | 9.3.1 | MIT |
-| `@tanstack/virtual-core` | 3.19.16 | MIT |
+| `@tanstack/virtual-core` | 3.19.17 | MIT |
 | `@types/react` | 19.3.3 | MIT |
 | `@types/react-dom` | 19.3.0 | MIT |
 | `aria-hidden` | 1.2.6 | MIT |
@@ -937,6 +940,6 @@ The packages its production build bundles (the build tools and test tools aren't
 Made by `scripts/dev/dependencies.sh` from these files (a test fails when either changes and this page
 isn't made again):
 
-<!-- made from: Cargo.lock ed3ae02fa0fb057e497766bc47229344124c12df255b833d9139d3235376f9aa ui/package-lock.json 9a768b0ea8b02bb4bfeb01abf89e38f996a9542cd309385703fc5f9d0b78b8d0 -->
-- `Cargo.lock`, SHA-256 `ed3ae02fa0fb057e497766bc47229344124c12df255b833d9139d3235376f9aa`
-- `ui/package-lock.json`, SHA-256 `9a768b0ea8b02bb4bfeb01abf89e38f996a9542cd309385703fc5f9d0b78b8d0`
+<!-- made from: Cargo.lock dde5afdb09eebbe1b54609c517d7e6af29d0cb56f5f5cf7f00cfa64ee38d1a76 ui/package-lock.json 84f2fa115ce842a48e2d22d8e96c16d7d7b6607ed6b243e8da6f9fd9d33dd483 -->
+- `Cargo.lock`, SHA-256 `dde5afdb09eebbe1b54609c517d7e6af29d0cb56f5f5cf7f00cfa64ee38d1a76`
+- `ui/package-lock.json`, SHA-256 `84f2fa115ce842a48e2d22d8e96c16d7d7b6607ed6b243e8da6f9fd9d33dd483`
