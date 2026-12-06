@@ -21,6 +21,14 @@ are tracked privately in `ductus-enterprise/planning/security-findings.md` until
   file-level copyleft shipped unmodified), add it to `allow` with a comment; else find another crate.
 - **cargo deny, sources or bans**: a git dependency or OpenSSL arrived; don't allow it without a
   decision in `decisions.md`.
+- **A fix (or a pin we need lifted) lives in a dependency** (decisions.md "Upstream fixes"): send
+  it upstream either way. If it matters now (a reachable advisory, a correctness bug, something a
+  user needs), don't wait for their release: fork to `github.com/thorst/<crate>` with only our
+  commits, `[patch.crates-io]` pinned to the commit (root `Cargo.toml`, as tiberius is), add the
+  fork to deny.toml's `allow-git`, and list it under STATUS "Waiting upstream"; remove all three
+  when a release has it. If it can wait, the upstream PR alone. Known block: sspi pins
+  `pkcs1 = 0.8.0-rc.4` exactly, holding russh at 0.65.1 (newer ones need `pkcs1 ^0.8`): an
+  advisory against russh 0.65.1 means forking sspi that day.
 - **npm audit**: `npm audit fix` in that folder (**not** with `--omit=dev`: that also deletes the
   dev packages from `node_modules`, and check.sh's next run stops at once with "prettier: not
   found"; `npm ci` puts them back), then `dependencies.sh` if it was `ui/`. **Run it with WSL's
