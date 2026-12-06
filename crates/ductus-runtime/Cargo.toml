@@ -53,7 +53,7 @@ pgp = "0.21.1"
 # stripped, measured; the OpenTelemetry SDK would add ~1 MB and 30 crates: v0.8 design C).
 prost = "0.14.6"
 # The randomness rPGP's encryption and signing take (its own version: rand_core 0.6).
-rand = "0.8.5"
+rand = "0.10.3"
 russh = "0.65.1"
 russh-sftp = "3.0.1"
 serde = { version = "1.0.229", features = ["derive"] }
