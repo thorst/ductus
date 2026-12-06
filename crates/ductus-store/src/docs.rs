@@ -68,6 +68,10 @@ pub(crate) async fn save(tx: &mut sqlx::PgConnection, rows: &[DocsRow], deployme
     // the old engine has let go of its interfaces and the new one hasn't claimed them yet (0.9.1).
     // An interface no deployment ever ran (saved without one, or before 0.7.3.3) is decided by the
     // first alone. Resources record no owner: the last start's project wins for those (a nuance).
+    // "The last deployment that ran it" starts from the sets holding the name (their GIN index),
+    // then each set's newest deployment (`deployments_interface_set`): walking deployments newest
+    // first instead took 1.7 s per save on a database with 15,600 deployments and 1,500 entries,
+    // all of it under the lock every start and deploy waits on (0.9.4.2; now 0.13 s).
     let ours: Vec<&str> = rows.iter().filter(|r| r.kind == "interface").map(|r| r.name.as_str()).collect();
     sqlx::query(sqlx::AssertSqlSafe(format!(
         "WITH gone AS (
@@ -77,8 +81,10 @@ pub(crate) async fn save(tx: &mut sqlx::PgConnection, rows: &[DocsRow], deployme
                AND NOT (d.kind = 'interface' AND (
                    EXISTS (SELECT 1 FROM interface_owners o JOIN engines e ON e.instance = o.instance
                            WHERE o.interface = d.name AND e.stopped_at IS NULL AND {})
-                   OR EXISTS (SELECT 1 FROM (SELECT s.interfaces FROM deployments p
-                                             JOIN interface_sets s ON s.id = p.interface_set
+                   OR EXISTS (SELECT 1 FROM (SELECT s.interfaces FROM interface_sets s
+                                             CROSS JOIN LATERAL (
+                                                 SELECT p.id FROM deployments p WHERE p.interface_set = s.id
+                                                 ORDER BY p.id DESC LIMIT 1) p
                                              WHERE s.interfaces @> ARRAY[d.name]
                                              ORDER BY p.id DESC LIMIT 1) last
                               WHERE NOT last.interfaces && $4::text[])))
