@@ -8,7 +8,7 @@ that only run while the binary is compiled (macros, build scripts), since they s
 Nothing on this page is downloaded when Ductus runs, except Postgres for `ductus dev` (below). The binary
 needs only the operating system's C library on Linux (glibc 2.34 or later).
 
-- Rust crates: **723** (696 in the Linux build, 707 in the Windows build)
+- Rust crates: **722** (695 in the Linux build, 706 in the Windows build)
 - npm packages in the web UI: **102**
 - TypeScript **7.0.2** (Microsoft, Apache-2.0): its compiler, `tsc` (a native program), ships beside the binary in every package, and `ductus validate` type-checks interface code with it
 
@@ -27,7 +27,7 @@ needs only the operating system's C library on Linux (glibc 2.34 or later).
 | `hyper` | 1.11.1 | MIT | HTTP/1 and HTTP/2, under the API, HTTP sources and destinations | Linux, Windows |
 | `axum` | 0.8.9 | MIT | The REST API and the web UI's server | Linux, Windows |
 | `reqwest` | 0.13.5 | MIT OR Apache-2.0 | Outgoing HTTP: destinations, `fetch()`, webhooks | Linux, Windows |
-| `russh` | 0.64.1 | Apache-2.0 | SFTP sources and destinations (SSH) | Linux, Windows |
+| `russh` | 0.65.1 | Apache-2.0 | SFTP sources and destinations (SSH) | Linux, Windows |
 | `ldap3` | 0.12.1 | MIT/Apache-2.0 | Sign-in with LDAP or Active Directory | Linux, Windows |
 | `lettre` | 0.11.25 | MIT | Alert email (SMTP) | Linux, Windows |
 | `argon2` | 0.5.3, 0.6.0 | MIT OR Apache-2.0 | Hashes local accounts' passwords (argon2id) | Linux, Windows |
@@ -65,8 +65,8 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | Unicode-3.0 | 25 |  |
 | BSD-3-Clause | 11 |  |
 | Unlicense OR MIT | 9 |  |
-| ISC | 4 | 1 |
 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | 4 |  |
+| ISC | 3 | 1 |
 | Unlicense/MIT | 4 |  |
 | (Apache-2.0 OR MIT) AND PostgreSQL | 3 |  |
 | Apache-2.0 OR ISC OR MIT | 3 |  |
@@ -496,7 +496,7 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | `p384` | 0.14.0 | Apache-2.0 OR MIT | ✓ | ✓ |
 | `p521` | 0.13.3 | Apache-2.0 OR MIT | ✓ | ✓ |
 | `p521` | 0.14.0 | Apache-2.0 OR MIT | ✓ | ✓ |
-| `pageant` | 0.2.4 | Apache-2.0 |  | ✓ |
+| `pageant` | 0.2.5 | Apache-2.0 |  | ✓ |
 | `par-core` | 2.0.0 | Apache-2.0 | ✓ | ✓ |
 | `parking` | 2.2.1 | Apache-2.0 OR MIT | ✓ | ✓ |
 | `parking_lot` | 0.12.5 | MIT OR Apache-2.0 | ✓ | ✓ |
@@ -581,7 +581,7 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | `rsa` | 0.9.10 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `rsa` | 0.10.0-rc.18 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `rtoolbox` | 0.0.6 | Apache-2.0 | ✓ | ✓ |
-| `russh` | 0.64.1 | Apache-2.0 | ✓ | ✓ |
+| `russh` | 0.65.1 | Apache-2.0 | ✓ | ✓ |
 | `russh-cryptovec` | 0.62.0 | Apache-2.0 | ✓ | ✓ |
 | `russh-sftp` | 3.0.1 | Apache-2.0 | ✓ | ✓ |
 | `russh-util` | 0.52.0 | Apache-2.0 | ✓ | ✓ |
@@ -761,7 +761,6 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | `universal-hash` | 0.5.1 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `universal-hash` | 0.6.1 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `unsafe-libyaml` | 0.2.11 | MIT | ✓ | ✓ |
-| `untrusted` | 0.7.1 | ISC | ✓ | ✓ |
 | `untrusted` | 0.9.0 | ISC | ✓ | ✓ |
 | `url` | 2.5.9 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `utf8_iter` | 1.0.4 | Apache-2.0 OR MIT | ✓ | ✓ |
@@ -936,6 +935,6 @@ The packages its production build bundles (the build tools and test tools aren't
 Made by `scripts/dev/dependencies.sh` from these files (a test fails when either changes and this page
 isn't made again):
 
-<!-- made from: Cargo.lock 4a3f103574a1f8ea922ea782489a2aa9bafd3bb17bf0d99b5a9538fc6012d052 ui/package-lock.json b858795ed4da70f4a1c5aef3d2c1d14a81b38f800620b0df3eb0820a4f4a2054 -->
-- `Cargo.lock`, SHA-256 `4a3f103574a1f8ea922ea782489a2aa9bafd3bb17bf0d99b5a9538fc6012d052`
-- `ui/package-lock.json`, SHA-256 `b858795ed4da70f4a1c5aef3d2c1d14a81b38f800620b0df3eb0820a4f4a2054`
+<!-- made from: Cargo.lock e7cdc8784c301c8046930dfa2e24d9b349ba730083e8f36bc640fe38bf8707ec ui/package-lock.json 600d475b1dfd57859e2ef702f03ad39fae3b064773d7970c163b133bfafa5343 -->
+- `Cargo.lock`, SHA-256 `e7cdc8784c301c8046930dfa2e24d9b349ba730083e8f36bc640fe38bf8707ec`
+- `ui/package-lock.json`, SHA-256 `600d475b1dfd57859e2ef702f03ad39fae3b064773d7970c163b133bfafa5343`

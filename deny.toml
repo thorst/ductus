@@ -19,7 +19,9 @@ unmaintained = "workspace"
 # is looked at again when its crate gets a release that fixes it: cargo-deny says so when an
 # ignored advisory stops matching ("advisory-not-detected"), and then the entry goes.
 ignore = [
-  # 2026-12-04, F3. Timing side channels in RSA (the Marvin attack; no fixed `rsa` exists) and in
+  # 2026-12-04, F3 (looked at again 2026-12-05, F29: `rsa` 0.10.0 is out, but `pgp` 0.21, its
+  # latest, needs 0.9, and `russh` 0.65 and `sspi` 0.23 pin 0.10.0-rc.18, so none reaches us).
+  # Timing side channels in RSA (the Marvin attack) and in
   # `crypto-bigint` 0.5 (fixed only in 0.7; 0.5 comes in through `pgp`'s elliptic curves). Both
   # need an attacker timing many private-key operations they trigger. Ductus has none anyone can
   # time: `pgp` decrypts and signs files on pickup and before sending (nobody sees how long that
@@ -30,9 +32,6 @@ ignore = [
   # only by a nightly Rust (`cfg(nightly)` in its backend/mod.rs), and every build of Ductus uses
   # the stable Rust rust-toolchain.toml pins. (Its 5.x, in the tree too, is 5.1.0: fixed.)
   { id = "RUSTSEC-2026-0620", reason = "the AVX-512 backend needs nightly; Ductus builds on stable: F5" },
-  # 2026-12-04, F5. `russh`'s agent *server* signs confirm-constrained keys without asking (fixed
-  # in 0.65). Ductus is only an SSH client (SFTP) and runs no agent.
-  { id = "RUSTSEC-2026-0495", reason = "Ductus runs no SSH agent server: F5" },
   # 2026-12-04, F6. `chrono` and `chrono-tz` are no longer maintained (no fix will come). They
   # work; a move to `jiff` is on the roadmap ("Towards v1.0"). A vulnerability in either would
   # still fail this check: only these "unmaintained" notices are ignored.

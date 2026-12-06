@@ -23,7 +23,15 @@ are tracked privately in `ductus-enterprise/planning/security-findings.md` until
   decision in `decisions.md`.
 - **npm audit**: `npm audit fix` in that folder (**not** with `--omit=dev`: that also deletes the
   dev packages from `node_modules`, and check.sh's next run stops at once with "prettier: not
-  found"; `npm ci` puts them back), then `dependencies.sh` if it was `ui/`.
+  found"; `npm ci` puts them back), then `dependencies.sh` if it was `ui/`. **Run it with WSL's
+  own Node** (`export PATH="$HOME/.local/node/bin:$PATH"` first, `command -v npm` says
+  `~/.local/node/bin/npm`): from a script without it, `npm` is the Windows one through interop,
+  the lock comes out right but `node_modules` gets rolldown's *win32* binding, and check.sh's
+  Vitest stops at start with "Cannot find native binding ... npm/cli#4828" (2026-12-05; the hint
+  about npm's bug is a red herring). When a fix lives only in a newer major than a dependency allows (the
+  extension's vsce and mocha on minimatch 10), use package.json `overrides` with a `//overrides`
+  line saying why and when to drop it, and run the extension's `npm run package` and
+  `demo-vscode.sh`.
 - **Grype (the image)**: a Debian package with a fix means the base image digest is behind:
   `docker buildx imagetools inspect debian:trixie-slim` and update the Dockerfile's digests (or
   merge Dependabot's pull request). One that can't reach Ductus goes in `.grype.yaml` with a reason.
