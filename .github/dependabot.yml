@@ -25,13 +25,15 @@ updates:
       - dependency-name: tokio-tungstenite
       # pgp 0.21 (OpenPGP files) takes its random numbers from rand 0.8's traits (rand_core 0.6),
       # and pgp.rs hands it `rand::thread_rng()`, so ours must be the same rand. Moved by hand when
-      # pgp moves (0.9.4.4: #30 offered 0.10, which doesn't build).
+      # pgp moves (0.9.4.4: #30 offered 0.10, which doesn't build). pgp waits for the RustCrypto
+      # crates' next releases (rpgp/rpgp#665, #573); drop this when a pgp release takes rand 0.9+.
       - dependency-name: rand
         update-types: [version-update:semver-major, version-update:semver-minor]
       # Windows' system calls (service, Event Log, sockets). The tree already holds three
       # windows-sys versions (0.52, 0.59, 0.61, through tokio, mio and others); ours stays on the
       # newest of those, so a new one isn't a fourth copy to compile. Moved by hand when tokio
-      # moves (0.9.4.4: #31 offered 0.101).
+      # moves (0.9.4.4: #31 offered 0.101). Open upstream: tokio-rs/mio#2061, tokio-rs/tokio#8850;
+      # drop this when tokio, mio and socket2 releases are on the new version.
       - dependency-name: windows-sys
         update-types: [version-update:semver-major, version-update:semver-minor]
   # The fuzz targets' own lock file (fuzz/, a workspace of its own).
