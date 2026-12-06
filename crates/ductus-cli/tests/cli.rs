@@ -21,6 +21,17 @@ fn ductus(dir: &Path, args: &[&str]) -> (bool, String) {
     (out.status.success(), format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)))
 }
 
+/// The `--json` document at the start of a command's output ([`ductus`] puts stdout first, then
+/// stderr). A log line on stderr after it (a slow-statement warning on a busy runner) is not part
+/// of the document: Windows CI failed two tests on "trailing characters" that way (0.9.4.3).
+fn parse_json(out: &str) -> serde_json::Value {
+    serde_json::Deserializer::from_str(out)
+        .into_iter::<serde_json::Value>()
+        .next()
+        .unwrap_or_else(|| panic!("no JSON document: {out}"))
+        .unwrap_or_else(|e| panic!("{e}: {out}"))
+}
+
 /// `ductus <args>` with no database configured at all.
 fn without_a_database(dir: &Path, args: &[&str]) -> (bool, String) {
     let out = Command::new(env!("CARGO_BIN_EXE_ductus"))
@@ -363,7 +374,7 @@ fn the_guides_example_project_passes_its_tests_and_validate() {
     assert!(ok && out.contains("valid"), "{out}");
     assert!(!out.contains('⚠'), "the guides' examples are written to pass without warnings: {out}");
     let (ok, out) = run(&["validate", "--json"], &key, "");
-    let doc: serde_json::Value = serde_json::from_str(&out).unwrap_or_else(|e| panic!("{e}: {out}"));
+    let doc: serde_json::Value = parse_json(&out);
     let codes: Vec<&str> = doc["findings"].as_array().unwrap().iter().map(|f| f["code"].as_str().unwrap()).collect();
     assert!(ok && doc["valid"] == true && codes == ["DUC390"], "only the note that no database was checked: {out}");
     let (ok, out) = ductus(dir.path(), &["test", "--json"]);
@@ -508,7 +519,7 @@ fn validate_and_test_on_threads_say_what_one_thread_said() {
     for _ in 0..3 {
         let (ok, out) = without_a_database(dir.path(), &["validate", "--read-only", "--json"]);
         assert!(!ok, "{out}");
-        let findings: serde_json::Value = serde_json::from_str(&out).unwrap();
+        let findings: serde_json::Value = parse_json(&out);
         let reads: Vec<String> = findings["findings"]
             .as_array()
             .unwrap()
@@ -1412,7 +1423,7 @@ fn try_runs_one_message_through_every_destination_and_sends_nothing() {
     let file = dir.path().join("interfaces/orders/fixtures/o01.hl7");
     let (ok, out) = ductus(dir.path(), &["try", file.to_str().unwrap(), file.to_str().unwrap(), "--json"]);
     assert!(ok, "{out}");
-    let document: serde_json::Value = serde_json::from_str(&out).unwrap();
+    let document: serde_json::Value = parse_json(&out);
     assert!(chrono_like(&document["received_at"]), "{document}");
     let destinations = document["trial"]["destinations"].as_array().unwrap();
     let names: Vec<&str> = destinations.iter().map(|d| d["destination"].as_str().unwrap()).collect();
@@ -1539,7 +1550,7 @@ fn validate_warns_about_a_debugger_statement() {
     std::fs::write(dir.path().join("interfaces/adt/route.ts"), code).unwrap();
     let (ok, out) = ductus(dir.path(), &["validate", "--json"]);
     assert!(ok, "a warning: {out}");
-    let document: serde_json::Value = serde_json::from_str(&out).unwrap();
+    let document: serde_json::Value = parse_json(&out);
     let dx5: Vec<&serde_json::Value> =
         document["findings"].as_array().unwrap().iter().filter(|f| f["code"] == "DX5").collect();
     assert_eq!(dx5.len(), 1, "{out}");
@@ -1559,7 +1570,7 @@ fn validate_warns_about_console_calls_an_environment_logs() {
 
     let (ok, out) = ductus(dir.path(), &["validate", "--env", "prod", "--json"]);
     assert!(ok, "a warning: {out}");
-    let document: serde_json::Value = serde_json::from_str(&out).unwrap();
+    let document: serde_json::Value = parse_json(&out);
     let found: Vec<(String, u64, String)> = document["findings"]
         .as_array()
         .unwrap()
@@ -1619,7 +1630,7 @@ fn validate_json_places_each_finding_in_its_file() {
     assert!(!ok && text.contains("interface.yaml: invalid value: integer `70000`, expected u16"), "{text}");
     let (ok, out) = without_a_database(dir.path(), &["validate", "--json"]);
     assert!(!ok, "{out}");
-    let doc: serde_json::Value = serde_json::from_str(&out).unwrap_or_else(|e| panic!("{e}: {out}"));
+    let doc: serde_json::Value = parse_json(&out);
     assert_eq!(keys(&doc), ["environment", "errors", "findings", "uses", "valid", "warnings"]);
     assert_eq!((&doc["valid"], &doc["environment"]), (&false.into(), &"dev".into()));
     // Only `a`'s config loads; its `toLab` isn't exported, so its use has no `code`.
@@ -1709,7 +1720,7 @@ fn validate_type_checks_with_typescript_7_and_says_so() {
     let nowhere = dir.path().join("no-such-tsc");
     let (ok, out) = run(Some(&nowhere), &["validate", "--json"]);
     assert!(!ok, "{out}");
-    let doc: serde_json::Value = serde_json::from_str(&out).unwrap_or_else(|e| panic!("{e}: {out}"));
+    let doc: serde_json::Value = parse_json(&out);
     let missing = doc["findings"].as_array().unwrap().iter().find(|f| f["code"] == "DUC126").expect(&out).clone();
     assert_eq!(missing["severity"], "error");
     let message = missing["message"].as_str().unwrap();
@@ -1756,7 +1767,7 @@ fn validate_warns_when_a_key_reads_empty_in_every_fixture() {
     ]);
     let (ok, out) = without_a_database(dir.path(), &["validate", "--json"]);
     assert!(ok, "warnings only: {out}");
-    let doc: serde_json::Value = serde_json::from_str(&out).unwrap_or_else(|e| panic!("{e}: {out}"));
+    let doc: serde_json::Value = parse_json(&out);
     let missed: Vec<&serde_json::Value> =
         doc["findings"].as_array().unwrap().iter().filter(|f| f["code"] == "DUC207").collect();
     let said: Vec<(&str, &str, &serde_json::Value)> =
@@ -1826,7 +1837,7 @@ export async function transform(msg: Message) {
     ]);
     let (ok, out) = without_a_database(dir.path(), &["validate", "--json"]);
     assert!(!ok, "errors: {out}");
-    let doc: serde_json::Value = serde_json::from_str(&out).unwrap_or_else(|e| panic!("{e}: {out}"));
+    let doc: serde_json::Value = parse_json(&out);
     let found = |code: &str| -> Vec<serde_json::Value> {
         doc["findings"].as_array().unwrap().iter().filter(|f| f["code"] == code).cloned().collect()
     };
@@ -1878,7 +1889,7 @@ fn validate_json_uses_name_each_function_and_where_it_s_declared() {
     ]);
     let (ok, out) = without_a_database(dir.path(), &["validate", "--json"]);
     assert!(ok, "{out}");
-    let doc: serde_json::Value = serde_json::from_str(&out).unwrap();
+    let doc: serde_json::Value = parse_json(&out);
     let place =
         |file: &str, line: u32, column: u32| serde_json::json!({ "file": file, "line": line, "column": column });
     let yaml = |line: u32, column: u32, end: Option<u32>| {
@@ -1926,7 +1937,7 @@ fn validate_json_places_cross_interface_problems_in_the_interface_they_re_about(
     ]);
     let (ok, out) = without_a_database(dir.path(), &["validate", "--json"]);
     assert!(!ok, "{out}");
-    let doc: serde_json::Value = serde_json::from_str(&out).unwrap();
+    let doc: serde_json::Value = parse_json(&out);
     let findings = doc["findings"].as_array().unwrap();
     let find = |code: &str| findings.iter().find(|f| f["code"] == code).unwrap_or_else(|| panic!("no {code} in {out}"));
     let port = find("DUC200");
@@ -4829,7 +4840,7 @@ fn validate_checks_company_defined_fields_and_docs_lists_them() {
     assert!(!ok && out.matches(" (interface)").count() == 1 && out.contains("more entries (--limit 0"), "{out}");
     let (ok, out) = ductus(root, &["docs", "--json"]);
     assert!(!ok);
-    let rows: serde_json::Value = serde_json::from_str(&out).unwrap();
+    let rows: serde_json::Value = parse_json(&out);
     let results = rows.as_array().unwrap().iter().find(|r| r["name"] == "results").unwrap();
     assert_eq!(results["missing"], serde_json::json!(["baa_signed"]));
     assert_eq!(results["custom"]["data_classification"], "Internal");
@@ -6289,7 +6300,7 @@ async fn upgrade_check_reads_the_database_and_the_project() {
     assert!(out.contains("1 problem(s): fix them before upgrading"), "{out}");
     let (ok, out) = check(&schema.url(), true);
     assert!(!ok);
-    let report: serde_json::Value = serde_json::from_str(&out).unwrap_or_else(|e| panic!("{e}: {out}"));
+    let report: serde_json::Value = parse_json(&out);
     assert_eq!((report["ok"].as_bool(), report["problems"].as_u64()), (Some(false), Some(1)), "{out}");
     assert_eq!(report["migrations"]["pending"][0]["version"], last.version, "{out}");
     assert_eq!(report["project"]["test"]["ok"], false, "{out}");
@@ -6410,7 +6421,7 @@ async fn replay_compares_a_change_with_the_record_kept_outputs_and_the_version_b
     };
     let (ok, out) = try_stored(true);
     assert!(ok, "{out}");
-    let tried: serde_json::Value = serde_json::from_str(&out).unwrap_or_else(|e| panic!("{e}: {out}"));
+    let tried: serde_json::Value = parse_json(&out);
     let version = tried["trial"]["code_version"].as_str().unwrap_or_else(|| panic!("{tried}")).to_string();
     // The start records its deployment beside the start, not before it: under load the row can
     // come after the first deliveries are read here (a flake in check.sh, 2026-12-04). Wait for it
@@ -9656,7 +9667,7 @@ fn bench_interface_runs_the_code_with_its_lookups_mocked() {
     // With rows, the usual path; JSON pins the shape and the latency's limit holds.
     let (ok, out) = bench(&["--count", "100", "--mock", "db=5ms", "--rows", "provider_db=rows.json", "--json"]);
     assert!(ok, "{out}");
-    let document: serde_json::Value = serde_json::from_str(&out).unwrap();
+    let document: serde_json::Value = parse_json(&out);
     let load = &document["load"];
     assert_eq!(
         (load["messages"].as_u64(), load["threads"].as_u64(), load["inputs"].as_u64()),
