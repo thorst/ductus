@@ -68,7 +68,7 @@ jobs:
         env:
           DOCS_BROWSER: chrome
         run: |
-          npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/pw" playwright-core@1.64.0
+          npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/pw" playwright-core@1.65.2
           node scripts/dev/docs-search-check.cjs "$RUNNER_TEMP/pw/node_modules/playwright-core"
       # Kept only when the pages job will publish it.
       - if: ${{ vars.DOCS_PAGES == 'on' && (startsWith(github.ref, 'refs/tags/v') || (inputs.publish && startsWith(github.ref, 'refs/heads/docs-'))) }}

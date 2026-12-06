@@ -17,14 +17,14 @@ needs only the operating system's C library on Linux (glibc 2.34 or later).
 | Library | Version | License | What it does in Ductus | In |
 |---|---|---|---|---|
 | `v8` | 150.4.0 | MIT | Google's V8 JavaScript engine (V8 15.0.245.2): runs interface code | Linux, Windows |
-| `deno_core` | 0.412.0 | MIT | Embeds V8: modules, async calls, the bridge between interface code and the engine | Linux, Windows |
+| `deno_core` | 0.413.0 | MIT | Embeds V8: modules, async calls, the bridge between interface code and the engine | Linux, Windows |
 | `rustls` | 0.23.48 | Apache-2.0 OR ISC OR MIT | TLS for every connection the engine makes or accepts | Linux, Windows |
 | `aws-lc-rs` | 1.18.1 | ISC AND (Apache-2.0 OR ISC) | The cryptography under TLS (AWS-LC; post-quantum key exchange preferred) | Linux, Windows |
 | `rustls-platform-verifier` | 0.7.1 | MIT OR Apache-2.0 | Checks certificates against the operating system's trusted roots | Linux, Windows |
 | `sqlx` | 0.9.1 | MIT OR Apache-2.0 | PostgreSQL: the engine's store and queue, and `db()` calls to Postgres | Linux, Windows |
 | `tiberius` (fork) | 0.13.0 | MIT/Apache-2.0 | SQL Server for `db()` calls (our fork: Windows logins) | Linux, Windows |
 | `tokio` | 1.54.1 | MIT | The asynchronous runtime: sockets, timers, tasks | Linux, Windows |
-| `hyper` | 1.11.1 | MIT | HTTP/1 and HTTP/2, under the API, HTTP sources and destinations | Linux, Windows |
+| `hyper` | 1.13.0 | MIT | HTTP/1 and HTTP/2, under the API, HTTP sources and destinations | Linux, Windows |
 | `axum` | 0.8.9 | MIT | The REST API and the web UI's server | Linux, Windows |
 | `reqwest` | 0.13.5 | MIT OR Apache-2.0 | Outgoing HTTP: destinations, `fetch()`, webhooks | Linux, Windows |
 | `russh` | 0.65.1 | Apache-2.0 | SFTP sources and destinations (SSH) | Linux, Windows |
@@ -35,14 +35,14 @@ needs only the operating system's C library on Linux (glibc 2.34 or later).
 | `postgresql_embedded` | 0.22.0 | (Apache-2.0 OR MIT) AND PostgreSQL | `ductus dev`: downloads and runs Postgres for a laptop | Linux, Windows |
 | `serde_yaml_ng` | 0.10.0 | MIT | Reads the project's YAML files | Linux, Windows |
 | `gix` | 0.90.0 | MIT OR Apache-2.0 | Reads the project's git commit at each start (gitoxide; no `git` needed on the server) | Linux, Windows |
-| `clap` | 4.6.7 | MIT OR Apache-2.0 | The `ductus` command line | Linux, Windows |
+| `clap` | 4.6.10 | MIT OR Apache-2.0 | The `ductus` command line | Linux, Windows |
 | `windows-service` | 0.8.1 | MIT OR Apache-2.0 | Runs as a Windows service | Windows |
 | TypeScript | 7.0.2 | Apache-2.0 | Type-checks interface code (`validate`, and so the deploy gate): its `tsc` in a `typescript` folder beside the binary, pinned by `scripts/dev/tsc.sh` | Linux, Windows |
-| `react` (npm) | 19.3.0 | MIT | The web UI's components | the web UI |
-| `react-dom` (npm) | 19.3.0 | MIT | Renders them in the browser | the web UI |
-| `@tanstack/react-router` (npm) | 1.170.41 | MIT | The web UI's pages and links | the web UI |
-| `@tanstack/react-query` (npm) | 5.104.1 | MIT | Reads the REST API and keeps pages current | the web UI |
-| `radix-ui` (npm) | 1.7.0 | MIT | Accessible menus, dialogs and controls | the web UI |
+| `react` (npm) | 19.3.1 | MIT | The web UI's components | the web UI |
+| `react-dom` (npm) | 19.3.1 | MIT | Renders them in the browser | the web UI |
+| `@tanstack/react-router` (npm) | 1.170.46 | MIT | The web UI's pages and links | the web UI |
+| `@tanstack/react-query` (npm) | 5.108.4 | MIT | Reads the REST API and keeps pages current | the web UI |
+| `radix-ui` (npm) | 1.8.1 | MIT | Accessible menus, dialogs and controls | the web UI |
 | `openapi-fetch` (npm) | 0.17.0 | MIT | The typed REST API client | the web UI |
 
 ## Downloaded by `ductus dev`
@@ -114,7 +114,7 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | `anstyle-parse` | 1.0.0 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `anstyle-query` | 1.1.5 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `anstyle-wincon` | 3.0.11 | MIT OR Apache-2.0 |  | ✓ |
-| `anyhow` | 1.0.104 | MIT OR Apache-2.0 | ✓ | ✓ |
+| `anyhow` | 1.0.105 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `ar_archive_writer` | 0.5.3 | Apache-2.0 WITH LLVM-exception | ✓ | ✓ |
 | `arc-swap` | 1.9.3 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `argon2` | 0.5.3 | MIT OR Apache-2.0 | ✓ | ✓ |
@@ -165,7 +165,7 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | `bumpalo` | 3.20.3 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `bytemuck` | 1.25.2 | Zlib OR Apache-2.0 OR MIT | ✓ |  |
 | `byteorder` | 1.5.0 | Unlicense OR MIT | ✓ | ✓ |
-| `bytes` | 1.12.1 | MIT | ✓ | ✓ |
+| `bytes` | 1.12.2 | MIT | ✓ | ✓ |
 | `bytes-str` | 0.2.9 | Apache-2.0 | ✓ | ✓ |
 | `bzip2` | 0.6.1 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `calendrical_calculations` | 0.2.4 | Apache-2.0 | ✓ | ✓ |
@@ -187,9 +187,9 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | `cipher` | 0.4.4 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `cipher` | 0.5.2 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `clang-sys` | 1.9.1 | Apache-2.0 | ✓ | ✓ |
-| `clap` | 4.6.7 | MIT OR Apache-2.0 | ✓ | ✓ |
-| `clap_builder` | 4.6.7 | MIT OR Apache-2.0 | ✓ | ✓ |
-| `clap_derive` | 4.6.7 | MIT OR Apache-2.0 | ✓ | ✓ |
+| `clap` | 4.6.10 | MIT OR Apache-2.0 | ✓ | ✓ |
+| `clap_builder` | 4.6.10 | MIT OR Apache-2.0 | ✓ | ✓ |
+| `clap_derive` | 4.6.9 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `clap_lex` | 1.1.1 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `clru` | 0.6.3 | MIT | ✓ | ✓ |
 | `cmac` | 0.7.2 | MIT OR Apache-2.0 | ✓ | ✓ |
@@ -241,15 +241,15 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | `debugid` | 0.8.0 | Apache-2.0 | ✓ | ✓ |
 | `delegate` | 0.13.5 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `deno_ast` | 0.53.3 | MIT | ✓ | ✓ |
-| `deno_core` | 0.412.0 | MIT | ✓ | ✓ |
+| `deno_core` | 0.413.0 | MIT | ✓ | ✓ |
 | `deno_error` | 0.7.1 | MIT | ✓ | ✓ |
 | `deno_error_macro` | 0.7.1 | MIT | ✓ | ✓ |
 | `deno_media_type` | 0.4.0 | MIT | ✓ | ✓ |
-| `deno_ops` | 0.288.0 | MIT | ✓ | ✓ |
+| `deno_ops` | 0.289.0 | MIT | ✓ | ✓ |
 | `deno_path_util` | 0.6.4 | MIT | ✓ | ✓ |
 | `deno_terminal` | 0.2.3 | MIT | ✓ | ✓ |
 | `deno_unsync` | 0.4.4 | MIT | ✓ | ✓ |
-| `deno_v8` | 0.4.0 | MIT | ✓ | ✓ |
+| `deno_v8` | 0.5.0 | MIT | ✓ | ✓ |
 | `der` | 0.7.10 | Apache-2.0 OR MIT | ✓ | ✓ |
 | `der` | 0.8.2 | Apache-2.0 OR MIT | ✓ | ✓ |
 | `der-parser` | 10.0.0 | MIT OR Apache-2.0 | ✓ | ✓ |
@@ -298,7 +298,7 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | `ff` | 0.14.0 | MIT/Apache-2.0 | ✓ | ✓ |
 | `filetime` | 0.2.29 | MIT/Apache-2.0 | ✓ | ✓ |
 | `find-msvc-tools` | 0.1.14 | MIT OR Apache-2.0 | ✓ | ✓ |
-| `flate2` | 1.1.10 | MIT OR Apache-2.0 | ✓ | ✓ |
+| `flate2` | 1.1.11 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `fnv` | 1.0.7 | Apache-2.0 / MIT | ✓ | ✓ |
 | `foldhash` | 0.2.0 | Zlib | ✓ | ✓ |
 | `form_urlencoded` | 1.2.3 | MIT OR Apache-2.0 | ✓ | ✓ |
@@ -394,7 +394,7 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | `httparse` | 1.10.1 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `httpdate` | 1.0.3 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `hybrid-array` | 0.4.15 | MIT OR Apache-2.0 | ✓ | ✓ |
-| `hyper` | 1.11.1 | MIT | ✓ | ✓ |
+| `hyper` | 1.13.0 | MIT | ✓ | ✓ |
 | `hyper-rustls` | 0.27.10 | Apache-2.0 OR ISC OR MIT | ✓ | ✓ |
 | `hyper-util` | 0.1.21 | MIT | ✓ | ✓ |
 | `iana-time-zone` | 0.1.65 | MIT OR Apache-2.0 | ✓ | ✓ |
@@ -438,7 +438,7 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | `ldap3` | 0.12.1 | MIT/Apache-2.0 | ✓ | ✓ |
 | `lettre` | 0.11.25 | MIT | ✓ | ✓ |
 | `libbz2-rs-sys` | 0.2.7 | bzip2-1.0.6 | ✓ | ✓ |
-| `libc` | 0.2.190 | MIT OR Apache-2.0 | ✓ | ✓ |
+| `libc` | 0.2.191 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `libloading` | 0.8.9 | ISC | ✓ | ✓ |
 | `liblzma` | 0.4.8 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `liblzma-sys` | 0.4.9 | MIT OR Apache-2.0 | ✓ | ✓ |
@@ -563,10 +563,10 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | `rand_core` | 0.9.5 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `rand_core` | 0.10.1 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `rcgen` | 0.14.10 | MIT OR Apache-2.0 | ✓ | ✓ |
-| `regex` | 1.13.1 | MIT OR Apache-2.0 | ✓ | ✓ |
-| `regex-automata` | 0.4.18 | MIT OR Apache-2.0 | ✓ | ✓ |
+| `regex` | 1.13.2 | MIT OR Apache-2.0 | ✓ | ✓ |
+| `regex-automata` | 0.4.19 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `regex-lite` | 0.1.9 | MIT OR Apache-2.0 | ✓ | ✓ |
-| `regex-syntax` | 0.8.11 | MIT OR Apache-2.0 | ✓ | ✓ |
+| `regex-syntax` | 0.8.12 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `replace_with` | 0.1.8 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `reqwest` | 0.13.5 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `reqwest-middleware` | 0.5.2 | MIT OR Apache-2.0 | ✓ | ✓ |
@@ -577,7 +577,7 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | `rfc6979` | 0.4.0 | Apache-2.0 OR MIT | ✓ | ✓ |
 | `rfc6979` | 0.6.0 | Apache-2.0 OR MIT | ✓ | ✓ |
 | `ripemd` | 0.1.3 | MIT OR Apache-2.0 | ✓ | ✓ |
-| `rpassword` | 7.5.4 | Apache-2.0 | ✓ | ✓ |
+| `rpassword` | 7.5.5 | Apache-2.0 | ✓ | ✓ |
 | `rsa` | 0.9.10 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `rsa` | 0.10.0-rc.18 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `rtoolbox` | 0.0.6 | Apache-2.0 | ✓ | ✓ |
@@ -591,7 +591,7 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | `rustix` | 0.38.44 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | ✓ | ✓ |
 | `rustix` | 1.1.5 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | ✓ | ✓ |
 | `rustls` | 0.23.48 | Apache-2.0 OR ISC OR MIT | ✓ | ✓ |
-| `rustls-native-certs` | 0.8.4 | Apache-2.0 OR ISC OR MIT | ✓ | ✓ |
+| `rustls-native-certs` | 0.8.5 | Apache-2.0 OR ISC OR MIT | ✓ | ✓ |
 | `rustls-pki-types` | 1.15.1 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `rustls-platform-verifier` | 0.7.1 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `rustls-webpki` | 0.103.17 | ISC | ✓ | ✓ |
@@ -614,11 +614,11 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | `serde_bytes` | 0.11.19 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `serde_core` | 1.0.229 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `serde_derive` | 1.0.229 | MIT OR Apache-2.0 | ✓ | ✓ |
-| `serde_json` | 1.0.151 | MIT OR Apache-2.0 | ✓ | ✓ |
+| `serde_json` | 1.0.154 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `serde_path_to_error` | 0.1.20 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `serde_spanned` | 1.1.2 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `serde_urlencoded` | 0.7.1 | MIT/Apache-2.0 | ✓ | ✓ |
-| `serde_v8` | 0.321.0 | MIT | ✓ | ✓ |
+| `serde_v8` | 0.322.0 | MIT | ✓ | ✓ |
 | `serde_yaml_ng` | 0.10.0 | MIT | ✓ | ✓ |
 | `serdect` | 0.2.0 | Apache-2.0 OR MIT | ✓ | ✓ |
 | `serdect` | 0.3.0 | Apache-2.0 OR MIT | ✓ | ✓ |
@@ -697,7 +697,7 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | `swc_visit` | 2.0.1 | Apache-2.0 | ✓ | ✓ |
 | `symlink` | 0.1.0 | MIT/Apache-2.0 |  | ✓ |
 | `syn` | 2.0.119 | MIT OR Apache-2.0 | ✓ | ✓ |
-| `syn` | 3.0.6 | MIT OR Apache-2.0 | ✓ | ✓ |
+| `syn` | 3.0.10 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `syn-match` | 0.3.1 | MIT | ✓ | ✓ |
 | `sync_wrapper` | 1.0.2 | Apache-2.0 | ✓ | ✓ |
 | `synstructure` | 0.13.2 | MIT | ✓ | ✓ |
@@ -727,7 +727,7 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | `tokio-rustls` | 0.26.6 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `tokio-stream` | 0.1.19 | MIT | ✓ | ✓ |
 | `tokio-tungstenite` | 0.29.0 | MIT | ✓ | ✓ |
-| `tokio-util` | 0.7.19 | MIT | ✓ | ✓ |
+| `tokio-util` | 0.7.20 | MIT | ✓ | ✓ |
 | `toml` | 1.1.8+spec-1.1.0 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `toml_datetime` | 1.1.2+spec-1.1.0 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `toml_parser` | 1.1.5+spec-1.1.0 | MIT OR Apache-2.0 | ✓ | ✓ |
@@ -832,77 +832,77 @@ The packages its production build bundles (the build tools and test tools aren't
 | `@floating-ui/react-dom` | 2.1.9 | MIT |
 | `@floating-ui/utils` | 0.2.12 | MIT |
 | `@radix-ui/number` | 1.1.3 | MIT |
-| `@radix-ui/primitive` | 1.1.7 | MIT |
-| `@radix-ui/react-accessible-icon` | 1.1.16 | MIT |
-| `@radix-ui/react-accordion` | 1.2.21 | MIT |
-| `@radix-ui/react-alert-dialog` | 1.1.24 | MIT |
-| `@radix-ui/react-arrow` | 1.1.16 | MIT |
-| `@radix-ui/react-aspect-ratio` | 1.1.16 | MIT |
-| `@radix-ui/react-avatar` | 1.2.7 | MIT |
-| `@radix-ui/react-checkbox` | 1.3.12 | MIT |
-| `@radix-ui/react-collapsible` | 1.1.21 | MIT |
-| `@radix-ui/react-collection` | 1.1.16 | MIT |
+| `@radix-ui/primitive` | 1.2.0 | MIT |
+| `@radix-ui/react-accessible-icon` | 1.2.0 | MIT |
+| `@radix-ui/react-accordion` | 1.3.1 | MIT |
+| `@radix-ui/react-alert-dialog` | 1.2.1 | MIT |
+| `@radix-ui/react-arrow` | 1.1.17 | MIT |
+| `@radix-ui/react-aspect-ratio` | 1.2.0 | MIT |
+| `@radix-ui/react-avatar` | 1.3.1 | MIT |
+| `@radix-ui/react-checkbox` | 1.4.1 | MIT |
+| `@radix-ui/react-collapsible` | 1.2.1 | MIT |
+| `@radix-ui/react-collection` | 1.2.0 | MIT |
 | `@radix-ui/react-compose-refs` | 1.1.5 | MIT |
-| `@radix-ui/react-context` | 1.2.2 | MIT |
-| `@radix-ui/react-context-menu` | 2.3.8 | MIT |
-| `@radix-ui/react-dialog` | 1.2.0 | MIT |
-| `@radix-ui/react-direction` | 1.1.5 | MIT |
-| `@radix-ui/react-dismissable-layer` | 1.1.20 | MIT |
-| `@radix-ui/react-dropdown-menu` | 2.1.25 | MIT |
-| `@radix-ui/react-focus-guards` | 1.1.6 | MIT |
-| `@radix-ui/react-focus-scope` | 1.2.0 | MIT |
-| `@radix-ui/react-form` | 0.2.0 | MIT |
-| `@radix-ui/react-hover-card` | 1.1.24 | MIT |
+| `@radix-ui/react-context` | 1.3.0 | MIT |
+| `@radix-ui/react-context-menu` | 2.4.1 | MIT |
+| `@radix-ui/react-dialog` | 1.3.1 | MIT |
+| `@radix-ui/react-direction` | 1.2.0 | MIT |
+| `@radix-ui/react-dismissable-layer` | 1.2.1 | MIT |
+| `@radix-ui/react-dropdown-menu` | 2.2.1 | MIT |
+| `@radix-ui/react-focus-guards` | 1.2.0 | MIT |
+| `@radix-ui/react-focus-scope` | 1.3.1 | MIT |
+| `@radix-ui/react-form` | 0.3.0 | MIT |
+| `@radix-ui/react-hover-card` | 1.2.1 | MIT |
 | `@radix-ui/react-id` | 1.1.4 | MIT |
-| `@radix-ui/react-label` | 2.1.16 | MIT |
-| `@radix-ui/react-menu` | 2.1.25 | MIT |
-| `@radix-ui/react-menubar` | 1.1.25 | MIT |
-| `@radix-ui/react-navigation-menu` | 1.3.0 | MIT |
-| `@radix-ui/react-one-time-password-field` | 0.1.17 | MIT |
-| `@radix-ui/react-password-toggle-field` | 0.1.12 | MIT |
-| `@radix-ui/react-popover` | 1.2.0 | MIT |
-| `@radix-ui/react-popper` | 1.3.8 | MIT |
-| `@radix-ui/react-portal` | 1.1.18 | MIT |
+| `@radix-ui/react-label` | 2.1.17 | MIT |
+| `@radix-ui/react-menu` | 2.2.1 | MIT |
+| `@radix-ui/react-menubar` | 1.2.1 | MIT |
+| `@radix-ui/react-navigation-menu` | 1.4.1 | MIT |
+| `@radix-ui/react-one-time-password-field` | 0.2.1 | MIT |
+| `@radix-ui/react-password-toggle-field` | 0.2.1 | MIT |
+| `@radix-ui/react-popover` | 1.3.1 | MIT |
+| `@radix-ui/react-popper` | 1.4.0 | MIT |
+| `@radix-ui/react-portal` | 1.2.0 | MIT |
 | `@radix-ui/react-presence` | 1.1.11 | MIT |
-| `@radix-ui/react-primitive` | 2.1.11 | MIT |
-| `@radix-ui/react-progress` | 1.1.17 | MIT |
-| `@radix-ui/react-radio-group` | 1.4.8 | MIT |
-| `@radix-ui/react-roving-focus` | 1.1.20 | MIT |
-| `@radix-ui/react-scroll-area` | 1.3.0 | MIT |
-| `@radix-ui/react-select` | 2.3.8 | MIT |
-| `@radix-ui/react-separator` | 1.1.16 | MIT |
-| `@radix-ui/react-slider` | 1.5.0 | MIT |
-| `@radix-ui/react-slot` | 1.4.0 | MIT |
-| `@radix-ui/react-switch` | 1.3.8 | MIT |
-| `@radix-ui/react-tabs` | 1.1.22 | MIT |
-| `@radix-ui/react-toast` | 1.2.24 | MIT |
-| `@radix-ui/react-toggle` | 1.1.19 | MIT |
-| `@radix-ui/react-toggle-group` | 1.1.20 | MIT |
-| `@radix-ui/react-toolbar` | 1.1.20 | MIT |
-| `@radix-ui/react-tooltip` | 1.3.0 | MIT |
-| `@radix-ui/react-use-callback-ref` | 1.1.4 | MIT |
-| `@radix-ui/react-use-controllable-state` | 1.2.6 | MIT |
+| `@radix-ui/react-primitive` | 2.2.0 | MIT |
+| `@radix-ui/react-progress` | 1.2.1 | MIT |
+| `@radix-ui/react-radio-group` | 1.5.1 | MIT |
+| `@radix-ui/react-roving-focus` | 1.2.1 | MIT |
+| `@radix-ui/react-scroll-area` | 1.4.0 | MIT |
+| `@radix-ui/react-select` | 2.4.1 | MIT |
+| `@radix-ui/react-separator` | 1.2.0 | MIT |
+| `@radix-ui/react-slider` | 1.6.1 | MIT |
+| `@radix-ui/react-slot` | 1.5.0 | MIT |
+| `@radix-ui/react-switch` | 1.4.1 | MIT |
+| `@radix-ui/react-tabs` | 1.2.1 | MIT |
+| `@radix-ui/react-toast` | 1.3.1 | MIT |
+| `@radix-ui/react-toggle` | 1.2.1 | MIT |
+| `@radix-ui/react-toggle-group` | 1.2.1 | MIT |
+| `@radix-ui/react-toolbar` | 1.2.1 | MIT |
+| `@radix-ui/react-tooltip` | 1.4.1 | MIT |
+| `@radix-ui/react-use-callback-ref` | 1.1.5 | MIT |
+| `@radix-ui/react-use-controllable-state` | 1.3.0 | MIT |
 | `@radix-ui/react-use-effect-event` | 0.0.5 | MIT |
-| `@radix-ui/react-use-escape-keydown` | 1.1.5 | MIT |
+| `@radix-ui/react-use-escape-keydown` | 1.1.6 | MIT |
 | `@radix-ui/react-use-is-hydrated` | 0.1.3 | MIT |
 | `@radix-ui/react-use-layout-effect` | 1.1.4 | MIT |
 | `@radix-ui/react-use-previous` | 1.1.4 | MIT |
 | `@radix-ui/react-use-rect` | 1.1.4 | MIT |
 | `@radix-ui/react-use-size` | 1.1.5 | MIT |
-| `@radix-ui/react-visually-hidden` | 1.2.12 | MIT |
+| `@radix-ui/react-visually-hidden` | 1.2.13 | MIT |
 | `@radix-ui/rect` | 1.1.3 | MIT |
-| `@tanstack/history` | 1.162.4 | MIT |
-| `@tanstack/query-core` | 5.104.1 | MIT |
-| `@tanstack/react-query` | 5.104.1 | MIT |
-| `@tanstack/react-router` | 1.170.41 | MIT |
+| `@tanstack/history` | 1.162.5 | MIT |
+| `@tanstack/query-core` | 5.108.4 | MIT |
+| `@tanstack/react-query` | 5.108.4 | MIT |
+| `@tanstack/react-router` | 1.170.46 | MIT |
 | `@tanstack/react-store` | 0.11.2 | MIT |
-| `@tanstack/react-table` | 9.2.8 | MIT |
-| `@tanstack/react-virtual` | 3.14.14 | MIT |
-| `@tanstack/router-core` | 1.171.34 | MIT |
+| `@tanstack/react-table` | 9.3.1 | MIT |
+| `@tanstack/react-virtual` | 3.14.31 | MIT |
+| `@tanstack/router-core` | 1.171.39 | MIT |
 | `@tanstack/store` | 0.11.2 | MIT |
-| `@tanstack/table-core` | 9.2.8 | MIT |
-| `@tanstack/virtual-core` | 3.18.0 | MIT |
-| `@types/react` | 19.3.0 | MIT |
+| `@tanstack/table-core` | 9.3.1 | MIT |
+| `@tanstack/virtual-core` | 3.19.16 | MIT |
+| `@types/react` | 19.3.3 | MIT |
 | `@types/react-dom` | 19.3.0 | MIT |
 | `aria-hidden` | 1.2.6 | MIT |
 | `class-variance-authority` | 0.7.1 | Apache-2.0 |
@@ -912,20 +912,20 @@ The packages its production build bundles (the build tools and test tools aren't
 | `detect-node-es` | 1.1.0 | MIT |
 | `get-nonce` | 1.0.1 | MIT |
 | `isbot` | 5.2.2 | Unlicense |
-| `lucide-react` | 1.54.0 | ISC |
+| `lucide-react` | 1.86.0 | ISC |
 | `openapi-fetch` | 0.17.0 | MIT |
 | `openapi-typescript-helpers` | 0.1.0 | MIT |
-| `radix-ui` | 1.7.0 | MIT |
-| `react` | 19.3.0 | MIT |
-| `react-dom` | 19.3.0 | MIT |
+| `radix-ui` | 1.8.1 | MIT |
+| `react` | 19.3.1 | MIT |
+| `react-dom` | 19.3.1 | MIT |
 | `react-remove-scroll` | 2.7.2 | MIT |
 | `react-remove-scroll-bar` | 2.3.8 | MIT |
 | `react-style-singleton` | 2.2.3 | MIT |
 | `scheduler` | 0.28.0 | MIT |
-| `seroval` | 1.8.5 | MIT |
-| `seroval-plugins` | 1.6.9 | MIT |
-| `tailwind-merge` | 3.7.0 | MIT |
-| `tslib` | 2.8.1 | 0BSD |
+| `seroval` | 1.8.4 | MIT |
+| `seroval-plugins` | 1.8.1 | MIT |
+| `tailwind-merge` | 3.7.3 | MIT |
+| `tslib` | 2.9.1 | 0BSD |
 | `use-callback-ref` | 1.3.3 | MIT |
 | `use-sidecar` | 1.1.3 | MIT |
 | `use-sync-external-store` | 1.7.0 | MIT |
@@ -935,6 +935,6 @@ The packages its production build bundles (the build tools and test tools aren't
 Made by `scripts/dev/dependencies.sh` from these files (a test fails when either changes and this page
 isn't made again):
 
-<!-- made from: Cargo.lock e7cdc8784c301c8046930dfa2e24d9b349ba730083e8f36bc640fe38bf8707ec ui/package-lock.json 600d475b1dfd57859e2ef702f03ad39fae3b064773d7970c163b133bfafa5343 -->
-- `Cargo.lock`, SHA-256 `e7cdc8784c301c8046930dfa2e24d9b349ba730083e8f36bc640fe38bf8707ec`
-- `ui/package-lock.json`, SHA-256 `600d475b1dfd57859e2ef702f03ad39fae3b064773d7970c163b133bfafa5343`
+<!-- made from: Cargo.lock 6f611ffa17c139b070f66144d9647d4e1f9e3a9512d00fd89d4770143f16f79d ui/package-lock.json 1f517707d5335784c0e0b8b134bdeddd289d5dfb187361f56fd082f787ff37a3 -->
+- `Cargo.lock`, SHA-256 `6f611ffa17c139b070f66144d9647d4e1f9e3a9512d00fd89d4770143f16f79d`
+- `ui/package-lock.json`, SHA-256 `1f517707d5335784c0e0b8b134bdeddd289d5dfb187361f56fd082f787ff37a3`

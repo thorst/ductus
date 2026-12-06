@@ -24,7 +24,8 @@ RUN npm run build
 
 # The engine, built on Rocky Linux 9: it then needs glibc 2.34 or later, so the same binary runs
 # on RHEL 9 and its rebuilds, Ubuntu 22.04, Debian 12 and later, and in the image below (a binary
-# built on a newer system wouldn't start on older ones).
+# built on a newer system wouldn't start on older ones). Stays on 9 on purpose: Rocky 10's glibc
+# 2.39 would drop those systems (Dependabot is told not to propose it, .github/dependabot.yml).
 FROM quay.io/rockylinux/rockylinux:9@sha256:bb5755f96bec05ff26165e779ec843d7167544be9e50770508f307019a6d05c4 AS engine
 # amd64 or arm64; the names TypeScript's packages and our archive use for it (linux-x64, linux-arm64).
 ARG TARGETARCH
@@ -49,7 +50,7 @@ RUN --mount=type=cache,target=/root/.cargo/registry \
 # The .deb and .rpm (nfpm, packaging/linux/nfpm.yaml). Pinned by version and digest, so a release
 # can be packaged again the same way; bumped on purpose (the digest: docker buildx imagetools
 # inspect ghcr.io/goreleaser/nfpm:<version>).
-FROM ghcr.io/goreleaser/nfpm:v2.48.0@sha256:d57a1452e7a019896b355f7b1ec67262278f6c503631f652d4fce7aef9ac8df7 AS package-build
+FROM ghcr.io/goreleaser/nfpm:v2.49.0@sha256:9ea46a59c4d055ef7071b22f3520b53e8dad98e18043b2f881b53bd7ffec634e AS package-build
 ARG VERSION=0.0.0-dev
 # nfpm takes Go's names (amd64, arm64), Docker's too, and writes each format's own: the .deb is
 # _amd64/_arm64, the .rpm .x86_64/.aarch64.

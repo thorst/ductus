@@ -10,7 +10,7 @@ publish.workspace = true
 anyhow = "1.0.104"
 base64 = "0.23.1"
 deno_ast = { version = "0.53.3", features = ["transpiling"] }
-deno_core = "0.412.0"
+deno_core = "0.413.0"
 deno_error = "=0.7.1"
 ductus-core = { path = "../ductus-core" }
 serde = { version = "1.0.229", features = ["derive"] }
