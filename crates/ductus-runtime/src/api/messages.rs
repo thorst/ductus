@@ -32,7 +32,8 @@ pub struct MessageSummary {
     control_id: Option<String>,
     /// Payload size in bytes.
     size: i32,
-    /// Why it was quarantined or filtered (per destination when there are several).
+    /// Why it was quarantined or filtered (per destination when there are several). `hidden (needs the payloads
+    /// permission)` for callers without it: the text can quote the message.
     last_error: Option<String>,
     updated_at: DateTime<Utc>,
     /// Routed from another interface: the id of the message there (`GET /messages/{origin}`).
@@ -70,6 +71,7 @@ impl MessageSummary {
     fn for_caller(row: MessageRow, caller: &Caller) -> Self {
         let mut summary = Self::from(row);
         summary.ordering_key = caller.key(summary.ordering_key);
+        summary.last_error = caller.error(summary.last_error);
         summary
     }
 }
@@ -120,6 +122,8 @@ pub struct DeliveryInfo {
     /// `pending`, `sent`, `filtered` or `quarantined`.
     status: &'static str,
     attempts: i32,
+    /// The last failure, or why it was filtered or quarantined. `hidden (needs the payloads
+    /// permission)` for callers without it: the text can quote the message.
     last_error: Option<String>,
     /// What was sent, for destinations with `save_output: true`.
     output: Option<String>,
@@ -179,6 +183,7 @@ pub struct ActionInfo {
     /// The delivery before: `sent`, `filtered` or `quarantined` (none: there was none).
     previous_status: Option<&'static str>,
     previous_attempts: Option<i32>,
+    /// Its error before (hidden as `last_error` is).
     previous_error: Option<String>,
     /// The code version (12 hex characters) that had decided the delivery before (none: no code
     /// did, or an engine before 0.7.3.2).
@@ -219,7 +224,7 @@ async fn message(engine: Eng, caller: Caller, Path(id): Path<i64>) -> ApiResult<
             destination: d.destination,
             status: d.status.label(),
             attempts: d.attempts,
-            last_error: d.last_error,
+            last_error: caller.error(d.last_error),
             output: d.output.filter(|_| may_read).map(|o| String::from_utf8_lossy(&o).into_owned()),
             decided_by: d.code_version.map(|hash| DecidedBy {
                 version: crate::code::short(&hash),
@@ -244,7 +249,7 @@ async fn message(engine: Eng, caller: Caller, Path(id): Path<i64>) -> ApiResult<
             destination: a.destination,
             previous_status: a.previous_status.and_then(Status::from_i16).map(Status::label),
             previous_attempts: a.previous_attempts,
-            previous_error: a.previous_error,
+            previous_error: caller.error(a.previous_error),
             previous_code_version: a.previous_code_version.as_deref().map(crate::code::short),
             copy: a.copy_id,
         })

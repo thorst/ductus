@@ -338,7 +338,8 @@ async fn edit(
     let intake = i.intake.as_ref().expect("owner() checked");
     let by = caller.actor(request.reason.as_deref());
     let name = |d: &DestinationId| destination_name(&engine, *d).map(|(_, n)| n.to_string()).unwrap_or_default();
-    match intake.copy_edited(id, request.payload.as_bytes(), &destinations, by).await? {
+    let edited = intake.copy_edited(id, request.payload.as_bytes(), &destinations, by).await?;
+    match edited.map_err(ApiError::bad_request)? {
         Edited::NotFound => Err(ApiError::not_found(format!("no message {id}"))),
         Edited::StillPending(pending) => {
             let pending: Vec<String> = pending.iter().map(name).collect();
@@ -502,7 +503,8 @@ pub struct QuarantinedDelivery {
     interface: String,
     destination: String,
     attempts: i32,
-    /// Why.
+    /// Why. `hidden (needs the payloads
+    /// permission)` for callers without it: the text can quote the message.
     last_error: Option<String>,
     quarantined_at: DateTime<Utc>,
     /// Absent for callers without the `payloads` permission (`keys_hidden`).
@@ -571,7 +573,7 @@ async fn quarantine(engine: Eng, caller: Caller, Query(q): Query<QuarantineQuery
             destination: destination_name(&engine, r.destination_id).map(|(_, n)| n.to_string()).unwrap_or_default(),
             interface: r.interface,
             attempts: r.attempts,
-            last_error: r.last_error,
+            last_error: caller.error(r.last_error),
             quarantined_at: r.quarantined_at,
             ordering_key: caller.key(r.ordering_key),
             control_id: r.control_id,

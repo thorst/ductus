@@ -114,14 +114,14 @@ adt-in → lab         quarantined  10
 health:
 adt-in               ok, received 15s ago
   → archive          ok, sent 15s ago
-  → lab              error: 10 quarantined (last error: rejected (AR): rejected by the receiver)
+  → lab              error: 10 quarantined (last error: rejected (AR))
 ```
 
 The text after `rejected (AR):` is the receiver's own (MSA-3): the first thing to read, and what
 to quote when you ask its owner. Each one is logged:
 
 ```text
-WARN ductus_runtime::worker: destination rejected; quarantined interface=adt-in destination=lab id=395 error=rejected (AR): rejected by the receiver
+WARN ductus_runtime::worker: destination rejected; quarantined interface=adt-in destination=lab id=395 error=rejected (AR)
 ```
 
 The quarantine lists them (the console's Quarantine page, or the API; `ordering_key` and

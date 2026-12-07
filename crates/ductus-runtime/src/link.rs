@@ -13,6 +13,7 @@
 //!   about the link but its deliveries: after any break, what's pending is sent again, and the
 //!   receiver recognizes what it already stored.
 
+use crate::fault::Fault;
 use crate::ingest::Intake;
 use anyhow::{Context, Result, anyhow, bail};
 use bytes::BytesMut;
@@ -519,11 +520,11 @@ pub enum Answer {
     /// Stored by the receiver (now, or before: sent again after a lost ack).
     Stored,
     /// The receiving interface refuses it for good: quarantine it here, with this reason.
-    Refused(String),
+    Refused(Fault),
     /// Not stored, for this reason: send it again later (the receiver's database, a broken
     /// connection, a refused `hello`). Whether it's the one that failed or one dropped after it
     /// is in the reason. Counts toward the destination's `retry.max_attempts`.
-    Failed(String),
+    Failed(Fault),
     /// Not stored because the receiver paused this link (a drain, an operator's planned pause):
     /// send it again once it takes messages. Not a failure: no attempt is counted.
     Held(String),
@@ -619,7 +620,7 @@ impl Link {
     pub async fn send(&self, message: Message) -> oneshot::Receiver<Answer> {
         let (answer, rx) = oneshot::channel();
         if let Err(mpsc::error::SendError(r)) = self.requests.send(Request { message, answer }).await {
-            let _ = r.answer.send(Answer::Failed("the link's connection task ended".into()));
+            let _ = r.answer.send(Answer::Failed(Fault::plain("the link's connection task ended")));
         }
         rx
     }
@@ -661,7 +662,7 @@ async fn run(target: Target, mut requests: mpsc::Receiver<Request>, said: Arc<wa
                 // workers' back-off decides when to try again.
                 let answer = |why: &str| match said.borrow().paused.as_ref().filter(|h| h.kept(Utc::now())) {
                     Some(h) => Answer::Held(format!("{}: {why}", held_words(h))),
-                    None => Answer::Failed(why.to_string()),
+                    None => Answer::Failed(Fault::plain(why)),
                 };
                 for r in waiting.drain(..) {
                     let _ = r.answer.send(answer(&why));
@@ -691,7 +692,7 @@ async fn run(target: Target, mut requests: mpsc::Receiver<Request>, said: Arc<wa
         for r in waiting.drain(..) {
             let _ = r.answer.send(match &held {
                 Some(h) => Answer::Held(format!("{}: {why}", held_words(h))),
-                None => Answer::Failed(why.clone()),
+                None => Answer::Failed(Fault::plain(&why)),
             });
         }
         said.send_modify(|s| {
@@ -827,15 +828,22 @@ async fn session<S: AsyncRead + AsyncWrite + Unpin>(
                             if let Some(answer) = flight.remove(&id) {
                                 let held = said.borrow().paused.clone();
                                 let _ = answer.send(match (n.retry, held) {
-                                    (Retry::Never, _) => Answer::Refused(format!("refused by the receiver: {}", n.error)),
-                                    (Retry::Transient, Some(h)) => Answer::Held(format!("{}: {}", held_words(&h), n.error)),
-                                    (Retry::Transient, None) => Answer::Failed(format!("the receiver couldn't store it: {}", n.error)),
+                                    (Retry::Never, _) => Answer::Refused(Fault::quoting(
+                                        "refused by the receiver",
+                                        format!("refused by the receiver: {}", n.error),
+                                    )),
+                                    (Retry::Transient, Some(h)) => Answer::Held(held_words(&h)),
+                                    (Retry::Transient, None) => Answer::Failed(Fault::quoting(
+                                        "the receiver couldn't store it",
+                                        format!("the receiver couldn't store it: {}", n.error),
+                                    )),
                                 });
                             }
                             order.retain(|i| *i != id);
                             if n.retry == Retry::Transient {
                                 // Everything after it on this connection was dropped unstored.
-                                bail!("the receiver couldn't store message {} (lane {}): {}", n.id, n.lane, n.error);
+                                // Its reason is with the message: another engine's text can quote it.
+                                bail!("the receiver couldn't store message {} (lane {})", n.id, n.lane);
                             }
                         }
                         Some(Frame::Window(n)) => {
@@ -885,7 +893,7 @@ async fn session<S: AsyncRead + AsyncWrite + Unpin>(
         if let Some(answer) = flight.remove(&id) {
             let _ = answer.send(match &held {
                 Some(h) => Answer::Held(format!("{}: {why}", held_words(h))),
-                None => Answer::Failed(why.clone()),
+                None => Answer::Failed(Fault::plain(&why)),
             });
         }
     }
@@ -1073,7 +1081,13 @@ mod tests {
         next(&mut receiver).await;
         let nack = Nack { lane: 0, id: 7, error: "disk full".into(), retry: Retry::Transient };
         receiver.send(&Frame::Nack(nack)).await.unwrap();
-        assert_eq!(answer.await.unwrap(), Answer::Failed("the receiver couldn't store it: disk full".into()));
+        assert_eq!(
+            answer.await.unwrap(),
+            Answer::Failed(Fault::quoting(
+                "the receiver couldn't store it",
+                "the receiver couldn't store it: disk full"
+            ))
+        );
     }
 
     #[tokio::test]

@@ -85,7 +85,9 @@ Why not yet, and what's planned: [nuance](../nuances/monitoring.md#theres-no-sea
 
 ## Who can see what
 
-- Everyone signed in sees messages' metadata (ids, statuses, errors, keys).
+- Everyone signed in sees messages' metadata (ids, statuses, sizes).
+- **Ordering keys and error texts** need the `payloads` permission too, since both can name the
+  patient: without it they read "hidden".
 - **Payloads** need the `payloads` permission, and every read is logged before it's shown, once
   per reader per message per 10 minutes ([nuance](../nuances/people.md#payload-reads-are-logged-before-they-are-shown-level-3)).
   The message's page lists **who viewed the payload**.

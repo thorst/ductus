@@ -110,6 +110,45 @@ One interface: its state, queues and what it connects.
 - `200` (application/json): [`InterfaceDetail`](#interfacedetail)
 - `404` (application/json): [`ErrorBody`](#errorbody)
 
+## `POST /api/v1/interfaces/{name}/console`
+
+Give one interface a `console` level of its own for a while: which of its code's `console` lines reach the engine's log, whatever the environment's `console:` says. It ends by itself, and with the engine's process (a restart, a handover). At `debug` its errors are logged in full too, so the log can hold patient data: needs the `payloads` permission. Asking again replaces it. Operator.
+
+**Who may call it:** an operator or admin.
+
+**Parameters**
+
+| | In | Type | |
+|---|---|---|---|
+| `name` (required) | path | text | Interface name. |
+
+**Body** (application/json): [`ConsoleRequest`](#consolerequest)
+
+**Answers**
+
+- `200` (application/json): [`ConsoleStatus`](#consolestatus)
+- `400` (application/json): [`ErrorBody`](#errorbody)
+- `403` (application/json): [`ErrorBody`](#errorbody)
+- `404` (application/json): [`ErrorBody`](#errorbody)
+
+## `DELETE /api/v1/interfaces/{name}/console`
+
+End an interface's own `console` level now: the environment's applies again. Operator.
+
+**Who may call it:** an operator or admin.
+
+**Parameters**
+
+| | In | Type | |
+|---|---|---|---|
+| `name` (required) | path | text | Interface name. |
+
+**Answers**
+
+- `200` (application/json): [`ConsoleStatus`](#consolestatus)
+- `403` (application/json): [`ErrorBody`](#errorbody)
+- `404` (application/json): [`ErrorBody`](#errorbody)
+
 ## `POST /api/v1/interfaces/{name}/destinations/{destination}/pause`
 
 Pause a destination at once: nothing is sent or retried until it's resumed (a send under way finishes). Messages keep queueing. No reason needed; send one now or later (pausing again with a reason adds it). Survives restarts. Operator.
@@ -245,6 +284,34 @@ What an interface runs, and the deployment it came with.
 | `hash` | text | All 64 hex characters. |
 | `since` | [`DeploymentRef`](#deploymentref) | The deployment this version came with (an earlier one when this start changed nothing). |
 | `version` | text | The code version: a hash of its interface.yaml and every file its code loads, shown as its first 12 hex characters (the same for the same files on any machine). |
+
+### `ConsoleInfo`
+
+An interface's own `console` level for a while.
+
+| Field | Type | |
+|---|---|---|
+| `at` | time (RFC 3339) |  |
+| `by` | text | Who asked for it. |
+| `level` | text | `debug`, `info`, `warn` or `off`. |
+| `reason` (optional) | text or null |  |
+| `until` | time (RFC 3339) | When the environment's level applies again, by itself. |
+
+### `ConsoleRequest`
+
+| Field | Type | |
+|---|---|---|
+| `level` | text | `debug`, `info`, `warn` or `off`, as an environment's `console:`. |
+| `minutes` (optional) | number or null | How long, in minutes: 1 to 1440 (a day), 15 when left out. |
+| `reason` (optional) | text or null | Why (kept in the audit log). |
+
+### `ConsoleStatus`
+
+| Field | Type | |
+|---|---|---|
+| `console` (optional) | [`ConsoleInfo`](#consoleinfo) or null |  |
+| `environment` | text | The environment's `console:`, which applies without a level of its own. |
+| `interface` | text |  |
 
 ### `DeploymentInfo`
 
@@ -392,7 +459,7 @@ The first message waiting in a lane: the next one its worker handles.
 | `attempts` | number | Failed attempts: above zero, its worker is retrying it and its lanes wait. |
 | `id` | number | The message (`GET /messages/{id}`). |
 | `last_attempt_at` (optional) | time (RFC 3339) or null |  |
-| `last_error` (optional) | text or null |  |
+| `last_error` (optional) | text or null | Its last failure. `hidden (needs the payloads permission)` for callers without it: the text can quote the message. |
 | `ordering_key` (optional) | text or null | Absent for callers without the `payloads` permission (`keys_hidden`). |
 | `received_at` | time (RFC 3339) |  |
 | `waiting_s` | number |  |
@@ -603,6 +670,7 @@ One page of interfaces.
 | Field | Type | |
 |---|---|---|
 | `accepting` | true or false | False while draining. |
+| `console` (optional) | [`ConsoleInfo`](#consoleinfo) or null |  |
 | `description` (optional) | text or null |  |
 | `destinations` | list of [`DestinationStatus`](#destinationstatus) |  |
 | `health` | [`InterfaceHealth`](#interfacehealth) | What it should have received (`monitor:` in interface.yaml), checked now. |
@@ -669,7 +737,7 @@ An interface's lanes (`ordering`): how many, and while a change is under way, th
 | Field | Type | |
 |---|---|---|
 | `at` | time (RFC 3339) |  |
-| `error` | text |  |
+| `error` | text | In words that can't quote a message (`HTTP 400 Bad Request`, `transform failed: TypeError at interfaces/adt/route.ts:6:11`); the message has the full text (`GET /messages/{id}`). |
 
 ### `LinkPauseInfo`
 

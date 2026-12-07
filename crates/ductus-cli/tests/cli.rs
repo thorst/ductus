@@ -1599,6 +1599,30 @@ fn validate_warns_about_console_calls_an_environment_logs() {
     assert!(!out.contains("console.log()"), "warn lets only warn and error through: {out}");
 }
 
+/// A `console` call given a whole message is told whatever the environment's level keeps out
+/// (`DUC209`): in text, in an object, as JSON. An id, or a helper's own argument, isn't one.
+#[test]
+fn validate_warns_about_whole_messages_in_the_log() {
+    let dir = project(&[
+        ("environments/prod.yaml", "console: warn\n"),
+        (
+            "interfaces/adt/interface.yaml",
+            "name: adt\nsource: { mllp: { port: 6699 } }\nscript: route.ts\ndestinations: { lab: { file: { dir: out } } }\n",
+        ),
+        (
+            "interfaces/adt/route.ts",
+            "import type { Message } from \"@ductus/sdk\";\nexport function say(text: string) {\n  console.log(text);\n}\nexport function transform(msg: Message) {\n  console.log(msg);\n  console.debug(`got ${msg}`);\n  console.log({ msg }, 1);\n  console.log(JSON.stringify(msg));\n  console.log(msg.toString());\n  console.log(msg.get(\"MSH-10\"));\n  [1].forEach((msg) => console.log(msg));\n  return msg;\n}\n",
+        ),
+    ]);
+    let (ok, out) = ductus(dir.path(), &["validate", "--env", "prod", "--json"]);
+    assert!(ok, "a warning: {out}");
+    let document: serde_json::Value = parse_json(&out);
+    let findings = document["findings"].as_array().unwrap();
+    let lines: Vec<u64> =
+        findings.iter().filter(|f| f["code"] == "DUC209").map(|f| f["line"].as_u64().unwrap()).collect();
+    assert_eq!(lines, [6, 7, 8, 9, 10], "{out}");
+}
+
 /// `ductus validate --json` gives every finding a code, a severity, who found it, and the file
 /// with the line and column of the key or code it's about (a wrong value inside a destination, the
 /// `transform` naming a missing function, a missing `${...}`, a port two interfaces want, a

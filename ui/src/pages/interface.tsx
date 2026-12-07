@@ -2,7 +2,17 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
 import { ArrowRight, CirclePause, CirclePlay, Flame, Lock, MessageSquareText } from "lucide-react";
 import { useState } from "react";
-import { pause, pauseLink, resume, resumeLink, useCanOperate, useRefresh } from "@/api/actions";
+import {
+  endConsole,
+  pause,
+  pauseLink,
+  resume,
+  resumeLink,
+  setConsole,
+  useCanOperate,
+  useCanReadPayloads,
+  useRefresh,
+} from "@/api/actions";
 import type { Schemas } from "@/api/client";
 import { alerts, docsOf, iface, loaded, ownersOf } from "@/api/queries";
 import { ActionDialog } from "@/components/action-dialog";
@@ -91,6 +101,7 @@ function Overview({ i }: { i: Schemas["InterfaceDetail"] }) {
         </p>
       )}
       {i.source_kind === "link" && <LinkPause i={i} />}
+      {i.console && <ConsoleLevel i={i} console={i.console} />}
       <Card>
         <CardBody>
           <dl className="grid grid-cols-2 gap-x-6 gap-y-4 md:grid-cols-4">
@@ -129,6 +140,7 @@ function Overview({ i }: { i: Schemas["InterfaceDetail"] }) {
                 </span>
               )}
             </Field>
+            <ConsoleField i={i} />
             <Field label="Keeps messages">{i.retention_days ? `${i.retention_days} days` : "–"}</Field>
             <Field label="Received since start">
               {count(i.since_start.received)}
@@ -402,6 +414,98 @@ const LINK_PAUSES: [string, string][] = [
   ["8", "8 hours"],
   ["24", "1 day"],
 ];
+
+const CONSOLE_TIMES = [
+  ["15", "15 minutes"],
+  ["60", "1 hour"],
+  ["240", "4 hours"],
+];
+
+/** The interface has a `console` level of its own for a while: until when, and ending it now. */
+function ConsoleLevel({ i, console }: { i: Schemas["InterfaceDetail"]; console: Schemas["ConsoleInfo"] }) {
+  const canOperate = useCanOperate();
+  const refresh = useRefresh();
+  const [ending, setEnding] = useState(false);
+  return (
+    <section
+      aria-label="Console level"
+      className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-paused/40 bg-paused/10 p-3 text-sm"
+    >
+      <p>
+        <strong>Console level {console.level}</strong> until {timestamp(console.until)}, set by {console.by}
+        {console.reason && `: ${console.reason}`}.
+        {console.level === "debug" &&
+          " Its code's lines and errors go to the engine's log in full: they can hold patient data."}
+      </p>
+      {canOperate && (
+        <Button size="sm" variant="outline" onClick={() => setEnding(true)}>
+          End now
+        </Button>
+      )}
+      <ActionDialog
+        open={ending}
+        onOpenChange={setEnding}
+        title={`End ${i.name}'s own console level`}
+        description="The environment's console setting applies again."
+        confirm="End now"
+        reason={false}
+        onConfirm={async () => {
+          await endConsole(i.name);
+          await refresh();
+        }}
+      />
+    </section>
+  );
+}
+
+/** For operators who may read payloads: log more of this interface's code for a while. */
+function ConsoleField({ i }: { i: Schemas["InterfaceDetail"] }) {
+  const canOperate = useCanOperate();
+  const canRead = useCanReadPayloads();
+  const refresh = useRefresh();
+  const [open, setOpen] = useState(false);
+  const [level, setLevel] = useState("debug");
+  const [minutes, setMinutes] = useState("15");
+  if (!canOperate || !canRead) return null;
+  const select = "mt-1 block h-9 w-full rounded-md border bg-panel px-2 text-sm";
+  return (
+    <Field label="Console lines">
+      <Button size="sm" variant="outline" onClick={() => setOpen(true)}>
+        Change for a while
+      </Button>
+      <ActionDialog
+        open={open}
+        onOpenChange={setOpen}
+        title={`${i.name}'s console level for a while`}
+        description="Which of its code's console lines reach the engine's log. It ends by itself, and when the engine restarts. At debug its errors are logged in full too: the log can then hold patient data."
+        confirm="Change the level"
+        onConfirm={async (why) => {
+          await setConsole(i.name, level, Number(minutes), why);
+          await refresh();
+        }}
+      >
+        <label className="block text-sm">
+          <span className="text-muted">Level</span>
+          <select className={select} value={level} onChange={(e) => setLevel(e.target.value)}>
+            {["debug", "info", "warn", "off"].map((l) => (
+              <option key={l}>{l}</option>
+            ))}
+          </select>
+        </label>
+        <label className="block text-sm">
+          <span className="text-muted">For</span>
+          <select className={select} value={minutes} onChange={(e) => setMinutes(e.target.value)}>
+            {CONSOLE_TIMES.map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
+      </ActionDialog>
+    </Field>
+  );
+}
 
 /**
  * A `source: link` interface: whether its sending engines were asked to hold their messages

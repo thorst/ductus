@@ -46,7 +46,7 @@ WARN ductus_runtime::worker: delivery failed; retrying in 2s interface=adt-in de
 WARN ductus_runtime::worker: delivery failed; retrying in 60s interface=adt-in destination=lab id=381 attempts=7 error=Connection refused (os error 111)
 INFO ductus_runtime::alerts: alert alert=dest:adt-in/lab kind="fired" state="stalled" severity="critical" notifications=1
 WARN ductus_runtime::control: draining: not taking new messages; delivering what's stored stop=false
-WARN ductus_runtime::worker: destination rejected; quarantined interface=adt-in destination=lab id=411 error=rejected (AR): rejected by the receiver
+WARN ductus_runtime::worker: destination rejected; quarantined interface=adt-in destination=lab id=411 error=rejected (AR)
 WARN ductus_runtime::control: drained: nothing left to deliver stop=false
 INFO ductus_runtime: stopping: taking no new messages, finishing the ones in hand why="Ctrl-C" limit=30s
 INFO ductus_runtime: stopped took=2.217222ms
@@ -100,6 +100,26 @@ WARN script: an error line at=interfaces/con-log/t.ts:6:11
   10,000 lines per 30 s from one service by default and drops the rest, the engine's own lines
   included ([nuance](../nuances/transforms.md#a-console-line-in-code-is-written-for-every-message-level-2)).
 
+### One interface's lines, for a while
+
+To see what one interface's code does in production, without a deploy and without every other
+interface's lines:
+
+```bash
+ductus console adt-in debug --for 15m --reason "INC0042: wrong location on A08"
+```
+
+Its `console.debug` and `console.log` lines, and its errors in full, go to the log until then; the
+environment's `console:` applies again by itself, or at once with `ductus console adt-in --end`.
+`info`, `warn` and `off` work too (`off` quiets one noisy interface while its fix is made). Left
+out, `--for` is 15 minutes; a day is the most. `ductus status` and the interface's page say it while
+it's on, and an operator with `payloads` can do the same from that page (**Change for a while**).
+
+It needs the `payloads` permission, because the log can then hold patient data, and it's in the
+audit log. A restart ends it
+([nuance](../nuances/transforms.md#an-interfaces-own-console-level-ends-with-the-engines-process-level-2)).
+**When not to:** for one message that failed, open the message: its page has the full error.
+
 ## When a sender says "connection refused"
 
 The engine logs every refusal it makes, with the reason. If there's no line for the sender's
@@ -111,9 +131,13 @@ server.
 
 ## What not to look for in the logs
 
-- **Message content.** The log names messages by id (`id=381`) and never prints a payload. Error
-  texts are the receiver's answer and your code's quarantine reasons, which can quote a value:
-  write reasons that name the field, not the patient. Look a message up by its id in the console.
-  The exception is what your own code writes with `console` ([above](#lines-from-interface-code)).
+- **Message content.** The log names messages by id (`id=381`) and never prints a payload. What
+  your code threw or a receiver answered can quote the patient, so the log says it without the
+  text: `error=transform failed: TypeError at interfaces/adt-in/route.ts:4:9`, `error=HTTP 400 Bad
+  Request`. The full text is with the message: look it up by its id in the console
+  ([nuance](../nuances/people.md#an-error-has-two-texts-and-only-the-message-keeps-the-full-one-level-2)).
+  The exceptions are what your own code writes with `console` ([above](#lines-from-interface-code)),
+  an interface whose `console` level is `debug`, and **file names**: a file source logs the names
+  of the files it picks up, so ask partners not to put a patient's name or MRN in them.
 - **Who read what.** That's the [audit log](cli.md#who-did-what-ductus-audit-export), kept six
   years, not the service log, kept days.

@@ -470,6 +470,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/interfaces/{name}/console": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Give one interface a `console` level of its own for a while: which of its code's `console` lines
+         *     reach the engine's log, whatever the environment's `console:` says. It ends by itself, and with
+         *     the engine's process (a restart, a handover). At `debug` its errors are logged in full too, so
+         *     the log can hold patient data: needs the `payloads` permission. Asking again replaces it.
+         *     Operator.
+         */
+        post: operations["set_console"];
+        /** End an interface's own `console` level now: the environment's applies again. Operator. */
+        delete: operations["end_console"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/interfaces/{name}/destinations/{destination}/pause": {
         parameters: {
             query?: never;
@@ -1357,6 +1381,7 @@ export interface components {
              *     did, or an engine before 0.7.3.2).
              */
             previous_code_version?: string | null;
+            /** @description Its error before (hidden as `last_error` is). */
             previous_error?: string | null;
             /** @description The delivery before: `sent`, `filtered` or `quarantined` (none: there was none). */
             previous_status?: string | null;
@@ -1812,6 +1837,38 @@ export interface components {
             /** @description Stored now (false: composed and stored before, the same files). */
             stored: boolean;
         };
+        /** @description An interface's own `console` level for a while. */
+        ConsoleInfo: {
+            /** Format: date-time */
+            at: string;
+            /** @description Who asked for it. */
+            by: string;
+            /** @description `debug`, `info`, `warn` or `off`. */
+            level: string;
+            reason?: string | null;
+            /**
+             * Format: date-time
+             * @description When the environment's level applies again, by itself.
+             */
+            until: string;
+        };
+        ConsoleRequest: {
+            /** @description `debug`, `info`, `warn` or `off`, as an environment's `console:`. */
+            level: string;
+            /**
+             * Format: int32
+             * @description How long, in minutes: 1 to 1440 (a day), 15 when left out.
+             */
+            minutes?: number | null;
+            /** @description Why (kept in the audit log). */
+            reason?: string | null;
+        };
+        ConsoleStatus: {
+            console?: components["schemas"]["ConsoleInfo"] | null;
+            /** @description The environment's `console:`, which applies without a level of its own. */
+            environment: string;
+            interface: string;
+        };
         CreatedToken: {
             /** @description The token itself: shown this once, never stored (only its hash is). */
             secret: string;
@@ -1830,6 +1887,10 @@ export interface components {
             attempts: number;
             decided_by?: components["schemas"]["DecidedBy"] | null;
             destination: string;
+            /**
+             * @description The last failure, or why it was filtered or quarantined. `hidden (needs the payloads
+             *     permission)` for callers without it: the text can quote the message.
+             */
             last_error?: string | null;
             /** @description What was sent, for destinations with `save_output: true`. */
             output?: string | null;
@@ -2396,6 +2457,10 @@ export interface components {
             id: number;
             /** Format: date-time */
             last_attempt_at?: string | null;
+            /**
+             * @description Its last failure. `hidden (needs the payloads
+             *     permission)` for callers without it: the text can quote the message.
+             */
             last_error?: string | null;
             /** @description Absent for callers without the `payloads` permission (`keys_hidden`). */
             ordering_key?: string | null;
@@ -2869,6 +2934,7 @@ export interface components {
         InterfaceStatus: {
             /** @description False while draining. */
             accepting: boolean;
+            console?: components["schemas"]["ConsoleInfo"] | null;
             description?: string | null;
             destinations: components["schemas"]["DestinationStatus"][];
             /** @description What it should have received (`monitor:` in interface.yaml), checked now. */
@@ -3023,6 +3089,10 @@ export interface components {
         LastError: {
             /** Format: date-time */
             at: string;
+            /**
+             * @description In words that can't quote a message (`HTTP 400 Bad Request`, `transform failed: TypeError
+             *     at interfaces/adt/route.ts:6:11`); the message has the full text (`GET /messages/{id}`).
+             */
             error: string;
         };
         /** @description A link-sourced interface's pause: its sending engines hold their messages. */
@@ -3163,7 +3233,10 @@ export interface components {
             /** Format: int64 */
             id: number;
             interface: string;
-            /** @description Why it was quarantined or filtered (per destination when there are several). */
+            /**
+             * @description Why it was quarantined or filtered (per destination when there are several). `hidden (needs the payloads
+             *     permission)` for callers without it: the text can quote the message.
+             */
             last_error?: string | null;
             /**
              * @description Absent for callers without the `payloads` permission (keys are usually patient
@@ -3484,7 +3557,10 @@ export interface components {
              */
             id: number;
             interface: string;
-            /** @description Why. */
+            /**
+             * @description Why. `hidden (needs the payloads
+             *     permission)` for callers without it: the text can quote the message.
+             */
             last_error?: string | null;
             /** @description Absent for callers without the `payloads` permission (`keys_hidden`). */
             ordering_key?: string | null;
@@ -5106,6 +5182,94 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InterfaceDetail"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    set_console: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Interface name */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConsoleRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsoleStatus"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    end_console: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Interface name */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsoleStatus"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
             404: {

@@ -4,6 +4,7 @@
 use crate::mssql;
 use crate::stats::ResourceCalls;
 use anyhow::{Result, anyhow, bail};
+use ductus_core::console::Consoles;
 use ductus_core::pgtls::SslMode;
 use ductus_core::resources::{Api, Database, DbConnection};
 use ductus_core::{Environment, InterfaceConfig, Resources};
@@ -52,6 +53,9 @@ pub struct SharedServices {
     /// The environment's variables, secrets and `console:`; swapped by a deploy that changes its
     /// file (0.7.5.2.3), read at each call (`env()`, `secret()`, each `console` line).
     env: std::sync::RwLock<Arc<Environment>>,
+    /// Which of the code's `console` lines reach the log: the environment's level, and each
+    /// interface's own for a while (`ductus console`).
+    consoles: Arc<Consoles>,
     definitions: BTreeMap<String, Database>,
     /// Database resources' CA and client certificate, loaded once (dedicated pools use them too).
     db_tls: HashMap<String, DbTls>,
@@ -120,6 +124,7 @@ impl SharedServices {
         }
         let fetch_guard = crate::fetch_guard::Guard::fetch(None);
         Ok(Self {
+            consoles: Arc::new(Consoles::new(env.console())),
             env: std::sync::RwLock::new(Arc::new(env)),
             definitions: resources.databases.clone(),
             db_tls,
@@ -144,6 +149,11 @@ impl SharedServices {
         Self { http: fetch_client(&fetch_guard), fetch_guard, ..self }
     }
 
+    /// The engine's `console` levels, made before these services (the key thread has them too).
+    pub(crate) fn with_consoles(self, consoles: Arc<Consoles>) -> Self {
+        Self { consoles, ..self }
+    }
+
     /// The environment the code reads now.
     pub(crate) fn environment(&self) -> Arc<Environment> {
         self.env.read().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
@@ -152,6 +162,7 @@ impl SharedServices {
     /// From the next call on, code reads `env` (a deploy changed the environment file); the one it
     /// replaces is returned, to put back when the deploy fails.
     pub(crate) fn swap_environment(&self, env: Arc<Environment>) -> Arc<Environment> {
+        self.consoles.set_environment(env.console());
         std::mem::replace(&mut *self.env.write().unwrap_or_else(std::sync::PoisonError::into_inner), env)
     }
 
@@ -485,9 +496,9 @@ impl EngineServices {
         Self { shared, own }
     }
 
-    /// Which `console` lines from interface code reach the log (the environment's `console:`).
-    pub(crate) fn console(&self) -> ductus_core::ConsoleLevel {
-        self.shared.environment().console()
+    /// Which `console` lines from interface code reach the log.
+    pub(crate) fn consoles(&self) -> Arc<Consoles> {
+        self.shared.consoles.clone()
     }
 
     /// Where a worker thread registers its isolate's heap watch.
@@ -549,10 +560,6 @@ impl Services for EngineServices {
 
     fn secret(&self, name: &str) -> Result<Option<String>> {
         self.shared.environment().secret(name)
-    }
-
-    fn console(&self) -> Option<ductus_core::ConsoleLevel> {
-        Some(self.shared.environment().console())
     }
 }
 

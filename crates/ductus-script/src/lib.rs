@@ -371,10 +371,25 @@ impl Isolate {
     }
 
     /// Interface code's `console` lines go to the engine's log from now on (target `script`),
-    /// each with its place relative to `root`, from `lowest` up (the environment's `console:`).
-    pub fn console_to_log(&mut self, root: &Path, lowest: ductus_core::ConsoleLevel) {
-        let root = Some(errors::Root::new(root));
-        self.runtime.op_state().borrow_mut().put(ops::Console::Log { root, lowest });
+    /// each with its place relative to `root`, those `levels` lets through (read for each line).
+    pub fn console_to_log(&mut self, root: &Path, levels: std::sync::Arc<ductus_core::console::Consoles>) {
+        let root = errors::Root::new(root);
+        self.runtime.op_state().borrow_mut().put(ops::Console::Log { root, levels });
+    }
+
+    /// What the engine calls a loaded interface: the name its own `console` level is under
+    /// (`Consoles::set`).
+    pub fn name_interface(&mut self, interface: InterfaceId, name: &str) {
+        let state = self.runtime.op_state();
+        let mut state = state.borrow_mut();
+        if !state.has::<ops::Names>() {
+            state.put(ops::Names::default());
+        }
+        let names = &mut state.borrow_mut::<ops::Names>().0;
+        if names.len() <= interface.0 {
+            names.resize(interface.0 + 1, None);
+        }
+        names[interface.0] = Some(name.to_string());
     }
 
     /// Interface code's `console` lines are kept from now on, every level, until `take_console`.
@@ -846,14 +861,19 @@ __setFixtures({fixtures_json}, {formats_json});
         let Entry { function, interface } = self.entries.get(entry.0).context("no such function in this isolate")?;
         let (function, interface) = (function.clone(), *interface);
         self.guard.arm_for(interface.0);
-        let result = self.call_unguarded(function, args);
+        let result = self.call_unguarded(function, args, interface);
         match self.guard.disarm(self.runtime.v8_isolate()) {
             Some(trip) => Err(runaway(Some(interface), trip).into()),
             None => result,
         }
     }
 
-    fn call_unguarded(&mut self, function: v8::Global<v8::Function>, args: &[&str]) -> Result<RawResult> {
+    fn call_unguarded(
+        &mut self,
+        function: v8::Global<v8::Function>,
+        args: &[&str],
+        interface: InterfaceId,
+    ) -> Result<RawResult> {
         deno_core::scope!(scope, &mut self.runtime);
         v8::tc_scope!(let scope, scope);
         let function = v8::Local::new(scope, function);
@@ -862,7 +882,13 @@ __setFixtures({fixtures_json}, {formats_json});
             .map(|a| v8::String::new(scope, a).map(Into::into).context("argument"))
             .collect::<Result<Vec<v8::Local<v8::Value>>>>()?;
         let receiver = v8::undefined(scope);
-        match function.call(scope, receiver.into(), &args) {
+        // Whose code this is, for what it does now and after every `await` (`ops::running`).
+        let whose = v8::Integer::new_from_unsigned(scope, interface.0 as u32);
+        scope.set_continuation_preserved_embedder_data(whose.into());
+        let called = function.call(scope, receiver.into(), &args);
+        let nobody = v8::undefined(scope);
+        scope.set_continuation_preserved_embedder_data(nobody.into());
+        match called {
             Some(result) if result.is_null_or_undefined() => Ok(RawResult::Value(None)),
             Some(result) if result.is_promise() => Ok(RawResult::Promise(v8::Global::new(scope, result))),
             Some(result) => Ok(RawResult::Value(Some(result.to_rust_string_lossy(scope)))),

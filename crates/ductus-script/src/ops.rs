@@ -2,15 +2,17 @@
 //! requests, environment variables and secrets. The engine supplies the implementation as
 //! `Services`.
 
-use deno_core::{OpState, op2};
+use deno_core::{OpState, op2, v8};
 use deno_error::JsErrorBox;
 use ductus_core::ConsoleLevel;
+use ductus_core::console::Consoles;
 use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::future::Future;
 use std::pin::Pin;
 use std::rc::Rc;
+use std::sync::Arc;
 
 pub type BoxFuture<T> = Pin<Box<dyn Future<Output = anyhow::Result<T>>>>;
 
@@ -36,12 +38,6 @@ pub trait Services {
     fn fetch(&self, request: FetchRequest) -> BoxFuture<FetchResponse>;
     fn variable(&self, name: &str) -> Option<String>;
     fn secret(&self, name: &str) -> anyhow::Result<Option<String>>;
-    /// The environment's `console:` now, when it can change while the code runs (the engine's: a
-    /// deploy swaps the environment in place), read for each line; None (the default): the level
-    /// given to `Isolate::console_to_log`.
-    fn console(&self) -> Option<ConsoleLevel> {
-        None
-    }
 }
 
 /// An HTTP request from interface code (`fetch()` in the SDK).
@@ -125,15 +121,27 @@ fn op_ductus_secret(state: &mut OpState, #[string] name: String) -> Result<Optio
     services(state)?.secret(&name).map_err(js_error)
 }
 
-/// Where interface code's `console` lines go (kept in the isolate's `OpState`; `Log` with no root
-/// and every level when nothing was set).
+/// Where interface code's `console` lines go (kept in the isolate's `OpState`; every level to the
+/// log, without places, when nothing was set).
 pub enum Console {
     /// The engine's log (target `script`), each line with the place in the project it was
-    /// written from; `lowest` is the environment's `console:` (`Services::console` overrides it
-    /// when it says one).
-    Log { root: Option<crate::errors::Root>, lowest: ConsoleLevel },
+    /// written from; `levels` says which lines, read for each (a deploy changes the
+    /// environment's `console:`, an operator one interface's for a while).
+    Log { root: crate::errors::Root, levels: Arc<Consoles> },
     /// Kept for whoever reads them (`ductus test`, per test): every level, no places.
     Captured(String),
+}
+
+/// The isolate's interfaces' names (`Isolate::name_interface`), by `InterfaceId`.
+#[derive(Default)]
+pub struct Names(pub Vec<Option<String>>);
+
+/// Whose code is running: `Isolate::call` puts the interface's number in V8's
+/// continuation-preserved data, which V8 carries through every `await`, so it's right on a thread
+/// many interfaces share, in shared library code too. None for a module's top-level code.
+fn running(scope: &v8::PinScope) -> Option<usize> {
+    let data = scope.get_continuation_preserved_embedder_data();
+    data.is_uint32().then(|| data.uint32_value(scope)).flatten().map(|n| n as usize)
 }
 
 /// A line's level as ops.js numbers it.
@@ -158,12 +166,13 @@ fn logged(lowest: ConsoleLevel, level: ConsoleLevel) -> bool {
 
 /// 0: drop the line; 1: its text; 2: its text and the stack it was written from.
 #[op2(fast)]
-fn op_ductus_console_wants(state: &mut OpState, level: u32) -> u32 {
+fn op_ductus_console_wants(scope: &mut v8::PinScope, state: &mut OpState, level: u32) -> u32 {
     match state.try_borrow::<Console>() {
         Some(Console::Captured(_)) => 1,
-        Some(Console::Log { lowest, .. }) => {
-            let now = services(state).ok().and_then(|s| s.console()).unwrap_or(*lowest);
-            2 * logged(now, console_level(level)) as u32
+        Some(Console::Log { levels, .. }) => {
+            let names = state.try_borrow::<Names>();
+            let interface = running(scope).and_then(|i| names?.0.get(i)?.as_deref());
+            2 * logged(levels.of(interface), console_level(level)) as u32
         }
         None => 2 * logged(ConsoleLevel::Debug, console_level(level)) as u32,
     }
@@ -177,7 +186,7 @@ fn op_ductus_console(state: &mut OpState, level: u32, #[string] text: &str, #[st
             lines.push('\n');
             return;
         }
-        Some(Console::Log { root, .. }) => root.as_ref(),
+        Some(Console::Log { root, .. }) => Some(&*root),
         None => None,
     };
     // The first frame in project code (the SDK's and ops.js's own aren't `file://`).

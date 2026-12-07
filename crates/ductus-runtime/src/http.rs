@@ -254,7 +254,7 @@ async fn handle(
                 )
             }
         },
-        Route::Respond { interface, calls } => {
+        Route::Respond { calls, .. } => {
             let query: HashMap<String, String> = uri
                 .query()
                 .map(|q| url::form_urlencoded::parse(q.as_bytes()).into_owned().collect())
@@ -280,7 +280,7 @@ async fn handle(
             }
             match tokio::time::timeout(RESPOND_TIMEOUT, answer).await {
                 Ok(Ok(Ok(envelope))) => response_from(&envelope),
-                Ok(Ok(Err(e))) => error_response(&interface, &format!("{e:#}")),
+                Ok(Ok(Err(e))) => error_response(&format!("{e:#}")),
                 Ok(Err(_)) => json(StatusCode::INTERNAL_SERVER_ERROR, serde_json::json!({ "error": "no response" })),
                 Err(_) => json(StatusCode::GATEWAY_TIMEOUT, serde_json::json!({ "error": "timed out" })),
             }
@@ -312,8 +312,8 @@ fn response_from(envelope: &str) -> Response {
 }
 
 /// Transform errors: deliberate quarantine -> 422 with the reason; temporary -> 503;
-/// anything else -> 500 (details only in the log, never sent to the caller).
-fn error_response(interface: &str, error: &str) -> Response {
+/// anything else -> 500, its details never sent to the caller (`Responder` logged it).
+fn error_response(error: &str) -> Response {
     let status = status_of_error(error);
     match status {
         StatusCode::UNPROCESSABLE_ENTITY => {
@@ -321,14 +321,8 @@ fn error_response(interface: &str, error: &str) -> Response {
             let reason = reason.lines().next().unwrap_or("").trim();
             json(status, serde_json::json!({ "error": reason }))
         }
-        StatusCode::SERVICE_UNAVAILABLE => {
-            tracing::warn!(%interface, %error, "temporary failure answering request");
-            json(status, serde_json::json!({ "error": "temporarily unavailable" }))
-        }
-        _ => {
-            tracing::error!(%interface, %error, "transform failed answering request");
-            json(status, serde_json::json!({ "error": "internal error" }))
-        }
+        StatusCode::SERVICE_UNAVAILABLE => json(status, serde_json::json!({ "error": "temporarily unavailable" })),
+        _ => json(status, serde_json::json!({ "error": "internal error" })),
     }
 }
 

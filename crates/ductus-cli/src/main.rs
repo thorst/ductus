@@ -849,6 +849,29 @@ enum Command {
         #[command(flatten)]
         api: ApiArgs,
     },
+    /// Give one interface a `console` level of its own for a while, to look into something in
+    /// production without a deploy: which of its code's `console` lines reach the engine's log. It
+    /// ends by itself (--for), and when the engine restarts. At `debug` its errors are logged in
+    /// full too, so the log can hold patient data: the token needs the `payloads` permission, and
+    /// the audit log says who asked. Through the running engine's REST API.
+    Console {
+        /// The interface whose code's lines to log.
+        interface: String,
+        /// `debug` (every line, and errors in full), `info`, `warn` or `off`.
+        #[arg(value_parser = ["debug", "info", "warn", "off"], required_unless_present = "end")]
+        level: Option<String>,
+        /// How long: `15m`, `2h`; at most a day.
+        #[arg(long = "for", default_value = "15m")]
+        lasting: String,
+        /// Why (kept in the audit log).
+        #[arg(long)]
+        reason: Option<String>,
+        /// End it now: the environment's `console:` applies again.
+        #[arg(long, conflicts_with_all = ["level", "reason"])]
+        end: bool,
+        #[command(flatten)]
+        api: ApiArgs,
+    },
     /// How long each interface keeps its messages (`retention:` in interface.yaml), changes in
     /// progress, shorter values waiting for a confirmation, and expired partitions that had to
     /// stay. Through the running engine's REST API.
@@ -1949,6 +1972,10 @@ async fn run(cli: Cli) -> Result<()> {
             }
             let remote = admin::Remote::new(&api.api, api.token)?;
             admin::pause(remote, &interface, destination.as_deref(), reason.as_deref()).await
+        }
+        Command::Console { interface, level, lasting, reason, end: _, api } => {
+            let remote = admin::Remote::new(&api.api, api.token)?;
+            admin::console(remote, &interface, level.as_deref(), &lasting, reason.as_deref()).await
         }
         Command::Retention { action, api } => {
             let remote = admin::Remote::new(&api.api, api.token)?;

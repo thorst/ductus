@@ -1513,6 +1513,121 @@
         }
       }
     },
+    "/interfaces/{name}/console": {
+      "post": {
+        "tags": [
+          "engine"
+        ],
+        "summary": "Give one interface a `console` level of its own for a while: which of its code's `console` lines\nreach the engine's log, whatever the environment's `console:` says. It ends by itself, and with\nthe engine's process (a restart, a handover). At `debug` its errors are logged in full too, so\nthe log can hold patient data: needs the `payloads` permission. Asking again replaces it.\nOperator.",
+        "operationId": "set_console",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Interface name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConsoleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleStatus"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "engine"
+        ],
+        "summary": "End an interface's own `console` level now: the environment's applies again. Operator.",
+        "operationId": "end_console",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Interface name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleStatus"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/interfaces/{name}/destinations/{destination}/pause": {
       "post": {
         "tags": [
@@ -4349,7 +4464,8 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "Its error before (hidden as `last_error` is)."
           },
           "previous_status": {
             "type": [
@@ -5502,6 +5618,96 @@
           }
         }
       },
+      "ConsoleInfo": {
+        "type": "object",
+        "description": "An interface's own `console` level for a while.",
+        "required": [
+          "level",
+          "at",
+          "until",
+          "by"
+        ],
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "by": {
+            "type": "string",
+            "description": "Who asked for it."
+          },
+          "level": {
+            "type": "string",
+            "description": "`debug`, `info`, `warn` or `off`."
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "until": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the environment's level applies again, by itself."
+          }
+        }
+      },
+      "ConsoleRequest": {
+        "type": "object",
+        "required": [
+          "level"
+        ],
+        "properties": {
+          "level": {
+            "type": "string",
+            "description": "`debug`, `info`, `warn` or `off`, as an environment's `console:`."
+          },
+          "minutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "How long, in minutes: 1 to 1440 (a day), 15 when left out.",
+            "minimum": 0
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why (kept in the audit log)."
+          }
+        }
+      },
+      "ConsoleStatus": {
+        "type": "object",
+        "required": [
+          "interface",
+          "environment"
+        ],
+        "properties": {
+          "console": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ConsoleInfo",
+                "description": "Its own level (on `DELETE`: the one that was ended; none if it had none)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "environment": {
+            "type": "string",
+            "description": "The environment's `console:`, which applies without a level of its own."
+          },
+          "interface": {
+            "type": "string"
+          }
+        }
+      },
       "CreatedToken": {
         "type": "object",
         "required": [
@@ -5577,7 +5783,8 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "The last failure, or why it was filtered or quarantined. `hidden (needs the payloads\npermission)` for callers without it: the text can quote the message."
           },
           "output": {
             "type": [
@@ -6898,7 +7105,8 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "Its last failure. `hidden (needs the payloads\npermission)` for callers without it: the text can quote the message."
           },
           "ordering_key": {
             "type": [
@@ -8090,6 +8298,17 @@
             "type": "boolean",
             "description": "False while draining."
           },
+          "console": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ConsoleInfo",
+                "description": "Its own `console` level for a while (`POST /interfaces/{name}/console`); none: the\nenvironment's."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "description": {
             "type": [
               "string",
@@ -8415,7 +8634,8 @@
             "format": "date-time"
           },
           "error": {
-            "type": "string"
+            "type": "string",
+            "description": "In words that can't quote a message (`HTTP 400 Bad Request`, `transform failed: TypeError\nat interfaces/adt/route.ts:6:11`); the message has the full text (`GET /messages/{id}`)."
           }
         }
       },
@@ -8803,7 +9023,7 @@
               "string",
               "null"
             ],
-            "description": "Why it was quarantined or filtered (per destination when there are several)."
+            "description": "Why it was quarantined or filtered (per destination when there are several). `hidden (needs the payloads\npermission)` for callers without it: the text can quote the message."
           },
           "ordering_key": {
             "type": [
@@ -9665,7 +9885,7 @@
               "string",
               "null"
             ],
-            "description": "Why."
+            "description": "Why. `hidden (needs the payloads\npermission)` for callers without it: the text can quote the message."
           },
           "ordering_key": {
             "type": [

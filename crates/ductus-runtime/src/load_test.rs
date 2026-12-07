@@ -758,11 +758,11 @@ impl Job {
                 Outcome::Filter(_) => counted.filtered += 1,
                 Outcome::Quarantine(why) => {
                     counted.quarantined += 1;
-                    counted.first_reason.get_or_insert_with(|| format!("{}: {why}", input.name));
+                    counted.first_reason.get_or_insert_with(|| format!("{}: {}", input.name, why.full()));
                 }
                 Outcome::Retry(why) => {
                     counted.retried += 1;
-                    counted.first_reason.get_or_insert_with(|| format!("{}: {why}", input.name));
+                    counted.first_reason.get_or_insert_with(|| format!("{}: {}", input.name, why.full()));
                 }
                 // The engine would stop it and restart the isolate: no number would mean anything.
                 Outcome::Runaway(runaway) => bail!("{}: `{destination}`'s code {runaway}", input.name),

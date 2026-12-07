@@ -1093,7 +1093,8 @@ impl Written {
 /// relative to the project, and the environment's `console:` keeps the lower ones out.
 #[test]
 fn console_lines_go_to_the_log_at_the_environment_s_level() {
-    use ductus_core::ConsoleLevel;
+    use ductus_core::{ConsoleLevel, console::Consoles};
+    use std::sync::Arc;
     let dir = project(&[(
         "interfaces/x/t.ts",
         "export function transform(m: unknown) {\n  console.debug(\"d\", 1);\n  console.log(\"l\", 2);\n  console.error(\"e\", 3);\n  return m;\n}\n",
@@ -1111,7 +1112,7 @@ fn console_lines_go_to_the_log_at_the_environment_s_level() {
         let _guard = rt.enter();
         let mut isolate = rt.block_on(Isolate::interface(&dir.path().join("interfaces/x/t.ts"))).unwrap();
         let mut lines = |level| {
-            isolate.console_to_log(dir.path(), level);
+            isolate.console_to_log(dir.path(), Arc::new(Consoles::new(level)));
             rt.block_on(isolate.transform(ADT)).unwrap();
             // Only the code's lines: loading the SDK the first time also logs (swc, at debug).
             let text = written.take();
@@ -1131,6 +1132,67 @@ fn console_lines_go_to_the_log_at_the_environment_s_level() {
         assert_eq!(lines(ConsoleLevel::Info).len(), 2);
         assert_eq!(lines(ConsoleLevel::Warn), ["WARN script: e 3 at=interfaces/x/t.ts:4:11"]);
         assert!(lines(ConsoleLevel::Off).is_empty());
+    });
+}
+
+/// One interface's own level for a while (`ductus console`, 0.9.5) on a thread it shares: its
+/// lines alone, from a library both import and after an `await` while the other's code ran too.
+#[test]
+fn an_interface_s_own_console_level_takes_only_its_lines() {
+    use ductus_core::{ConsoleLevel, console::Consoles, console::Momentary};
+    use ductus_script::Call;
+    let code = |who: &str| {
+        format!(
+            "import {{ say }} from \"../../lib/say.ts\";\nexport async function transform(m: unknown) {{\n  say(\"{who} before\");\n  for (let i = 0; i < 5; i++) await Promise.resolve();\n  say(\"{who} after\");\n  return m;\n}}\n"
+        )
+    };
+    let (a, b) = (code("a"), code("b"));
+    let dir = project(&[
+        ("lib/say.ts", "export function say(text: string) { console.debug(text); }\n"),
+        ("interfaces/a/t.ts", &a),
+        ("interfaces/b/t.ts", &b),
+    ]);
+    let written = Written::default();
+    let log = written.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_ansi(false)
+        .without_time()
+        .with_max_level(tracing::Level::DEBUG)
+        .with_writer(move || log.clone())
+        .finish();
+    tracing::subscriber::with_default(subscriber, || {
+        let rt = rt();
+        let _guard = rt.enter();
+        let consoles = std::sync::Arc::new(Consoles::new(ConsoleLevel::Warn));
+        let mut host = Isolate::host();
+        host.console_to_log(dir.path(), consoles.clone());
+        let mut add = |name: &str| {
+            let id = rt.block_on(host.add_interface(&dir.path().join(format!("interfaces/{name}/t.ts")))).unwrap();
+            host.name_interface(id, name);
+            id
+        };
+        let (a, b) = (add("a"), add("b"));
+        let mut lines = || {
+            // Both calls begun before either goes on: their continuations run mixed.
+            written.take();
+            let mut begin = |id| match host.begin(id, ADT).unwrap() {
+                Call::Pending(p) => p,
+                Call::Done(_) => panic!("async"),
+            };
+            let (one, two) = (begin(a), begin(b));
+            rt.block_on(std::future::poll_fn(|cx| host.poll_event_loop(cx))).unwrap();
+            rt.block_on(async { (one.await.unwrap(), two.await.unwrap()) });
+            let text = written.take();
+            text.lines()
+                .filter(|l| l.contains(" script: "))
+                .map(|l| l.split("script: ").nth(1).unwrap().split(" at=").next().unwrap().to_string())
+                .collect::<Vec<_>>()
+        };
+        assert!(lines().is_empty());
+        consoles.set("a", Momentary::new(ConsoleLevel::Debug, Duration::from_secs(60), "ann", None));
+        assert_eq!(lines(), ["a before", "a after"]);
+        consoles.end("a");
+        assert!(lines().is_empty());
     });
 }
 

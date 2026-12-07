@@ -177,6 +177,21 @@ export async function pauseLink(name: string, why: string, until: string | null)
   );
 }
 
+/** Give an interface a `console` level of its own for `minutes`. */
+export async function setConsole(name: string, level: string, minutes: number, why: string) {
+  return unwrap(
+    await api.POST("/interfaces/{name}/console", {
+      params: { path: { name } },
+      body: { level, minutes, reason: reason(why) },
+    }),
+  );
+}
+
+/** The environment's `console:` applies to the interface again. */
+export async function endConsole(name: string) {
+  return unwrap(await api.DELETE("/interfaces/{name}/console", { params: { path: { name } } }));
+}
+
 /** Its sending engines send again (their backlog first, in order). */
 export async function resumeLink(name: string) {
   return unwrap(await api.DELETE("/interfaces/{name}/link/pause", { params: { path: { name } } }));

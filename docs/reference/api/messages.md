@@ -170,7 +170,7 @@ The JSON bodies the operations above take and return.
 | `destination` | text |  |
 | `previous_attempts` (optional) | number or null |  |
 | `previous_code_version` (optional) | text or null | The code version (12 hex characters) that had decided the delivery before (none: no code did, or an engine before 0.7.3.2). |
-| `previous_error` (optional) | text or null |  |
+| `previous_error` (optional) | text or null | Its error before (hidden as `last_error` is). |
 | `previous_status` (optional) | text or null | The delivery before: `sent`, `filtered` or `quarantined` (none: there was none). |
 | `reason` (optional) | text or null |  |
 
@@ -215,7 +215,7 @@ The code version that decided a delivery, and the deployment that brought it.
 | `attempts` | number |  |
 | `decided_by` (optional) | [`DecidedBy`](#decidedby) or null |  |
 | `destination` | text |  |
-| `last_error` (optional) | text or null |  |
+| `last_error` (optional) | text or null | The last failure, or why it was filtered or quarantined. `hidden (needs the payloads permission)` for callers without it: the text can quote the message. |
 | `output` (optional) | text or null | What was sent, for destinations with `save_output: true`. |
 | `status` | text | `pending`, `sent`, `filtered` or `quarantined`. |
 
@@ -286,7 +286,7 @@ When a version was deployed, by whom and why.
 | `control_id` (optional) | text or null | MSH-10 for HL7. |
 | `id` | number |  |
 | `interface` | text |  |
-| `last_error` (optional) | text or null | Why it was quarantined or filtered (per destination when there are several). |
+| `last_error` (optional) | text or null | Why it was quarantined or filtered (per destination when there are several). `hidden (needs the payloads permission)` for callers without it: the text can quote the message. |
 | `ordering_key` (optional) | text or null | Absent for callers without the `payloads` permission (keys are usually patient identifiers): the answer's `keys_hidden` (`payload_hidden` for one message) is then true. |
 | `origin` (optional) | number or null | Routed from another interface: the id of the message there (`GET /messages/{origin}`). |
 | `received_at` | time (RFC 3339) |  |
@@ -311,7 +311,7 @@ When a version was deployed, by whom and why.
 | `destination` | text |  |
 | `id` | number | The message's id. |
 | `interface` | text |  |
-| `last_error` (optional) | text or null | Why. |
+| `last_error` (optional) | text or null | Why. `hidden (needs the payloads permission)` for callers without it: the text can quote the message. |
 | `ordering_key` (optional) | text or null | Absent for callers without the `payloads` permission (`keys_hidden`). |
 | `quarantined_at` | time (RFC 3339) |  |
 | `received_at` | time (RFC 3339) |  |

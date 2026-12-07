@@ -105,7 +105,8 @@ it, what the engine checks, and what's left to the site.
   isolate of its own). A developer can send a message anywhere `fetch()` reaches (set
   `fetch.allow` to make that a list) and can `console.log` a whole message into the engine's log
   ([lines from interface code](logs.md#lines-from-interface-code)). Deploy through a reviewed
-  release ([releases and the gate](releases.md)), and keep production's `console:` at `warn`.
+  release ([releases and the gate](releases.md)), and keep production's `console:` at `warn`
+  (`ductus validate` warns about a call that logs a whole message, `DUC209`).
 
 ### People: the API and the console
 
@@ -117,7 +118,7 @@ it, what the engine checks, and what's left to the site.
   session cookie is `__Host-`, `HttpOnly`, `Secure`, `SameSite=Strict`, and a change made with it
   needs a header other sites can't send; the console's pages carry a content security policy
   that runs only the engine's own scripts, and every API answer tells the browser not to store,
-  sniff, frame or run it. Reading a payload, or a message's ordering key (usually an MRN), needs
+  sniff, frame or run it. Reading a payload, a message's ordering key (usually an MRN) or its full error text needs
   the `payloads` permission, and a payload read is written to the audit log before it's shown.
   Every change (a resend, an edit, a pause, an account, a sign-out) is written to the audit log
   in the same transaction as the change, or before it, and the change is refused when its row
@@ -125,8 +126,7 @@ it, what the engine checks, and what's left to the site.
 - **What's left to you:** TLS on the API ([`api.tls`](../reference/config/ductus.md#apitls))
   whenever it listens beyond `127.0.0.1`, or a TLS proxy in front; the directory's groups kept
   current; a second factor in front of the engine where you require one (Ductus has none yet:
-  [accounts](../configure/people.md#accounts)). Known gap, closed in 0.9.5: error texts (which can
-  quote a field value) and control ids are shown without `payloads`
+  [accounts](../configure/people.md#accounts)). Control ids (MSH-10) are shown without `payloads`
   ([reading payloads is a permission](../nuances/people.md#reading-payloads-is-a-permission-not-part-of-a-role-level-4)).
 
 ### The database
@@ -183,6 +183,7 @@ starts from a clean baseline. Then the review, one boundary at a time:
 | 0.9.2 | The automatic checks below, and fuzz targets for every parser a sender reaches (MLLP framing, HL7, the link, intake's XML, JSON, CSV and fixed-width keys, a file's records) |
 | 0.9.3 | The script sandbox (each service, the module loader, the runaway guard), the listeners and denial of service, secrets and keys at rest and in memory |
 | 0.9.4 | The API, console, sessions and tokens against ASVS level 2; the database login and the server's hardening |
+| 0.9.5 | Patient data outside the message store: a test sends a patient whose name fails in every way that has an error text, then searches the log, the API without `payloads`, metrics, alert mail and webhooks for it (`scripts/demo-canary.sh`, on every change) |
 | 0.9.5 | Patient data in logs and errors: a test that sends a marker in every field and fails if it shows up anywhere it shouldn't |
 | 0.9.6 | How a vulnerability is answered: advisories, a procedure to patch a dependency yourself, and a timed drill |
 | 0.9.7 | Two items carried from earlier milestones: scheduled backups for the Windows Postgres, OpenTelemetry traces |

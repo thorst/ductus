@@ -1384,7 +1384,26 @@ async fn check_project(
             true => format!("`console: {}`", lowest.as_str()),
             false => "`console:` isn't set, so `info`".to_string(),
         };
+        // The functions the engine calls: their first argument is the message.
+        let called: std::collections::BTreeSet<(String, String)> = configs()
+            .flat_map(|c| c.functions().into_iter().flatten().chain(c.key_functions()))
+            .map(|f| (key(&f.module), f.name))
+            .collect();
         for call in analysis.console.iter().filter(|c| !c.file.ends_with(".test.ts")) {
+            let whole = call.whole.as_ref().filter(|f| called.contains(&(call.file.clone(), f.to_string())));
+            if let Some(function) = whole {
+                let at = relative(root, &call.file);
+                let text = format!(
+                    "{at}:{}:{} console.{}() is given {function}()'s whole message: patient data in the engine's log; log an id and what was decided instead",
+                    call.line, call.column, call.method
+                );
+                let finding = Finding::warning("DUC209", text)
+                    .file(at)
+                    .at(call.line, call.column)
+                    .hint("log an id, like msg.get(\"MSH-10\"), not the message");
+                report.add(finding);
+                continue;
+            }
             if !lowest.lets_through(ductus_core::ConsoleLevel::of_method(&call.method)) {
                 continue;
             }

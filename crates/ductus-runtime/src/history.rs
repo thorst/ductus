@@ -588,6 +588,11 @@ fn audit_entry(entry: AuditEntry) -> Entry {
             None => format!("paused {subject}'s links"),
         },
         "interface.link_resume" => format!("resumed {subject}'s links"),
+        "interface.console" => match detail.as_ref().and_then(|d| Some((d["level"].as_str()?, d["until"].as_str()?))) {
+            Some((level, until)) => format!("set {subject}'s console level to {level} until {until}"),
+            None => format!("set {subject}'s console level"),
+        },
+        "interface.console_end" => format!("ended {subject}'s own console level"),
         "message.release" => format!("resent the quarantined deliveries of {message}"),
         "message.replay" => format!("sent {message} again"),
         "message.edit" => format!("corrected {message} and sent the copy"),

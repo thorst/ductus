@@ -79,8 +79,9 @@ test("without the payloads permission a message is shown without its content", a
   await first.getByRole("link").click();
   await expect(page.getByRole("heading", { level: 1 })).toContainText("quarantined");
   await expect(page.getByTitle("Ordering keys need the payloads permission")).toBeVisible();
-  // The why is there; the patient's message is not.
-  await expect(page.getByText("unknown patient").first()).toBeVisible();
+  // That there is an error is said; its text can quote the patient, so it isn't.
+  await expect(page.getByText("hidden (needs the payloads permission)").first()).toBeVisible();
+  await expect(page.getByText("unknown patient")).toHaveCount(0);
   await expect(page.getByText("You don’t have permission to read payloads")).toBeVisible();
   await expect(page.locator("pre")).toHaveCount(0);
   await expect(page.locator("[data-path]")).toHaveCount(0);

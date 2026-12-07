@@ -102,6 +102,35 @@ impl Root {
     }
 }
 
+/// The error classes JavaScript itself has: the only names `Root::unquoted` repeats (a class of the
+/// code's own, or thrown text before a colon, could be anything).
+const CLASSES: [&str; 6] = ["Error", "TypeError", "RangeError", "ReferenceError", "SyntaxError", "URIError"];
+
+impl Root {
+    /// What can be said of an error from interface code without repeating its text, which may quote
+    /// the message: its class when it's one of JavaScript's own, and the place in the project's
+    /// code: `TypeError at interfaces/adt/route.ts:6:11`. A place counts only when its file is in
+    /// the project (the text itself can hold lines that look like a stack's).
+    pub fn unquoted(&self, error: &str) -> String {
+        let class = error.trim_start_matches("Uncaught ").split([':', '\n', ' ']).next().unwrap_or("");
+        let class = CLASSES.iter().find(|c| **c == class).unwrap_or(&"Error");
+        match self.place(error) {
+            Some(place) => format!("{class} at {place}"),
+            None => class.to_string(),
+        }
+    }
+
+    /// The first place in the project's own code an error's stack names
+    /// (`interfaces/adt/route.ts:6:11`), if its file is there.
+    pub fn place(&self, error: &str) -> Option<String> {
+        error.lines().filter(|l| is_frame(l) && !internal(l)).filter_map(frame).find_map(|f| {
+            let file = self.relative(&f.url);
+            let inside = Path::new(&file).is_relative() && self.0.join(&file).is_file();
+            inside.then(|| format!("{file}:{}:{}", f.line, f.column))
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -113,6 +142,22 @@ mod tests {
         let f = frame("    at async file:///D:/p/x.ts:3:1").unwrap();
         assert_eq!((f.url.as_str(), f.line, f.column), ("file:///D:/p/x.ts", 3, 1));
         assert_eq!(frame("    at __invoke (ductus:///sdk/index.ts:134:18)"), None);
+    }
+
+    /// What's said without the text never repeats it, whatever the code threw.
+    #[test]
+    fn an_unquoted_error_is_its_class_and_place_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("t.ts"), "").unwrap();
+        let root = Root::new(dir.path());
+        let url = deno_core::ModuleSpecifier::from_file_path(std::fs::canonicalize(dir.path()).unwrap().join("t.ts"));
+        let at = format!("\n    at transform ({}:6:11)", url.unwrap());
+        assert_eq!(root.unquoted(&format!("TypeError: SMITH{at}")), "TypeError at t.ts:6:11");
+        assert_eq!(root.unquoted(&format!("SMITH: no bed{at}")), "Error at t.ts:6:11");
+        assert_eq!(root.unquoted("SMITH"), "Error");
+        // A message that looks like a stack's line.
+        assert_eq!(root.unquoted("Error: x\n    at f (file:///SMITH/JOHN.ts:1:1)"), "Error");
+        assert_eq!(root.unquoted(&format!("Error: x\n    at f (file:///SMITH.ts:1:1){at}")), "Error at t.ts:6:11");
     }
 
     #[test]

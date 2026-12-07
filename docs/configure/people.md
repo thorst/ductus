@@ -9,14 +9,14 @@ audit log, by name.
 
 | Role | Can |
 |---|---|
-| `viewer` | See interfaces, health, queues, messages' status and errors, alerts. Change nothing. |
+| `viewer` | See interfaces, health, queues, messages' status, alerts. Change nothing. |
 | `operator` | What viewers can, and act: resend, replay, edit and dismiss messages, pause and resume, drain, run connection checks. |
 | `admin` | What operators can, and manage accounts and tokens; has every permission. |
 
 Four **permissions** go on top of a role, given only to the people (and tokens) who need them:
 
 - **`payloads`**: read message contents, which is usually patient data (and edit them, as an
-  operator). Without it the message page shows status, destinations and errors, and says the
+  operator). Without it the message page shows status and destinations, and says the
   payload is hidden. Every read is in the audit log, written before the payload is shown
   ([nuance](../nuances/people.md#reading-payloads-is-a-permission-not-part-of-a-role-level-4)).
 - **`audit`**: read and export the audit log. For compliance and security staff, not operators

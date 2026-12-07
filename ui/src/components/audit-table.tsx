@@ -30,6 +30,8 @@ export const ACTIONS: Record<string, string> = {
   "destination.resume": "Resumed a destination",
   "interface.link_pause": "Paused an interface's links",
   "interface.link_resume": "Resumed an interface's links",
+  "interface.console": "Changed a console level",
+  "interface.console_end": "Ended a console level",
   "engine.drain": "Started a drain",
   "engine.resume": "Resumed taking messages",
   "retention.change": "Retention change started",

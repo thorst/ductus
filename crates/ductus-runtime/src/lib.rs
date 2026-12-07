@@ -17,6 +17,7 @@ pub mod deployment;
 mod destination;
 pub mod doctor;
 pub mod events;
+pub mod fault;
 mod fetch_guard;
 mod files;
 pub mod gate;
@@ -512,7 +513,8 @@ async fn run_engine(root: &Path, database_url: &str, mut options: EngineOptions)
     };
     // Key functions (`{ script: key.ts }`) load on the engine's key thread while the database
     // connects: their intakes need them, nothing before. No interface with one, no thread.
-    let keys = key_functions::KeyThread::new(root.to_path_buf(), env.console());
+    let consoles = Arc::new(ductus_core::console::Consoles::new(env.console()));
+    let keys = key_functions::KeyThread::new(root.to_path_buf(), consoles.clone());
     let mut key_loads: std::collections::HashMap<String, tokio::task::JoinHandle<_>> = configs
         .iter()
         .filter(|c| !c.responds() && !c.key_scripts().is_empty())
@@ -743,7 +745,8 @@ async fn run_engine(root: &Path, database_url: &str, mut options: EngineOptions)
     }
 
     let fetch_allow = settings.fetch_destinations()?;
-    let services = Arc::new(services::SharedServices::new(env, &resources, &certificates)?.fetch_allow(fetch_allow));
+    let services = services::SharedServices::new(env, &resources, &certificates)?;
+    let services = Arc::new(services.fetch_allow(fetch_allow).with_consoles(consoles.clone()));
     activity.watch_heaps(services.isolates());
     let (ready_tx, ready_rx) = std::sync::mpsc::channel();
     let mut jobs = 0;
@@ -1007,6 +1010,7 @@ async fn run_engine(root: &Path, database_url: &str, mut options: EngineOptions)
         retention,
         calls: services.calls(),
         isolates: services.isolates(),
+        consoles,
         activity,
         zone: settings.timezone,
         auth: settings.auth.clone(),

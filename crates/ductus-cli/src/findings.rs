@@ -551,6 +551,12 @@ pub const CODES: &[Code] = &[
         "A key function (`ordering: { key: { script: key.ts } }`, or one of `dedupe.keys`) is `async`, or its body has an `await` or calls `db()`, `api()` or `fetch()`. A key is read while the sender waits for its ACK, on one thread for every interface's keys, so a key function answers from the message alone: at the engine, every message it answered a promise for would be quarantined. Read the key from the message; look values up in a destination's code instead. Only the function's own body is checked: code it calls in other functions is stopped at the engine (no database or API is reachable there). \"Async\" is read from the code as written: `async`, or a declared return type of `Promise<…>`; a plain function that returns another function's promise without saying so is caught at the engine instead (give a key function a return type).",
     ),
     code(
+        "DUC209",
+        "warning",
+        "Code writes whole messages to the log",
+        "A `console` call in a function the engine runs is given the function's whole message (`console.log(msg)`, `` `got ${msg}` ``, `JSON.stringify(msg)`): patient data in the engine's log, which is kept and read with less care than the message store. Log an id and what was decided (`msg.get(\"MSH-10\")`) instead. Reported whatever the environment's `console:` keeps out, since `ductus console` can let any line through for a while; not for an environment that says `console: debug` (development and test). Only a message written as the function's own argument is seen: a copy under another name, or one passed to a helper, isn't.",
+    ),
+    code(
         "DUC210",
         "error",
         "A TLS setting names the wrong certificate",

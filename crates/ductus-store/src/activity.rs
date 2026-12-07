@@ -18,6 +18,7 @@ pub struct InterfaceActivity {
 pub struct DestinationActivity {
     pub destination_id: DestinationId,
     pub last_sent: Option<DateTime<Utc>>,
+    /// In words that can't quote a message (`last_error_plain`).
     pub last_error: Option<String>,
     pub last_error_at: Option<DateTime<Utc>>,
     #[sqlx(flatten)]
@@ -93,7 +94,7 @@ impl Store {
         .await
         .context("reading interface activity")?;
         let destinations = sqlx::query_as(
-            "SELECT destination_id, last_sent, last_error, last_error_at,
+            "SELECT destination_id, last_sent, last_error_plain AS last_error, last_error_at,
                     paused_at, paused_by, pause_reason, reason_by, reason_at, baseline_inflow, baseline_send_ms
              FROM destination_activity WHERE destination_id = ANY($1) ORDER BY destination_id",
         )
@@ -129,6 +130,8 @@ impl Store {
                  SET last_sent = greatest(a.last_sent, u.sent),
                      last_error = CASE WHEN u.error_at > a.last_error_at OR a.last_error_at IS NULL
                                        THEN coalesce(u.error, a.last_error) ELSE a.last_error END,
+                     last_error_plain = CASE WHEN u.error_at > a.last_error_at OR a.last_error_at IS NULL
+                                             THEN coalesce(u.error, a.last_error_plain) ELSE a.last_error_plain END,
                      last_error_at = greatest(a.last_error_at, u.error_at),
                      updated_at = now()
                  FROM unnest($1::int[], $2::timestamptz[], $3::timestamptz[], $4::text[]) AS u(id, sent, error_at, error)

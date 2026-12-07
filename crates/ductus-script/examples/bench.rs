@@ -108,7 +108,7 @@ fn console(rt: &tokio::runtime::Runtime, dir: &std::path::Path, message: &str, l
         ("console.log, dropped (console: warn)", &logged, ConsoleLevel::Warn),
     ] {
         let mut isolate = rt.block_on(Isolate::interface(path))?;
-        isolate.console_to_log(dir, level);
+        isolate.console_to_log(dir, std::sync::Arc::new(ductus_core::console::Consoles::new(level)));
         runs.push((name, time(rt, &mut isolate, message, n)?));
     }
     let base = runs[0].1;

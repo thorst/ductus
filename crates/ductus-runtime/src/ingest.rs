@@ -225,11 +225,12 @@ impl Settings {
             (false, _) => "dedupe key",
         };
         let written = &scripts.loaded.written[failed.function];
-        let reason = format!("{which} {written} failed: {}", failed.why);
+        let reason = failed.why.after(&format!("{which} {written} failed: "));
         let interface = &self.config.name;
+        let said = reason.logged(scripts.loaded.consoles(), interface);
         match failed.ran_away {
-            true => tracing::error!(%interface, %reason, "a key function ran away: its message is quarantined"),
-            false => tracing::warn!(%interface, %reason, "a key function failed: its message is quarantined"),
+            true => tracing::error!(%interface, reason = %said, "a key function ran away: its message is quarantined"),
+            false => tracing::warn!(%interface, reason = %said, "a key function failed: its message is quarantined"),
         }
         let document = keys::Document::new(&self.config.format, text);
         Keys {
@@ -237,7 +238,7 @@ impl Settings {
             ordering_key: None,
             control_id: self.control_id.as_ref().and_then(|k| document.read(k)).filter(|c| !c.is_empty()),
             dedupe: None,
-            quarantine: Some(reason),
+            quarantine: Some(reason.full().to_string()),
         }
     }
 
@@ -331,18 +332,19 @@ impl Intake {
     /// `Store::copy_edited`). Its lane, ordering key and control id are read from the edited
     /// payload, as for any message; it's never deduplicated (sending it is the point) and isn't
     /// counted as received (no sender sent it). Not held back by the drain gate: like a resend,
-    /// it adds to what a drain waits for, and someone asked for it.
+    /// it adds to what a drain waits for, and someone asked for it. The inner `Err`: its key
+    /// couldn't be read, and why (which can quote the message: for the caller alone).
     pub async fn copy_edited(
         &self,
         original: i64,
         payload: &[u8],
         destinations: &[DestinationId],
         by: ductus_store::Actor<'_>,
-    ) -> Result<ductus_store::Edited> {
+    ) -> Result<std::result::Result<ductus_store::Edited, String>> {
         let settings = self.settings();
         let keys = settings.keys(&[payload]).await?.pop().context("one message, one set of keys")?;
         if let Some(why) = &keys.quarantine {
-            anyhow::bail!("the edited message's key couldn't be read: {why}");
+            return Ok(Err(format!("the edited message's key couldn't be read: {why}")));
         }
         let copy = ductus_store::Copy {
             original,
@@ -358,7 +360,7 @@ impl Intake {
         if matches!(edited, ductus_store::Edited::Copied { .. }) {
             settings.targets.wake.lane(keys.partition);
         }
-        Ok(edited)
+        Ok(Ok(edited))
     }
 
     /// Count what storing gave: `queued` new messages, `duplicates`, or a failure (not a closed
@@ -406,7 +408,7 @@ impl Intake {
             (Some(d), Some(key), None) => {
                 let stored = self.store.insert_deduped(new, DedupeKey { key, window: d.window }).await?;
                 if stored.duplicate {
-                    tracing::debug!(interface = %self.name, %key, "duplicate");
+                    tracing::debug!(interface = %self.name, id = stored.message.id, "duplicate");
                     Accepted::Duplicate
                 } else {
                     Accepted::Queued(stored.message)

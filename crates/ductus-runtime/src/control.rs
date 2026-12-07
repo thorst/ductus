@@ -135,6 +135,8 @@ pub struct Engine {
     pub calls: Arc<crate::stats::ResourceCalls>,
     /// Each worker thread's isolate: its heap and collections, as of its last collection.
     pub isolates: Arc<crate::stats::Isolates>,
+    /// Which of the code's `console` lines reach the log, and each interface's own level for a while.
+    pub consoles: Arc<ductus_core::console::Consoles>,
     /// When each interface was first watched, and every destination's pause switch.
     pub activity: Activity,
     /// ductus.yaml's `timezone`: the clock monitor hours and deadlines are read on, and times in
@@ -235,6 +237,7 @@ pub struct Parts {
     pub retention: Arc<crate::retention::Retention>,
     pub calls: Arc<crate::stats::ResourceCalls>,
     pub isolates: Arc<crate::stats::Isolates>,
+    pub consoles: Arc<ductus_core::console::Consoles>,
     pub activity: Activity,
     pub zone: ductus_core::zone::Zone,
     pub auth: ductus_core::settings::AuthSettings,
@@ -271,6 +274,7 @@ impl Engine {
             retention,
             calls,
             isolates,
+            consoles,
             activity,
             zone,
             auth,
@@ -310,6 +314,7 @@ impl Engine {
             retention,
             calls,
             isolates,
+            consoles,
             activity,
             zone,
             drain: watch::Sender::new(DrainState::Accepting),

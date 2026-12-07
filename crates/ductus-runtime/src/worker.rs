@@ -16,6 +16,7 @@
 use crate::Wake;
 use crate::activity::Pause;
 use crate::destination::{SendError, Sender};
+use crate::fault::Fault;
 use crate::health::Health;
 use crate::http::HttpCall;
 use crate::ingest::{Intake, Routed};
@@ -27,6 +28,7 @@ use crate::stats::{self, DestinationStats, InterfaceStats};
 use anyhow::{Context, Result, anyhow};
 use ductus_core::InterfaceConfig;
 use ductus_core::config::Retry;
+use ductus_core::console::Consoles;
 use ductus_script::{Call, CodeFile, Function, FunctionId, InterfaceId, Isolate, Runaway};
 use ductus_store::{DestinationId, Done, MessageRef, Pending, Status, Store};
 use std::cell::RefCell;
@@ -200,7 +202,7 @@ pub fn spawn_thread(
                     .filter(|j| inspector.is_some() || j.config.isolation == ductus_core::config::Isolation::Dedicated);
                 let hosts = kept_services.isolates().add(&name, own.map(|j| j.config.name.clone()), &host.heap_watch());
                 let logging = jobs.first().map(|job| {
-                    host.console_to_log(job.config.project_root(), kept_services.console());
+                    host.console_to_log(job.config.project_root(), kept_services.consoles());
                     if let Some(inspector) = &inspector {
                         offer(inspector, &mut host, &job.config);
                     }
@@ -296,6 +298,7 @@ async fn load(host: &mut Isolate, config: &InterfaceConfig, generation: u64) -> 
     host.set_generation(generation);
     let before = host.code_bytes_read();
     let loaded = host.add_functions(&Function::all(&functions), config.timeout).await?;
+    host.name_interface(loaded.0, &config.name);
     let cost = LOAD_COST + BYTE_COST * (host.code_bytes_read() - before) as usize;
     let files = host.code_files(&config.modules()).unwrap_or_else(|e| {
         tracing::warn!(interface = %config.name, error = %format!("{e:#}"), "couldn't tell which files its code loaded: its code version counts its interface.yaml only");
@@ -375,14 +378,16 @@ impl Thread {
         };
         let given = job.requests.take().or_else(|| if job.config.responds() { requests.take() } else { None });
         if let Some(requests) = given {
-            let worker = Responder { config: job.config, script: script(0), health: job.health, stats: job.stats };
+            let consoles = self.services.consoles();
+            let worker =
+                Responder { config: job.config, script: script(0), health: job.health, stats: job.stats, consoles };
             // Ends once its HTTP server has stopped and answered what was in flight, or when told.
             hosted.tasks.push(tokio::task::spawn_local(worker.answer(requests, hosted.responder.clone())));
             return;
         }
         for (i, outlet) in job.outlets.iter().enumerate() {
             let (store, io, stop) = (self.store.clone(), self.io.clone(), hosted.workers.clone());
-            let worker = Worker::new(&job, i, outlet.clone(), script(i), store, io, stop);
+            let worker = Worker::new(&job, i, outlet.clone(), script(i), store, io, stop, self.services.consoles());
             hosted.tasks.push(tokio::task::spawn_local(async move {
                 worker.run().await;
                 None
@@ -402,7 +407,7 @@ impl Thread {
             if !self.logging
                 && let Some(job) = jobs.first()
             {
-                host.console_to_log(job.config.project_root(), self.services.console());
+                host.console_to_log(job.config.project_root(), self.services.consoles());
                 self.logging = true;
             }
             let mut loaded = Vec::with_capacity(jobs.len());
@@ -657,6 +662,8 @@ struct Responder {
     script: Option<Script>,
     health: Arc<Health>,
     stats: Arc<InterfaceStats>,
+    /// How much of a failure the log says (`Fault::logged`).
+    consoles: Arc<Consoles>,
 }
 
 impl Responder {
@@ -675,10 +682,12 @@ impl Responder {
             };
             let call = call?; // its HTTP server has stopped
             if let Some(reason) = self.health.stopped() {
+                tracing::warn!(interface = %name, %reason, "temporary failure answering request: its interface is stopped");
                 let _ = call.reply.send(Err(anyhow!("{} interface stopped: {reason}", ductus_script::TRANSIENT)));
                 continue;
             }
             let (script, health, name, stats) = (script.clone(), self.health.clone(), name.clone(), self.stats.clone());
+            let (config, consoles) = (self.config.clone(), self.consoles.clone());
             tokio::task::spawn_local(async move {
                 let started = std::time::Instant::now();
                 let result = script.transform(&call.envelope, None).await;
@@ -689,6 +698,22 @@ impl Responder {
                 match result.as_ref().err().and_then(|e| e.downcast_ref::<Runaway>()) {
                     Some(runaway) => ran_away(&name, &health, runaway),
                     None => health.ran(),
+                }
+                // Decided as a message's failure is; a deliberate `quarantine()` is the caller's
+                // answer (422), not a failure.
+                if let Err(e) = &result
+                    && !e.is::<Runaway>()
+                    && crate::http::status_of_error(&format!("{e:#}")) != axum::http::StatusCode::UNPROCESSABLE_ENTITY
+                {
+                    match Outcome::of("", Some(Err(anyhow!("{e:#}"))), config.project_root()) {
+                        Outcome::Retry(fault) => {
+                            tracing::warn!(interface = %name, error = %fault.logged(&consoles, &name), "temporary failure answering request");
+                        }
+                        Outcome::Quarantine(fault) => {
+                            tracing::error!(interface = %name, error = %fault.logged(&consoles, &name), "transform failed answering request");
+                        }
+                        _ => {}
+                    }
                 }
                 let _ = call.reply.send(result.map(Option::unwrap_or_default));
             });
@@ -743,6 +768,8 @@ struct Worker {
     /// The engine is stopping: like a pause (a transform or send under way finishes, nothing new
     /// starts), but the worker then saves what it finished and ends.
     stop: CancellationToken,
+    /// How much of a failure the log says (`Fault::logged`).
+    consoles: Arc<Consoles>,
 }
 
 /// A message handed to a Ductus link, waiting for the receiver's answer.
@@ -761,9 +788,9 @@ pub(crate) enum Outcome {
     Deliver(String),
     /// Dropped on purpose (`return null` or `kill(reason)`): kept for audit, never delivered.
     Filter(Option<String>),
-    Quarantine(String),
+    Quarantine(Fault),
     /// A temporary failure inside the transform (e.g. its database is down): try again later.
-    Retry(String),
+    Retry(Fault),
     /// The code ran away and was stopped.
     Runaway(Runaway),
 }
@@ -785,23 +812,54 @@ impl Outcome {
             Ok(None) => Outcome::Filter(None),
             Err(e) => {
                 let error = format!("{e:#}");
+                let places = ductus_script::errors::Root::new(root);
                 if let Some(runaway) = e.downcast_ref::<Runaway>() {
                     Outcome::Runaway(*runaway)
                 } else if let Some((_, reason)) = error.split_once(ductus_script::QUARANTINE) {
                     // A deliberate quarantine: keep just the reason, not the stack trace.
-                    Outcome::Quarantine(reason.lines().next().unwrap_or("").trim().to_string())
+                    let reason = reason.lines().next().unwrap_or("").trim();
+                    Outcome::Quarantine(Fault::quoting(quarantined_by_code(&places, &error), reason))
                 } else if error.contains(ductus_script::TRANSIENT) {
-                    Outcome::Retry(format!("transform failed: {}", error.replace(ductus_script::TRANSIENT, "").trim()))
+                    Outcome::Retry(Fault::quoting(
+                        temporary(&places, &error),
+                        format!("transform failed: {}", error.replace(ductus_script::TRANSIENT, "").trim()),
+                    ))
                 } else {
-                    Outcome::Quarantine(format!("transform failed: {}", ductus_script::errors::readable(&error, root)))
+                    let (plain, full) = (places.unquoted(&error), places.readable(&error));
+                    Outcome::Quarantine(Fault::quoting(plain, full).after("transform failed: "))
                 }
             }
         }
     }
 }
 
+/// A deliberate `quarantine("…")` without its reason, which the code wrote and can quote the
+/// message: that it was the code's decision, and where.
+pub(crate) fn quarantined_by_code(places: &ductus_script::errors::Root, error: &str) -> String {
+    match places.place(error) {
+        Some(place) => format!("quarantined by the code at {place}"),
+        None => "quarantined by the code".into(),
+    }
+}
+
+/// A temporary failure in interface code without its text (a call's URL or answer can quote the
+/// message): what kind of thing it waited for, and where.
+fn temporary(places: &ductus_script::errors::Root, error: &str) -> String {
+    let after = error.split_once(ductus_script::TRANSIENT).map_or("", |(_, rest)| rest.trim_start());
+    let what = match after.split([':', ' ']).next() {
+        Some("database") => "a database the code uses is unavailable",
+        Some("interrupted") => "interrupted: runaway code elsewhere on its thread was stopped",
+        _ => "a call the code makes failed",
+    };
+    match places.place(error) {
+        Some(place) => format!("transform failed: {what} (at {place})"),
+        None => format!("transform failed: {what}"),
+    }
+}
+
 impl Worker {
     /// The worker for `job`'s destination number `index`.
+    #[allow(clippy::too_many_arguments)]
     fn new(
         job: &Job,
         index: usize,
@@ -810,6 +868,7 @@ impl Worker {
         store: Store,
         io: tokio::runtime::Handle,
         stop: CancellationToken,
+        consoles: Arc<Consoles>,
     ) -> Self {
         let config = job.config.clone();
         let (name, destination) = config.destinations().nth(index).expect("one outlet per destination");
@@ -842,6 +901,7 @@ impl Worker {
             decided: job.decided.clone(),
             code_version: None,
             stop,
+            consoles,
             config,
         }
     }
@@ -920,11 +980,11 @@ impl Worker {
     /// nothing is recorded, and the worker waits for the receiver to take messages again (at
     /// most the back-off, so a receiver that went away while paused is tried again).
     async fn settle_link(&mut self) {
-        let mut failure: Option<(MessageRef, i32, String)> = None;
+        let mut failure: Option<(MessageRef, i32, Fault)> = None;
         let mut held: Option<String> = None;
         for mut f in std::mem::take(&mut self.in_flight) {
             let answer = tokio::select! {
-                answer = &mut f.answer => answer.unwrap_or(crate::link::Answer::Failed("the link's connection ended".into())),
+                answer = &mut f.answer => answer.unwrap_or(crate::link::Answer::Failed(Fault::plain("the link's connection ended"))),
                 _ = self.stop.cancelled() => break,
             };
             let unsettled = failure.is_some() || held.is_some();
@@ -936,8 +996,8 @@ impl Worker {
                     self.done(Done::sent(f.reference, f.output)).await;
                 }
                 crate::link::Answer::Refused(error) => {
-                    tracing::warn!(interface = %self.config.name, destination = %self.destination, id = f.reference.id, %error, "destination rejected; quarantined");
-                    self.finish(f.reference, Status::Quarantined, Some(&error)).await;
+                    tracing::warn!(interface = %self.config.name, destination = %self.destination, id = f.reference.id, error = %self.said(&error), "destination rejected; quarantined");
+                    self.quarantine(f.reference, &error).await;
                 }
                 crate::link::Answer::Failed(error) if !unsettled => failure = Some((f.reference, f.attempts, error)),
                 crate::link::Answer::Held(why) if !unsettled => held = Some(why),
@@ -960,12 +1020,12 @@ impl Worker {
         let Some((reference, attempts, error)) = failure else { return };
         let attempts = self.record_failure(reference, &error).await.unwrap_or(attempts + 1);
         if self.retry.max_attempts.is_some_and(|max| attempts as u32 >= max) {
-            let error = format!("gave up after {attempts} attempts: {error}");
-            tracing::warn!(interface = %self.config.name, destination = %self.destination, id = reference.id, %error, "quarantined");
-            return self.finish(reference, Status::Quarantined, Some(&error)).await;
+            let error = error.after(&format!("gave up after {attempts} attempts: "));
+            tracing::warn!(interface = %self.config.name, destination = %self.destination, id = reference.id, error = %self.said(&error), "quarantined");
+            return self.quarantine(reference, &error).await;
         }
         let backoff = self.link_backoff;
-        tracing::warn!(interface = %self.config.name, destination = %self.destination, id = reference.id, attempts, %error, "delivery failed; retrying in {backoff:?}");
+        tracing::warn!(interface = %self.config.name, destination = %self.destination, id = reference.id, attempts, error = %self.said(&error), "delivery failed; retrying in {backoff:?}");
         self.flush().await; // don't hold delivered statuses through a long outage
         self.link_backoff = (backoff * 2).min(Duration::from_millis(self.retry.max_backoff_ms));
         self.wait(backoff).await;
@@ -1023,22 +1083,22 @@ impl Worker {
             }
             return match outcome {
                 Outcome::Runaway(runaway) => {
-                    let error = format!("transform {runaway}");
-                    self.finish(reference, Status::Quarantined, Some(&error)).await
+                    let error = Fault::plain(format!("transform {runaway}"));
+                    self.quarantine(reference, &error).await
                 }
                 Outcome::Filter(reason) => {
                     stats::add(&self.stats.filtered);
                     self.done(Done::with(reference, Status::Filtered, reason.as_deref())).await
                 }
                 Outcome::Quarantine(error) => {
-                    tracing::warn!(interface = %self.config.name, destination = %self.destination, id = reference.id, %error, "quarantined");
-                    self.finish(reference, Status::Quarantined, Some(&error)).await
+                    tracing::warn!(interface = %self.config.name, destination = %self.destination, id = reference.id, error = %self.said(&error), "quarantined");
+                    self.quarantine(reference, &error).await
                 }
                 Outcome::Deliver(output) => self.deliver(reference, attempts, output.into_bytes(), link_id).await,
                 Outcome::Retry(error) => {
                     // Keep this lane's order: the message stays first in line until it succeeds.
                     attempts = self.record_failure(reference, &error).await.unwrap_or(attempts + 1);
-                    tracing::warn!(interface = %self.config.name, destination = %self.destination, id = reference.id, attempts, %error, "temporary failure; retrying in {backoff:?}");
+                    tracing::warn!(interface = %self.config.name, destination = %self.destination, id = reference.id, attempts, error = %self.said(&error), "temporary failure; retrying in {backoff:?}");
                     self.flush().await;
                     if !self.wait(backoff).await || !self.hold_while_paused().await {
                         return;
@@ -1135,17 +1195,17 @@ impl Worker {
                     return self.done(Done::sent(reference, output)).await;
                 }
                 Err(SendError::Permanent(error)) => {
-                    tracing::warn!(interface = %self.config.name, destination = %self.destination, id = reference.id, %error, "destination rejected; quarantined");
-                    return self.finish(reference, Status::Quarantined, Some(&error)).await;
+                    tracing::warn!(interface = %self.config.name, destination = %self.destination, id = reference.id, error = %self.said(&error), "destination rejected; quarantined");
+                    return self.quarantine(reference, &error).await;
                 }
                 Err(SendError::Transient(error)) => {
                     attempts = self.record_failure(reference, &error).await.unwrap_or(attempts + 1);
                     if retry.max_attempts.is_some_and(|max| attempts as u32 >= max) {
-                        let error = format!("gave up after {attempts} attempts: {error}");
-                        tracing::warn!(interface = %self.config.name, destination = %self.destination, id = reference.id, %error, "quarantined");
-                        return self.finish(reference, Status::Quarantined, Some(&error)).await;
+                        let error = error.after(&format!("gave up after {attempts} attempts: "));
+                        tracing::warn!(interface = %self.config.name, destination = %self.destination, id = reference.id, error = %self.said(&error), "quarantined");
+                        return self.quarantine(reference, &error).await;
                     }
-                    tracing::warn!(interface = %self.config.name, destination = %self.destination, id = reference.id, attempts, %error, "delivery failed; retrying in {backoff:?}");
+                    tracing::warn!(interface = %self.config.name, destination = %self.destination, id = reference.id, attempts, error = %self.said(&error), "delivery failed; retrying in {backoff:?}");
                     self.flush().await; // don't hold delivered statuses through a long outage
                     if !self.wait(backoff).await {
                         return;
@@ -1199,10 +1259,15 @@ impl Worker {
         self.io.spawn(call(self.store.clone())).await.context("database task failed")?
     }
 
-    async fn record_failure(&self, reference: MessageRef, error: &str) -> Option<i32> {
+    /// A failure as the engine's log says it.
+    fn said<'f>(&self, fault: &'f Fault) -> &'f str {
+        fault.logged(&self.consoles, &self.config.name)
+    }
+
+    async fn record_failure(&self, reference: MessageRef, fault: &Fault) -> Option<i32> {
         stats::add(&self.stats.retries);
-        self.stats.failed(error);
-        let (error, destination) = (error.to_string(), self.destination_id);
+        self.stats.failed(fault);
+        let (error, destination) = (fault.full().to_string(), self.destination_id);
         match self.db(|store| async move { store.record_failure(reference, destination, &error).await }).await {
             Ok(attempts) => Some(attempts),
             Err(e) => {
@@ -1261,17 +1326,16 @@ impl Worker {
         self.routed_since = None;
     }
 
-    /// Persist a final status now (quarantines: someone should see them at once). Retries until
+    /// Quarantine a message now (someone should see it at once), for `fault`. Retries until
     /// the database accepts it: if we gave up here, the message would be processed again after
     /// a restart.
-    async fn finish(&mut self, reference: MessageRef, status: Status, error: Option<&str>) {
-        if status == Status::Quarantined {
-            stats::add(&self.stats.quarantined);
-            self.stats.failed(error.unwrap_or("quarantined"));
-        }
+    async fn quarantine(&mut self, reference: MessageRef, fault: &Fault) {
+        stats::add(&self.stats.quarantined);
+        self.stats.failed(fault);
         let version = self.code_version().await;
         let save = || {
-            let (done, destination) = (Done::with(reference, status, error).by(version), self.destination_id);
+            let (done, destination) =
+                (Done::with(reference, Status::Quarantined, Some(fault.full())).by(version), self.destination_id);
             self.db(move |store| async move { store.finish(destination, &[done]).await })
         };
         while let Err(e) = save().await {
@@ -1567,12 +1631,14 @@ mod tests {
                 _ => panic!("not quarantined"),
             };
         assert_eq!(
-            reason(ids[0]),
+            reason(ids[0]).full(),
             "transform failed: Error: no PID (interfaces/adt/route.ts:6:11)\n    at transform (interfaces/adt/route.ts:6:11)"
         );
         assert_eq!(
-            reason(ids[1]),
+            reason(ids[1]).full(),
             "transform failed: Error: later (interfaces/adt/route.ts:12:9)\n    at later (interfaces/adt/route.ts:12:9)"
         );
+        assert_eq!(reason(ids[0]).for_everyone(), "transform failed: Error at interfaces/adt/route.ts:6:11");
+        assert_eq!(reason(ids[1]).for_everyone(), "transform failed: Error at interfaces/adt/route.ts:12:9");
     }
 }

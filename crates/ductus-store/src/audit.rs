@@ -65,6 +65,11 @@ pub const ACTIONS: &[(&str, &str)] = &[
         "Someone paused a `source: link` interface's links: its sending engines hold their messages (with a reason and an end, or added later).",
     ),
     ("interface.link_resume", "Someone resumed a `source: link` interface's links: its sending engines send again."),
+    (
+        "interface.console",
+        "Someone gave an interface a `console` level of its own for a while (`ductus console`): at `debug`, its code's lines and errors go to the engine's log in full, patient data included.",
+    ),
+    ("interface.console_end", "Someone ended an interface's own `console` level before its time."),
     ("engine.drain", "Someone started a drain: the engine stopped taking messages to deliver what it has."),
     ("engine.resume", "Someone ended a drain: the engine takes messages again."),
     ("retention.change", "The engine started applying a new retention to an interface's stored messages."),

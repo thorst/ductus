@@ -184,10 +184,10 @@ impl Replay {
     async fn run(self, configs: Vec<InterfaceConfig>, shared: Arc<SharedServices>, heap_mb: usize) -> Result<()> {
         let calls = Rc::new(RefCell::new(Calls::default()));
         let services = ReplayServices { inner: EngineServices::new(shared, Default::default()), calls: calls.clone() };
-        let console = services.inner.console();
+        let consoles = services.inner.consoles();
         let mut isolate = Isolate::new(Some(Rc::new(services)), heap_mb);
         // Never on stdout, which is `--json`'s or `--emit`'s (`ductus replay` logs nothing by default).
-        isolate.console_to_log(&self.options.root, console);
+        isolate.console_to_log(&self.options.root, consoles);
         isolate.pin_clock()?;
         // Top-level code of the interfaces' modules runs as the period starts.
         isolate.set_clock(self.options.from.timestamp_millis() as f64, 0)?;
@@ -322,9 +322,9 @@ pub(crate) fn decide(
     let decision = match Outcome::of(input, Some(result), root) {
         Outcome::Deliver(output) => Decision::Sent { output },
         Outcome::Filter(reason) => Decision::Filtered { reason },
-        Outcome::Quarantine(reason) => Decision::Quarantined { reason },
+        Outcome::Quarantine(fault) => Decision::Quarantined { reason: fault.full().to_string() },
         Outcome::Runaway(runaway) => Decision::Quarantined { reason: format!("transform {runaway}") },
-        Outcome::Retry(error) => Decision::NotComparable { why: format!("a temporary failure: {error}") },
+        Outcome::Retry(fault) => Decision::NotComparable { why: format!("a temporary failure: {}", fault.full()) },
     };
     (decision, looked_up)
 }

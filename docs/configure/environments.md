@@ -149,8 +149,8 @@ console: warn
 
 | `console:` | The log takes | For |
 |---|---|---|
-| `debug` | every line, `console.debug` and `console.trace` included | development and test environments: logging everything is the point there |
-| `info` (the default) | `console.log`, `info`, `warn` and `error` | looking into something in production for a while |
+| `debug` | every line, `console.debug` and `console.trace` included, and errors in full | development and test environments: logging everything is the point there |
+| `info` (the default) | `console.log`, `info`, `warn` and `error` | an environment whose code logs little, and never a patient |
 | `warn` | `console.warn` and `console.error` only | production, as `ductus init` writes it |
 | `off` | none | an environment that should log nothing from code |
 
@@ -181,6 +181,15 @@ note: not checked against a database (set DUCTUS_DATABASE_URL): lane changes, re
 valid
 ```
 
+- **A whole message is always told** (`DUC209`): `console.log(msg)` is a warning for every
+  environment that isn't `debug`, even one whose `console:` keeps the line out, since the next
+  command can let it through.
+- **One interface, for a while**: to look into something in production, don't change the file.
+  `ductus console adt-in debug --for 15m --reason "INC0042"` lets that interface's lines through
+  and goes back by itself ([how](../operate/logs.md#one-interfaces-lines-for-a-while)).
+- **`debug` also logs errors in full.** At every other level the engine's log says an error in
+  words that can't quote the message
+  ([nuance](../nuances/people.md#an-error-has-two-texts-and-only-the-message-keeps-the-full-one-level-2)).
 - **Tests show every line** under the test that wrote it, whatever this says
   ([testing](../write/testing.md#seeing-what-the-code-did-console)).
 - **The engine's start says the level**: `started interfaces=… console=warn`.

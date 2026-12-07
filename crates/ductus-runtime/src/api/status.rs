@@ -27,6 +27,7 @@ pub fn routes() -> OpenApiRouter<Shared> {
         .routes(routes!(drain_status, drain, resume))
         .routes(routes!(pause, unpause))
         .routes(routes!(pause_link, resume_link))
+        .routes(routes!(console, end_console))
         .routes(routes!(events))
 }
 
@@ -544,6 +545,9 @@ pub struct InterfaceStatus {
     /// A `source: link` interface whose sending engines were asked to hold their messages
     /// (`POST /interfaces/{name}/link/pause`); none when it takes them.
     link_paused: Option<LinkPauseInfo>,
+    /// Its own `console` level for a while (`POST /interfaces/{name}/console`); none: the
+    /// environment's.
+    console: Option<ConsoleInfo>,
     /// Where messages come from: `mllp 0.0.0.0:6661`, `http POST /orders on 0.0.0.0:8080 (queue)`.
     source: String,
     /// Its source's kind, as interface.yaml names it: `mllp`, `http`, `file`, `sftp`,
@@ -616,6 +620,8 @@ pub struct DestinationHealth {
 #[derive(Serialize, ToSchema)]
 pub struct LastError {
     at: DateTime<Utc>,
+    /// In words that can't quote a message (`HTTP 400 Bad Request`, `transform failed: TypeError
+    /// at interfaces/adt/route.ts:6:11`); the message has the full text (`GET /messages/{id}`).
     error: String,
 }
 
@@ -795,6 +801,25 @@ pub struct LinkPauseInfo {
 impl From<crate::link::LinkPause> for LinkPauseInfo {
     fn from(p: crate::link::LinkPause) -> Self {
         Self { at: p.at, by: p.by, reason: p.reason, until: p.until }
+    }
+}
+
+/// An interface's own `console` level for a while.
+#[derive(Serialize, ToSchema)]
+pub struct ConsoleInfo {
+    /// `debug`, `info`, `warn` or `off`.
+    level: &'static str,
+    at: DateTime<Utc>,
+    /// When the environment's level applies again, by itself.
+    until: DateTime<Utc>,
+    /// Who asked for it.
+    by: String,
+    reason: Option<String>,
+}
+
+impl From<ductus_core::console::Momentary> for ConsoleInfo {
+    fn from(m: ductus_core::console::Momentary) -> Self {
+        Self { level: m.level.as_str(), at: m.since, until: m.until, by: m.by, reason: m.reason }
     }
 }
 
@@ -1129,6 +1154,7 @@ fn interface_status(
         stopped_reason: stopped.map(str::to_string),
         accepting: i.gate.is_open(),
         link_paused: engine.link_paused(&c.name).map(Into::into),
+        console: engine.consoles.momentary(&c.name).map(Into::into),
         source: source_label(&c.source),
         source_kind: c.source.kind(),
         isolation: if c.isolation == Isolation::Dedicated { "dedicated" } else { "shared" },
@@ -1521,6 +1547,99 @@ async fn resume_link(engine: Eng, caller: Caller, Path(name): Path<String>) -> A
         tracing::warn!(interface = %name, by = caller.name(), "links resumed: sending engines send again");
     }
     Ok(Json(LinkPauseStatus { interface: name, paused: ended.map(Into::into) }))
+}
+
+/// How long an interface's own `console` level lasts when nobody says, and at most.
+const CONSOLE_MINUTES: u32 = 15;
+const CONSOLE_MAX_MINUTES: u32 = 24 * 60;
+
+#[derive(Deserialize, ToSchema)]
+pub struct ConsoleRequest {
+    /// `debug`, `info`, `warn` or `off`, as an environment's `console:`.
+    level: String,
+    /// How long, in minutes: 1 to 1440 (a day), 15 when left out.
+    #[serde(default)]
+    minutes: Option<u32>,
+    /// Why (kept in the audit log).
+    #[serde(default)]
+    reason: Option<String>,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct ConsoleStatus {
+    interface: String,
+    /// The environment's `console:`, which applies without a level of its own.
+    environment: &'static str,
+    /// Its own level (on `DELETE`: the one that was ended; none if it had none).
+    console: Option<ConsoleInfo>,
+}
+
+/// Give one interface a `console` level of its own for a while: which of its code's `console` lines
+/// reach the engine's log, whatever the environment's `console:` says. It ends by itself, and with
+/// the engine's process (a restart, a handover). At `debug` its errors are logged in full too, so
+/// the log can hold patient data: needs the `payloads` permission. Asking again replaces it.
+/// Operator.
+#[utoipa::path(
+    post, path = "/interfaces/{name}/console", tag = "engine", operation_id = "set_console",
+    params(("name" = String, Path, description = "Interface name")),
+    request_body(content = ConsoleRequest, content_type = "application/json"),
+    responses((status = 200, body = ConsoleStatus), (status = 400, body = super::ErrorBody), (status = 403, body = super::ErrorBody), (status = 404, body = super::ErrorBody))
+)]
+async fn console(
+    engine: Eng,
+    caller: Caller,
+    Path(name): Path<String>,
+    Json(request): Json<ConsoleRequest>,
+) -> ApiResult<ConsoleStatus> {
+    use ductus_core::ConsoleLevel::{Debug, Info, Off, Warn};
+    caller.require(Role::Operator)?;
+    caller.require_permission("payloads")?;
+    if engine.interface(&name).is_none() {
+        return Err(ApiError::not_found(format!("no interface named `{name}`")));
+    }
+    let Some(level) = [Debug, Info, Warn, Off].into_iter().find(|l| l.as_str() == request.level) else {
+        return Err(ApiError::bad_request(format!(
+            "`{}` isn't a console level: debug, info, warn or off",
+            request.level
+        )));
+    };
+    let minutes = request.minutes.unwrap_or(CONSOLE_MINUTES);
+    if !(1..=CONSOLE_MAX_MINUTES).contains(&minutes) {
+        return Err(ApiError::bad_request(format!(
+            "a console level lasts 1 minute to a day (got {minutes} minutes); to keep one, set `console:` in the environment file"
+        )));
+    }
+    let lasting = std::time::Duration::from_secs(u64::from(minutes) * 60);
+    let reason = request.reason.filter(|r| !r.trim().is_empty());
+    let own = ductus_core::console::Momentary::new(level, lasting, caller.name(), reason);
+    let detail = serde_json::json!({ "level": level.as_str(), "until": own.until, "reason": own.reason });
+    super::record_first(&engine, caller.audit("interface.console").subject(&name).interface(&name).detail(detail))
+        .await?;
+    tracing::warn!(interface = %name, level = level.as_str(), until = %own.until, by = caller.name(), reason = own.reason.as_deref().unwrap_or("none given"), "console level changed for a while");
+    engine.consoles.set(&name, own.clone());
+    let environment = engine.consoles.environment().as_str();
+    Ok(Json(ConsoleStatus { interface: name, environment, console: Some(own.into()) }))
+}
+
+/// End an interface's own `console` level now: the environment's applies again. Operator.
+#[utoipa::path(
+    delete, path = "/interfaces/{name}/console", tag = "engine", operation_id = "end_console",
+    params(("name" = String, Path, description = "Interface name")),
+    responses((status = 200, body = ConsoleStatus), (status = 403, body = super::ErrorBody), (status = 404, body = super::ErrorBody))
+)]
+async fn end_console(engine: Eng, caller: Caller, Path(name): Path<String>) -> ApiResult<ConsoleStatus> {
+    caller.require(Role::Operator)?;
+    if engine.interface(&name).is_none() {
+        return Err(ApiError::not_found(format!("no interface named `{name}`")));
+    }
+    let environment = engine.consoles.environment().as_str();
+    if engine.consoles.momentary(&name).is_none() {
+        return Ok(Json(ConsoleStatus { interface: name, environment, console: None }));
+    }
+    super::record_first(&engine, caller.audit("interface.console_end").subject(&name).interface(&name)).await?;
+    let ended = engine.consoles.end(&name);
+    tracing::warn!(interface = %name, by = caller.name(), environment, "its own console level ended");
+    Ok(Json(ConsoleStatus { interface: name, environment, console: ended.map(Into::into) }))
 }
 
 #[derive(Serialize, ToSchema)]

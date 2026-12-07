@@ -158,6 +158,8 @@ pub const ACCESS: &[(&str, &str, &str)] = &[
     ("DELETE", "/interfaces/{name}/destinations/{destination}/pause", "operator"),
     ("POST", "/interfaces/{name}/link/pause", "operator"),
     ("DELETE", "/interfaces/{name}/link/pause", "operator"),
+    ("POST", "/interfaces/{name}/console", "operator"),
+    ("DELETE", "/interfaces/{name}/console", "operator"),
     ("POST", "/messages/{id}/resend", "operator"),
     ("POST", "/messages/resend", "operator"),
     ("POST", "/messages/{id}/edit", "operator"),
@@ -316,10 +318,19 @@ impl ApiError {
 
 impl From<anyhow::Error> for ApiError {
     fn from(e: anyhow::Error) -> Self {
-        let message = format!("{e:#}");
-        tracing::error!(error = %message, "API call failed");
-        // Callers are authenticated operators of this engine: the reason helps them more than it
-        // could help anyone else.
+        // The reason can name an internal host or quote a value (a database names the one it
+        // refused), so it's the log's; the answer has what finds it there (ASVS 16.5.1). An
+        // unreachable database is said: it's the usual one, and whoever asked can act on it.
+        let reference = format!("{:x}", Utc::now().timestamp_micros());
+        tracing::error!(reference, error = %format!("{e:#}"), "API call failed");
+        let unreachable = e.chain().filter_map(|c| c.downcast_ref::<sqlx::Error>()).any(|e| {
+            matches!(e, sqlx::Error::Io(_) | sqlx::Error::PoolTimedOut | sqlx::Error::PoolClosed | sqlx::Error::Tls(_))
+        });
+        let what = match unreachable {
+            true => "the engine can't reach its database",
+            false => "the engine couldn't do this",
+        };
+        let message = format!("{what}: its log says why (look for reference={reference})");
         Self::new(StatusCode::INTERNAL_SERVER_ERROR, message)
     }
 }
@@ -443,6 +454,16 @@ impl Caller {
         key.filter(|_| !self.keys_hidden())
     }
 
+    /// A stored error or filter reason if the caller may read payloads, since it can quote the
+    /// message (the code's own words, the receiver's answer); else `HIDDEN_ERROR` in its place,
+    /// so it isn't read as "no error".
+    pub fn error(&self, text: Option<String>) -> Option<String> {
+        match self.who.can("payloads") {
+            true => text,
+            false => text.map(|_| HIDDEN_ERROR.to_string()),
+        }
+    }
+
     /// The signed-in person, for what only a person has (a password, sessions, settings).
     pub fn user_id(&self) -> Result<i32, ApiError> {
         self.who.user_id.filter(|_| self.who.token_id.is_none()).ok_or_else(|| {
@@ -453,6 +474,9 @@ impl Caller {
         })
     }
 }
+
+/// What a stored error reads as without the `payloads` permission.
+pub const HIDDEN_ERROR: &str = "hidden (needs the payloads permission)";
 
 /// Write an audit row before doing what it says (for actions that have no database transaction of
 /// their own: a pause, a drain). If the log can't be written the action is refused: nothing
@@ -613,6 +637,17 @@ pub type Eng = State<Shared>;
 
 #[cfg(test)]
 mod tests {
+    /// A 500 says where the reason is, never the reason (it can quote a value or name a host); an
+    /// unreachable database is said.
+    #[test]
+    fn an_internal_error_s_text_stays_in_the_log() {
+        let e = super::ApiError::from(anyhow::anyhow!("invalid input: \"SMITH\"").context("reading db1.internal"));
+        assert!(e.message.starts_with("the engine couldn't do this: its log says why"), "{}", e.message);
+        assert!(!e.message.contains("SMITH") && !e.message.contains("db1"), "{}", e.message);
+        let down = super::ApiError::from(anyhow::Error::from(sqlx::Error::PoolTimedOut).context("reading messages"));
+        assert!(down.message.starts_with("the engine can't reach its database"), "{}", down.message);
+    }
+
     /// A parameter struct without `#[into_params(parameter_in = Query)]` is published as path
     /// parameters (the message browser's `status` once was): clients generated from the
     /// document then can't call it.

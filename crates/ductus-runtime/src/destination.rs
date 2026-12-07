@@ -1,5 +1,6 @@
 //! Delivery to a destination.
 
+use crate::fault::Fault;
 use ductus_core::InterfaceConfig;
 use ductus_core::config::{AckMode, Destination, DestinationConfig, OnReject};
 use ductus_core::format::Format;
@@ -11,9 +12,9 @@ use std::time::Duration;
 
 pub enum SendError {
     /// Worth retrying: connection refused, timeout, AE, HTTP 5xx/408/429.
-    Transient(String),
+    Transient(Fault),
     /// Retrying won't help: AR (unless configured to retry), other HTTP 4xx. Quarantined.
-    Permanent(String),
+    Permanent(Fault),
 }
 
 pub enum Sender {
@@ -36,9 +37,10 @@ fn file_extension(format: &Format, seal: &Option<crate::pgp::Seal>) -> String {
 fn sealed<'a>(seal: &Option<crate::pgp::Seal>, payload: &'a [u8]) -> Result<std::borrow::Cow<'a, [u8]>, SendError> {
     match seal {
         None => Ok(std::borrow::Cow::Borrowed(payload)),
-        Some(s) => {
-            s.apply(payload).map(std::borrow::Cow::Owned).map_err(|e| SendError::Transient(format!("OpenPGP: {e:#}")))
-        }
+        Some(s) => s
+            .apply(payload)
+            .map(std::borrow::Cow::Owned)
+            .map_err(|e| SendError::Transient(Fault::plain(format!("OpenPGP: {e:#}")))),
     }
 }
 
@@ -144,17 +146,27 @@ impl Sender {
             Sender::Mllp { client, ack: AckMode::Wait, on_reject } => {
                 let ack = client.send(payload).await.map_err(mllp_error)?;
                 let ack = String::from_utf8_lossy(&ack);
-                let ack = Message::parse(&ack).map_err(|e| SendError::Transient(format!("unreadable ACK: {e}")))?;
+                let ack = Message::parse(&ack).map_err(|e| {
+                    SendError::Transient(Fault::quoting("unreadable ACK", format!("unreadable ACK: {e}")))
+                })?;
                 match ack.value("MSA-1") {
                     "AA" | "CA" => Ok(()),
                     "AR" | "CR" => {
-                        let error = format!("rejected (AR): {}", ack.value("MSA-3"));
+                        let error = Fault::quoting("rejected (AR)", format!("rejected (AR): {}", ack.value("MSA-3")));
                         Err(match on_reject {
                             OnReject::Quarantine => SendError::Permanent(error),
                             OnReject::Retry => SendError::Transient(error),
                         })
                     }
-                    code => Err(SendError::Transient(format!("{code}: {}", ack.value("MSA-3")))),
+                    code => {
+                        // Only a code HL7 has is repeated: the field can hold anything.
+                        let known = match code {
+                            "AE" | "CE" => format!("the receiver answered {code}"),
+                            _ => "the receiver's ACK has an unknown code (MSA-1)".to_string(),
+                        };
+                        let full = format!("{code}: {}", ack.value("MSA-3"));
+                        Err(SendError::Transient(Fault::quoting(known, full)))
+                    }
                 }
             }
             Sender::File { dir, extension, seal } => {
@@ -174,13 +186,13 @@ impl Sender {
                     }
                     tokio::fs::rename(&tmp, dir.join(format!("{id}.{extension}"))).await
                 };
-                write.await.map_err(|e| SendError::Transient(e.to_string()))
+                write.await.map_err(|e| SendError::Transient(Fault::plain(e.to_string())))
             }
             Sender::Sftp { connection, dir, extension, seal } => {
                 let payload = sealed(seal, payload)?;
                 connection.put(dir, &format!("{id}.{extension}"), &payload).await.map_err(|e| {
                     connection.reset();
-                    SendError::Transient(format!("{e:#}"))
+                    SendError::Transient(Fault::plain(format!("{e:#}")))
                 })
             }
             Sender::Http { client, method, url, headers } => {
@@ -190,13 +202,13 @@ impl Sender {
                     .body(payload.to_vec())
                     .send()
                     .await
-                    .map_err(|e| SendError::Transient(e.to_string()))?;
+                    .map_err(|e| SendError::Transient(Fault::plain(e.to_string())))?;
                 let status = response.status();
                 if status.is_success() {
                     return Ok(());
                 }
                 let body: String = response.text().await.unwrap_or_default().chars().take(500).collect();
-                let error = format!("HTTP {status}: {body}");
+                let error = Fault::quoting(format!("HTTP {status}"), format!("HTTP {status}: {body}"));
                 if status.is_server_error() || status.as_u16() == 408 || status.as_u16() == 429 {
                     Err(SendError::Transient(error))
                 } else {
@@ -209,7 +221,7 @@ impl Sender {
 
 /// A failed MLLP send: worth retrying, said plainly when TLS refused it.
 fn mllp_error(e: std::io::Error) -> SendError {
-    SendError::Transient(crate::tls::outbound_failure(&e).unwrap_or_else(|| e.to_string()))
+    SendError::Transient(Fault::plain(crate::tls::outbound_failure(&e).unwrap_or_else(|| e.to_string())))
 }
 
 #[cfg(test)]
@@ -293,8 +305,8 @@ mod tests {
     /// What a send came to, in words (`SendError` has none of its own).
     fn outcome(r: Result<(), SendError>) -> Result<(), String> {
         r.map_err(|e| match e {
-            SendError::Transient(e) => format!("transient: {e}"),
-            SendError::Permanent(e) => format!("permanent: {e}"),
+            SendError::Transient(e) => format!("transient: {}", e.full()),
+            SendError::Permanent(e) => format!("permanent: {}", e.full()),
         })
     }
 

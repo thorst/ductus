@@ -11,8 +11,11 @@
 //! A message crosses to the thread and back (a channel each way, the payload copied): measured
 //! in history.md (0.7.7.3) against reading a path, which needs no thread at all.
 
+use crate::fault::Fault;
+use crate::worker::quarantined_by_code;
 use anyhow::{Context, Result, anyhow};
 use ductus_core::InterfaceConfig;
+use ductus_core::console::Consoles;
 use ductus_core::keys::KeyFunction;
 use ductus_script::{FunctionId, Isolate, Runaway};
 use std::collections::HashSet;
@@ -23,14 +26,15 @@ use tokio::sync::oneshot;
 /// The engine's key thread: started by the first `load`.
 pub struct KeyThread {
     commands: OnceLock<mpsc::Sender<Command>>,
-    /// The project folder (`console` lines' places are relative to it) and the environment's
-    /// `console:`.
+    /// The project folder (`console` lines' places are relative to it) and the engine's
+    /// `console` levels.
     root: PathBuf,
-    console: ductus_core::ConsoleLevel,
+    pub(crate) consoles: Arc<Consoles>,
 }
 
 enum Command {
     Load {
+        interface: String,
         /// The functions (their files and names) and the interface's formats.
         functions: Vec<ductus_core::config::Function>,
         reply: oneshot::Sender<Result<Vec<FunctionId>>>,
@@ -50,23 +54,23 @@ pub struct Failed {
     /// Which of the interface's key functions (`InterfaceConfig::key_scripts`).
     pub function: usize,
     /// What it threw (with its place in the project), or that it was stopped.
-    pub why: String,
+    pub why: Fault,
     /// It ran past its time and was stopped.
     pub ran_away: bool,
 }
 
 impl KeyThread {
-    pub fn new(root: PathBuf, console: ductus_core::ConsoleLevel) -> Arc<Self> {
-        Arc::new(Self { commands: OnceLock::new(), root, console })
+    pub fn new(root: PathBuf, consoles: Arc<Consoles>) -> Arc<Self> {
+        Arc::new(Self { commands: OnceLock::new(), root, consoles })
     }
 
     fn commands(&self) -> &mpsc::Sender<Command> {
         self.commands.get_or_init(|| {
             let (tx, rx) = mpsc::channel();
-            let (root, console) = (self.root.clone(), self.console);
+            let (root, consoles) = (self.root.clone(), self.consoles.clone());
             std::thread::Builder::new()
                 .name("key-functions".into())
-                .spawn(move || serve(rx, root, console))
+                .spawn(move || serve(rx, root, consoles))
                 .expect("starting the key functions' thread");
             tx
         })
@@ -81,7 +85,8 @@ impl KeyThread {
             return Ok(None);
         }
         let (reply, answer) = oneshot::channel();
-        self.commands().send(Command::Load { functions, reply }).map_err(|_| anyhow!("the key thread stopped"))?;
+        let load = Command::Load { interface: config.name.clone(), functions, reply };
+        self.commands().send(load).map_err(|_| anyhow!("the key thread stopped"))?;
         let ids = answer.await.map_err(|_| anyhow!("the key thread stopped"))?;
         let ids = ids.with_context(|| format!("interface `{}`: loading its key functions", config.name))?;
         let written = config.key_scripts().into_iter().cloned().collect();
@@ -100,6 +105,11 @@ pub struct Loaded {
 }
 
 impl Loaded {
+    /// The engine's `console` levels (how much of a failure its log says).
+    pub(crate) fn consoles(&self) -> &Consoles {
+        &self.thread.consoles
+    }
+
     /// Each message's key functions' values (in `written`'s order), or why one gave none. An
     /// error only when the thread is gone (nothing was read: the messages aren't stored).
     pub async fn run(&self, messages: Vec<String>) -> Result<Vec<Result<Vec<String>, Failed>>> {
@@ -111,7 +121,7 @@ impl Loaded {
 }
 
 /// The key thread: one isolate, commands one at a time.
-fn serve(commands: mpsc::Receiver<Command>, root: PathBuf, console: ductus_core::ConsoleLevel) {
+fn serve(commands: mpsc::Receiver<Command>, root: PathBuf, consoles: Arc<Consoles>) {
     let runtime = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
         Ok(r) => r,
         Err(e) => {
@@ -122,7 +132,7 @@ fn serve(commands: mpsc::Receiver<Command>, root: PathBuf, console: ductus_core:
     let _inside = runtime.enter(); // V8 posts its delayed tasks to the runtime
     // No services: a key function reads the message, nothing else (`db`, `api` and `fetch` fail).
     let mut isolate = Isolate::new(None, ductus_script::DEFAULT_HEAP_MB);
-    isolate.console_to_log(&root, console);
+    isolate.console_to_log(&root, consoles);
     // V8 knows a module by its URL: a file loaded before (a deploy in place) loads again under a
     // new generation, so its new text is read.
     let (mut loaded, mut generation) = (HashSet::<PathBuf>::new(), 0);
@@ -131,7 +141,7 @@ fn serve(commands: mpsc::Receiver<Command>, root: PathBuf, console: ductus_core:
     // tokio's channel); a batch's messages share them (measured: history.md 0.7.7.3).
     while let Ok(command) = commands.recv() {
         match command {
-            Command::Load { functions, reply } => {
+            Command::Load { interface, functions, reply } => {
                 // Every module is recorded (no short-circuit), then any seen before means again.
                 let seen_before = functions.iter().filter(|f| !loaded.insert(f.module.clone())).count();
                 let again = seen_before > 0;
@@ -140,7 +150,10 @@ fn serve(commands: mpsc::Receiver<Command>, root: PathBuf, console: ductus_core:
                 }
                 isolate.set_generation(if again { generation } else { 0 });
                 let borrowed: Vec<_> = functions.iter().map(ductus_script::Function::of).collect();
-                let ids = runtime.block_on(isolate.add_keys(&borrowed)).map(|(_, ids)| ids);
+                let ids = runtime.block_on(isolate.add_keys(&borrowed)).map(|(id, ids)| {
+                    isolate.name_interface(id, &interface);
+                    ids
+                });
                 let _ = reply.send(ids);
             }
             Command::Run { functions, places, messages, reply } => {
@@ -164,12 +177,14 @@ fn serve(commands: mpsc::Receiver<Command>, root: PathBuf, console: ductus_core:
 /// a deliberate `quarantine("…")`'s reason alone, or that it was stopped.
 fn failed(function: usize, error: &anyhow::Error, places: &ductus_script::errors::Root) -> Failed {
     if let Some(runaway) = error.downcast_ref::<Runaway>() {
-        return Failed { function, why: runaway.to_string(), ran_away: true };
+        return Failed { function, why: Fault::plain(runaway.to_string()), ran_away: true };
     }
     let text = format!("{error:#}");
     let why = match text.split_once(ductus_script::QUARANTINE) {
-        Some((_, reason)) => reason.lines().next().unwrap_or("").trim().to_string(),
-        None => places.readable(&text),
+        Some((_, reason)) => {
+            Fault::quoting(quarantined_by_code(places, &text), reason.lines().next().unwrap_or("").trim())
+        }
+        None => Fault::quoting(places.unquoted(&text), places.readable(&text)),
     };
     Failed { function, why, ran_away: false }
 }
@@ -208,7 +223,9 @@ mod tests {
         let second = keys.load(&config).await.unwrap().unwrap();
         let failed = second.run(vec![ADT.into()]).await.unwrap().pop().unwrap().unwrap_err();
         assert_eq!((failed.function, failed.ran_away), (0, false));
-        assert!(failed.why.starts_with("Error: changed (") && failed.why.contains("key.ts:1:"), "{}", failed.why);
+        let why = failed.why.full();
+        assert!(why.starts_with("Error: changed (") && why.contains("key.ts:1:"), "{why}");
+        assert!(!failed.why.for_everyone().contains("changed"), "{:?}", failed.why);
         assert_eq!(first.run(vec![ADT.into()]).await.unwrap(), [Ok(vec!["123456".to_string()])], "the old one stays");
     }
 

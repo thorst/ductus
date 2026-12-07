@@ -203,9 +203,9 @@ impl DestinationStats {
         self.link.lock().unwrap_or_else(|p| p.into_inner()).as_ref().map(|w| w.borrow().clone())
     }
 
-    /// Remember a failure (a retry or a quarantine).
-    pub fn failed(&self, error: &str) {
-        let error = error.chars().take(2000).collect();
+    /// Remember a failure (a retry or a quarantine), as everyone may read it.
+    pub fn failed(&self, fault: &crate::fault::Fault) {
+        let error = fault.for_everyone().chars().take(2000).collect();
         *self.last_error.lock().unwrap_or_else(|p| p.into_inner()) = Some((Utc::now(), error));
     }
 

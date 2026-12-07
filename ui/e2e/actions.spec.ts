@@ -143,6 +143,23 @@ test("pausing a link interface's senders for planned work, then resuming them", 
   await expect(ours.filter({ hasText: "resumed site-a-in's links" })).toHaveCount(1);
 });
 
+test("an interface's console level for a while, then ended", async ({ page }) => {
+  await signIn(page, "/interfaces/orders");
+  await page.getByRole("button", { name: "Change for a while" }).click();
+  const dialog = page.getByRole("dialog", { name: "orders's console level for a while" });
+  const { violations } = await new AxeBuilder({ page }).include("[role=dialog]").analyze();
+  expect(violations.map((v) => v.id)).toEqual([]);
+  await dialog.getByLabel("Level").selectOption("info");
+  await dialog.getByLabel(/Reason/).fill("INC0042");
+  await dialog.getByRole("button", { name: "Change the level" }).click();
+  const on = page.getByRole("region", { name: "Console level" });
+  await expect(on).toContainText("Console level info until");
+  await expect(on).toContainText("INC0042");
+  await on.getByRole("button", { name: "End now" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "End now" }).click();
+  await expect(on).toHaveCount(0);
+});
+
 test("confirming a shorter retention: the interface's name is typed first", async ({ page }) => {
   await signIn(page, "/retention");
   const rows = page.getByRole("table", { name: "Retention by interface" });

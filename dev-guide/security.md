@@ -94,3 +94,12 @@ are tracked privately in `ductus-enterprise/planning/security-findings.md` until
 - **Actions are pinned by commit with the version as a comment** (`@<sha> # v7.0.1`): Dependabot
   updates both. To pin a new one: `gh api repos/<owner>/<repo>/commits/<tag> --jq .sha`.
   ClusterFuzzLite publishes only `v1` (no point releases), so its comment says `# v1`.
+- **An error on a message's path is a `Fault`** (runtime `fault.rs`, 0.9.5), not a `String`:
+  `Fault::quoting(plain, full)` when interface code or another system wrote any of the text,
+  `Fault::plain` only for our own words and the OS's or a connection's. Log it with
+  `fault.logged(&consoles, interface)`, never `%error`; a stored error leaves the API through
+  `Caller::error`. A new way to fail goes into `scripts/demo-canary.sh`, which counts the stored
+  texts holding the canary first (a canary that was never there proves nothing).
+- **Whose code is running, on a thread many interfaces share**: V8's continuation-preserved data
+  (set in `Isolate::call`, read by `ops::running`), right after an `await` too. The stack isn't:
+  an `await` drops the frames that would tell.

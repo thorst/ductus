@@ -101,6 +101,10 @@ pub struct ConsoleCall {
     /// Outside every function: it runs once, when the module loads (each start), not per call.
     #[serde(rename = "topLevel")]
     pub top_level: bool,
+    /// It's given the whole first argument of this exported function of the file (`transform`'s
+    /// message: `console.log(msg)`, `` `got ${msg}` ``, `JSON.stringify(msg)`).
+    #[serde(default)]
+    pub whole: Option<String>,
 }
 
 impl Analysis {
@@ -173,7 +177,7 @@ pub fn analyze_syntax(files: &BTreeMap<String, String>, shared_modules: &[String
                 message: message.clone(),
             });
         }
-        for (pos, method, top_level) in &scan.console {
+        for (pos, method, top_level, whole) in &scan.console {
             let (line, column) = place(*pos);
             analysis.console.push(ConsoleCall {
                 file: module.key.clone(),
@@ -181,6 +185,7 @@ pub fn analyze_syntax(files: &BTreeMap<String, String>, shared_modules: &[String
                 column,
                 method: method.clone(),
                 top_level: *top_level,
+                whole: whole.clone(),
             });
         }
         analysis.exports.extend(project.exports_of(i));
@@ -791,7 +796,9 @@ struct Scan<'p, 'f> {
     in_function: bool,
     references: Vec<(BytePos, String, String)>,
     specifiers: Vec<String>,
-    console: Vec<(BytePos, String, bool)>,
+    console: Vec<(BytePos, String, bool, Option<String>)>,
+    /// Each exported function's first parameter, with the function's name.
+    inputs: Vec<(Id, String)>,
     /// `DX1`, `DX2`.
     shared_pool: Vec<(BytePos, u32, String)>,
     /// `DX4`.
@@ -809,6 +816,7 @@ impl<'p, 'f> Scan<'p, 'f> {
             references: Vec::new(),
             specifiers: Vec::new(),
             console: Vec::new(),
+            inputs: Vec::new(),
             shared_pool: Vec::new(),
             resource_lints: Vec::new(),
             debugger: Vec::new(),
@@ -862,7 +870,51 @@ impl<'p, 'f> Scan<'p, 'f> {
             && object.sym == "console"
             && object.ctxt == self.project.modules[self.module].unresolved
         {
-            self.console.push((pos, method.sym.to_string(), !self.in_function));
+            let whole = args.iter().find_map(|a| self.whole(&a.expr));
+            self.console.push((pos, method.sym.to_string(), !self.in_function, whole));
+        }
+    }
+
+    /// The exported function whose whole first argument `e` writes out, if it does: the name
+    /// itself, in text (a template, `+`, `String()`, `JSON.stringify()`, `.toString()`), or in an
+    /// object or a list.
+    fn whole(&self, e: &Expr) -> Option<String> {
+        match unwrap(e) {
+            Expr::Ident(i) => self.inputs.iter().find(|(id, _)| *id == i.to_id()).map(|(_, f)| f.clone()),
+            Expr::Tpl(t) => t.exprs.iter().find_map(|e| self.whole(e)),
+            Expr::Bin(b) if b.op == ast::BinaryOp::Add => self.whole(&b.left).or_else(|| self.whole(&b.right)),
+            Expr::Array(a) => a.elems.iter().flatten().find_map(|e| self.whole(&e.expr)),
+            Expr::Object(o) => o.props.iter().find_map(|p| match p {
+                ast::PropOrSpread::Spread(s) => self.whole(&s.expr),
+                ast::PropOrSpread::Prop(p) => match &**p {
+                    ast::Prop::Shorthand(i) => self.whole(&Expr::Ident(i.clone())),
+                    ast::Prop::KeyValue(kv) => self.whole(&kv.value),
+                    _ => None,
+                },
+            }),
+            Expr::Call(c) => {
+                let ast::Callee::Expr(callee) = &c.callee else { return None };
+                let first = || c.args.first().and_then(|a| self.whole(&a.expr));
+                match unwrap(callee) {
+                    Expr::Ident(f) if f.sym == "String" => first(),
+                    Expr::Member(m) => match (unwrap(&m.obj), &m.prop) {
+                        (Expr::Ident(o), ast::MemberProp::Ident(p)) if o.sym == "JSON" && p.sym == "stringify" => {
+                            first()
+                        }
+                        (o, ast::MemberProp::Ident(p)) if p.sym == "toString" => self.whole(o),
+                        _ => None,
+                    },
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
+    }
+
+    /// Remember an exported function's first parameter (a plain name).
+    fn input(&mut self, function: &str, first: Option<&ast::Pat>) {
+        if let Some(ast::Pat::Ident(p)) = first {
+            self.inputs.push((p.id.to_id(), function.to_string()));
         }
     }
 
@@ -917,6 +969,25 @@ fn global_write(root: &str) -> (u32, String) {
 impl Visit for Scan<'_, '_> {
     fn visit_import_decl(&mut self, n: &ast::ImportDecl) {
         self.specifiers.push(text_of(&n.src));
+    }
+
+    fn visit_export_decl(&mut self, n: &ast::ExportDecl) {
+        match &n.decl {
+            ast::Decl::Fn(f) => self.input(&f.ident.sym, f.function.params.first().map(|p| &p.pat)),
+            ast::Decl::Var(v) => {
+                for d in &v.decls {
+                    if let (ast::Pat::Ident(name), Some(init)) = (&d.name, &d.init) {
+                        match unwrap(init) {
+                            Expr::Arrow(a) => self.input(&name.id.sym, a.params.first()),
+                            Expr::Fn(f) => self.input(&name.id.sym, f.function.params.first().map(|p| &p.pat)),
+                            _ => {}
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+        n.visit_children_with(self);
     }
 
     fn visit_export_all(&mut self, n: &ast::ExportAll) {

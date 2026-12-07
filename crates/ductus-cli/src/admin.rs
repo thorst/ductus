@@ -380,6 +380,12 @@ fn health_text(interfaces: &Value) -> String {
             let by = p["by"].as_str().unwrap_or("?");
             out += &format!("{:<20} paused by {by}{until}{reason}; sending engines hold their messages\n", "  ‖ links");
         }
+        // Its own `console` level for a while (`ductus console`).
+        let c = &i["console"];
+        if c.is_object() {
+            let (level, by) = (c["level"].as_str().unwrap_or("?"), c["by"].as_str().unwrap_or("?"));
+            out += &format!("{:<20} {level} until {} (by {by})\n", "  ! console", local_time(&c["until"]));
+        }
         for d in i["destinations"].as_array().into_iter().flatten() {
             out += &format!("{:<20} {}\n", format!("  → {}", d["name"].as_str().unwrap_or("?")), text(d));
         }
@@ -559,6 +565,42 @@ pub async fn resume_link(remote: Remote, interface: &str) -> Result<()> {
             local_time(&status["paused"]["at"])
         ),
         None => println!("`{interface}`'s links weren't paused"),
+    }
+    Ok(())
+}
+
+/// `ductus console <interface> <level> [--for] [--reason]`, or `--end`.
+pub async fn console(
+    remote: Remote,
+    interface: &str,
+    level: Option<&str>,
+    lasting: &str,
+    reason: Option<&str>,
+) -> Result<()> {
+    let path = format!("/interfaces/{}/console", urlencoding(interface));
+    let Some(level) = level else {
+        let status = remote.call(reqwest::Method::DELETE, &path, None).await?;
+        let environment = status["environment"].as_str().unwrap_or("?");
+        match status["console"]["level"].as_str() {
+            Some(was) => {
+                println!("`{interface}`'s console level is the environment's again: {environment} (was {was})")
+            }
+            None => println!("`{interface}` had no console level of its own: the environment's is {environment}"),
+        }
+        return Ok(());
+    };
+    let lasting = ductus_core::config::parse_duration(lasting)
+        .map_err(|e| anyhow::anyhow!("--for `{lasting}`: a duration like 15m or 2h ({e})"))?;
+    // Rounded up: `--for 90s` is two minutes, never none.
+    let body = serde_json::json!({ "level": level, "minutes": lasting.as_secs().div_ceil(60), "reason": reason });
+    let status = remote.call(reqwest::Method::POST, &path, Some(body)).await?;
+    println!(
+        "`{interface}`'s console level is {level} until {}, then {} again (or now: `ductus console {interface} --end`)",
+        local_time(&status["console"]["until"]),
+        status["environment"].as_str().unwrap_or("?"),
+    );
+    if level == "debug" {
+        println!("its code's lines and errors go to the engine's log in full: they can hold patient data");
     }
     Ok(())
 }

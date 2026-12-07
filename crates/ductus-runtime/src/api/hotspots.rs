@@ -106,6 +106,8 @@ pub struct HeadInfo {
     waiting_s: u64,
     /// Failed attempts: above zero, its worker is retrying it and its lanes wait.
     attempts: i32,
+    /// Its last failure. `hidden (needs the payloads
+    /// permission)` for callers without it: the text can quote the message.
     last_error: Option<String>,
     last_attempt_at: Option<DateTime<Utc>>,
 }
@@ -197,7 +199,7 @@ async fn hotspots(
                     key: caller.key(r.ordering_key),
                     received_at: r.received_at,
                     attempts: r.attempts,
-                    last_error: r.last_error,
+                    last_error: caller.error(r.last_error),
                     last_attempt: (r.attempts > 0).then_some(r.updated_at),
                 },
             })
