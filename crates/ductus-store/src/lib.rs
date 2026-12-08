@@ -497,11 +497,16 @@ impl Store {
     /// (stored with status `Duplicate`, not queued). A key repeated within the batch counts
     /// as a duplicate after its first occurrence.
     pub async fn insert_batch(&self, batch: &Batch<'_>) -> Result<Vec<bool>> {
+        Ok(self.insert_batch_stored(batch).await?.into_iter().map(|(duplicate, _)| duplicate).collect())
+    }
+
+    /// `insert_batch`, saying also where each message was stored.
+    pub async fn insert_batch_stored(&self, batch: &Batch<'_>) -> Result<Vec<(bool, MessageRef)>> {
         let mut tx = if batch.relaxed { self.pool.begin_with(BEGIN_RELAXED).await } else { self.pool.begin().await }
             .context("starting transaction")?;
-        let duplicate = insert_batch_in(&mut tx, batch).await?;
+        let stored = insert_batch_stored_in(&mut tx, batch).await?;
         tx.commit().await.context("committing messages")?;
-        Ok(duplicate)
+        Ok(stored)
     }
 
     /// A destination that routes to another interface: store `done` (its statuses) and `routed`
@@ -520,22 +525,33 @@ impl Store {
         done: &[Done],
         routed: &Batch<'_>,
     ) -> Result<Vec<bool>> {
+        Ok(self.finish_routed_stored(destination, done, routed).await?.iter().map(Option::is_some).collect())
+    }
+
+    /// `finish_routed`, saying where each message queued in the target was stored.
+    pub async fn finish_routed_stored(
+        &self,
+        destination: DestinationId,
+        done: &[Done],
+        routed: &Batch<'_>,
+    ) -> Result<Vec<Option<MessageRef>>> {
         let fresh = |finished: &std::collections::HashSet<i64>, m: &BatchMessage| {
             m.origin.is_some_and(|o| finished.contains(&o))
         };
         // The whole transaction runs again if a delivery moved under it (`retrying`).
-        let (finished, duplicate) = retrying(|| async {
+        let (finished, stored) = retrying(|| async {
             let mut tx = self.pool.begin_with(BEGIN_RELAXED).await.context("starting transaction")?;
             let finished: std::collections::HashSet<i64> =
                 update_deliveries(&mut tx, destination, done).await?.into_iter().collect();
             let messages = routed.messages.iter().filter(|m| fresh(&finished, m)).cloned().collect();
-            let duplicate = insert_batch_in(&mut tx, &Batch { messages, ..*routed }).await.context("routing")?;
+            let stored = insert_batch_stored_in(&mut tx, &Batch { messages, ..*routed }).await.context("routing")?;
             tx.commit().await.context("committing routed messages")?;
-            anyhow::Ok((finished, duplicate))
+            anyhow::Ok((finished, stored))
         })
         .await?;
-        let mut duplicate = duplicate.into_iter();
-        let queued = routed.messages.iter().map(|m| fresh(&finished, m) && !duplicate.next().unwrap_or(true)).collect();
+        let mut stored = stored.into_iter();
+        let mut next = || stored.next().filter(|(duplicate, _)| !duplicate).map(|(_, message)| message);
+        let queued = routed.messages.iter().map(|m| if fresh(&finished, m) { next() } else { None }).collect();
         let messages: Vec<MessageRef> = done.iter().map(|d| d.message).collect();
         self.settle_saved(&messages).await?;
         Ok(queued)
@@ -579,6 +595,15 @@ impl Store {
         save_state(&mut tx, m.interface, key, if stored.is_some() { state } else { skipped_state }).await?;
         tx.commit().await.context("committing scheduled run")?;
         Ok(stored)
+    }
+
+    /// When this database's first migration ran, in microseconds: a number of its own that never
+    /// changes (a restored copy keeps it). Traces' ids start from it.
+    pub async fn birthday(&self) -> Result<i64> {
+        sqlx::query_scalar("SELECT (extract(epoch FROM min(installed_on)) * 1000000)::int8 FROM _sqlx_migrations")
+            .fetch_one(&self.pool)
+            .await
+            .context("reading when the database was made")
     }
 
     /// A source's saved state (JSON), if any.
@@ -1097,12 +1122,8 @@ const INSERT_ONE: &str = concat!(
 );
 
 /// `Store::insert_batch` inside a transaction the caller commits.
-async fn insert_batch_in(tx: &mut sqlx::PgConnection, batch: &Batch<'_>) -> Result<Vec<bool>> {
-    Ok(insert_batch_stored_in(tx, batch).await?.into_iter().map(|(duplicate, _)| duplicate).collect())
-}
-
-/// `insert_batch_in`, saying for each message of the batch, in its order, whether it was a
-/// duplicate and where it was stored (a duplicate is stored too, never queued).
+/// For each message of the batch, in its order: whether it was a duplicate, and where it was stored
+/// (a duplicate is stored too, never queued).
 pub(crate) async fn insert_batch_stored_in(
     tx: &mut sqlx::PgConnection,
     batch: &Batch<'_>,

@@ -260,6 +260,9 @@ jobs:
       - name: Canary demo (a patient's name fails in every way that has an error text and is nowhere but the message; one interface's console level for a while)
         run: BIN=target/release/ductus bash scripts/demo-canary.sh
 
+      - name: v0.9 release demo (the threat model's attacks on a running engine, each refused - senders, people, interface code - while a feed beside them loses nothing)
+        run: BIN=target/release/ductus bash scripts/demo-security.sh
+
       - name: Certificates demo (the engine's own check reads a certificate; 20, 10, 3 days and expired are mailed once each; renewed is a recovery)
         run: BIN=target/release/ductus bash scripts/demo-certs.sh
 
@@ -648,8 +651,12 @@ jobs:
         working-directory: ui
         run: npm ci --no-audit --no-fund && npm run build
 
+      # With the list of its crates inside, as the Dockerfile's (the same cargo-auditable).
       - name: Build
-        run: cargo build --release --locked -p ductus
+        shell: bash
+        run: |
+          cargo install --locked cargo-auditable@0.7.8
+          cargo auditable build --release --locked -p ductus
 
       # TypeScript 7's tsc.exe and its lib.*.d.ts (pinned), which the installer and the zip ship
       # beside ductus.exe: TSC_DIR for the steps below.

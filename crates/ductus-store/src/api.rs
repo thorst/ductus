@@ -452,6 +452,17 @@ impl Store {
         secret: &str,
         limits: SessionLimits,
     ) -> Result<Option<(Principal, DateTime<Utc>)>> {
+        self.session_request(secret, limits, true).await
+    }
+
+    /// `authenticate_session` for one request of a browser's: `used` is false for what the page
+    /// asked by itself (its timers, with nobody at the screen), which doesn't keep the session alive.
+    pub async fn session_request(
+        &self,
+        secret: &str,
+        limits: SessionLimits,
+        used: bool,
+    ) -> Result<Option<(Principal, DateTime<Utc>)>> {
         if !secret.starts_with(SESSION_PREFIX) {
             return Ok(None);
         }
@@ -470,7 +481,7 @@ impl Store {
             .context("checking session")?;
         let Some(row) = row else { return Ok(None) };
         let Some(who) = row.principal() else { return Ok(None) };
-        if row.last_seen_at.is_some_and(|at| Utc::now() - at > chrono::TimeDelta::minutes(1)) {
+        if used && row.last_seen_at.is_some_and(|at| Utc::now() - at > chrono::TimeDelta::minutes(1)) {
             sqlx::query("UPDATE api_sessions SET last_seen_at = now() WHERE id = $1")
                 .bind(row.session_id)
                 .execute(&self.pool)

@@ -1954,7 +1954,7 @@ dependencies = [
 
 [[package]]
 name = "ductus"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -1993,7 +1993,7 @@ dependencies = [
 
 [[package]]
 name = "ductus-core"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "anyhow",
  "argon2 0.6.0",
@@ -2020,14 +2020,14 @@ dependencies = [
 
 [[package]]
 name = "ductus-hl7"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "thiserror",
 ]
 
 [[package]]
 name = "ductus-link"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "bytes",
  "serde",
@@ -2037,7 +2037,7 @@ dependencies = [
 
 [[package]]
 name = "ductus-mllp"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "bytes",
  "tokio",
@@ -2048,7 +2048,7 @@ dependencies = [
 
 [[package]]
 name = "ductus-runtime"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -2103,7 +2103,7 @@ dependencies = [
 
 [[package]]
 name = "ductus-script"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -2122,7 +2122,7 @@ dependencies = [
 
 [[package]]
 name = "ductus-store"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -6707,9 +6707,9 @@ dependencies = [
 
 [[package]]
 name = "serde_json"
-version = "1.0.154"
+version = "1.0.157"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e7e9cc8b1b85264074fbcc02a88680c4096b1e47df8f739dceb03bf482f04bd6"
+checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
 dependencies = [
  "foldhash",
  "indexmap",

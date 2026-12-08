@@ -192,7 +192,7 @@ How long a browser session lasts: `idle` (unused) and `max` (in all). Default: 1
 
 **Type:** duration
 
-A session ends after this long unused, and the person signs in again: a shift, with room to spare, so an analyst isn't signed out mid-task. Shorten it where screens are shared or left unlocked. No longer than `max`. Default: `12h`. Example: `idle: 30m`.
+A session ends after this long with nobody at the screen, and the person signs in again: a shift, with room to spare, so an analyst isn't signed out mid-task. A page left open refreshes by itself; that doesn't count. Shorten it where screens are shared or left unlocked; for a status screen on a wall, make it as long as `max`. No longer than `max`. Default: `12h`. Example: `idle: 30m`.
 
 ### `auth.session.max`
 
@@ -701,6 +701,20 @@ The collector's address, as `http://` or `https://`. Metrics go to its `/v1/metr
 **Type:** duration
 
 How often the metrics are pushed, at least `1s`. Each push reads the queue sizes (one query, as a scrape does) and sends every series; most tools keep one point a minute or less. A push that fails isn't sent again: counters and histograms are totals since the engine started, so the next push carries what the failed one would have. Default: `60s`. Example: `interval: 15s`.
+
+### `telemetry.otlp.traces`
+
+**Type:** settings, below
+
+Also send traces: a share of messages followed from receipt to each destination, so a slow one shows where its time went (the queue, the code, the receiver). To the same collector, at `/v1/traces`. No span holds a payload, an ordering key or a control id.
+
+Use it when your tool shows traces and "why was this one slow" is a question you have; the metrics already say what's slow in general. Default: none (off). Example: `traces: { sample: 0.05 }`.
+
+### `telemetry.otlp.traces.sample`
+
+**Type:** number
+
+The share of messages traced, over 0 and up to 1 (all of them). Each traced message is three or four spans, plus two or three per further destination, and most tools bill by the span: a feed of 100,000 messages a day at `0.01` is about 4,000 spans a day. `1` suits a test environment, or a feed of a few thousand a day. Default: `0.01`. Example: `sample: 0.05`.
 
 ### `telemetry.otlp.headers`
 

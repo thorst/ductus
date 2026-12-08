@@ -3014,6 +3014,22 @@ async fn sessions_act_as_their_token_until_they_end() {
     assert!(store.authenticate_session(&old, limits).await.unwrap().is_none(), "past its end");
     assert!(store.authenticate_session(&live, limits).await.unwrap().is_some());
 
+    // A page refreshing by itself works while the session lasts, and doesn't make it last longer.
+    let idle_minutes = "SELECT (extract(epoch FROM now() - last_seen_at) / 60)::int4 FROM api_sessions
+                        WHERE hash = sha256(convert_to($1, 'UTF8'))";
+    sqlx::query(
+        "UPDATE api_sessions SET last_seen_at = now() - interval '2 hours' WHERE hash = sha256(convert_to($1, 'UTF8'))",
+    )
+    .bind(&live)
+    .execute(&pool)
+    .await
+    .unwrap();
+    for (used, minutes) in [(false, 120), (true, 0)] {
+        assert!(store.session_request(&live, limits, used).await.unwrap().is_some());
+        let idle: i32 = sqlx::query_scalar(idle_minutes).bind(&live).fetch_one(&pool).await.unwrap();
+        assert_eq!(idle, minutes, "used: {used}");
+    }
+
     // Revoking the token ends its sessions.
     store.revoke_token(&name, None, &quiet()).await.unwrap();
     assert!(store.authenticate_session(&live, limits).await.unwrap().is_none());

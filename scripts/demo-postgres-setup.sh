@@ -120,7 +120,7 @@ restore=$(on 'set -e
   base=$(ls -d /backup/base/*Z | sort | tail -1)
   mkdir -p /tmp/restore && chown postgres:postgres /tmp/restore && chmod 700 /tmp/restore
   runuser -u postgres -- tar -xzf "$base/base.tar.gz" -C /tmp/restore
-  printf "restore_command = '"'"'cp /backup/wal/%%f %%p'"'"'\n" >>/tmp/restore/postgresql.auto.conf
+  printf "restore_command = '"'"'test -d /backup/wal || exit 255; gunzip -c /backup/wal/%%f.gz >%%p'"'"'\n" >>/tmp/restore/postgresql.auto.conf
   runuser -u postgres -- touch /tmp/restore/recovery.signal
   runuser -u postgres -- /usr/lib/postgresql/16/bin/pg_ctl -D /tmp/restore -l /tmp/restore.log -w -t 120 \
     -o "-p 5499 -c archive_mode=off -c config_file=/etc/postgresql/16/main/postgresql.conf -c data_directory=/tmp/restore -c hba_file=/etc/postgresql/16/main/pg_hba.conf -c ident_file=/etc/postgresql/16/main/pg_ident.conf -c external_pid_file=/tmp/restore.pid" start >/dev/null

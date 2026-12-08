@@ -1049,12 +1049,12 @@
       "type": "object",
       "properties": {
         "idle": {
-          "description": "A session ends after this long unused, and the person signs in again: a shift, with room to spare, so an analyst isn't signed out mid-task. Shorten it where screens are shared or left unlocked. No longer than `max`. Default: `12h`. Example: `idle: 30m`.",
+          "description": "A session ends after this long with nobody at the screen, and the person signs in again: a shift, with room to spare, so an analyst isn't signed out mid-task. A page left open refreshes by itself; that doesn't count. Shorten it where screens are shared or left unlocked; for a status screen on a wall, make it as long as `max`. No longer than `max`. Default: `12h`. Example: `idle: 30m`.",
           "type": "string",
           "pattern": "^\\s*[0-9]+\\s*(ms|s|m|h|d)\\s*$",
           "x-type": "duration",
           "default": "12h",
-          "markdownDescription": "A session ends after this long unused, and the person signs in again: a shift, with room to spare, so an analyst isn't signed out mid-task. Shorten it where screens are shared or left unlocked. No longer than `max`. Default: `12h`. Example: `idle: 30m`."
+          "markdownDescription": "A session ends after this long with nobody at the screen, and the person signs in again: a shift, with room to spare, so an analyst isn't signed out mid-task. A page left open refreshes by itself; that doesn't count. Shorten it where screens are shared or left unlocked; for a status screen on a wall, make it as long as `max`. No longer than `max`. Default: `12h`. Example: `idle: 30m`."
         },
         "max": {
           "description": "A session ends this long after sign-in however much it's used, so a stolen session cookie doesn't last forever. Default: `7d`. Example: `max: 1d`.",
@@ -2035,6 +2035,18 @@
           "default": "1m",
           "markdownDescription": "How often the metrics are pushed, at least `1s`. Each push reads the queue sizes (one query, as a scrape does) and sends every series; most tools keep one point a minute or less. A push that fails isn't sent again: counters and histograms are totals since the engine started, so the next push carries what the failed one would have. Default: `60s`. Example: `interval: 15s`."
         },
+        "traces": {
+          "description": "Also send traces: a share of messages followed from receipt to each destination, so a slow one shows where its time went (the queue, the code, the receiver). To the same collector, at `/v1/traces`. No span holds a payload, an ordering key or a control id.\n\nUse it when your tool shows traces and \"why was this one slow\" is a question you have; the metrics already say what's slow in general. Default: none (off). Example: `traces: { sample: 0.05 }`.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/TraceSettings"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "markdownDescription": "Also send traces: a share of messages followed from receipt to each destination, so a slow one shows where its time went (the queue, the code, the receiver). To the same collector, at `/v1/traces`. No span holds a payload, an ordering key or a control id.\n\nUse it when your tool shows traces and \"why was this one slow\" is a question you have; the metrics already say what's slow in general. Default: none (off). Example: `traces: { sample: 0.05 }`."
+        },
         "headers": {
           "description": "HTTP headers sent with each push: how most services take their key. Keep the key in a secret (`${secret:NAME}`), read for the environment the engine runs in. Default: none. Example: `headers: { dd-api-key: \"${secret:DD_API_KEY}\" }`.",
           "type": "object",
@@ -2066,6 +2078,21 @@
         "endpoint"
       ],
       "markdownDescription": "`telemetry.otlp`: OTLP over HTTP with protobuf."
+    },
+    "TraceSettings": {
+      "description": "`telemetry.otlp.traces`.",
+      "type": "object",
+      "properties": {
+        "sample": {
+          "description": "The share of messages traced, over 0 and up to 1 (all of them). Each traced message is three or four spans, plus two or three per further destination, and most tools bill by the span: a feed of 100,000 messages a day at `0.01` is about 4,000 spans a day. `1` suits a test environment, or a feed of a few thousand a day. Default: `0.01`. Example: `sample: 0.05`.",
+          "type": "number",
+          "format": "double",
+          "default": 0.01,
+          "markdownDescription": "The share of messages traced, over 0 and up to 1 (all of them). Each traced message is three or four spans, plus two or three per further destination, and most tools bill by the span: a feed of 100,000 messages a day at `0.01` is about 4,000 spans a day. `1` suits a test environment, or a feed of a few thousand a day. Default: `0.01`. Example: `sample: 0.05`."
+        }
+      },
+      "additionalProperties": false,
+      "markdownDescription": "`telemetry.otlp.traces`."
     }
   },
   "markdownDescription": "`ductus.yaml`: the project's settings, for every interface in it and the engine that runs them: how long messages are kept, the REST API and web UI, how people sign in, the audit log, alerts, and the engine's own connection checks.\n\nThe file sits at the top of the project and is optional: every setting has a default, which `ductus init` writes out for the main ones. Only `alerts:` and `telemetry:` may use the environment's `${NAME}` and `${secret:NAME}`; everything else is read as written."

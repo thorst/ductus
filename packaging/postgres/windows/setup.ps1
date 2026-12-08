@@ -169,6 +169,11 @@ log_rotation_age = 1d
         Add-Content -Encoding utf8 $envFile "`n# Added by the ductus-postgres installer: its database on this machine.`nDUCTUS_DATABASE_URL=$((Get-Content $urlFile -Raw).Trim())"
         Say "the engine's database in $envFile"
     }
+    # Backups set up before (backup.ps1 -To): their scheduled task, which an uninstall removed.
+    if (-not $NoService -and (Test-Path (Join-Path $Root "backup\backup.json"))) {
+        & (Join-Path $PSScriptRoot "backup.ps1") -Register -Root $Root -Bin $Bin
+        Say "the weekly base backup is scheduled"
+    }
     Say "done: the $Service service starts it"
     exit 0
 } catch {

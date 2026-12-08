@@ -35,9 +35,10 @@ database. Deprecating in minors and removing only at majors means a project that
 without warnings on 4.9 starts on 5.0. A database that only grows within a major is what makes
 going back a matter of installing the older program.
 
-**What's supported today:** Ductus is pre-release. There are no released versions yet, only
-development builds of the latest commit, and only that is supported
-([SECURITY.md](https://github.com/thorst/ductus/blob/main/SECURITY.md)). Long-term-support
+**What's supported today:** Ductus is pre-release, so no version is formally supported: a fix,
+security fixes included, goes into the next release, not into older ones
+([SECURITY.md](https://github.com/thorst/ductus/blob/main/SECURITY.md)). When one can't wait,
+[build your version with the fixed library](operate/vulnerabilities.md#patch-it-yourself). Long-term-support
 versions, for sites that stay on one version for a year or more, are planned once clustering
 (v1.2) is stable; until then, follow the latest version.
 
@@ -69,13 +70,13 @@ From a lab engine (`DESKTOP-GCT6E6V` is the machine it ran on):
 
 ```text
 $ ./ductus upgrade --check
-ductus upgrade --check: what version 0.8.0 would do here (nothing is changed)
+ductus upgrade --check: what version 0.9.0 would do here (nothing is changed)
 
 The database
 ✓ migrations: nothing to apply
 
 Engines on this database
-✓ 18edc571cb2bfdca-3f9 on DESKTOP-GCT6E6V (pid 1017): version 0.8.0, environment dev, since 2026-12-03 14:41 UTC, runs 1 interface(s)
+✓ 18ef596b734f15aa-1725 on DESKTOP-GCT6E6V (pid 5925): version 0.9.0, environment dev, since 2026-12-08 18:04 UTC, runs 1 interface(s)
 
 The project (., environment dev)
 ✓ validate: valid
@@ -88,7 +89,7 @@ Between versions
 ✓ required stops: none (versions before 1.0 upgrade to any later one)
 ✓ deprecated settings: none used
 
-ready to upgrade to 0.8.0 (checked in 0.4 s)
+ready to upgrade to 0.9.0 (checked in 0.3 s)
 ```
 
 What each section means, and what to do when it isn't ✓:
@@ -117,7 +118,7 @@ The project (., environment dev)
 
     0 passed, 1 failed
 …
-The last 1h replayed through 0.8.0 (nothing is sent)
+The last 1h replayed through 0.9.0 (nothing is sent)
 ✓ replay against the record and kept outputs: 300 message(s), 600 comparison(s), 0 identical, 600 same decision (outputs not compared), 0 different
     note: no installed version found (/usr/bin/ductus): outputs compared with kept outputs only; name a binary with --against
 ⚠ replay: outputs not compared: 600 comparison(s) matched by decision only (both sent), not by what was sent, because no version ran beside this one and no destination keeps its outputs; to compare outputs, run it on the server, where the installed version runs beside it, or name the installed binary with --against PATH
@@ -140,10 +141,10 @@ the project's `validate` and `test` output):
 ```text
 $ ./ductus upgrade --check --json
 {
-  "version": "0.8.0",
+  "version": "0.9.0",
   "ok": true,
   "problems": 0,
-  "seconds": 0.25,
+  "seconds": 0.26,
   "checks": [
     {
       "section": "database",
@@ -202,7 +203,7 @@ The same tool compares a *code* change with `--baseline <git revision>`:
 ```text
 $ ductus replay --since 1h --baseline HEAD --report replay.html
 adt-in: 300 message(s) replayed in 0.1 s
-ductus replay: version 0.8.0 against the project at HEAD, 2026-12-03 13:42 to 2026-12-03 14:42 UTC, environment dev (nothing was sent)
+ductus replay: version 0.9.0 against the project at HEAD, 2026-12-08 17:05 to 2026-12-08 18:05 UTC, environment dev (nothing was sent)
 
 adt-in: 300 message(s) in 0.1 s
   note: 600 record(s) were decided by other code than this (a85bbededa4f): 36f6d799503b (600); a difference from the record may be that change
@@ -211,8 +212,8 @@ adt-in: 300 message(s) in 0.1 s
   ✗ lab: 300 compared, 300 different
       vs the project at HEAD: MSH-5 differs in 300 message(s) (e.g. message 1: "RECEIVER" → "LAB")
 
-300 message(s), 600 comparison(s): 0 identical, 600 different, 0 drift, 0 not comparable, 0 waiting (0.2 s)
-report: replay.html (sha256:091a2934302543064adbad9338525c74169ca73cc6d5084ea9018b964ba52f13)
+300 message(s), 600 comparison(s): 0 identical, 600 different, 0 drift, 0 not comparable, 0 waiting (0.3 s)
+report: replay.html (sha256:858e953079565cdbaf0e7a063215d5e9e0b44bb40bef4a993249e27662653ac4)
 ```
 
 Here the earlier project ran beside this one, so every output was compared: the change shows
@@ -226,8 +227,8 @@ More on replay, with what the clock and `Math.random` do in it:
 ### Linux packages: the handover
 
 ```sh
-sudo apt install ./ductus_0.8.1_amd64.deb          # Ubuntu, Debian
-sudo dnf install ./ductus-0.8.1-1.x86_64.rpm       # RHEL, Rocky, Alma
+sudo apt install ./ductus_0.9.1_amd64.deb          # Ubuntu, Debian
+sudo dnf install ./ductus-0.9.1-1.x86_64.rpm       # RHEL, Rocky, Alma
 ```
 
 **What happens:** the package replaces the program and runs `systemctl reload ductus`. The new
@@ -244,10 +245,10 @@ handover` always does; these are the lines `journalctl -u ductus` shows):
 
 ```text
 $ ductus handover --control …/control
-started …/ductus (pid 1469): it reads the project, migrates the database and loads every interface's code while this one runs
-ductus 0.8.0 (pid 1469) is ready after 165 ms and receives beside this one: stopping this one
-this engine stopped in 1 ms and let go of its interfaces: the new one takes them
-handed over to ductus 0.8.0 (pid 1469): receiving never stopped, sending paused 20 ms
+started …/ductus (pid 6359): it reads the project, migrates the database and loads every interface's code while this one runs
+ductus 0.9.0 (pid 6359) is ready after 166 ms and receives beside this one: stopping this one
+this engine stopped in 3 ms and let go of its interfaces: the new one takes them
+handed over to ductus 0.9.0 (pid 6359): receiving never stopped, sending paused 20 ms
 ```
 
 - **A new version that can't start** (a broken project, a failed database change, another engine
@@ -265,7 +266,7 @@ handed over to ductus 0.8.0 (pid 1469): receiving never stopped, sending paused 
 ### Windows installer
 
 ```powershell
-msiexec /i ductus-0.8.1-x64.msi /qn          # as an administrator; no need to uninstall first
+msiexec /i ductus-0.9.1-x64.msi /qn          # as an administrator; no need to uninstall first
 ```
 
 **What happens:** the installer stops the service cleanly, replaces the program and starts it
@@ -283,8 +284,8 @@ password account, Restart Manager): [Windows installer](install/windows.md#upgra
 Replace the program and its TypeScript compiler, and hand over, as the package would:
 
 ```sh
-sudo install -m 0755 ductus-0.8.1/ductus /usr/bin/ductus
-sudo rm -rf /usr/lib/ductus/typescript && sudo cp -r ductus-0.8.1/typescript /usr/lib/ductus/
+sudo install -m 0755 ductus-0.9.1/ductus /usr/bin/ductus
+sudo rm -rf /usr/lib/ductus/typescript && sudo cp -r ductus-0.9.1/typescript /usr/lib/ductus/
 sudo systemctl reload ductus
 ```
 
@@ -361,7 +362,7 @@ problem in Ductus itself is a rollback, and an [issue](https://github.com/thorst
 
 | Installed with | Going back |
 |---|---|
-| Linux package | `sudo apt install -y --allow-downgrades ./ductus_0.8.0_amd64.deb` (apt asks before a downgrade; `-y` answers it), or `sudo dnf downgrade ./ductus-0.8.0-1.x86_64.rpm`: the package hands over to the older program as an upgrade does (when the older one is 0.6.6.3 or later; before that, it restarts). [On a server](#going-back-under-traffic) shows one |
+| Linux package | `sudo apt install -y --allow-downgrades ./ductus_0.9.0_amd64.deb` (apt asks before a downgrade; `-y` answers it), or `sudo dnf downgrade ./ductus-0.9.0-1.x86_64.rpm`: the package hands over to the older program as an upgrade does (when the older one is 0.6.6.3 or later; before that, it restarts). [On a server](#going-back-under-traffic) shows one |
 | Windows installer | The installer refuses to install an older version over a newer one ("A newer version of Ductus is already installed. Uninstall it first to go back."). Uninstall (`msiexec /x`), then install the older MSI: `C:\ProgramData\Ductus` and the database stay. Give `SERVICEACCOUNT=` again if the service ran as another account (a gMSA): the install sets the account afresh |
 | Portable archive | Put the older program back and `sudo systemctl reload ductus` |
 | Docker | Run the older image |
@@ -399,8 +400,8 @@ outputs are from `scripts/demo-v06.sh`, which runs them under real systemd on ev
 **Why:** "receiving never stops" is a claim; this is what a sender saw while it happened, and
 what the database looks like after going back.
 
-The demo's two packages (`0.8.0~dev.1` and `~dev.2`) hold the same program, so they show the
-mechanics of an upgrade, not a version's changes; a release's files are named `0.8.0`, `0.8.1`.
+The demo's two packages (`0.9.0~dev.1` and `~dev.2`) hold the same program, so they show the
+mechanics of an upgrade, not a version's changes; a release's files are named `0.9.0`, `0.9.1`.
 
 ### Check first, from the new version's archive
 
@@ -411,15 +412,15 @@ beside the installed one:
 <!-- scripts/demo-v06.sh -->
 ```text
 $ cd /tmp
-$ tar -xzf ductus-0.8.0-dev.2-linux-x64.tar.gz
-$ sudo -u ductus ./ductus-0.8.0-dev.2/ductus upgrade --check --replay 1d --env-file /etc/ductus/ductus.env --root /var/lib/ductus/project
-ductus upgrade --check: what version 0.8.0 would do here (nothing is changed)
+$ tar -xzf ductus-0.9.0-dev.2-linux-x64.tar.gz
+$ sudo -u ductus ./ductus-0.9.0-dev.2/ductus upgrade --check --replay 1d --env-file /etc/ductus/ductus.env --root /var/lib/ductus/project
+ductus upgrade --check: what version 0.9.0 would do here (nothing is changed)
 
 The database
 ✓ migrations: nothing to apply
 
 Engines on this database
-✓ 18eda354f30f7128-161 on ductus1 (pid 353): version 0.8.0, environment prod, since 2026-12-03 04:16 UTC, runs 1 interface(s)
+✓ 18ef5a07a47ee590-166 on ductus1 (pid 358): version 0.9.0, environment prod, since 2026-12-08 18:16 UTC, runs 1 interface(s)
 
 The project (/var/lib/ductus/project, environment prod)
 ✓ validate: valid
@@ -430,10 +431,10 @@ Between versions
 ✓ required stops: none (versions before 1.0 upgrade to any later one)
 ✓ deprecated settings: none used
 
-The last 1d replayed through 0.8.0 (nothing is sent)
-✓ replay against version 0.8.0 (installed): 100 message(s), 100 comparison(s), 100 identical, 0 different
+The last 1d replayed through 0.9.0 (nothing is sent)
+✓ replay against version 0.9.0 (installed): 100 message(s), 100 comparison(s), 100 identical, 0 different
 
-ready to upgrade to 0.8.0 (checked in 0.3 s)
+ready to upgrade to 0.9.0 (checked in 0.4 s)
 ```
 
 On the server, the replay found the installed version (`/usr/bin/ductus`) and ran it beside the
@@ -448,18 +449,18 @@ client certificate; 1.5 s in, the package is installed:
 
 <!-- scripts/demo-v06.sh -->
 ```text
-$ sudo apt install ./ductus_0.8.0~dev.2_amd64.deb
+$ sudo apt install ./ductus_0.9.0~dev.2_amd64.deb
 …
-Unpacking ductus (0.8.0~dev.2) over (0.8.0~dev.1) ...
-Setting up ductus (0.8.0~dev.2) ...
+Unpacking ductus (0.9.0~dev.2) over (0.9.0~dev.1) ...
+Setting up ductus (0.9.0~dev.2) ...
 $ journalctl -u ductus -o cat --no-pager | grep "^handed over"
-handed over to ductus 0.8.0 (pid 679): receiving never stopped, sending paused 14 ms
+handed over to ductus 0.9.0 (pid 683): receiving never stopped, sending paused 39 ms
 ```
 
 What the sender saw (`ductus gen`'s last line), and what the receiver got:
 
 ```text
-retries 4, rejected 0, refused 0, dropped 4, longest wait 485 ms
+retries 4, rejected 0, refused 0, dropped 4, longest wait 274 ms
 unique 1000 | duplicates 0 | out of order 0 | patients 100
 ```
 
@@ -467,13 +468,13 @@ unique 1000 | duplicates 0 | out of order 0 | patients 100
 - **Dropped 4, retries 4**: each of the 4 open connections was closed once, by the old engine
   as it let go, with no message lost on it, and opened again at once on the new one. A sender's
   MLLP client does this by itself; to its operators it looks like nothing.
-- **Longest wait 485 ms**: the slowest ACK, from first try to ACK, for a message that waited
+- **Longest wait 274 ms**: the slowest ACK, from first try to ACK, for a message that waited
   out the close, the reconnect and the TLS handshake.
-- **Every message once and in order** at the receiver; sending paused 14 ms while the new
+- **Every message once and in order** at the receiver; sending paused 39 ms while the new
   engine took the interfaces.
 
-Over five runs of the demo on a laptop (an upgrade and a downgrade each), the longest wait was
-0.34–0.52 s and sending paused 14–180 ms; on CI's runner 143 ms (upgrade) and 157 ms
+Over six runs of the demo on a laptop (an upgrade and a downgrade each), the longest wait was
+0.22–0.52 s and sending paused 14–180 ms; on CI's runner 143 ms (upgrade) and 157 ms
 (downgrade), paused 14 and 18 ms. Refused was 0 and the receiver complete, with no duplicate and
 nothing out of order, every time.
 Without TLS, in the same kind of container, `demo-packages.sh` measured a reload at 75–81 ms
@@ -488,30 +489,30 @@ same sender sends while the older package goes in:
 
 <!-- scripts/demo-v06.sh -->
 ```text
-$ sudo apt install -y --allow-downgrades ./ductus_0.8.0~dev.1_amd64.deb
+$ sudo apt install -y --allow-downgrades ./ductus_0.9.0~dev.1_amd64.deb
 …
 The following packages will be DOWNGRADED:
   ductus
 …
-dpkg: warning: downgrading ductus from 0.8.0~dev.2 to 0.8.0~dev.1
+dpkg: warning: downgrading ductus from 0.9.0~dev.2 to 0.9.0~dev.1
 …
-Unpacking ductus (0.8.0~dev.1) over (0.8.0~dev.2) ...
-Setting up ductus (0.8.0~dev.1) ...
+Unpacking ductus (0.9.0~dev.1) over (0.9.0~dev.2) ...
+Setting up ductus (0.9.0~dev.1) ...
 $ journalctl -u ductus -o cat --no-pager | grep "^handed over" | tail -1
-handed over to ductus 0.8.0 (pid 890): receiving never stopped, sending paused 17 ms
+handed over to ductus 0.9.0 (pid 885): receiving never stopped, sending paused 25 ms
 $ cd /var/lib/ductus/project
 $ sudo -u ductus ductus upgrade --check --env-file /etc/ductus/ductus.env
-ductus upgrade --check: what version 0.8.0 would do here (nothing is changed)
+ductus upgrade --check: what version 0.9.0 would do here (nothing is changed)
 
 The database
 ✓ migrations: nothing to apply
 ✓ applied by a newer version than this one: 9999 (fine: migrations only add, so this version runs on them)
 …
-ready to upgrade to 0.8.0 (checked in 0.2 s)
+ready to upgrade to 0.9.0 (checked in 0.2 s)
 ```
 
 ```text
-retries 4, rejected 0, refused 0, dropped 4, longest wait 445 ms
+retries 4, rejected 0, refused 0, dropped 4, longest wait 216 ms
 unique 1000 | duplicates 0 | out of order 0 | patients 100
 ```
 

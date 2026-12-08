@@ -16,7 +16,7 @@
 #      over the Unix socket as the `ductus` system user (peer: no password), our pg_hba.conf lines.
 #   4. --remote CIDR: engines on other servers too, over TLS (a certificate of this server's own
 #      if it has none) with a password (--password-file), from those addresses only.
-#   5. --backup-to DIR: continuous archiving of the write-ahead log to DIR/wal, and a base backup
+#   5. --backup-to DIR: continuous archiving of the write-ahead log to DIR/wal (gzipped), and a base backup
 #      to DIR/base now and every Sunday (a systemd timer), the last two kept: a restore to any
 #      moment since the older one. DIR must be another machine's disk (an NFS or SMB mount):
 #      a backup on this server's own disk doesn't survive it (--allow-local-backup to say you know).
@@ -36,7 +36,7 @@
 # 2 for a wrong option.
 set -euo pipefail
 
-SETUP_VERSION=1 # what our files say they were written by; bump when what we write changes
+SETUP_VERSION=2 # what our files say they were written by; bump when what we write changes
 remote="" password_file="" tls_name="" backup="" allow_local=0 share=25 disk=ssd check=0
 while [ $# -gt 0 ]; do
   case $1 in
@@ -266,21 +266,22 @@ if [ -n "$backup" ]; then
     chown postgres:postgres "$backup/wal" "$backup/base" || fail "postgres must own $backup/wal and $backup/base (on NFS, the export's root_squash can refuse chown: create them as the postgres user's id there)"
     chmod 700 "$backup/wal" "$backup/base"
   fi
-  # A segment is copied under another name, flushed, then renamed: the archive never holds half
-  # a file, and the same segment archived twice (after a crash) is accepted only if identical.
+  # A segment is gzipped (one closed by archive_timeout is mostly zeros) under another name,
+  # flushed, then renamed: the archive never holds half a file, and the same segment archived twice
+  # (after a crash) is accepted only if identical.
   if write /usr/local/sbin/ductus-postgres-archive 755 root:root <<EOF; then
 #!/bin/sh
 # Written by ductus-postgres-setup.sh (setup $SETUP_VERSION): Postgres's archive_command, %p %f.
 set -e
 dest=$backup/wal
-if [ -f "\$dest/\$2" ]; then
-  cmp -s "\$1" "\$dest/\$2" && exit 0
+if [ -f "\$dest/\$2.gz" ]; then
+  gunzip -c "\$dest/\$2.gz" | cmp -s "\$1" - && exit 0
   echo "\$2 is already archived and differs: look at \$dest before going on" >&2
   exit 1
 fi
-cp "\$1" "\$dest/\$2.part"
+gzip -1 -c "\$1" >"\$dest/\$2.part"
 sync "\$dest/\$2.part"
-mv "\$dest/\$2.part" "\$dest/\$2"
+mv "\$dest/\$2.part" "\$dest/\$2.gz"
 EOF
     did "archive command /usr/local/sbin/ductus-postgres-archive (to $backup/wal)"
   else
@@ -350,10 +351,10 @@ at=\$(date -u +%Y%m%dT%H%M%SZ)
 runuser -u postgres -- $bin/pg_basebackup -D "\$base/\$at.partial" -Ft -z -X fetch -c fast
 mv "\$base/\$at.partial" "\$base/\$at"
 # The archive's newest .backup file is this backup's start: kept beside it for the cleanup.
-ls -t $backup/wal/*.backup 2>/dev/null | head -1 | xargs -r basename >"\$base/\$at/wal-start"
+ls -t $backup/wal/*.backup.gz 2>/dev/null | head -1 | xargs -r basename -s .gz >"\$base/\$at/wal-start"
 ls -d "\$base"/*Z | sort | head -n -2 | xargs -r rm -rf
 oldest=\$(ls -d "\$base"/*Z | sort | head -1)
-[ -s "\$oldest/wal-start" ] && runuser -u postgres -- $bin/pg_archivecleanup $backup/wal "\$(cat "\$oldest/wal-start")"
+[ -s "\$oldest/wal-start" ] && runuser -u postgres -- $bin/pg_archivecleanup -x .gz $backup/wal "\$(cat "\$oldest/wal-start")"
 echo "base backup \$at: \$(du -sh "\$base/\$at" | cut -f1)"
 EOF
     did "base backup command /usr/local/sbin/ductus-postgres-backup"

@@ -344,11 +344,11 @@ project's history doesn't have, or from files never committed**:
 
 ```text
 $ sudo ductus handover -m "wards need PV1-3"
-started …/ductus (pid 1508): it reads the project, migrates the database and loads every interface's code while this one runs
-⚠ adt-in: replaces fa3a3dbc14a8 (deployed 2026-12-03 14:42 UTC by todd on DESKTOP-GCT6E6V): it came from commit 9c335ba3fe6d, which this project's history doesn't have, so their change may be undone (`ductus history adt-in`)
-ductus 0.8.0 (pid 1508) is ready after 179 ms and receives beside this one: stopping this one
+started …/ductus (pid 6400): it reads the project, migrates the database and loads every interface's code while this one runs
+⚠ adt-in: replaces fa3a3dbc14a8 (deployed 2026-12-08 18:05 UTC by todd on DESKTOP-GCT6E6V): it came from commit 16faaa738a40, which this project's history doesn't have, so their change may be undone (`ductus history adt-in`)
+ductus 0.9.0 (pid 6400) is ready after 189 ms and receives beside this one: stopping this one
 this engine stopped in 1 ms and let go of its interfaces: the new one takes them
-handed over to ductus 0.8.0 (pid 1508): receiving never stopped, sending paused 21 ms
+handed over to ductus 0.9.0 (pid 6400): receiving never stopped, sending paused 24 ms
 ```
 
 The same text is a WARN line in the engine's log (`deployed over someone else's change`), and is

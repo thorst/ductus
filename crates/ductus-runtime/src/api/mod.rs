@@ -500,6 +500,15 @@ pub struct MustChange(pub Caller);
 /// elsewhere can't use the session cookie to act. Scripts using a token don't need it.
 pub const BROWSER_HEADER: &str = "x-ductus";
 
+/// Whether a browser's request means someone is there. The web UI refreshes by itself, so without
+/// this an open page would keep its session from ever being idle (`auth.session.idle`, a shared
+/// screen's automatic sign-out): it sends `X-Ductus: idle` when nobody has touched the page for a
+/// minute. `/events` can't carry a header (EventSource) and reconnects by itself: never a use.
+fn someone_is_there(parts: &Parts) -> bool {
+    let idle = parts.headers.get(BROWSER_HEADER).is_some_and(|v| v == "idle");
+    !idle && !parts.uri.path().ends_with("/events")
+}
+
 /// The address the connection came from.
 fn peer(parts: &Parts) -> Option<IpAddr> {
     parts.extensions.get::<ConnectInfo<SocketAddr>>().map(|c| c.0.ip())
@@ -541,7 +550,7 @@ async fn identify(parts: &Parts, engine: &Shared) -> Result<Caller, ApiError> {
             "a change made with a session cookie needs the `X-Ductus: 1` header",
         ));
     }
-    match engine.store.authenticate_session(secret, session::limits(engine)).await? {
+    match engine.store.session_request(secret, session::limits(engine), someone_is_there(parts)).await? {
         Some((who, ends)) => {
             Ok(Caller { who, session: Some(ends), cookie: Some(secret.to_string()), via: "session", ip, request })
         }

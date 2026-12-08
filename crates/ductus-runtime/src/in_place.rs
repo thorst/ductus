@@ -375,7 +375,7 @@ impl Interface {
                     let same_limit = config.rate_limit_for(d) == self.config.rate_limit_for(was);
                     (o.id, o.stats.clone(), if same_limit { o.limiter.clone() } else { None })
                 }
-                None => (ids[name], Arc::new(DestinationStats::new(name)), None),
+                None => (ids[name], Arc::new(DestinationStats::new(name).traced(self.stats.traces.clone())), None),
             });
         }
         if self.config.destinations().map(|(n, _)| n).ne(config.destinations().map(|(n, _)| n)) {

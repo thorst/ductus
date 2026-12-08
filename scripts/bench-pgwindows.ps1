@@ -2,7 +2,7 @@
 # against a Postgres of its own on Windows, to put beside the same bench in WSL (Linux) on the same
 # hardware, for operate/sizing.md ("not faster unless measured").
 #
-#   powershell -File scripts\bench-pgwindows.ps1 -Ductus D:\target-win\release\ductus.exe -Work E:\ductus-pgwindows
+#   powershell -File scripts\bench-pgwindows.ps1 -Ductus E:\target-win\release\ductus.exe -Work E:\ductus-pgwindows
 #   ... -WalSyncMethod fsync      # commits flushed past the drive's cache, as Linux's are
 #
 # The Postgres is the one `ductus dev` downloads (its cached binaries, %LOCALAPPDATA%\ductus\postgres\<version>),

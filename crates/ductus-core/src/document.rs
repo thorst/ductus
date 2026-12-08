@@ -450,6 +450,33 @@ mod tests {
             .expect("no stack overflow");
     }
 
+    /// serde_json stops at 128 levels, but before 1.0.157 an object keyed
+    /// `$serde_json::private::RawValue` had its text parsed as JSON again, with the count starting
+    /// over (RUSTSEC-2026-0650): a message of these inside each other overflowed the stack and
+    /// aborted the engine. Only with the `raw_value` feature, which sqlx turns on in the engine and
+    /// this crate's dev-dependencies turn on here. A megabyte of stack, as the XML test above.
+    #[test]
+    fn json_nested_inside_raw_value_keys_doesnt_overflow_the_stack() {
+        let mut nested = "1".to_string();
+        for _ in 0..400 {
+            let text = format!("{}{nested}{}", "[".repeat(120), "]".repeat(120));
+            let text = text.replace('\\', r"\u005c").replace('"', r"\u0022");
+            nested = format!(r#"{{"$serde_json::private::RawValue":"{text}"}}"#);
+        }
+        assert!(nested.len() < 16 << 20, "{} bytes: under a source's default max_message_mb", nested.len());
+        std::thread::Builder::new()
+            .stack_size(1 << 20)
+            .spawn(move || {
+                let path = compile(&Format::Json, &"patient.mrn".into()).unwrap();
+                // What it reads as is serde_json's business; that it comes back at all is ours.
+                let _ = read(&Format::Json, &path, &nested);
+                assert_eq!(read(&Format::Json, &path, r#"{"patient":{"mrn":"1"}}"#), Some("1".into()));
+            })
+            .unwrap()
+            .join()
+            .expect("no stack overflow");
+    }
+
     #[test]
     fn hl7_keys_read_as_the_sdk_does() {
         let adt = "MSH|^~\\&|A|B|C|D|1||ADT^A08|1|P|2.5\rPID|1||12\\T\\34^^^MRN\r";

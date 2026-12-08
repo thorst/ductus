@@ -58,6 +58,10 @@
       <Component Id="SetupScript" Bitness="always64">
         <File Id="SetupPs1" Source="setup.ps1" KeyPath="yes" />
       </Component>
+      <!-- Backups to another machine's share, set up by an administrator (backup.ps1 -To). -->
+      <Component Id="BackupScript" Bitness="always64">
+        <File Id="BackupPs1" Source="backup.ps1" KeyPath="yes" />
+      </Component>
       <Files Include="!(bindpath.Postgres)\*.txt" />
     </ComponentGroup>
 
@@ -69,7 +73,13 @@
     <SetProperty Id="RunSetup" Sequence="execute" Before="RunSetup"
                  Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;[#SetupPs1]&quot; -Bin &quot;[BINFOLDER].&quot; -Root &quot;[DATAROOT]&quot;" />
     <CustomAction Id="RunSetup" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec64" Execute="deferred" Impersonate="no" Return="check" />
+    <!-- The backups' scheduled task goes with the program (an upgrade keeps it); setup.ps1 makes it
+         again on an install that finds backups set up. None there: nothing to remove, ignored. -->
+    <SetProperty Id="RemoveBackupTask" Sequence="execute" Before="RemoveBackupTask"
+                 Value="&quot;[System64Folder]schtasks.exe&quot; /Delete /F /TN &quot;Ductus Postgres backup&quot;" />
+    <CustomAction Id="RemoveBackupTask" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec64" Execute="deferred" Impersonate="no" Return="ignore" />
     <InstallExecuteSequence>
+      <Custom Action="RemoveBackupTask" After="InstallInitialize" Condition="REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
       <Custom Action="RunSetup" After="InstallServices" Condition="NOT REMOVE~=&quot;ALL&quot;" />
     </InstallExecuteSequence>
 

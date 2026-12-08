@@ -56,6 +56,7 @@ pub mod sources;
 pub mod stats;
 pub mod systemd;
 pub mod tls;
+pub mod traces;
 pub mod try_message;
 mod worker;
 
@@ -500,6 +501,7 @@ async fn run_engine(root: &Path, database_url: &str, mut options: EngineOptions)
     };
     // Its client only (no connection yet): the pushes start beside the start.
     let otlp = otlp_settings.map(|o| otlp::Otlp::new(o, &certificates).map(Arc::new)).transpose()?;
+    let traces = otlp.as_ref().and_then(|o| o.traces.clone());
     // Host names in `allow:` lists, looked up while the database connects (needed before
     // anything listens); nothing at all when no list names a host.
     let allow_lists = configs.iter().filter_map(|c| c.source.allow()).chain(settings.api.allow.iter());
@@ -618,9 +620,11 @@ async fn run_engine(root: &Path, database_url: &str, mut options: EngineOptions)
         let wake = Arc::new(Wake::new(config.slots(), config.destinations().count()));
         let destination_ids: Vec<_> = ids.by_ref().take(config.destinations().count()).collect();
         let gate = Arc::new(gate::Gate::default());
-        let stats = Arc::new(stats::InterfaceStats::new(&config.name));
-        let destination_stats: Vec<_> =
-            config.destinations().map(|(name, _)| Arc::new(stats::DestinationStats::new(name))).collect();
+        let stats = Arc::new(stats::InterfaceStats::new(&config.name).traced(traces.clone()));
+        let destination_stats: Vec<_> = config
+            .destinations()
+            .map(|(name, _)| Arc::new(stats::DestinationStats::new(name).traced(traces.clone())))
+            .collect();
         // Respond mode has no queue: one lane, never read.
         let layout = layouts.remove(&config.name).unwrap_or_else(|| lanes::Layout::single(1, ""));
         let lanes = Arc::new(lanes::Lanes::new(layout, config.slots(), config.destinations().count()));

@@ -90,6 +90,8 @@ for a in "${linux_arches[@]}"; do
   bin=$work/$t/ductus-$version
   check "$tgz's ductus and tsc are $machine programs" \
     'file -b "$bin/ductus" | grep -F "$machine" >/dev/null && file -b "$bin/typescript/tsc" | grep -F "$machine" >/dev/null'
+  # cargo-auditable's section: what a scanner reads the crates from (docs/operate/vulnerabilities.md).
+  check "$tgz's ductus lists its crates" 'grep -aqF .dep-v0 "$bin/ductus"'
   if [ "$t" = "$here" ]; then
     check "$tgz's ductus says $version" '[ "$("$bin/ductus" --version)" = "ductus $version" ]'
     check "$tgz's typescript/tsc is TypeScript $tsc_version" \
@@ -111,6 +113,7 @@ check "$pgmsi is ProductVersion $pgversion and holds postgres.exe, psql.exe, pg_
    [ "$(msiinfo export "$out/$pgmsi" File | tr -d "\r" | grep -ciP "[\t|](postgres|psql|pg_basebackup)\.exe\t")" -ge 3 ]' # (SHORT~1.EXE|long.exe); -P: -E has no \t
 check "ductus-postgres-setup.sh is a script bash reads" 'bash -n "$out/ductus-postgres-setup.sh"'
 check "$zip holds ductus-$version/ductus.exe" 'unzip -Z1 "$out/$zip" | grep -Fx "ductus-$version/ductus.exe" >/dev/null'
+check "$zip's ductus.exe lists its crates" 'unzip -p "$out/$zip" "ductus-$version/ductus.exe" | grep -aF .dep-v0 >/dev/null'
 check "$zip holds ductus-$version/typescript/tsc.exe and its libs" \
   '[ "$(unzip -Z1 "$out/$zip" | grep -E "^ductus-$version/typescript/(tsc\.exe|lib\.es2023\.d\.ts)$" | grep -c .)" = 2 ]'
 check "$msifile installs typescript\\tsc.exe" \

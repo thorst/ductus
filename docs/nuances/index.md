@@ -37,8 +37,8 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [Load testing an interface (`ductus bench interface`)](load-testing.md) (6)
 - [Files, SFTP and schedules](files.md) (7)
 - [Operations: drain mode and the REST API](drain-and-api.md) (6)
-- [The web UI](web-ui.md) (3)
-- [Monitoring](monitoring.md) (16)
+- [The web UI](web-ui.md) (4)
+- [Monitoring](monitoring.md) (17)
 - [Alerts](alerts.md) (10)
 - [TLS on what the engine listens on](tls-listening.md) (13)
 - [Who may connect (`allow:`)](allow.md) (7)
@@ -108,7 +108,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [The installer isn't signed yet: SmartScreen says "unknown publisher"](windows.md#the-installer-isnt-signed-yet-smartscreen-says-unknown-publisher-level-1) (Windows)
 - [Certificate files: write the drive](windows.md#certificate-files-write-the-drive-level-1) (Windows)
 
-## Level 2: Practitioner (145)
+## Level 2: Practitioner (146)
 
 - [Stopping the engine: what finishes and what waits](delivery.md#stopping-the-engine-what-finishes-and-what-waits-level-2) (Messages and delivery)
 - [A start waits 30 s for a database that refuses, then says why](store.md#a-start-waits-30-s-for-a-database-that-refuses-then-says-why-level-2) (The store (Postgres))
@@ -164,6 +164,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [On Linux the service can write only `/var/lib/ductus` until you add a folder](files.md#on-linux-the-service-can-write-only-varlibductus-until-you-add-a-folder-level-2) (Files, SFTP and schedules)
 - [A start logs one line, not one per listener](drain-and-api.md#a-start-logs-one-line-not-one-per-listener-level-2) (Operations: drain mode and the REST API)
 - [A console session acts as whoever signed in](web-ui.md#a-console-session-acts-as-whoever-signed-in-level-2) (The web UI)
+- [A page left open signs itself out](web-ui.md#a-page-left-open-signs-itself-out-level-2) (The web UI)
 - [In respond mode, calls run one after another unless you await them together](monitoring.md#in-respond-mode-calls-run-one-after-another-unless-you-await-them-together-level-2) (Monitoring)
 - [Nothing is expected until you say so](monitoring.md#nothing-is-expected-until-you-say-so-level-2) (Monitoring)
 - [What each state means, and when it shows](monitoring.md#what-each-state-means-and-when-it-shows-level-2) (Monitoring)
@@ -256,7 +257,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [What goes to the Event Log, and what only to the files](windows.md#what-goes-to-the-event-log-and-what-only-to-the-files-level-2) (Windows)
 - [The Windows service can only touch what you give it](windows.md#the-windows-service-can-only-touch-what-you-give-it-level-2) (Windows)
 
-## Level 3: Professional (122)
+## Level 3: Professional (123)
 
 - [A message can be delivered twice](delivery.md#a-message-can-be-delivered-twice-level-3) (Messages and delivery)
 - [Your transform can run more than once for the same message](delivery.md#your-transform-can-run-more-than-once-for-the-same-message-level-3) (Messages and delivery)
@@ -316,6 +317,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [Live updates after the first carry only what changed](monitoring.md#live-updates-after-the-first-carry-only-what-changed-level-3) (Monitoring)
 - [Heap numbers are as of the last collection](monitoring.md#heap-numbers-are-as-of-the-last-collection-level-3) (Monitoring)
 - [A failed OTLP push isn't sent again](monitoring.md#a-failed-otlp-push-isnt-sent-again-level-3) (Monitoring)
+- [Some traces have missing pieces](monitoring.md#some-traces-have-missing-pieces-level-3) (Monitoring)
 - [Burst and slow receiver need a few weeks of history](monitoring.md#burst-and-slow-receiver-need-a-few-weeks-of-history-level-3) (Monitoring)
 - [Changing `timezone` shifts what each hour has learned](monitoring.md#changing-timezone-shifts-what-each-hour-has-learned-level-3) (Monitoring)
 - [Finding the message or patient that holds a queue up](monitoring.md#finding-the-message-or-patient-that-holds-a-queue-up-level-3) (Monitoring)

@@ -2,7 +2,7 @@
 # program, TypeScript's compiler in typescript\ beside it, the license, packaging/archive/README.md),
 # for `ductus upgrade --check` before installing and for servers without the installer.
 #
-#   .\packaging\windows\archive.ps1 -Binary D:\target-win\release\ductus.exe -TypeScript $ts -Version 0.6.0-dev.20261028
+#   .\packaging\windows\archive.ps1 -Binary E:\target-win\release\ductus.exe -TypeScript $ts -Version 0.6.0-dev.20261028
 #
 # -TypeScript is the folder `bash scripts/dev/tsc.sh win32-x64 DIR` fills.
 param(

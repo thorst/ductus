@@ -43,6 +43,46 @@ fn sdk_test_suite_passes() {
     assert!(failures.is_empty(), "SDK test failures:\n{failures:#?}");
 }
 
+/// Interface code reaches the engine's services and nothing else native: walks everything that can
+/// be reached from `globalThis` (properties, accessors, prototypes) for one of deno_core's own
+/// operations (F34: `Deno.core.ops.op_panic()` aborted the engine).
+#[test]
+fn interface_code_reaches_no_native_operation_but_the_services() {
+    let dir = project(&[(
+        "a.test.ts",
+        r#"import { test, expect } from "@ductus/sdk";
+test("walk", () => {
+  const g = globalThis as any;
+  const seen = new Set<unknown>([g]);
+  const todo: [string, any][] = [["globalThis", g]];
+  const found: string[] = [];
+  while (todo.length > 0) {
+    const [path, at] = todo.pop()!;
+    const next = (name: string, value: unknown) => {
+      if ((typeof value !== "object" && typeof value !== "function") || value === null || seen.has(value)) return;
+      seen.add(value);
+      todo.push([`${path}.${name}`, value]);
+    };
+    next("__proto__", Object.getPrototypeOf(at));
+    for (const key of Reflect.ownKeys(at)) {
+      if (/^op_|^(core|ops|Deno|__bootstrap|primordials)$/.test(String(key))) found.push(`${path}.${String(key)}`);
+      const property = Object.getOwnPropertyDescriptor(at, key);
+      for (const value of [property?.value, property?.get, property?.set]) next(String(key), value);
+    }
+  }
+  expect(found).toEqual([]);
+  expect(seen.size > 500).toBe(true);
+  expect(typeof g.__ductus_ops.fetch).toBe("function");
+});"#,
+    )]);
+    let rt = rt();
+    let _guard = rt.enter();
+    let file = dir.path().join("a.test.ts");
+    let mut isolate = rt.block_on(Isolate::tests(&[file.as_path()], "{}", ductus_script::DEFAULT_FORMATS)).unwrap();
+    let report: serde_json::Value = serde_json::from_str(&rt.block_on(isolate.run_tests()).unwrap()).unwrap();
+    assert_eq!(report[0]["ok"], true, "{report}");
+}
+
 #[test]
 fn minimal_test_suite_runs() {
     let dir = project(&[(

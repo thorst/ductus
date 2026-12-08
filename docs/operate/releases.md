@@ -26,7 +26,7 @@ $ ductus release -m "first release"
 running the tests on what the release carries…
 release 7427b4d0a2b8 of integrations
   1 interface(s), 13 file(s), 7.6 KB unpacked, 4.3 KB as a release
-  from commit 1364e6718110 on branch main (1 commit(s) of history carried)
+  from commit c2c4f61764b6 on branch main (1 commit(s) of history carried)
   tests: 1 passed (environment dev) in 0.0 s
   project version 56cb5df5ea64
 wrote ~/integrations/.ductus/releases/integrations-7427b4d0a2b8.tar.gz (0.1 s)
@@ -161,15 +161,15 @@ and its manifest, as `ductus release --json` prints it (which adds `file`, `size
   "id": "7427b4d0a2b8278bf690c521e050e0537f82201819b758123d218bd45105e2bd",
   "project": "integrations",
   "made": {
-    "at": "2026-12-03T14:42:09Z",
+    "at": "2026-12-08T18:05:05Z",
     "by": "todd",
     "host": "DESKTOP-GCT6E6V",
     "reason": "first release",
-    "binary": "0.8.0",
+    "binary": "0.9.0",
     "platform": "linux-x86_64"
   },
   "git": {
-    "commit": "18efd1605a73692d7955ebf6bf905ff7fca0d775",
+    "commit": "ff04d06ed9750071d52b06dd4fc4b4653d3265f8",
     "branch": "main",
     "commits": 1
   },
@@ -205,7 +205,7 @@ and its manifest, as `ductus release --json` prints it (which adds `file`, `size
     "environment": "dev",
     "passed": 1,
     "failed": 0,
-    "ms": 31
+    "ms": 60
   },
   "files": 13,
   "bytes": 7798
@@ -235,8 +235,8 @@ ductus release check: release 212583ebcc72 of integrations against environment p
 
 The release
 ✓ 13 file(s) match its id 212583ebcc729254a9bb2366361180b55b372e46a383f5f7c03eacfd4dcbbef2
-✓ made by todd on DESKTOP-GCT6E6V at 2026-12-03T14:32:24Z with 0.8.0: archive: MSH-6
-✓ from commit c98fa5bb0c17 (2 commit(s) of history)
+✓ made by todd on DESKTOP-GCT6E6V at 2026-12-08T18:04:20Z with 0.9.0: archive: MSH-6
+✓ from commit 196bf6803972 (2 commit(s) of history)
 ✓ its tests passed when it was made (1 in environment dev)
 
 What it changes in prod
@@ -250,7 +250,7 @@ validate
     ⚠ release-demo-adt: about.to: add the receiving system's `application` or `vendor`
 
 Tests
-✓ every interface's (each one changes there): 1 passed in 0.1 s
+✓ every interface's (each one changes there): 1 passed in 0.0 s
 
 release 212583ebcc72 passes the gate for prod (checked in 0.3 s)
 ```
@@ -345,15 +345,15 @@ $ curl -sS -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/gzip"
     "id": "212583ebcc729254a9bb2366361180b55b372e46a383f5f7c03eacfd4dcbbef2",
     "short": "212583ebcc72",
     "project": "integrations",
-    "made_at": "2026-12-03T14:32:24Z",
+    "made_at": "2026-12-08T18:04:20Z",
     "made_by": "todd",
     "reason": "archive: MSH-6",
-    "commit": "c98fa5bb0c170c45bcdb000272b773e8a143ce45",
+    "commit": "196bf680397239ffc677ee1fad3ad7af18409265",
     "interfaces": 1,
     "files": 13,
     "bytes": 7829,
-    "stored_at": "2026-12-03T14:32:26.312831Z",
-    "stored_by": "release-demo-deploy-915",
+    "stored_at": "2026-12-08T18:04:21.308670Z",
+    "stored_by": "release-demo-deploy-1869",
     "branches": [
         "main"
     ],
@@ -391,7 +391,7 @@ Without the permission:
 
 ```text
 $ curl -sS -H "Authorization: Bearer $VIEWER" -H "Content-Type: application/gzip" --data-binary @.ductus/releases/integrations-212583ebcc72.tar.gz "$DUCTUS_URL/api/v1/releases"
-{"error":"`release-demo-viewer-915` doesn't have the `deploy` permission: ask an admin for it"}
+{"error":"`release-demo-viewer-1869` doesn't have the `deploy` permission: ask an admin for it"}
 ```
 
 ### Check it there
@@ -406,21 +406,21 @@ anyway):
 ```text
 $ curl -sS -X POST -H "Authorization: Bearer $TOKEN" "$DUCTUS_URL/api/v1/releases/212583ebcc72/check?all_tests=true" | python3 -m json.tool
 {
-    "id": 4154,
-    "at": "2026-12-03T14:32:27.260801124Z",
+    "id": 6285,
+    "at": "2026-12-08T18:04:22.105692759Z",
     "environment": "prod",
-    "instance": "18edc4ec62d3ce56-61f",
+    "instance": "18ef5963ac5b7d93-9a1",
     "host": "DESKTOP-GCT6E6V",
-    "by": "release-demo-deploy-915",
+    "by": "release-demo-deploy-1869",
     "ok": true,
     "problems": 0,
-    "seconds": 0.32,
+    "seconds": 0.26,
     "report": {
         "release": "212583ebcc729254a9bb2366361180b55b372e46a383f5f7c03eacfd4dcbbef2",
         "environment": "prod",
         "ok": true,
         "problems": 0,
-        "seconds": 0.31,
+        "seconds": 0.24,
         "checks": [
             {
                 "section": "release",
@@ -431,13 +431,13 @@ $ curl -sS -X POST -H "Authorization: Bearer $TOKEN" "$DUCTUS_URL/api/v1/release
             {
                 "section": "release",
                 "level": "ok",
-                "text": "made by todd on DESKTOP-GCT6E6V at 2026-12-03T14:32:24Z with 0.8.0: archive: MSH-6",
+                "text": "made by todd on DESKTOP-GCT6E6V at 2026-12-08T18:04:20Z with 0.9.0: archive: MSH-6",
                 "more": []
             },
             {
                 "section": "release",
                 "level": "ok",
-                "text": "from commit c98fa5bb0c17 (2 commit(s) of history)",
+                "text": "from commit 196bf6803972 (2 commit(s) of history)",
                 "more": []
             },
             {
@@ -594,12 +594,12 @@ $ ductus deploy .ductus/releases/integrations-7427b4d0a2b8.tar.gz -m "first rele
 stored release 7427b4d0a2b8 on the engine
 deploying: the gate runs (or a recent passing check is reused), then it's applied (in place when it can be, else by the handover)…
 release 7427b4d0a2b8 (project integrations, branch main) to environment `prod`
-gate: passed in 0.35 s (no passing check of it here by Ductus 0.8.0 in the last 1 h, with nothing deployed to `prod` since)
+gate: passed in 0.29 s (no passing check of it here by Ductus 0.9.0 in the last 1 h, with nothing deployed to `prod` since)
   needs the handover: nothing ran here before: the first release starts by the handover
-  started /home/todd/target/release/ductus (pid 1906): it reads the project, migrates the database and loads every interface's code while this one runs
-  ductus 0.8.0 (pid 1906) is ready after 230 ms and receives beside this one: stopping this one
+  started /home/todd/target/release/ductus (pid 2763): it reads the project, migrates the database and loads every interface's code while this one runs
+  ductus 0.9.0 (pid 2763) is ready after 193 ms and receives beside this one: stopping this one
   this engine stopped in 0 ms and let go of its interfaces: the new one takes them
-✓ handed over to ductus 0.8.0 (pid 1906): receiving never stopped, sending paused 27 ms
+✓ handed over to ductus 0.9.0 (pid 2763): receiving never stopped, sending paused 49 ms
 changed 1 interface:
   release-demo-adt new here dc57f91f79d2
 recorded in .ductus/releases/integrations-7427b4d0a2b8.tar.gz: deployed to prod
@@ -637,9 +637,9 @@ since, by the same Ductus version
 $ ductus deploy 212583ebcc72 -m "archive: MSH-6"
 deploying: the gate runs (or a recent passing check is reused), then it's applied (in place when it can be, else by the handover)…
 release 212583ebcc72 (project integrations, branch main) to environment `prod`
-gate: reused check #4156 (2026-12-03T14:32:28.997083Z by release-demo-deploy-915: passed; nothing deployed here since)
+gate: reused check #6287 (2026-12-08T18:04:24.213617Z by release-demo-deploy-1869: passed; nothing deployed here since)
 · release-demo-adt: code (in place)
-  release-demo-adt: code → bb37528fc711, applied in place (1 ms)
+  release-demo-adt: code → bb37528fc711, applied in place (2 ms)
 ✓ applied in place: 1 interface took its new code between two messages; the others never paused
 changed 1 interface:
   release-demo-adt dc57f91f79d2 → bb37528fc711
@@ -661,12 +661,12 @@ $ DUCTUS_API_TOKEN=$DEV_TOKEN ductus deploy .ductus/releases/integrations-a7355b
 stored release a7355bd7b964 on the engine
 deploying: the gate runs (or a recent passing check is reused), then it's applied (in place when it can be, else by the handover)…
 release a7355bd7b964 (project integrations, branch main) to environment `dev`
-gate: passed in 0.25 s (no passing check of it here by Ductus 0.8.0 in the last 1 h, with nothing deployed to `dev` since)
+gate: passed in 0.28 s (no passing check of it here by Ductus 0.9.0 in the last 1 h, with nothing deployed to `dev` since)
   needs the handover: nothing ran here before: the first release starts by the handover
   started a new engine in this process: it reads the project, migrates the database and loads every interface's code while this one runs
-  the new engine (ductus 0.8.0, in this process) is ready after 126 ms and receives beside this one: stopping this one
+  the new engine (ductus 0.9.0, in this process) is ready after 128 ms and receives beside this one: stopping this one
   this engine stopped in 0 ms and let go of its interfaces: the new one takes them
-✓ handed over to a new engine in this process (ductus 0.8.0): receiving never stopped, sending paused 13 ms
+✓ handed over to a new engine in this process (ductus 0.9.0): receiving never stopped, sending paused 14 ms
 changed 1 interface:
   promote-demo new here 20182614d985
 recorded in .ductus/releases/integrations-a7355bd7b964.tar.gz: deployed to dev
@@ -701,17 +701,17 @@ Here a release moves the lab feed's MLLP port by its variable (`scripts/demo-pro
 new port afterwards, is taken there:
 
 ```text
-$ DUCTUS_FROM_TOKEN=$TEST_TOKEN DUCTUS_API_TOKEN=$PROD_TOKEN ductus deploy 75784b72d765 --from $TEST --to $PROD -m "the feed on a new port, tested"
-fetched release 75784b72d765 from http://127.0.0.1:17793 (9.9 KB, deployed to: test)
-stored release 75784b72d765 on the engine (1 record of where it went added)
+$ DUCTUS_FROM_TOKEN=$TEST_TOKEN DUCTUS_API_TOKEN=$PROD_TOKEN ductus deploy 38e53f21d847 --from $TEST --to $PROD -m "the feed on a new port, tested"
+fetched release 38e53f21d847 from http://127.0.0.1:17793 (9.9 KB, deployed to: test)
+stored release 38e53f21d847 on the engine (1 record of where it went added)
 deploying: the gate runs (or a recent passing check is reused), then it's applied (in place when it can be, else by the handover)…
-release 75784b72d765 (project integrations, branch main) to environment `prod`
-gate: passed in 0.19 s (no passing check of it here by Ductus 0.8.0 in the last 1 h, with nothing deployed to `prod` since)
+release 38e53f21d847 (project integrations, branch main) to environment `prod`
+gate: passed in 0.21 s (no passing check of it here by Ductus 0.9.0 in the last 1 h, with nothing deployed to `prod` since)
 · promote-demo: source (MLLP_PORT) (in place)
 · environments/dev.yaml: another environment's file, nothing changes here
 · environments/test.yaml: another environment's file, nothing changes here
 · environments/prod.yaml: MLLP_PORT "17801" → "17806"
-  promote-demo: source (MLLP_PORT) → 96e5d793f01b, applied in place (4 ms)
+  promote-demo: source (MLLP_PORT) → 96e5d793f01b, applied in place (2 ms)
 ✓ applied in place: 1 interface's source changed; the others never paused
 changed 1 interface:
   promote-demo new values: MLLP_PORT "17801" → "17806"
@@ -742,15 +742,15 @@ Here a release adds an archive interface listening where the lab's receiver was
 (`scripts/demo-promote.sh`, step 13; the lab feed's code changes in the same release):
 
 ```text
-$ DUCTUS_FROM_TOKEN=$TEST_TOKEN DUCTUS_API_TOKEN=$PROD_TOKEN ductus deploy bd21a2afe0c8 --from $TEST --to $PROD -m "the archive, tested"
-fetched release bd21a2afe0c8 from http://127.0.0.1:17793 (10.0 KB, deployed to: test)
-stored release bd21a2afe0c8 on the engine (1 record of where it went added)
+$ DUCTUS_FROM_TOKEN=$TEST_TOKEN DUCTUS_API_TOKEN=$PROD_TOKEN ductus deploy ed195a32a0a1 --from $TEST --to $PROD -m "the archive, tested"
+fetched release ed195a32a0a1 from http://127.0.0.1:17793 (10.0 KB, deployed to: test)
+stored release ed195a32a0a1 on the engine (1 record of where it went added)
 deploying: the gate runs (or a recent passing check is reused), then it's applied (in place when it can be, else by the handover)…
-release bd21a2afe0c8 (project integrations, branch main) to environment `prod`
-gate: passed in 0.26 s (no passing check of it here by Ductus 0.8.0 in the last 1 h, with nothing deployed to `prod` since)
+release ed195a32a0a1 (project integrations, branch main) to environment `prod`
+gate: passed in 0.27 s (no passing check of it here by Ductus 0.9.0 in the last 1 h, with nothing deployed to `prod` since)
 · promote-demo: code (in place)
 · promote-demo-archive: added (in place)
-  promote-demo-archive: added → 061235fee21b, applied in place (30 ms)
+  promote-demo-archive: added → 061235fee21b, applied in place (32 ms)
   promote-demo: code → 96e5d793f01b, applied in place (2 ms)
 ✓ applied in place: 1 interface took its new code between two messages, 1 was added and started; the others never paused
 changed 2 interfaces:
@@ -777,9 +777,9 @@ fetched release ec0f6728eccc from http://127.0.0.1:17793 (1.4 KB, deployed to: t
 stored release ec0f6728eccc on the engine (1 record of where it went added)
 deploying: the gate runs (or a recent passing check is reused), then it's applied (in place when it can be, else by the handover)…
 release ec0f6728eccc (project integrations, branch main) to environment `prod`
-gate: passed in 0.26 s (no passing check of it here by Ductus 0.8.0 in the last 1 h, with nothing deployed to `prod` since)
+gate: passed in 0.29 s (no passing check of it here by Ductus 0.9.0 in the last 1 h, with nothing deployed to `prod` since)
 · promote-demo: ordering (in place, restarting alone: `ordering` changed (what a start sets up for it: how it stores, lays out in lanes or runs its messages))
-  promote-demo: ordering → 8e8d1087e53b, restarted alone (17 ms)
+  promote-demo: ordering → 8e8d1087e53b, restarted alone (35 ms)
 ✓ applied in place: 1 interface was restarted alone on new settings; the others never paused
 changed 1 interface:
   promote-demo 20182614d985 → 8e8d1087e53b
@@ -825,7 +825,7 @@ Otherwise the deploy is refused before the gate runs, saying whose work and why:
 $ DUCTUS_API_TOKEN=$OPS ductus deploy 7427b4d0a2b8 -m "back to the first"
 deploying: the gate runs (or a recent passing check is reused), then it's applied (in place when it can be, else by the handover)…
 release 7427b4d0a2b8 (project integrations, branch main) to environment `prod`
-✗ would undo release-demo-adt: replaces bb37528fc711 (deployed 2026-12-03 14:32 UTC by release-demo-deploy-915 on DESKTOP-GCT6E6V): it came from commit c98fa5bb0c17, which this release's history doesn't have, so their change may be undone (`ductus history release-demo-adt`)
+✗ would undo release-demo-adt: replaces bb37528fc711 (deployed 2026-12-08 18:04 UTC by release-demo-deploy-1869 on DESKTOP-GCT6E6V): it came from commit 196bf6803972, which this release's history doesn't have, so their change may be undone (`ductus history release-demo-adt`)
 ✗ refused: it would undo someone else's work (release-demo-adt): merge their commit and release again, or deploy with `force` (`ductus deploy --force`) and a reason to undo it on purpose
 ```
 
@@ -850,26 +850,26 @@ taken from R. Every other interface, and the project's own files, stay exactly a
 interface R doesn't have is removed; one only R has is added. Repeat `--interface` to take
 several at once.
 
-Here (`scripts/demo-promote.sh`, step 15) release `e61213835123` carries the lab feed's fix and
+Here (`scripts/demo-promote.sh`, step 15) release `dbb622552657` carries the lab feed's fix and
 billing's unfinished change; the feed alone goes to test:
 
 ```text
-$ DUCTUS_API_TOKEN=$TEST_TOKEN ductus deploy .ductus/releases/integrations-e61213835123.tar.gz --interface promote-demo --to $TEST -m "the lab fix alone"
-stored release e61213835123 on the engine
+$ DUCTUS_API_TOKEN=$TEST_TOKEN ductus deploy .ductus/releases/integrations-dbb622552657.tar.gz --interface promote-demo --to $TEST -m "the lab fix alone"
+stored release dbb622552657 on the engine
 deploying promote-demo only: the engine composes a release of what runs there with it from this one, the gate runs on it, then it's applied (in place when it can be, else by the handover)…
-release 0ca7c890bae7 (project integrations, branch main) to environment `test`
-· promote-demo (changed) from release e61213835123, over 0d6dacda4714 as it runs here (composed and stored now)
-gate: passed in 0.25 s (no passing check of it here by Ductus 0.8.0 in the last 1 h, with nothing deployed to `test` since)
+release de32f11a159b (project integrations, branch main) to environment `test`
+· promote-demo (changed) from release dbb622552657, over 7fc60f6730c7 as it runs here (composed and stored now)
+gate: passed in 0.24 s (no passing check of it here by Ductus 0.9.0 in the last 1 h, with nothing deployed to `test` since)
 · promote-demo: code (in place)
   promote-demo: code → 35d4a9b3f38f, applied in place (3 ms)
 ✓ applied in place: 1 interface took its new code between two messages; the others never paused
 changed 1 interface:
   promote-demo 96e5d793f01b → 35d4a9b3f38f
-recorded in .ductus/releases/integrations-e61213835123.tar.gz: deployed to test
+recorded in .ductus/releases/integrations-dbb622552657.tar.gz: deployed to test
 ```
 
-`0ca7c890bae7` is the composed release: what ran (`0d6dacda4714`) with the feed from
-`e61213835123`. The record written into the file says the feed alone went to test.
+`de32f11a159b` is the composed release: what ran (`7fc60f6730c7`) with the feed from
+`dbb622552657`. The record written into the file says the feed alone went to test.
 
 The composed release is stored like any other (its id is a hash of its files, so composing A
 from a release that differs from what runs only in A gives that release itself), then the gate
@@ -879,10 +879,10 @@ when taking A alone would change another interface: a file A needs differs in R 
 interface's code loads it too. The refusal names them, and the command that takes them as well:
 
 ```text
-$ DUCTUS_API_TOKEN=$TEST_TOKEN ductus deploy e61213835123 --interface promote-demo-billing --to $TEST -m "billing, early"
+$ DUCTUS_API_TOKEN=$TEST_TOKEN ductus deploy dbb622552657 --interface promote-demo-billing --to $TEST -m "billing, early"
 deploying promote-demo-billing only: the engine composes a release of what runs there with it from this one, the gate runs on it, then it's applied (in place when it can be, else by the handover)…
-release e61213835123 (project integrations, branch main) to environment `test`
-✗ refused: taking `promote-demo-billing` alone would change other interfaces: `lib/payers.ts` is different in release e61213835123, and `promote-demo-claims` runs it too. Take them too (`ductus deploy e61213835123 --interface promote-demo-billing --interface promote-demo-claims`), or deploy the release whole
+release dbb622552657 (project integrations, branch main) to environment `test`
+✗ refused: taking `promote-demo-billing` alone would change other interfaces: `lib/payers.ts` is different in release dbb622552657, and `promote-demo-claims` runs it too. Take them too (`ductus deploy dbb622552657 --interface promote-demo-billing --interface promote-demo-claims`), or deploy the release whole
 ```
 
 Promotion works the same way: where `DUCTUS_DEPLOY_REQUIRES=test` holds, A taken alone from R in
@@ -891,10 +891,10 @@ test may be taken alone from R in prod (`ductus deploy R --interface A --from <t
 ([nuance](../nuances/releases.md#a-deploy-of-one-interface-composes-a-release-of-what-runs-with-that-interface-level-2)):
 
 ```text
-$ DUCTUS_API_TOKEN=$PROD_TOKEN ductus deploy e61213835123 --to $PROD -m "everything in 9"
+$ DUCTUS_API_TOKEN=$PROD_TOKEN ductus deploy dbb622552657 --to $PROD -m "everything in 9"
 deploying: the gate runs (or a recent passing check is reused), then it's applied (in place when it can be, else by the handover)…
-release e61213835123 (project integrations, branch main) to environment `prod`
-✗ this environment takes only releases deployed to test first (DUCTUS_DEPLOY_REQUIRES), and it was deployed to prod (only promote-demo), test (only promote-demo) only: deploy it there, then bring it here with its record (`ductus deploy e61213835123 --from <test's engine> --to <this engine>`)
+release dbb622552657 (project integrations, branch main) to environment `prod`
+✗ this environment takes only releases deployed to test first (DUCTUS_DEPLOY_REQUIRES), and it was deployed to prod (only promote-demo), test (only promote-demo) only: deploy it there, then bring it here with its record (`ductus deploy dbb622552657 --from <test's engine> --to <this engine>`)
 ✗ refused by this environment's rules (`rules` says why)
 ```
 `DUCTUS_DEPLOY_BRANCHES` reads R's branches. A rollback goes back to a whole release that ran
@@ -904,22 +904,22 @@ Two people deploying at once, each their own interface, both get theirs: the sec
 turn and composes over the first's result:
 
 ```text
-$ DUCTUS_API_TOKEN=$TEST_TOKEN ductus deploy 279a0877cb41 --interface promote-demo-billing --to $TEST -m "billing B3" >ann.txt 2>&1 & sleep 0.2; DUCTUS_API_TOKEN=$BOB_TEST ductus deploy 279a0877cb41 --interface promote-demo-claims --to $TEST -m "claims C3" >bob.txt 2>&1; wait $!; cat ann.txt; echo; cat bob.txt
+$ DUCTUS_API_TOKEN=$TEST_TOKEN ductus deploy 879c75220ee9 --interface promote-demo-billing --to $TEST -m "billing B3" >ann.txt 2>&1 & sleep 0.2; DUCTUS_API_TOKEN=$BOB_TEST ductus deploy 879c75220ee9 --interface promote-demo-claims --to $TEST -m "claims C3" >bob.txt 2>&1; wait $!; cat ann.txt; echo; cat bob.txt
 deploying promote-demo-billing only: the engine composes a release of what runs there with it from this one, the gate runs on it, then it's applied (in place when it can be, else by the handover)…
-release 8464e28f7367 (project integrations, branch main) to environment `test`
-· promote-demo-billing (changed) from release 279a0877cb41, over 0ca7c890bae7 as it runs here (composed and stored now)
-gate: passed in 1.75 s (no passing check of it here by Ductus 0.8.0 in the last 1 h, with nothing deployed to `test` since)
+release 73a0c9eb7366 (project integrations, branch main) to environment `test`
+· promote-demo-billing (changed) from release 879c75220ee9, over de32f11a159b as it runs here (composed and stored now)
+gate: passed in 1.76 s (no passing check of it here by Ductus 0.9.0 in the last 1 h, with nothing deployed to `test` since)
 · promote-demo-billing: code (in place)
-  promote-demo-billing: code → 8b29c21ea791, applied in place (15 ms)
+  promote-demo-billing: code → 8b29c21ea791, applied in place (5 ms)
 ✓ applied in place: 1 interface took its new code between two messages; the others never paused
 changed 1 interface:
   promote-demo-billing f9f541269346 → 8b29c21ea791
 
 deploying promote-demo-claims only: the engine composes a release of what runs there with it from this one, the gate runs on it, then it's applied (in place when it can be, else by the handover)…
-release 279a0877cb41 (project integrations, branch main) to environment `test`
-· promote-demo-claims (changed) from release 279a0877cb41, over 8464e28f7367 as it runs here (it differs from what runs only there, so it's release 279a0877cb41 itself)
+release 879c75220ee9 (project integrations, branch main) to environment `test`
+· promote-demo-claims (changed) from release 879c75220ee9, over 73a0c9eb7366 as it runs here (it differs from what runs only there, so it's release 879c75220ee9 itself)
 · waited 1.6 s for its turn (deploys and checks sent before it run one at a time)
-gate: passed in 0.25 s (no passing check of it here by Ductus 0.8.0 in the last 1 h, with nothing deployed to `test` since)
+gate: passed in 0.21 s (no passing check of it here by Ductus 0.9.0 in the last 1 h, with nothing deployed to `test` since)
 · promote-demo-claims: code (in place)
   promote-demo-claims: code → 2501fbdd2484, applied in place (3 ms)
 ✓ applied in place: 1 interface took its new code between two messages; the others never paused
@@ -927,8 +927,8 @@ changed 1 interface:
   promote-demo-claims 2748f4ff2dce → 2501fbdd2484
 ```
 
-Bob's deploy waited for Ann's, then composed over what hers left running (`8464e28f7367`): with
-both changes in, that's release `279a0877cb41` itself.
+Bob's deploy waited for Ann's, then composed over what hers left running (`73a0c9eb7366`): with
+both changes in, that's release `879c75220ee9` itself.
 
 ### Through the API
 
@@ -996,12 +996,12 @@ $ DUCTUS_API_TOKEN=$TEST_TOKEN ductus deploy .ductus/releases/integrations-a7355
 stored release a7355bd7b964 on the engine (1 record of where it went added)
 deploying: the gate runs (or a recent passing check is reused), then it's applied (in place when it can be, else by the handover)…
 release a7355bd7b964 (project integrations, branch main) to environment `test`
-gate: passed in 0.26 s (no passing check of it here by Ductus 0.8.0 in the last 1 h, with nothing deployed to `test` since)
+gate: passed in 0.23 s (no passing check of it here by Ductus 0.9.0 in the last 1 h, with nothing deployed to `test` since)
   needs the handover: nothing ran here before: the first release starts by the handover
   started a new engine in this process: it reads the project, migrates the database and loads every interface's code while this one runs
-  the new engine (ductus 0.8.0, in this process) is ready after 126 ms and receives beside this one: stopping this one
+  the new engine (ductus 0.9.0, in this process) is ready after 125 ms and receives beside this one: stopping this one
   this engine stopped in 0 ms and let go of its interfaces: the new one takes them
-✓ handed over to a new engine in this process (ductus 0.8.0): receiving never stopped, sending paused 12 ms
+✓ handed over to a new engine in this process (ductus 0.9.0): receiving never stopped, sending paused 9 ms
 changed 1 interface:
   promote-demo new here 20182614d985
 recorded in .ductus/releases/integrations-a7355bd7b964.tar.gz: deployed to test
@@ -1026,12 +1026,12 @@ fetched release a7355bd7b964 from http://127.0.0.1:17793 (1.3 KB, deployed to: d
 release a7355bd7b964 was stored on the engine before (2 records of where it went added)
 deploying: the gate runs (or a recent passing check is reused), then it's applied (in place when it can be, else by the handover)…
 release a7355bd7b964 (project integrations, branch main) to environment `prod`
-gate: passed in 0.24 s (no passing check of it here by Ductus 0.8.0 in the last 1 h, with nothing deployed to `prod` since)
+gate: passed in 0.31 s (no passing check of it here by Ductus 0.9.0 in the last 1 h, with nothing deployed to `prod` since)
   needs the handover: nothing ran here before: the first release starts by the handover
   started a new engine in this process: it reads the project, migrates the database and loads every interface's code while this one runs
-  the new engine (ductus 0.8.0, in this process) is ready after 133 ms and receives beside this one: stopping this one
+  the new engine (ductus 0.9.0, in this process) is ready after 109 ms and receives beside this one: stopping this one
   this engine stopped in 0 ms and let go of its interfaces: the new one takes them
-✓ handed over to a new engine in this process (ductus 0.8.0): receiving never stopped, sending paused 13 ms
+✓ handed over to a new engine in this process (ductus 0.9.0): receiving never stopped, sending paused 19 ms
 changed 1 interface:
   promote-demo new here 20182614d985
 ```
@@ -1071,7 +1071,7 @@ brought 138a7dd0ad76 from test (new) with 1 record(s) of where it went
 $ DUCTUS_API_TOKEN=$PROD_TOKEN ductus deploy 138a7dd0ad76 --to $PROD -m "lab: LAB2, tested"
 deploying: the gate runs (or a recent passing check is reused), then it's applied (in place when it can be, else by the handover)…
 release 138a7dd0ad76 (project integrations, branch main) to environment `prod`
-gate: passed in 0.23 s (no passing check of it here by Ductus 0.8.0 in the last 1 h, with nothing deployed to `prod` since)
+gate: passed in 0.26 s (no passing check of it here by Ductus 0.9.0 in the last 1 h, with nothing deployed to `prod` since)
 · promote-demo: code (in place)
   promote-demo: code → 17bdd164ec9d, applied in place (4 ms)
 ✓ applied in place: 1 interface took its new code between two messages; the others never paused
@@ -1143,8 +1143,8 @@ $ DUCTUS_API_TOKEN=$OPS_PROD ductus deploy --rollback --to $PROD -m "LAB3 broke 
 rolling back: the gate runs, then it's applied (in place when it can be, else by the handover)…
 rollback to release 138a7dd0ad76 (project integrations, branch main) to environment `prod`
 · a rollback isn't held to this environment's rules (DUCTUS_DEPLOY_REQUIRES, DUCTUS_DEPLOY_BRANCHES): release 138a7dd0ad76 ran here before
-⚠ undoes promote-demo: replaces 96e5d793f01b (deployed 2026-12-03 14:32 UTC by ci on DESKTOP-GCT6E6V): it came from commit f342869e066c, which this release's history doesn't have, so their change may be undone (`ductus history promote-demo`)
-gate: passed in 0.22 s (no passing check of it here by Ductus 0.8.0 in the last 1 h, with nothing deployed to `prod` since)
+⚠ undoes promote-demo: replaces 96e5d793f01b (deployed 2026-12-08 18:04 UTC by ci on DESKTOP-GCT6E6V): it came from commit ab7d9578adab, which this release's history doesn't have, so their change may be undone (`ductus history promote-demo`)
+gate: passed in 0.24 s (no passing check of it here by Ductus 0.9.0 in the last 1 h, with nothing deployed to `prod` since)
 · promote-demo: code (in place)
   promote-demo: code → 17bdd164ec9d, applied in place (1 ms)
 ✓ applied in place: 1 interface took its new code between two messages; the others never paused
@@ -1182,14 +1182,14 @@ Here prod is rolled back from 8 lanes to 2 while a sender sends and the receiver
 (`scripts/demo-promote.sh`, step 11):
 
 ```text
-waiting on prod: 62; lanes (first+count): 2+8
+waiting on prod: 61; lanes (first+count): 2+8
 $ DUCTUS_API_TOKEN=$OPS_PROD ductus deploy --rollback --to $PROD -m "8 lanes broke the lab feed"
 rolling back: the gate runs, then it's applied (in place when it can be, else by the handover)…
 rollback to release a7355bd7b964 (project integrations, branch main) to environment `prod`
 …
-gate: passed in 0.28 s (no passing check of it here by Ductus 0.8.0 in the last 1 h, with nothing deployed to `prod` since)
+gate: passed in 0.25 s (no passing check of it here by Ductus 0.9.0 in the last 1 h, with nothing deployed to `prod` since)
 · promote-demo: ordering (in place, restarting alone: `ordering` changed (what a start sets up for it: how it stores, lays out in lanes or runs its messages))
-  promote-demo: ordering → 20182614d985, restarted alone (20 ms)
+  promote-demo: ordering → 20182614d985, restarted alone (14 ms)
 ✓ applied in place: 1 interface was restarted alone on new settings; the others never paused
 changed 1 interface:
   promote-demo 8e8d1087e53b → 20182614d985

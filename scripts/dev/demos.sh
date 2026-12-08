@@ -28,6 +28,7 @@ echo "##### hotspots";        bash scripts/demo-hotspots.sh | tail -1
 echo "##### audit log";       bash scripts/demo-audit.sh | tail -1
 echo "##### alerts";          bash scripts/demo-alerts.sh | tail -1
 echo "##### no PHI leaks";    bash scripts/demo-canary.sh | tail -1
+echo "##### v0.9 attacks";    bash scripts/demo-security.sh | tail -1
 echo "##### certificates";    bash scripts/demo-certs.sh | tail -1
 echo "##### TLS";             bash scripts/demo-tls.sh | tail -1
 echo "##### Ductus link";     bash scripts/demo-link.sh | tail -1

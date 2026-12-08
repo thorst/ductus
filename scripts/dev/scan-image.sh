@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Known vulnerabilities in the container image, by Grype (scripts/dev/security-tools.sh pins it):
-# the Debian packages under the engine, and the binary's own crates (Grype reads Rust's
-# dependency data from the binary too, where cargo-deny already checks the source).
+# the Debian packages under the engine, and the binary's own crates, from the list cargo-auditable
+# puts in it (the Dockerfile). Without that list Grype sees no crate and says "no vulnerabilities"
+# (as it did until 0.9.6), so the first step fails when the crates aren't there.
 #
 #   bash scripts/dev/scan-image.sh [image]        # default: ductus:dev (demo-docker.sh builds it)
 #
@@ -16,6 +17,9 @@ cd "$(dirname "$0")/../.."
 image=${1:-ductus:dev}
 export PATH="$HOME/.local/bin:$PATH"
 command -v grype >/dev/null || bash scripts/dev/security-tools.sh
+crates=$(grype "$image" --config .grype.yaml --quiet -o cyclonedx-json | grep -oE '"purl": ?"pkg:cargo/[^"]+"' | sort -u | wc -l)
+echo "== $crates crates read from the binary in $image"
+[ "$crates" -gt 300 ] || { echo "FAILED: the binary doesn't say what it's made of (cargo auditable, in the Dockerfile)"; exit 1; }
 echo "== everything known in $image (high and critical)"
 grype "$image" --config .grype.yaml --quiet --only-fixed=false -o table 2>/dev/null |
   awk 'NR == 1 || /High|Critical/' || true

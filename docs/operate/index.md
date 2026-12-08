@@ -72,4 +72,7 @@ What each state means exactly, and when it shows:
   ([retention](retention.md#changing-retention)).
 - **A security review or a vendor questionnaire**: what Ductus protects, from whom, what it
   defends at each boundary and what it leaves to the server, the database and you, and where its
-  audit stands ([security: the threat model](security.md)).
+  audit stands ([security: the threat model](security.md)); the HIPAA Security Rule point by point
+  ([HIPAA](hipaa.md)).
+- **A vulnerability in the news**: whether your engine has it, and what to do today, with or without
+  a new release ([when a vulnerability is announced](vulnerabilities.md)).

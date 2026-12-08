@@ -42,12 +42,32 @@ are tracked privately in `ductus-enterprise/planning/security-findings.md` until
   `demo-vscode.sh`.
 - **Grype (the image)**: a Debian package with a fix means the base image digest is behind:
   `docker buildx imagetools inspect debian:trixie-slim` and update the Dockerfile's digests (or
-  merge Dependabot's pull request). One that can't reach Ductus goes in `.grype.yaml` with a reason.
+  merge Dependabot's pull request). On a laptop it can also be
+  Docker's cached `apt-get install` layer (openssl, 2026-12-07): `docker build --no-cache-filter
+  stage-5 …` or look at what a fresh install gives before changing anything. One that can't reach Ductus goes in `.grype.yaml` with a reason.
 - **The daily advisories issue**: the same as above on `main`. On the release tag, the fix ships in
   the next release (SECURITY.md: no supported versions before 1.0); if a sender could reach it, it
-  is a finding, and the release notes and an advisory say so (0.9.6's procedure).
+  is a finding, and the release notes and an advisory say so ("Answering a vulnerability").
 - **Fuzz**: `fuzz/README.md`, "When one finds something". A fuzz crash is a bug like a failing
   test: fixed with a unit test that fails without the fix.
+
+## Answering a vulnerability
+
+A report, the daily issue, Dependabot or check.sh says there's one. The goal is an answer within a
+day; the 0.9.6 drill took minutes to a tested fix (times: `ductus-enterprise/planning/history.md`).
+
+1. **Can it reach Ductus?** Read the advisory's affected functions and features, then look at what's
+   compiled: `cargo tree -i <crate> -e features`. A feature we never turn on can be on through another
+   crate (sqlx turns on serde_json's `raw_value`, which made RUSTSEC-2026-0650 reachable). When it
+   looks reachable, prove it against a running `ductus dev`, never against anyone's real engine.
+2. **Write it down**: a row in `security-findings.md`, severity by the rule.
+3. **A test that fails**, then the fix. Only the fixed crate moves: `cargo update -p` can also re-pick
+   other crates' versions of windows-sys or getrandom (2026-12-07); put those lines of `Cargo.lock`
+   back, then `cargo build --locked` proves the lock is whole. Raise the minimum in our manifests, do
+   the same in `fuzz/Cargo.lock`, and run `dependencies.sh`.
+4. **Look for its relatives**: the same input through another door (a file, the link, an API body).
+5. **Draft the advisory** (`advisory-template.md`) with the setting that avoids it, tried.
+6. **Release, then publish the advisory**, the same day.
 
 ## Notes that cost a debugging session
 
@@ -103,3 +123,16 @@ are tracked privately in `ductus-enterprise/planning/security-findings.md` until
 - **Whose code is running, on a thread many interfaces share**: V8's continuation-preserved data
   (set in `Isolate::call`, read by `ops::running`), right after an `await` too. The stack isn't:
   an `await` drops the frames that would tell.
+- **deno_core leaves `Deno.core` and `__bootstrap` on the global object**, and the embedder takes
+  them away after `JsRuntime::new` (`CLOSE` in ductus-script's lib.rs). Until 0.9.8 nobody did: code
+  could abort the engine with `Deno.core.ops.op_panic()` (F34). New engine JavaScript takes what it
+  needs of `Deno.core` while `ops.js` loads; `interface_code_reaches_no_native_operation_but_the_services`
+  walks the global object, so a leak through a new global fails it.
+- **A refusal proves nothing without its opposite**: `demo-security.sh` checks an allowed counterpart
+  beside each attack. A wrong XML key path had made the nested-XML attack skip the parser; the
+  ordinary message's missing key showed it. A new boundary adds its attack there.
+- **A scan that finds nothing may be seeing nothing**: until 0.9.6 Grype said "no vulnerabilities" of
+  a binary with no crate list in it. `scan-image.sh` now counts the crates first. Builds that ship go
+  through `cargo auditable` (Dockerfile, ci.yml's `windows` job); a plain `cargo build` has no list.
+- **A crate tested alone has fewer features on than in the engine** (cargo unifies features over what
+  it builds): a test about a dependency's feature needs it in that crate's dev-dependencies.

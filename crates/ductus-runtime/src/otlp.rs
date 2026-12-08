@@ -173,6 +173,74 @@ pub mod proto {
         pub string_value: Option<String>,
     }
 
+    #[derive(Clone, PartialEq, prost::Message)]
+    pub struct ExportTraceServiceRequest {
+        #[prost(message, repeated, tag = "1")]
+        pub resource_spans: Vec<ResourceSpans>,
+    }
+
+    #[derive(Clone, PartialEq, prost::Message)]
+    pub struct ResourceSpans {
+        #[prost(message, optional, tag = "1")]
+        pub resource: Option<Resource>,
+        #[prost(message, repeated, tag = "2")]
+        pub scope_spans: Vec<ScopeSpans>,
+    }
+
+    #[derive(Clone, PartialEq, prost::Message)]
+    pub struct ScopeSpans {
+        #[prost(message, optional, tag = "1")]
+        pub scope: Option<InstrumentationScope>,
+        #[prost(message, repeated, tag = "2")]
+        pub spans: Vec<Span>,
+    }
+
+    pub const KIND_INTERNAL: i32 = 1;
+    pub const KIND_SERVER: i32 = 2;
+    pub const KIND_CLIENT: i32 = 3;
+    pub const KIND_CONSUMER: i32 = 5;
+    pub const STATUS_ERROR: i32 = 2;
+
+    #[derive(Clone, PartialEq, prost::Message)]
+    pub struct Span {
+        #[prost(bytes = "vec", tag = "1")]
+        pub trace_id: Vec<u8>,
+        #[prost(bytes = "vec", tag = "2")]
+        pub span_id: Vec<u8>,
+        #[prost(bytes = "vec", tag = "4")]
+        pub parent_span_id: Vec<u8>,
+        #[prost(string, tag = "5")]
+        pub name: String,
+        #[prost(int32, tag = "6")]
+        pub kind: i32,
+        #[prost(fixed64, tag = "7")]
+        pub start_time_unix_nano: u64,
+        #[prost(fixed64, tag = "8")]
+        pub end_time_unix_nano: u64,
+        #[prost(message, repeated, tag = "9")]
+        pub attributes: Vec<KeyValue>,
+        #[prost(message, repeated, tag = "13")]
+        pub links: Vec<SpanLink>,
+        #[prost(message, optional, tag = "15")]
+        pub status: Option<SpanStatus>,
+    }
+
+    #[derive(Clone, PartialEq, prost::Message)]
+    pub struct SpanLink {
+        #[prost(bytes = "vec", tag = "1")]
+        pub trace_id: Vec<u8>,
+        #[prost(bytes = "vec", tag = "2")]
+        pub span_id: Vec<u8>,
+    }
+
+    #[derive(Clone, PartialEq, prost::Message)]
+    pub struct SpanStatus {
+        #[prost(string, tag = "2")]
+        pub message: String,
+        #[prost(int32, tag = "3")]
+        pub code: i32,
+    }
+
     impl KeyValue {
         pub fn new(key: &str, value: &str) -> Self {
             Self { key: key.into(), value: Some(AnyValue { string_value: Some(value.into()) }) }
@@ -299,6 +367,18 @@ pub struct Otlp {
     url: String,
     client: reqwest::Client,
     headers: reqwest::header::HeaderMap,
+    /// Messages' traces, when `otlp.traces` is set.
+    pub traces: Option<Arc<crate::traces::Traces>>,
+    /// How each kind of push goes: a collector can take metrics and refuse traces.
+    spans: Going,
+    metrics: Going,
+    /// The engine as the resource, for the spans' pushes (set by `start`).
+    resource: std::sync::OnceLock<proto::Resource>,
+}
+
+/// How one kind of push goes.
+#[derive(Default)]
+struct Going {
     failures: AtomicU64,
     /// Since when pushes have failed, and when that was last logged; None while they work.
     failing: std::sync::Mutex<Option<(Instant, Instant)>>,
@@ -346,18 +426,19 @@ impl Otlp {
         }
         Ok(Self {
             url: settings.url(),
+            traces: settings.traces.map(|t| crate::traces::Traces::new(t.sample)),
             settings,
             client,
             headers,
-            failures: AtomicU64::new(0),
-            failing: std::sync::Mutex::new(None),
-            pushed: Default::default(),
+            spans: Going::default(),
+            metrics: Going::default(),
+            resource: Default::default(),
         })
     }
 
     /// Pushes that failed or were refused in part since the engine started.
     pub fn failures(&self) -> u64 {
-        self.failures.load(Relaxed)
+        self.metrics.failures.load(Relaxed)
     }
 
     /// One push: the metrics read now, sent, and the collector's answer read.
@@ -368,14 +449,38 @@ impl Otlp {
         let metrics = points.finish();
         let count = Points::count(&metrics);
         let raw = request(engine, metrics);
-        let body = gzip(&raw);
+        let bytes = self.post(&self.url, &raw, count, "data point(s)").await?;
+        Ok(Pushed { points: count, bytes, raw_bytes: raw.len(), took: began.elapsed() })
+    }
+
+    /// Push spans; whether the collector took them all. Not sent again when it didn't.
+    pub async fn push_spans(&self, spans: Vec<proto::Span>) -> bool {
+        use prost::Message;
+        let (began, count) = (Instant::now(), spans.len());
+        let request = proto::ExportTraceServiceRequest {
+            resource_spans: vec![proto::ResourceSpans {
+                resource: self.resource.get().cloned(),
+                scope_spans: vec![proto::ScopeSpans { scope: Some(scope()), spans }],
+            }],
+        };
+        let raw = request.encode_to_vec();
+        let posted = self.post(&self.settings.traces_url(), &raw, count, "span(s)").await;
+        let outcome = posted.map(|bytes| Pushed { points: count, bytes, raw_bytes: raw.len(), took: began.elapsed() });
+        self.spans.record(&self.settings.shown(), "trace push", &outcome);
+        outcome.is_ok()
+    }
+
+    /// Post a request of `count` things, gzipped, and read the collector's answer. The size sent.
+    async fn post(&self, url: &str, raw: &[u8], count: usize, things: &str) -> Result<usize> {
+        let body = gzip(raw);
+        let bytes = body.len();
         let response = self
             .client
-            .post(&self.url)
+            .post(url)
             .headers(self.headers.clone())
             .header(reqwest::header::CONTENT_TYPE, "application/x-protobuf")
             .header(reqwest::header::CONTENT_ENCODING, "gzip")
-            .body(body.clone())
+            .body(body)
             .send()
             .await
             // Without the URL: its path may hold a key.
@@ -396,29 +501,31 @@ impl Otlp {
         }
         if let Some(partial) = refused(&answer) {
             bail!(
-                "the collector refused {} of {count} data point(s): {}",
+                "the collector refused {} of {count} {things}: {}",
                 partial.rejected_data_points,
                 partial.error_message
             );
         }
-        Ok(Pushed { points: count, bytes: body.len(), raw_bytes: raw.len(), took: began.elapsed() })
+        Ok(bytes)
     }
+}
 
+impl Going {
     /// Log and count one push's outcome: a failure at once and then hourly while it lasts, the
     /// first success and a recovery at info.
-    fn record(&self, outcome: &Result<Pushed>) {
-        let endpoint = self.settings.shown();
+    fn record(&self, endpoint: &str, push: &str, outcome: &Result<Pushed>) {
+        let next = if push == "push" { "the next one carries the totals" } else { "its spans are lost" };
         let mut failing = self.failing.lock().expect("otlp lock");
         match outcome {
             Ok(p) => {
                 if let Some((since, _)) = failing.take() {
-                    tracing::info!(%endpoint, failed_for = ?since.elapsed(), "OTLP pushes work again");
+                    tracing::info!(%endpoint, failed_for = ?since.elapsed(), "OTLP {push}es work again");
                 } else if !self.pushed.swap(true, Relaxed) {
                     let (points, bytes, raw_bytes, took) = (p.points, p.bytes, p.raw_bytes, p.took);
-                    tracing::info!(%endpoint, points, bytes, raw_bytes, ?took, "first OTLP push sent");
+                    tracing::info!(%endpoint, points, bytes, raw_bytes, ?took, "first OTLP {push} sent");
                 } else {
                     let (points, bytes, raw_bytes, took) = (p.points, p.bytes, p.raw_bytes, p.took);
-                    tracing::debug!(%endpoint, points, bytes, raw_bytes, ?took, "OTLP push sent");
+                    tracing::debug!(%endpoint, points, bytes, raw_bytes, ?took, "OTLP {push} sent");
                 }
             }
             Err(e) => {
@@ -426,14 +533,14 @@ impl Otlp {
                 let now = Instant::now();
                 match &mut *failing {
                     None => {
-                        tracing::warn!(%endpoint, error = %format!("{e:#}"), "OTLP push failed (the next one carries the totals; warned again hourly while it fails)");
+                        tracing::warn!(%endpoint, error = %format!("{e:#}"), "OTLP {push} failed ({next}; warned again hourly while it fails)");
                         *failing = Some((now, now));
                     }
                     Some((since, told)) if now.duration_since(*told) >= REMIND => {
-                        tracing::warn!(%endpoint, failing_for = ?since.elapsed(), error = %format!("{e:#}"), "OTLP pushes still fail");
+                        tracing::warn!(%endpoint, failing_for = ?since.elapsed(), error = %format!("{e:#}"), "OTLP {push}es still fail");
                         *told = now;
                     }
-                    Some(_) => tracing::debug!(%endpoint, error = %format!("{e:#}"), "OTLP push failed"),
+                    Some(_) => tracing::debug!(%endpoint, error = %format!("{e:#}"), "OTLP {push} failed"),
                 }
             }
         }
@@ -451,26 +558,29 @@ fn refused(answer: &[u8]) -> Option<proto::ExportMetricsPartialSuccess> {
 /// metrics under the `ductus` scope.
 fn request(engine: &Engine, metrics: Vec<proto::Metric>) -> Vec<u8> {
     use prost::Message;
-    let version = env!("CARGO_PKG_VERSION");
-    let resource = proto::Resource {
+    proto::ExportMetricsServiceRequest {
+        resource_metrics: vec![proto::ResourceMetrics {
+            resource: Some(resource(engine)),
+            scope_metrics: vec![proto::ScopeMetrics { scope: Some(scope()), metrics }],
+        }],
+    }
+    .encode_to_vec()
+}
+
+fn resource(engine: &Engine) -> proto::Resource {
+    proto::Resource {
         attributes: vec![
             proto::KeyValue::new("service.name", "ductus"),
-            proto::KeyValue::new("service.version", version),
+            proto::KeyValue::new("service.version", env!("CARGO_PKG_VERSION")),
             proto::KeyValue::new("service.instance.id", &engine.instance),
             proto::KeyValue::new("host.name", &engine.host),
             proto::KeyValue::new("deployment.environment.name", &engine.environment),
         ],
-    };
-    proto::ExportMetricsServiceRequest {
-        resource_metrics: vec![proto::ResourceMetrics {
-            resource: Some(resource),
-            scope_metrics: vec![proto::ScopeMetrics {
-                scope: Some(proto::InstrumentationScope { name: "ductus".into(), version: version.into() }),
-                metrics,
-            }],
-        }],
     }
-    .encode_to_vec()
+}
+
+fn scope() -> proto::InstrumentationScope {
+    proto::InstrumentationScope { name: "ductus".into(), version: env!("CARGO_PKG_VERSION").into() }
 }
 
 fn gzip(bytes: &[u8]) -> Vec<u8> {
@@ -486,6 +596,8 @@ pub fn start(engine: &Arc<Engine>) {
     let Some(otlp) = engine.otlp.clone() else { return };
     let every = otlp.settings.interval;
     tracing::info!(endpoint = %otlp.settings.shown(), every = ?every, "metrics pushed with OTLP");
+    let _ = otlp.resource.set(resource(engine));
+    crate::traces::start(&otlp, engine.store.clone(), engine.ended.clone());
     let weak = Arc::downgrade(engine);
     tokio::spawn(engine.ended.clone().run_until_cancelled_owned(async move {
         let mut tick = tokio::time::interval_at(tokio::time::Instant::now() + every, every);
@@ -495,7 +607,7 @@ pub fn start(engine: &Arc<Engine>) {
             let Some(engine) = weak.upgrade() else { return };
             let outcome = otlp.push(&engine).await;
             drop(engine);
-            otlp.record(&outcome);
+            otlp.metrics.record(&otlp.settings.shown(), "push", &outcome);
         }
     }));
 }
@@ -607,6 +719,24 @@ mod tests {
         };
         assert_eq!(refused(&partial.encode_to_vec()).map(|p| p.rejected_data_points), Some(3));
         assert!(refused(&[]).is_none(), "an empty answer is a full success");
+        let span = proto::Span {
+            trace_id: vec![9],
+            span_id: vec![8],
+            parent_span_id: vec![7],
+            name: "n".into(),
+            kind: proto::KIND_CLIENT,
+            start_time_unix_nano: 1,
+            links: vec![proto::SpanLink::default()],
+            status: Some(proto::SpanStatus { message: "e".into(), code: proto::STATUS_ERROR }),
+            ..Default::default()
+        };
+        // trace_id 1, span_id 2, parent_span_id 4, name 5, kind 6, start 7 (fixed64), links 13,
+        // status 15 (message 2, code 3).
+        let expected = [
+            &[0x0a, 1, 9, 0x12, 1, 8, 0x22, 1, 7, 0x2a, 1, b'n', 0x30, 3, 0x39, 1, 0, 0, 0, 0, 0, 0, 0][..],
+            &[0x6a, 0, 0x7a, 5, 0x12, 1, b'e', 0x18, 2],
+        ];
+        assert_eq!(span.encode_to_vec(), expected.concat());
     }
 
     #[test]

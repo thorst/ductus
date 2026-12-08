@@ -239,6 +239,12 @@ pub const METRICS: &[Metric] = &[
         labels: "",
         help: "Pushes to the OTLP collector that failed or that it refused in part (each counts once). Only with `telemetry.otlp` in ductus.yaml. A failed push isn't sent again: the next carries the totals.",
     },
+    Metric {
+        name: "ductus_trace_spans_total",
+        kind: "counter",
+        labels: "outcome",
+        help: "Spans of traced messages, by outcome: `sent` to the OTLP collector, or `lost` (it didn't take them, or more came than it took). Only with `telemetry.otlp.traces` in ductus.yaml.",
+    },
 ];
 
 /// Start a family from `METRICS`.
@@ -474,6 +480,11 @@ pub(crate) async fn collect(engine: &Shared, out: &mut (impl Sink + Send)) -> an
     if let Some(otlp) = &engine.otlp {
         family(out, "ductus_otlp_push_failures_total");
         out.sample(&[], otlp.failures().into());
+        if let Some(traces) = &otlp.traces {
+            family(out, "ductus_trace_spans_total");
+            out.sample(&[("outcome", "sent")], stats::get(&traces.sent).into());
+            out.sample(&[("outcome", "lost")], stats::get(&traces.lost).into());
+        }
     }
     Ok(())
 }

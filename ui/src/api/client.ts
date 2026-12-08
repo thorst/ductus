@@ -3,7 +3,9 @@
 //
 // The browser is signed in by a session cookie the engine set (scripts can't read it). Every
 // request carries `X-Ductus: 1`, which the engine requires for changes made with the cookie:
-// other sites can't send it, so they can't act through someone's session.
+// other sites can't send it, so they can't act through someone's session. It says `idle` instead
+// of `1` when nobody has touched the page for a minute: the screens refresh by themselves, and that
+// mustn't keep a session from ending unused (`auth.session.idle`).
 
 import createClient, { type Middleware } from "openapi-fetch";
 import type { components, paths } from "./schema";
@@ -25,9 +27,17 @@ export class ApiError extends Error {
 /** Set by the app: what to do when the session has ended (go to the sign-in page). */
 export const auth = { onSignedOut: () => {} };
 
+const IDLE_AFTER_MS = 60_000;
+let touched = Date.now();
+for (const event of ["pointerdown", "pointermove", "keydown", "wheel", "touchstart"])
+  window.addEventListener(event, () => (touched = Date.now()), { capture: true, passive: true });
+
+/** `X-Ductus` for a request made now: `1` with someone at the screen, `idle` without. */
+export const presence = () => (Date.now() - touched < IDLE_AFTER_MS ? "1" : "idle");
+
 const middleware: Middleware = {
   onRequest({ request }) {
-    request.headers.set("X-Ductus", "1");
+    request.headers.set("X-Ductus", presence());
     return request;
   },
   onResponse({ response, request }) {

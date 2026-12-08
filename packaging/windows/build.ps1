@@ -1,6 +1,6 @@
 # Builds the installer: ductus.msi from a release ductus.exe and TypeScript's compiler.
 #
-#   .\packaging\windows\build.ps1 -Binary D:\target-win\release\ductus.exe -TypeScript $ts -Version 0.5.0-dev.20261012
+#   .\packaging\windows\build.ps1 -Binary E:\target-win\release\ductus.exe -TypeScript $ts -Version 0.5.0-dev.20261012
 #
 # -TypeScript is the folder `bash scripts/dev/tsc.sh win32-x64 DIR` fills (tsc.exe and its
 # lib.*.d.ts): installed as C:\Program Files\Ductus\typescript, where ductus.exe looks for it.

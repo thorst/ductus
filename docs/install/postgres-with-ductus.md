@@ -114,7 +114,7 @@ same server says:
    Connections without TLS, or from other addresses, are refused.
 5. **`--backup-to DIR`** (optional, and needed for anything that matters): Postgres copies each
    finished part of its write-ahead log to `DIR/wal` as it's written (and at least once a
-   minute), a base backup of the whole database goes to `DIR/base` now and every Sunday at 02:30
+   minute), gzipped (a 16 MB part closed by the clock on a quiet database is about 80 KB), a base backup of the whole database goes to `DIR/base` now and every Sunday at 02:30
    (`ductus-postgres-backup.timer`), and the two latest are kept, with the log since the older
    one. That's enough to restore to the last minute before a failure, or to any moment in the
    last week or two ([restoring](#restoring-a-backup)).
@@ -147,7 +147,7 @@ sudo mv /var/lib/postgresql/16/main /var/lib/postgresql/16/main.before-restore
 sudo install -d -o postgres -g postgres -m 700 /var/lib/postgresql/16/main
 base=$(ls -d /mnt/backup/base/*Z | sort | tail -1)
 sudo -u postgres tar -xzf "$base/base.tar.gz" -C /var/lib/postgresql/16/main
-echo "restore_command = 'cp /mnt/backup/wal/%f %p'" | sudo -u postgres tee -a /var/lib/postgresql/16/main/postgresql.auto.conf
+echo "restore_command = 'test -d /mnt/backup/wal || exit 255; gunzip -c /mnt/backup/wal/%f.gz > %p'" | sudo -u postgres tee -a /var/lib/postgresql/16/main/postgresql.auto.conf
 sudo -u postgres touch /var/lib/postgresql/16/main/recovery.signal
 sudo systemctl start postgresql
 ```
@@ -155,6 +155,10 @@ sudo systemctl start postgresql
 Postgres replays every archived part of the log, then opens the database; its log
 (`journalctl -u postgresql@16-main`) says `archive recovery complete`. Remove the
 `restore_command` line from `postgresql.auto.conf`, then `sudo systemctl start ductus`.
+The `test -d … || exit 255` matters: a part that can't be found is how Postgres knows the log has
+ended, so without it a share that isn't mounted looks like the end, and the database opens with
+messages missing. Parts archived by 0.8's script aren't gzipped: to restore from those, use
+`cp /mnt/backup/wal/%f %p` instead of the `gunzip`.
 Everything acknowledged up to the last archived minute is there; what came after is not, so ask
 the senders to send the gap again ([what a restore means for messages](postgres.md#backups-are-the-dbas)).
 To stop at an earlier moment (before a bad change), add
@@ -181,12 +185,12 @@ Exit 0 when set up, 1 on a failure (it says what), 2 for a wrong option.
 
 ## Windows: the `ductus-postgres` installer
 
-`ductus-postgres-18.7.1-x64.msi` is in each [release](download.md), beside the engine's
+`ductus-postgres-18.7.2-x64.msi` is in each [release](download.md), beside the engine's
 installer. Its version is its own: Postgres's (18.7), then its build (1). On the server, as an
 administrator:
 
 ```powershell
-msiexec /i ductus-postgres-18.7.1-x64.msi /qn
+msiexec /i ductus-postgres-18.7.2-x64.msi /qn
 ```
 
 (or double-click it). Install it before or after the engine's installer; either order works.
@@ -227,9 +231,66 @@ the few seconds out (it reconnects by itself). **A major version** (18 to 19) is
 this installer makes: it refuses data made by another major and says so. That's `pg_upgrade`,
 planned ([support ends](postgres.md#version)).
 
-**Backups on Windows** aren't set up by the installer yet: take them with the tools it installs
-(`pg_basebackup` to another machine's share, on a schedule of your own), or with your backup
-product's PostgreSQL agent. A scheduled backup like Linux's is planned.
+### Backups
+
+**Not on until you say where**, and needed for anything that matters. Give a share on another
+machine, as an administrator:
+
+```powershell
+& "C:\Program Files\Ductus Postgres\backup.ps1" -To \\nas1\ductus-backup
+```
+
+It turns on continuous archiving (a restart of Postgres: the engine waits a few seconds and goes
+on), checks that the first piece of the log arrives, schedules a base backup every Sunday at 02:30
+(the task "Ductus Postgres backup") and runs the first one through it. If anything doesn't work, it
+says what. The two latest base backups are kept, with the log since the older one: enough to restore
+to the last minute before a failure, or to any moment in the last week or two, as on Linux.
+
+- **Who may write to the share.** In a domain, the server's own account: give `HOSPITAL\DB1$` (the
+  server's name with a `$`) Modify on the share and on its folder. Without a domain (a NAS with its
+  own accounts), add `-Credential (Get-Credential)` and type an account of the NAS; it's kept
+  encrypted for this machine, where only administrators, SYSTEM and the database's service can read it.
+- **Not a mapped drive** (`Z:`): services don't see those. A folder on this machine is refused, since
+  it's lost with the machine; `-AllowLocal` says you know.
+- **Look now and then**: `backup.ps1 -Status` says the last piece archived and the base backups, and
+  exits 1 when archiving fails or the last base backup is over 8 days old (for your monitoring).
+  `ductus doctor` warns when archiving fails ([`DOC014`](../reference/doctor.md)). Postgres keeps what
+  it couldn't copy on its own disk, so a share that's gone for days can fill it.
+- `-Now` makes a base backup at once; `-Off` stops it all and leaves what's on the share.
+
+**Have a DBA or a backup product with a PostgreSQL agent?** Use that instead; don't run both
+(Postgres has one `archive_command`).
+
+### Restoring a backup on Windows
+
+In an administrator's PowerShell. On a replacement server, install ductus-postgres first and set up
+access to the share (`backup.ps1 -To` with an *empty* folder beside the old one, so the new server
+never writes into the backups you're about to read), and add `-From \\nas1\ductus-backup` after
+`-Restore "%p"` below.
+
+```powershell
+$share = "\\nas1\ductus-backup"
+$data = "C:\ProgramData\Ductus Postgres\data"
+Stop-Service Ductus, ductus-postgres
+Rename-Item $data data.before-restore
+New-Item -ItemType Directory $data
+icacls $data /grant "NT SERVICE\ductus-postgres:(OI)(CI)F"
+$base = Get-ChildItem "$share\base" -Directory | Sort-Object Name | Select-Object -Last 1
+& "$env:SystemRoot\System32\tar.exe" -xzf "$($base.FullName)\base.tar.gz" -C $data
+$restore = 'move /y "restore-ahead\%f" "%p" >nul 2>&1 || powershell.exe -NoProfile -ExecutionPolicy Bypass -File "C:\Program Files\Ductus Postgres\backup.ps1" -Restore "%p" -Name "%f"'
+Add-Content -Encoding ascii "$data\postgresql.auto.conf" "restore_command = '$($restore.Replace('\', '\\'))'"
+New-Item "$data\recovery.signal"
+Start-Service ductus-postgres
+```
+
+Postgres replays the log (`data\log` says `archive recovery complete`), then opens the database. Remove
+the `restore_command` line from `postgresql.auto.conf` and start the engine (`Start-Service Ductus`).
+If it can't read the share halfway, Postgres stops rather than open with messages missing: fix the
+share and start the service again. What a restore means for messages, and stopping at an earlier
+moment, are [as on Linux](#restoring-a-backup). **Try it before you need it.** CI restores into a
+scratch folder this way on every push.
+
+### Uninstalling
 
 **Uninstall** (Apps, or `msiexec /x`): the service and the program go; the data folder and its
 passwords stay. Delete `C:\ProgramData\Ductus Postgres` yourself once nothing needs it.

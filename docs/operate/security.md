@@ -6,9 +6,10 @@ the people around it. It's written for the people who decide whether Ductus may 
 data (a security officer, an architect filling in a vendor questionnaire) and for anyone reviewing
 the code, who can check each claim here against it.
 
-**Where this stands:** Ductus is before 1.0 and its security audit (v0.9) is under way: this page
-is the audit's starting point, and [the audit](#the-audit) below says what has been reviewed so
-far. Until it's done, don't put real patient data through Ductus. To report a vulnerability, see
+**Where this stands:** the project's own security audit (v0.9) is done, with no critical or high
+finding open: [the audit](#the-audit) below says what was reviewed, how, and what's left. Ductus is
+still before 1.0, with no outside review and no long soak test behind it yet, so don't put real
+patient data through it. To report a vulnerability, see
 [`SECURITY.md`](https://github.com/thorst/ductus/blob/main/SECURITY.md): privately, never in a
 public issue.
 
@@ -88,7 +89,8 @@ it, what the engine checks, and what's left to the site.
 - **What the engine does:** code runs in V8 with no file system, no network and no process access
   of its own. It reaches the outside only through the engine's services: `db("name")` and
   `api("name")` to resources named in `resources.yaml` (their passwords and tokens never enter
-  V8), `fetch()`, `env()` and `secret()`. Modules load only from the project folder (a path,
+  V8), `fetch()`, `env()` and `secret()`. The JavaScript engine's own internals (the `Deno` global)
+  are removed before any of your code loads (from 0.9.0). Modules load only from the project folder (a path,
   `..` or a link leading out of it is refused) and the built-in SDK; remote imports are refused.
   `fetch()` never reaches a link-local address (a cloud's metadata service), and with
   [`fetch.allow`](../reference/config/ductus.md#fetchallow) only the hosts it lists; an `api()`
@@ -164,14 +166,15 @@ it, what the engine checks, and what's left to the site.
 
 ## The audit
 
-v0.9 reviews every boundary above before anyone is asked to trust Ductus with patient data in
+v0.9 reviewed every boundary above before anyone is asked to trust Ductus with patient data in
 production.
 
 **Against what:** [OWASP ASVS 5.0](https://owasp.org/www-project-application-security-verification-standard/),
 level 2, for the API, the console, sessions and tokens (it's the standard security questionnaires
 and penetration testers name), and this threat model for what ASVS doesn't cover: MLLP and HL7
-senders, the script sandbox, engines sharing a database. The result is a table of each requirement
-and threat with *met*, *not applicable* or a finding, and the code or test that shows it.
+senders, the script sandbox, engines sharing a database. The result is a table of each ASVS requirement
+with *met*, *not applicable* or what's missing, and the code or test that shows it:
+[the audit table](asvs.md).
 
 **In what order:** the machines first (dependency advisories and licenses checked in CI and daily,
 Dependabot, CodeQL, secret scanning, an image scan, fuzzing every parser), so the people's review
@@ -184,10 +187,9 @@ starts from a clean baseline. Then the review, one boundary at a time:
 | 0.9.3 | The script sandbox (each service, the module loader, the runaway guard), the listeners and denial of service, secrets and keys at rest and in memory |
 | 0.9.4 | The API, console, sessions and tokens against ASVS level 2; the database login and the server's hardening |
 | 0.9.5 | Patient data outside the message store: a test sends a patient whose name fails in every way that has an error text, then searches the log, the API without `payloads`, metrics, alert mail and webhooks for it (`scripts/demo-canary.sh`, on every change) |
-| 0.9.5 | Patient data in logs and errors: a test that sends a marker in every field and fails if it shows up anywhere it shouldn't |
-| 0.9.6 | How a vulnerability is answered: advisories, a procedure to patch a dependency yourself, and a timed drill |
+| 0.9.6 | How a vulnerability is answered: advisories, [patching a library yourself](vulnerabilities.md), a timed drill on a real one; [the HIPAA technical safeguards](hipaa.md), point by point |
 | 0.9.7 | Two items carried from earlier milestones: scheduled backups for the Windows Postgres, OpenTelemetry traces |
-| 0.9.8 | An attack demo against a running engine, the findings table clean, 0.9.0 released |
+| 0.9.8 | [The attacks on this page, tried on a running engine](#the-attacks-tried); no critical or high finding open; 0.9.0 |
 
 **How serious a finding is**, decided before the findings so none is argued down afterwards:
 
@@ -207,7 +209,70 @@ in general, and here a single patient's record is what matters.
 findings are fixed in the part that finds them, each with a test that fails without the fix;
 medium and low ones go on the roadmap. A fixed finding that a release had gets a published
 advisory (GitHub's security advisories) saying which versions, whether a setting avoids it until
-you upgrade, and which release fixes it. v0.9 ends with no open critical or high findings.
+you upgrade, and which release fixes it ([what an advisory says](vulnerabilities.md#what-an-advisory-says)). v0.9 ends with no open critical or high findings.
+
+**What's left open:** a second factor for local accounts (medium; planned before 1.0), and three
+low ones: sign-ins aren't slowed per address, only per username; the `chrono` library is no longer
+maintained; a few advisories in libraries whose affected code Ductus can't reach (`deny.toml` and
+`.grype.yaml` name each, with why).
+
+### The attacks, tried
+
+`scripts/demo-security.sh` runs on every push. It starts an engine, sends it an ordinary feed, and
+attacks it meanwhile. Every attack has to be refused, the feed has to arrive whole, and the engine
+has to be the same process at the end. What it printed for 0.9.0, shortened (a line in parentheses
+is the allowed counterpart, checked so that a refusal means something):
+
+```text
+== the network and senders (the feed goes on at 20 messages a second)
+   an MLLP message that never ends (limit 1 MB)               closed after about 4 MB of 200
+   200 MB with no message in it                               read and dropped 200 MB
+   the engine's memory, before and after                      103 MB, 106 MB
+   a 20 MB HTTP body (limit 16 MB)                            413
+   JSON nested 48,000 deep (1666 KB)                          202, engine up
+   XML nested 500,000 deep (1464 KB)                          202, engine up
+   (an ordinary JSON and XML message)                         202 202
+   150 connections at once (limit 50)                         open 50 refused 100
+   (those two messages' keys)                                 sec-json=1 sec-xml=1
+== people
+   messages with no token                                     401
+   a guessed token                                            401
+   (a viewer's token)                                         200
+   a viewer pauses a destination                              403
+   an operator makes an admin                                 403
+   an operator reads the audit log                            403
+   a viewer opens a message: payload, MRN                     hidden, hidden
+   (with the payloads permission)                             shown, shown
+   (an admin signs in)                                        200
+   another site's page uses the admin's cookie to drain       403
+   (the cookie reads, so it was a live one)                   200
+   guessing the admin's password                              401 401 401 401 401 429
+   the right one, once locked                                 429
+== interface code
+   reads /etc/passwd                                          refused: TypeError: `/etc/passwd` is outside the project folder (/tmp/project): interfa…
+   loads Node's file system                                   refused: TypeError: imports from `node:` are not allowed (node:fs); interface code may …
+   loads code from the internet                               refused: TypeError: imports from `https:` are not allowed (https://evil.example/x.js); …
+   loads the JavaScript engine's own modules                  refused: TypeError: Importing ext: modules is only allowed from ext: and node: modules.…
+   aborts the engine through its own operations               refused: ReferenceError: Deno is not defined
+   asks for the process                                       refused: ReferenceError: process is not defined
+   fetches a cloud's credentials                              refused: Error: GET http://169.254.169.254/latest/meta-data/: 169.254.169.254 is a link…
+   fetches a host not on fetch.allow                          refused: Error: GET http://evil.example/: `evil.example` isn't on `fetch.allow` in duct…
+   is redirected there by an allowed host                     refused: Error: GET http://localhost:8094/to/evil.example/: redirected to evil.example:…
+   (the allowed host itself)                                  GOT IN: 200
+   puts its thread to sleep for good                          stopped
+   (another interface's code, after that)                     GOT IN: 2
+== through all of it
+   a request sent a byte at a time (limit 30 s)               closed after 30 s
+   the feed's sender                                          sent 900 messages over 1 connection(s) in 45.0s (20/s), retries 0, rejected 0, refused …
+   the feed (900 sent)                                        900 delivered of 900 stored
+   the engine                                                 pid 1515, 1 start
+PASS
+```
+
+To run it yourself, from a clone with a built engine and a **throwaway** Postgres database (it
+empties the message tables): `DUCTUS_DATABASE_URL=postgres://… BIN=target/release/ductus bash
+scripts/demo-security.sh`. Never point it, or anything like it, at an engine that carries real
+messages.
 
 ## The automatic checks
 
@@ -221,7 +286,7 @@ CI. Each fails loudly; none is advisory-only.
 | [Dependabot](https://docs.github.com/code-security/dependabot) | Newer versions of everything above, the workflows' actions and the image's base images: security updates as soon as an advisory names one, the rest grouped once a week | Weekly, and on an advisory | A pull request, tested by CI like any change |
 | [CodeQL](https://codeql.github.com/) | Known insecure patterns in the Rust, the TypeScript and the workflows | Every push; weekly | The repository's code scanning alerts |
 | Secret scanning, with push protection | A credential committed by mistake | Every push (GitHub refuses it) | The push itself |
-| [Grype](https://github.com/anchore/grype) on the container image | A vulnerability with a fix in the image's Debian packages or the binary's crates | Every push | The `packaging` job |
+| [Grype](https://github.com/anchore/grype) on the container image | A vulnerability with a fix in the image's Debian packages or the binary's crates (read from the list inside the binary, from 0.9.6) | Every push | The `packaging` job |
 | Fuzzing ([ClusterFuzzLite](https://google.github.io/clusterfuzzlite/), `fuzz/`) | An input that crashes, hangs or exhausts a parser: MLLP framing, HL7, the link, intake's keys, a file's records, interface.yaml | Ten minutes every push; an hour every night | The `Fuzz` workflow, with the input |
 | [OpenSSF Scorecard](https://securityscorecards.dev/) | The repository's own practices (pinned dependencies, code review, signed releases, fuzzing, a security policy) | Every push; weekly | Its public score and code scanning alerts |
 
@@ -234,6 +299,6 @@ A check that names something which can't reach Ductus (a vulnerable function we 
 is silenced in `deny.toml` or `.grype.yaml` with the advisory's id, the date it was looked at and
 why; the reasons are public in those files.
 
-**After v0.9:** the automatic checks keep running on every push and every day. A paid outside
+**From here on:** the automatic checks and the attack demo keep running on every push and every day. A paid outside
 penetration test and code review follow once there's income to pay for one; the audit table is
 where it starts.

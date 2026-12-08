@@ -156,6 +156,12 @@ pub const CODES: &[Code] = &[
         "This Postgres major version's support ends within a year",
         "The PostgreSQL project stops fixing this major version within a year (the date is in the note). A major upgrade takes planning, a test on a copy and a change window: start now, toward 18, what Ductus is tested on. Minor releases (18.5 to 18.6) are only a restart and need no planning.",
     ),
+    code(
+        "DOC014",
+        "warning",
+        "The database's log isn't being archived",
+        "Postgres is set to copy its write-ahead log somewhere (`archive_command`, `archive_library`: what a restore to the last minute needs), and its latest try failed: the share is gone, full, or refuses the account. Two things follow: a restore now would end at the last piece that was copied, and Postgres keeps every piece since on the database's own disk, which can fill and stop the engine. The database's log says why it fails. With Postgres set up by Ductus: the share mounted and writable on Linux, `backup.ps1 -Status` on Windows. It catches up by itself once copying works.",
+    ),
 ];
 
 /// What was read: each setting as `pg_settings` gives it, and the connections open now.
@@ -171,6 +177,9 @@ pub struct Read {
     pub windows: bool,
     /// The day it was read, to judge the version's support by.
     pub today: Option<chrono::NaiveDate>,
+    /// Archiving the log is on and its latest try failed: the piece, and since when nothing has
+    /// been archived (never, when None).
+    pub archiving_fails: Option<(String, Option<chrono::DateTime<chrono::Utc>>)>,
 }
 
 /// A finding: its code, whether it's a warning, and what it says (the setting's value in it).
@@ -192,7 +201,16 @@ pub async fn read(connection: &mut PgConnection) -> Result<Read, sqlx::Error> {
         .fetch_one(&mut *connection)
         .await?;
     let version: String = sqlx::query_scalar("SELECT version()").fetch_one(&mut *connection).await?;
+    // No rights needed (pg_stat_archiver is everyone's to read); one row always.
+    let archiving_fails: Option<(String, Option<chrono::DateTime<chrono::Utc>>)> = sqlx::query_as(
+        "SELECT last_failed_wal, last_archived_time FROM pg_stat_archiver
+         WHERE current_setting('archive_mode') <> 'off' AND last_failed_wal IS NOT NULL
+           AND last_failed_time > coalesce(last_archived_time, '-infinity')",
+    )
+    .fetch_optional(&mut *connection)
+    .await?;
     Ok(Read {
+        archiving_fails,
         settings,
         in_use,
         per_engine: per_engine(),
@@ -318,6 +336,18 @@ pub fn judge(r: &Read) -> Vec<Finding> {
             "DOC011",
             true,
             "the database's server runs Windows with wal_sync_method open_datasync (its default there), which doesn't flush a drive's own write cache: a strict ACK can come before its message is on the disk, and a power cut can lose the last moments' messages. Unless the drives' cache is protected against power loss, set `wal_sync_method = fsync` or turn off write caching for them.".into(),
+        );
+    }
+    if let Some((piece, since)) = &r.archiving_fails {
+        let since = since.map_or("nothing has been archived yet".into(), |t| {
+            format!("the last one that worked was {}", t.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M"))
+        });
+        say(
+            "DOC014",
+            true,
+            format!(
+                "the database's log isn't being archived: copying {piece} failed, {since}. A restore would end there, and Postgres keeps the log since then on its own disk, which can fill. Its log says why the copy fails."
+            ),
         );
     }
     let per_engine = i64::from(r.per_engine);
@@ -468,7 +498,7 @@ mod tests {
                 (name.to_string(), value.to_string(), unit.map(str::to_string))
             })
             .collect();
-        Read { settings, in_use, per_engine: 33, windows: false, today: None }
+        Read { settings, in_use, per_engine: 33, windows: false, today: None, archiving_fails: None }
     }
 
     /// Postgres `version` (`18.6`, a distribution's suffix allowed) read on `today`.
@@ -525,6 +555,10 @@ mod tests {
     /// method on Linux does (O_DSYNC), and `fsync` on Windows does: nothing said.
     #[test]
     fn a_windows_server_left_at_open_datasync_is_warned_about() {
+        let failing = Read { archiving_fails: Some(("00000001000000000000002A".into(), None)), ..read(&[], 6) };
+        let found = judge(&failing);
+        assert_eq!((found[0].code, found[0].warning), ("DOC014", true), "{found:#?}");
+        assert!(found[0].text.contains("00000001000000000000002A failed, nothing has been archived yet"), "{found:#?}");
         let windows = |method: &str| Read { windows: true, ..read(&[("wal_sync_method", method)], 6) };
         let found = judge(&windows("open_datasync"));
         assert_eq!((found[0].code, found[0].warning), ("DOC011", true), "{found:#?}");

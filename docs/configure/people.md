@@ -72,7 +72,9 @@ alerts reach them.
   every token of theirs. Accounts are never deleted: their history in the audit log stays theirs.
   The last admin can't be disabled or demoted. **Sign out everywhere** on the Users page ends
   someone's sessions and leaves the account (a lost laptop).
-- **Sessions** in the browser last 12 hours unused and 7 days at most (`auth.session`). A
+- **Sessions** in the browser last 12 hours unused and 7 days at most (`auth.session`). Unused means
+  nobody at the screen: a page refreshing by itself doesn't count
+  ([nuance](../nuances/web-ui.md#a-page-left-open-signs-itself-out-level-2)). A
   password is one factor (NIST SP 800-63B's AAL1), for which the guideline asks a new sign-in at
   least every 30 days; the defaults are well inside that, and shorter suits shared screens. A
   person may have any number of sessions at once (one per browser); they're listed, and can be

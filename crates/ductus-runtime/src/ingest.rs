@@ -7,6 +7,7 @@ use crate::hl7_now;
 use crate::keys::{self, KeyPath};
 use crate::lanes::Lanes;
 use crate::stats::{self, EmptyWindow, InterfaceStats};
+use crate::traces;
 use anyhow::{Context, Result};
 use bytes::Bytes;
 use ductus_core::InterfaceConfig;
@@ -383,7 +384,11 @@ impl Intake {
     /// Store a message (deduplicating if configured) and wake its worker. Fails with `Closed`
     /// while draining.
     pub async fn accept(&self, payload: &[u8]) -> Result<Accepted> {
+        let began = std::time::Instant::now();
         let result = self.accept_one(payload).await;
+        if let (Some(traces), Ok(Accepted::Queued(m) | Accepted::Quarantined(m))) = (&self.stats.traces, &result) {
+            traces.received(&self.name, m.id, None, began);
+        }
         self.count(&result, |a| if matches!(a, Accepted::Duplicate) { (0, 1) } else { (1, 0) });
         result
     }
@@ -466,6 +471,7 @@ impl Intake {
     }
 
     async fn accept_many(&self, payloads: &[Vec<u8>], state: Option<(&str, &str)>) -> Result<usize> {
+        let began = std::time::Instant::now();
         let _pass = self.gate.enter()?;
         let settings = self.settings();
         let texts: Vec<&[u8]> = payloads.iter().map(Vec::as_slice).collect();
@@ -492,11 +498,13 @@ impl Intake {
             destinations: &targets.destinations,
             tier: settings.tier(),
         };
-        let duplicates = self.store.insert_batch(&batch).await?;
+        let stored = self.store.insert_batch_stored(&batch).await?;
+        let new = stored.iter().filter(|(duplicate, _)| !duplicate).map(|(_, m)| (*m, None));
+        traces::received_all(self.stats.traces.as_ref(), &self.name, new, began);
         settings.watch(&self.stats, &keys);
         let mut woken = vec![false; targets.wake.slots()];
         let mut queued = 0;
-        for (k, _) in keys.iter().zip(&duplicates).filter(|(_, duplicate)| !**duplicate) {
+        for (k, _) in keys.iter().zip(&stored).filter(|(_, (duplicate, _))| !duplicate) {
             queued += 1;
             if k.quarantine.is_some() {
                 continue; // nothing to deliver
@@ -519,6 +527,7 @@ impl Intake {
         payloads: &[&[u8]],
         ids: &[ductus_store::LinkId],
     ) -> Result<Vec<ductus_store::LinkStored>> {
+        let began = std::time::Instant::now();
         let result = async {
             let _pass = self.gate.enter()?;
             let settings = self.settings();
@@ -546,6 +555,11 @@ impl Intake {
                 tier: settings.tier(),
             };
             let stored = self.store.insert_link_batch(stream, &batch, ids).await?;
+            let new = stored.iter().filter_map(|s| match s {
+                ductus_store::LinkStored::Stored(m) => Some((*m, None)),
+                ductus_store::LinkStored::Known => None,
+            });
+            traces::received_all(self.stats.traces.as_ref(), &self.name, new, began);
             let fresh = || {
                 keys.iter()
                     .zip(&stored)
@@ -576,6 +590,7 @@ impl Intake {
         if routed.is_empty() {
             return self.store.finish(destination, done).await;
         }
+        let began = std::time::Instant::now();
         let settings = self.settings();
         let texts: Vec<&[u8]> = routed.iter().map(|r| r.payload.as_slice()).collect();
         let keys = settings.keys(&texts).await?;
@@ -601,11 +616,13 @@ impl Intake {
             destinations: &targets.destinations,
             tier: settings.tier(),
         };
-        let queued = self.store.finish_routed(destination, done, &batch).await;
+        let queued = self.store.finish_routed_stored(destination, done, &batch).await;
         // Not queued here: a duplicate, or already routed by an earlier try of this flush.
-        self.count(&queued, |q| (q.iter().filter(|q| **q).count() as u64, 0));
+        self.count(&queued, |q| (q.iter().flatten().count() as u64, 0));
         let queued = queued?;
-        let stored = || keys.iter().zip(&queued).filter(|(_, queued)| **queued).map(|(k, _)| k);
+        let new = queued.iter().zip(routed).filter_map(|(m, r)| Some(((*m)?, Some(r.origin))));
+        traces::received_all(self.stats.traces.as_ref(), &self.name, new, began);
+        let stored = || keys.iter().zip(&queued).filter(|(_, queued)| queued.is_some()).map(|(k, _)| k);
         settings.watch(&self.stats, stored());
         for k in stored().filter(|k| k.quarantine.is_none()) {
             targets.wake.lane(k.partition);
@@ -616,6 +633,7 @@ impl Intake {
     /// Queue a scheduled run (see `Store::insert_scheduled`). False if it was skipped because the
     /// previous run is still pending; `skipped_state` is saved instead of `state` then.
     pub async fn accept_scheduled(&self, payload: &[u8], key: &str, state: &str, skipped_state: &str) -> Result<bool> {
+        let began = std::time::Instant::now();
         let _pass = self.gate.enter()?;
         let settings = self.settings();
         let lane = settings.lanes.lane_of("");
@@ -630,7 +648,11 @@ impl Intake {
             destinations: &targets.destinations,
             tier: settings.tier(),
         };
-        let queued = self.store.insert_scheduled(new, key, state, skipped_state).await.map(|q| q.is_some());
+        let stored = self.store.insert_scheduled(new, key, state, skipped_state).await;
+        if let Ok(Some(m)) = &stored {
+            traces::received_all(self.stats.traces.as_ref(), &self.name, [(*m, None)], began);
+        }
+        let queued = stored.map(|q| q.is_some());
         self.count(&queued, |&q| (u64::from(q), 0));
         let queued = queued?;
         if queued {

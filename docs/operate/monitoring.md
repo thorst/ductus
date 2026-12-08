@@ -234,8 +234,49 @@ telemetry:
   upload. A scrape of the same engine took 45 ms and was 6.2 MB of text.
 
 `ductus validate` checks the section with the environment's secrets
-(`telemetry: OTLP to https://otel-collector.hospital.org:4318 every 60s`). Traces of a message's
-journey aren't sent yet.
+(`telemetry: OTLP to https://otel-collector.hospital.org:4318 every 60s`).
+
+### Traces: where one message's time went
+
+Metrics say a destination is slow; a trace shows one message's journey, step by step, in the tool
+you already use for traces (Jaeger, Tempo, Datadog, Honeycomb). Off by default; turn it on beside
+the metrics:
+
+```yaml
+# ductus.yaml
+telemetry:
+  otlp:
+    endpoint: https://otel-collector.hospital.org:4318   # traces go to its /v1/traces
+    traces: { sample: 0.01 }                             # one message in a hundred, the default
+```
+
+A traced message looks like this:
+
+```text
+adt-in receive        ▏█                                   until it was stored (the sender's ACK)
+adt-in → lab          ▏██████████████████████████          from receipt to done: the queue's wait is the part with nothing under it
+  transform           ▏                  ██                each run of the destination's function
+  send                ▏                    ██████          each try to send, failed ones too
+```
+
+- **`sample`** is the share of messages traced, over 0 and up to 1. Most tools bill by the span, and
+  a message is three or four of them: 100,000 messages a day at `0.01` is about 4,000 spans a day.
+  Use `1` in a test environment, or while looking for one problem on a small feed. The choice is made
+  from the message's id, so a message is traced at every destination or at none.
+- **Routes:** a message routed to another interface is a trace of its own, linked to the one it came
+  from, and traced whenever that one is.
+- **To find a message's trace**, search for the attribute `ductus.message.id`. Each delivery also has
+  `ductus.interface`, `ductus.destination` and `ductus.outcome` (`sent`, `filtered`, `quarantined`).
+- **No patient data**: no payload, ordering key or control id. An error is said as in the log,
+  without what the message or the receiver wrote.
+- **Respond-mode APIs** give one span a request. A caller that sends W3C's `traceparent` header gets
+  its request in its own trace, and its sampled flag decides instead of `sample`.
+- **What it costs:** a traced message never waits for the collector. Measured, recording takes 3
+  billionths of a second for a message not traced and 1.6 millionths for one that is (processing one
+  takes about 75 millionths). Off, there's no task and no timer.
+- **What you won't see:** the database and API calls inside a transform (each resource's times are in
+  the metrics), and a message's further journey on another engine over a Ductus link
+  ([nuance](../nuances/monitoring.md#some-traces-have-missing-pieces-level-3)).
 
 ## In the API
 

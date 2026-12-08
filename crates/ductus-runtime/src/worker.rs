@@ -695,6 +695,13 @@ impl Responder {
                 if result.is_err() {
                     stats::add(&stats.request_errors);
                 }
+                if let Some(traces) = &stats.traces {
+                    let status = match &result {
+                        Ok(_) => 200,
+                        Err(e) => crate::http::status_of_error(&format!("{e:#}")).as_u16(),
+                    };
+                    traces.answered(&name, call.traceparent.as_deref(), started.elapsed(), status);
+                }
                 match result.as_ref().err().and_then(|e| e.downcast_ref::<Runaway>()) {
                     Some(runaway) => ran_away(&name, &health, runaway),
                     None => health.ran(),
@@ -738,6 +745,8 @@ struct Worker {
     /// before every flush that comes before a read (`settle_link`).
     link: Option<Arc<crate::link::Link>>,
     in_flight: Vec<InFlight>,
+    /// The message in hand's trace, when it's sampled (`traces.rs`).
+    trace: Option<crate::traces::Delivery>,
     /// The link's back-off after a failure, from `retry.initial_backoff_ms`; reset when a message
     /// is stored.
     link_backoff: Duration,
@@ -781,6 +790,7 @@ struct InFlight {
     output: Option<Vec<u8>>,
     answer: tokio::sync::oneshot::Receiver<crate::link::Answer>,
     sent: std::time::Instant,
+    trace: Option<crate::traces::Delivery>,
 }
 
 /// What the interface logic decided to do with a message.
@@ -880,6 +890,7 @@ impl Worker {
             route: outlet.route,
             link: outlet.link,
             in_flight: Vec::new(),
+            trace: None,
             link_backoff: Duration::from_millis(config.retry_for(destination).initial_backoff_ms),
             retry: config.retry_for(destination).clone(),
             save_output: destination.save_output,
@@ -982,12 +993,20 @@ impl Worker {
     async fn settle_link(&mut self) {
         let mut failure: Option<(MessageRef, i32, Fault)> = None;
         let mut held: Option<String> = None;
+        let mut failed = None; // the failed one's trace
         for mut f in std::mem::take(&mut self.in_flight) {
             let answer = tokio::select! {
                 answer = &mut f.answer => answer.unwrap_or(crate::link::Answer::Failed(Fault::plain("the link's connection ended"))),
                 _ = self.stop.cancelled() => break,
             };
             let unsettled = failure.is_some() || held.is_some();
+            self.trace = f.trace.take();
+            match &answer {
+                crate::link::Answer::Stored => self.step("send", f.sent.elapsed(), None),
+                crate::link::Answer::Refused(e) => self.step("send", f.sent.elapsed(), Some(e)),
+                crate::link::Answer::Failed(e) if !unsettled => self.step("send", f.sent.elapsed(), Some(e)),
+                _ => {}
+            }
             match answer {
                 crate::link::Answer::Stored => {
                     self.stats.send.observe(f.sent.elapsed());
@@ -999,7 +1018,10 @@ impl Worker {
                     tracing::warn!(interface = %self.config.name, destination = %self.destination, id = f.reference.id, error = %self.said(&error), "destination rejected; quarantined");
                     self.quarantine(f.reference, &error).await;
                 }
-                crate::link::Answer::Failed(error) if !unsettled => failure = Some((f.reference, f.attempts, error)),
+                crate::link::Answer::Failed(error) if !unsettled => {
+                    failed = self.trace.take();
+                    failure = Some((f.reference, f.attempts, error));
+                }
                 crate::link::Answer::Held(why) if !unsettled => held = Some(why),
                 crate::link::Answer::Failed(_) | crate::link::Answer::Held(_) => {}
             }
@@ -1018,6 +1040,7 @@ impl Worker {
             return;
         }
         let Some((reference, attempts, error)) = failure else { return };
+        self.trace = failed;
         let attempts = self.record_failure(reference, &error).await.unwrap_or(attempts + 1);
         if self.retry.max_attempts.is_some_and(|max| attempts as u32 >= max) {
             let error = error.after(&format!("gave up after {attempts} attempts: "));
@@ -1065,16 +1088,26 @@ impl Worker {
     async fn process(&mut self, message: Pending) {
         let reference = message.reference();
         let link_id = (message.lane, message.resends);
+        self.trace = self.stats.traces.as_ref().and_then(|t| t.delivery(&message, self.destination_id));
         let input = String::from_utf8_lossy(&message.payload);
         let meta = meta(reference, &self.destination, message.origin);
         let mut attempts = message.attempts;
         let mut backoff = Duration::from_millis(self.retry.initial_backoff_ms);
         loop {
+            let began = std::time::Instant::now();
             let result = match &self.script {
                 None => None,
                 Some(script) => Some(self.transformed(script, &input, &meta).await),
             };
             let outcome = Outcome::of(&input, result, self.config.project_root());
+            if self.trace.is_some() && self.script.is_some() {
+                let took = began.elapsed();
+                match &outcome {
+                    Outcome::Quarantine(fault) | Outcome::Retry(fault) => self.step("transform", took, Some(fault)),
+                    Outcome::Runaway(r) => self.step("transform", took, Some(&Fault::plain(r.to_string()))),
+                    _ => self.step("transform", took, None),
+                }
+            }
 
             match &outcome {
                 Outcome::Runaway(runaway) => ran_away(&self.config.name, &self.health, runaway),
@@ -1088,6 +1121,7 @@ impl Worker {
                 }
                 Outcome::Filter(reason) => {
                     stats::add(&self.stats.filtered);
+                    self.traced("filtered", None);
                     self.done(Done::with(reference, Status::Filtered, reason.as_deref())).await
                 }
                 Outcome::Quarantine(error) => {
@@ -1119,11 +1153,26 @@ impl Worker {
     }
 
     /// Count a message delivered (or routed), and how long it took since it was received.
-    fn sent(&self, reference: MessageRef) {
+    fn sent(&mut self, reference: MessageRef) {
+        self.traced("sent", None);
         stats::add(&self.stats.sent);
         self.stats.last_sent.now();
         let waited = chrono::Utc::now() - reference.received_at;
         self.stats.latency.observe(waited.to_std().unwrap_or_default());
+    }
+
+    /// A step of the message in hand ended, when it's traced.
+    fn step(&self, name: &str, took: Duration, fault: Option<&Fault>) {
+        if let (Some(traces), Some(trace)) = (&self.stats.traces, &self.trace) {
+            traces.step(trace, name, took, fault);
+        }
+    }
+
+    /// The message in hand is done here, when it's traced.
+    fn traced(&mut self, outcome: &str, fault: Option<&Fault>) {
+        if let (Some(traces), Some(trace)) = (&self.stats.traces, self.trace.take()) {
+            traces.done(trace, &self.config.name, &self.destination, outcome, fault);
+        }
     }
 
     /// `link_id`: the message's lane and resend count, for a Ductus link.
@@ -1140,6 +1189,7 @@ impl Worker {
                     }
                     Decision::Drop => {
                         stats::add(&self.stats.filtered);
+                        self.traced("filtered", None);
                         let dropped = Done::with(reference, Status::Filtered, Some("dropped: over rate limit"));
                         return self.done(dropped).await;
                     }
@@ -1162,7 +1212,8 @@ impl Worker {
             };
             let answer = link.send(message).await;
             let output = self.save_output.then_some(payload);
-            self.in_flight.push(InFlight { reference, attempts, output, answer, sent: std::time::Instant::now() });
+            let (trace, sent) = (self.trace.take(), std::time::Instant::now());
+            self.in_flight.push(InFlight { reference, attempts, output, answer, sent, trace });
             return;
         }
         if self.sender.is_none() {
@@ -1187,7 +1238,15 @@ impl Worker {
             }
             let sender = self.sender.as_mut().expect("not a route");
             let started = std::time::Instant::now();
-            match sender.send(reference.id, &payload).await {
+            let result = sender.send(reference.id, &payload).await;
+            if self.trace.is_some() {
+                let fault = match &result {
+                    Ok(()) => None,
+                    Err(SendError::Permanent(e) | SendError::Transient(e)) => Some(e),
+                };
+                self.step("send", started.elapsed(), fault);
+            }
+            match result {
                 Ok(()) => {
                     self.stats.send.observe(started.elapsed());
                     self.sent(reference);
@@ -1331,6 +1390,7 @@ impl Worker {
     /// a restart.
     async fn quarantine(&mut self, reference: MessageRef, fault: &Fault) {
         stats::add(&self.stats.quarantined);
+        self.traced("quarantined", Some(fault));
         self.stats.failed(fault);
         let version = self.code_version().await;
         let save = || {
@@ -1462,7 +1522,7 @@ mod tests {
             let envelope = r#"{"method":"GET","path":"/p","params":{},"query":{},"headers":{},"body":""}"#;
             let calls = calls.clone();
             async move {
-                calls.send(HttpCall { envelope: envelope.into(), reply }).await.unwrap();
+                calls.send(HttpCall { envelope: envelope.into(), traceparent: None, reply }).await.unwrap();
                 replied.await.unwrap().unwrap()
             }
         };
@@ -1533,7 +1593,7 @@ mod tests {
             let envelope = r#"{"method":"GET","path":"/p","params":{},"query":{},"headers":{},"body":""}"#;
             let calls = calls.clone();
             async move {
-                calls.send(HttpCall { envelope: envelope.into(), reply }).await.unwrap();
+                calls.send(HttpCall { envelope: envelope.into(), traceparent: None, reply }).await.unwrap();
                 replied.await.unwrap().unwrap()
             }
         };

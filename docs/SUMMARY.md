@@ -66,6 +66,9 @@
   - [Sizing a server](operate/sizing.md)
   - [Reference architectures](operate/reference-architectures.md)
   - [Security: the threat model](operate/security.md)
+  - [The audit table: OWASP ASVS 5.0](operate/asvs.md)
+  - [When a vulnerability is announced](operate/vulnerabilities.md)
+  - [HIPAA: the technical safeguards](operate/hipaa.md)
 
 # Upgrade and troubleshoot
 

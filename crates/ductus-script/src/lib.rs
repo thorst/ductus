@@ -145,6 +145,11 @@ pub struct CodeFile {
 /// Name of the global function the test and typegen glue modules install.
 const ENTRY: &str = "__ductus_entry";
 
+/// deno_core leaves its own globals for the embedder to take away. Through them interface code
+/// reached every native operation, not only the engine's services: one that aborts the process
+/// (`op_panic`), one that imports past the loader's project rule, stdout (0.9.8, F34).
+const CLOSE: &str = "delete globalThis.Deno; delete globalThis.__bootstrap;";
+
 /// Formats for interfaces loaded without a config: HL7 in, HL7 out.
 pub const DEFAULT_FORMATS: &str = r#"{"input":{"kind":"hl7"},"output":{"kind":"hl7"}}"#;
 
@@ -263,6 +268,8 @@ impl Isolate {
             is_main: inspector,
             ..Default::default()
         });
+        // Before any interface code: `ops.js` and deno_core have taken what they need.
+        runtime.execute_script("ductus:close", CLOSE).expect("deno_core's globals can be deleted");
         if let Some(services) = services {
             runtime.op_state().borrow_mut().put(services);
         }

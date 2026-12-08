@@ -118,6 +118,8 @@ pub struct InterfaceStats {
     pub ordering_keys_empty: AtomicU64,
     /// Messages stored whose `dedupe.keys` all read empty, so weren't checked for duplicates.
     pub dedupe_keys_empty: AtomicU64,
+    /// Where sampled messages' spans go (`telemetry.otlp.traces`).
+    pub traces: Option<std::sync::Arc<crate::traces::Traces>>,
 }
 
 impl InterfaceStats {
@@ -132,7 +134,12 @@ impl InterfaceStats {
             last_received: Moment::default(),
             ordering_keys_empty: AtomicU64::new(0),
             dedupe_keys_empty: AtomicU64::new(0),
+            traces: None,
         }
+    }
+
+    pub fn traced(self, traces: Option<std::sync::Arc<crate::traces::Traces>>) -> Self {
+        Self { traces, ..self }
     }
 }
 
@@ -195,6 +202,8 @@ pub struct DestinationStats {
     /// A `ductus:` destination: what its receiver last said (window, pause), from the link its
     /// workers use now (a deploy in place makes a new one).
     pub link: std::sync::Mutex<Option<tokio::sync::watch::Receiver<crate::link::Said>>>,
+    /// Where sampled messages' spans go (`telemetry.otlp.traces`).
+    pub traces: Option<std::sync::Arc<crate::traces::Traces>>,
 }
 
 impl DestinationStats {
@@ -231,7 +240,12 @@ impl DestinationStats {
             last_sent: Moment::default(),
             last_error: Default::default(),
             link: Default::default(),
+            traces: None,
         }
+    }
+
+    pub fn traced(self, traces: Option<std::sync::Arc<crate::traces::Traces>>) -> Self {
+        Self { traces, ..self }
     }
 }
 

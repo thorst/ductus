@@ -37,6 +37,10 @@ WORKDIR /src
 # The Rust named in rust-toolchain.toml (pinned), in a layer of its own: kept until the file changes.
 COPY rust-toolchain.toml .
 RUN rustup toolchain install && rustc --version
+# cargo-auditable puts the list of crates (names and versions, a few KB) in the binary, so a scanner
+# can say what any installed `ductus` is made of (docs/operate/vulnerabilities.md). The same version
+# in ci.yml's `windows` job.
+RUN cargo install --locked cargo-auditable@0.7.8
 # TypeScript 7's compiler (`tsc` and its lib.*.d.ts), what `validate` type-checks with: pinned by
 # version and SHA-256 in tsc.sh, kept until the script changes. Shipped beside the binary below.
 COPY scripts/dev/tsc.sh /tmp/tsc.sh
@@ -45,7 +49,7 @@ COPY . .
 COPY --from=ui /src/ui/dist ui/dist
 RUN --mount=type=cache,target=/root/.cargo/registry \
     --mount=type=cache,target=/target \
-    cargo build --release --locked --bin ductus && cp /target/release/ductus /ductus
+    cargo auditable build --release --locked --bin ductus && cp /target/release/ductus /ductus
 
 # The .deb and .rpm (nfpm, packaging/linux/nfpm.yaml). Pinned by version and digest, so a release
 # can be packaged again the same way; bumped on purpose (the digest: docker buildx imagetools

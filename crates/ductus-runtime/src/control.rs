@@ -529,14 +529,15 @@ impl Engine {
         };
         let wake = Arc::new(crate::Wake::new(config.slots(), ids.len()));
         let gate = Arc::new(Gate::default());
-        let stats = Arc::new(crate::stats::InterfaceStats::new(&name));
+        let traces = self.otlp.as_ref().and_then(|o| o.traces.clone());
+        let stats = Arc::new(crate::stats::InterfaceStats::new(&name).traced(traces.clone()));
         let destinations: Vec<RunningDestination> = config
             .destinations()
             .zip(&ids)
             .map(|((d, _), &id)| RunningDestination {
                 name: d.to_string(),
                 id,
-                stats: Arc::new(crate::stats::DestinationStats::new(d)),
+                stats: Arc::new(crate::stats::DestinationStats::new(d).traced(traces.clone())),
             })
             .collect();
         let lanes = Arc::new(crate::lanes::Lanes::new(layout, config.slots(), ids.len()));

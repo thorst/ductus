@@ -72,6 +72,7 @@ owners:
 doctor: { schedule: 1h, mode: full }
 telemetry:
   otlp:
+    traces: { sample: 0.05 }
     endpoint: https://otel-collector.hospital.org:4318
     interval: 30s
     headers: { authorization: "Bearer ${secret:OTLP_TOKEN}" }

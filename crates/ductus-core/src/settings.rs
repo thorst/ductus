@@ -368,9 +368,10 @@ fn yes() -> bool {
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct SessionSettings {
-    /// A session ends after this long unused, and the person signs in again: a shift, with room
-    /// to spare, so an analyst isn't signed out mid-task. Shorten it where screens are shared or
-    /// left unlocked. No longer than `max`. Default: `12h`. Example: `idle: 30m`.
+    /// A session ends after this long with nobody at the screen, and the person signs in again: a
+    /// shift, with room to spare, so an analyst isn't signed out mid-task. A page left open refreshes
+    /// by itself; that doesn't count. Shorten it where screens are shared or left unlocked; for a
+    /// status screen on a wall, make it as long as `max`. No longer than `max`. Default: `12h`. Example: `idle: 30m`.
     #[serde(default = "default_idle", deserialize_with = "crate::config::duration")]
     #[cfg_attr(test, schemars(with = "crate::schema::shapes::Duration"))]
     pub idle: std::time::Duration,

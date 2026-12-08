@@ -1550,9 +1550,10 @@ async fn check_project(
             Ok(t) => {
                 if let Some(o) = t.otlp {
                     report.ok(format!(
-                        "telemetry: OTLP to {} every {}",
+                        "telemetry: OTLP to {} every {}{}",
                         o.shown(),
-                        ductus_core::monitor::human(o.interval)
+                        ductus_core::monitor::human(o.interval),
+                        o.traces.map_or(String::new(), |t| format!(", traces of {}% of messages", t.sample * 100.0))
                     ));
                 }
             }

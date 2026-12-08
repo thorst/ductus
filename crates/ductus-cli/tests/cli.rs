@@ -2812,6 +2812,8 @@ impl Collector {
                         if socket.read_line(&mut line).await.unwrap_or(0) == 0 {
                             return;
                         }
+                        // "POST /v1/traces HTTP/1.1": which kind of push it is.
+                        headers.push((":path".to_string(), line.split(' ').nth(1).unwrap_or_default().to_string()));
                         loop {
                             line.clear();
                             socket.read_line(&mut line).await.unwrap();
@@ -2991,6 +2993,99 @@ async fn otlp_pushes_what_metrics_serves() {
     assert_eq!(text.matches("OTLP push failed").count(), 1, "warned once: {text}");
     assert!(text.contains("the collector answered 503"), "{text}");
     assert!(text.contains("first OTLP push sent"), "{text}");
+}
+
+/// `telemetry.otlp.traces` (0.9.7): a message's receipt, its deliveries and their steps arrive as
+/// one trace; what it's routed to links back to it; a failure says what failed, never the patient.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_s_journey_is_a_trace() {
+    use ductus_runtime::otlp::proto;
+    use prost::Message;
+    let Ok(db) = std::env::var("DUCTUS_TEST_DATABASE_URL") else { return };
+    let mut collector = Collector::start().await;
+    let port = free_port();
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+    let (first, second) = (format!("trace-{nanos}"), format!("trace-b-{nanos}"));
+    let dir = project(&[
+        (
+            format!("interfaces/{first}/interface.yaml").as_str(),
+            format!(
+                "name: {first}\nsource: {{ mllp: {{ host: 127.0.0.1, port: {port} }} }}\ndestinations: {{ out: {{ file: {{ dir: out }} }}, next: {{ interface: {second} }} }}\n"
+            )
+            .as_str(),
+        ),
+        (
+            format!("interfaces/{second}/interface.yaml").as_str(),
+            format!(
+                "name: {second}\nsource: internal\ndestinations: {{ lab: {{ file: {{ dir: out }}, script: transform.ts }} }}\n"
+            )
+            .as_str(),
+        ),
+        (
+            format!("interfaces/{second}/transform.ts").as_str(),
+            "import type { Message } from \"@ductus/sdk\";\n\nexport function transform(msg: Message): Message {\n  throw new Error(`no lab for ${msg.get(\"PID-5.1\")}`);\n}\n",
+        ),
+        (
+            "ductus.yaml",
+            format!(
+                "telemetry:\n  otlp: {{ endpoint: 'http://127.0.0.1:{}', interval: 1h, traces: {{ sample: 1 }} }}\n",
+                collector.port
+            )
+            .as_str(),
+        ),
+    ]);
+    let log = dir.path().join("run.log");
+    let _engine = Child(
+        Command::new(env!("CARGO_BIN_EXE_ductus"))
+            .args([
+                "run",
+                "--root",
+                &dir.path().to_string_lossy(),
+                "--threads",
+                "1",
+                "--api-listen",
+                &format!("127.0.0.1:{}", free_port()),
+            ])
+            .env("DUCTUS_DATABASE_URL", &db)
+            .stdout(std::fs::File::create(&log).unwrap())
+            .spawn()
+            .unwrap(),
+    );
+    assert!(wait_for_log(&log, "pushed with OTLP", 60), "{}", std::fs::read_to_string(&log).unwrap());
+    // Traced from the moment the database's number is read, just after that line.
+    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+    let mut sender = ductus_mllp::Client::new(format!("127.0.0.1:{port}"), std::time::Duration::from_secs(5));
+    let msg = "MSH|^~\\&|EPIC|H|LAB|H|20260101||ADT^A08|1|P|2.5\rPID|1||77^^^MRN||ZZTRACEY^ANN\r";
+    assert!(String::from_utf8_lossy(&sender.send(msg.as_bytes()).await.unwrap()).contains("MSA|AA"));
+
+    let mut spans: Vec<proto::Span> = Vec::new();
+    let find = |spans: &[proto::Span], name: &str| spans.iter().find(|s| s.name == name).cloned();
+    let last = format!("{second} → lab");
+    while find(&spans, &last).is_none() {
+        let next = tokio::time::timeout(std::time::Duration::from_secs(60), collector.pushes.recv());
+        let (headers, body) = next.await.expect("no traces within a minute").unwrap();
+        assert!(headers.contains(&(":path".into(), "/v1/traces".into())), "{headers:?}");
+        assert!(!String::from_utf8_lossy(&body).contains("ZZTRACEY"), "a span quotes the patient");
+        let request = proto::ExportTraceServiceRequest::decode(&body[..]).unwrap();
+        assert!(request.resource_spans[0].resource.is_some());
+        spans.extend(request.resource_spans[0].scope_spans[0].spans.clone());
+    }
+    let receipt = find(&spans, &format!("{first} receive")).unwrap();
+    let file = find(&spans, &format!("{first} → out")).unwrap();
+    let send = spans.iter().find(|s| s.name == "send" && s.parent_span_id == file.span_id).unwrap();
+    assert!(receipt.parent_span_id.is_empty() && file.parent_span_id == receipt.span_id);
+    assert!(receipt.trace_id == file.trace_id && send.trace_id == file.trace_id);
+    assert!(
+        file.start_time_unix_nano <= send.start_time_unix_nano + 50_000_000
+            && file.end_time_unix_nano >= send.end_time_unix_nano
+    );
+    // The route: a trace of its own, linked to where it came from.
+    let routed = find(&spans, &format!("{second} receive")).unwrap();
+    assert_eq!((&routed.links[0].trace_id, &routed.links[0].span_id), (&receipt.trace_id, &receipt.span_id));
+    let quarantined = find(&spans, &last).unwrap();
+    assert_eq!(quarantined.trace_id, routed.trace_id);
+    let why = quarantined.status.unwrap();
+    assert!(why.code == proto::STATUS_ERROR && why.message.contains("transform.ts:4"), "{}", why.message);
 }
 
 /// A key function (0.7.7.3) keys each message at intake; one that throws, or loops, gets its

@@ -228,11 +228,11 @@ checked 4 connection(s) in 0.2 s: 3 ok, 1 warning(s), 0 failed
 ## Who did what: `ductus audit export`
 
 ```text
-$ ductus audit export --since 2026-12-03
-{"id":1,"at":"2026-12-03T14:41:59.064941Z","actor_kind":"system","actor":"engine","via":"engine","ip":null,"action":"engine.start","subject":null,"interface":null,"message":null,"outcome":"ok","detail":{"host":"DESKTOP-GCT6E6V","version":"0.8.0","instance":"18edc571cb2bfdca-3f9","previous":"first","environment":"dev","previous_start":null}}
-{"id":2,"at":"2026-12-03T14:41:59.209195Z","actor_kind":"system","actor":"todd","via":"cli","ip":null,"action":"token.create","subject":"ops-probe","interface":null,"message":null,"outcome":"ok","detail":{"role":"operator","permissions":["payloads"]}}
-{"id":3,"at":"2026-12-03T14:41:59.234213Z","actor_kind":"token","actor":"ops-probe","via":"token","ip":"127.0.0.1","action":"destination.pause","subject":"adt-in/lab","interface":"adt-in","message":null,"outcome":"ok","detail":{"reason":null}}
-{"id":4,"at":"2026-12-03T14:41:59.251224Z","actor_kind":"token","actor":"ops-probe","via":"token","ip":"127.0.0.1","action":"destination.resume","subject":"adt-in/lab","interface":"adt-in","message":null,"outcome":"ok","detail":null}
+$ ductus audit export --since 2026-12-08
+{"id":1,"at":"2026-12-08T18:04:54.507011Z","actor_kind":"system","actor":"engine","via":"engine","ip":null,"action":"engine.start","subject":null,"interface":null,"message":null,"outcome":"ok","detail":{"host":"DESKTOP-GCT6E6V","version":"0.9.0","instance":"18ef596b734f15aa-1725","previous":"first","environment":"dev","previous_start":null}}
+{"id":2,"at":"2026-12-08T18:04:54.694211Z","actor_kind":"system","actor":"todd","via":"cli","ip":null,"action":"token.create","subject":"ops-probe","interface":null,"message":null,"outcome":"ok","detail":{"role":"operator","permissions":["payloads"]}}
+{"id":3,"at":"2026-12-08T18:04:54.714772Z","actor_kind":"token","actor":"ops-probe","via":"token","ip":"127.0.0.1","action":"destination.pause","subject":"adt-in/lab","interface":"adt-in","message":null,"outcome":"ok","detail":{"reason":null}}
+{"id":4,"at":"2026-12-08T18:04:54.732649Z","actor_kind":"token","actor":"ops-probe","via":"token","ip":"127.0.0.1","action":"destination.resume","subject":"adt-in/lab","interface":"adt-in","message":null,"outcome":"ok","detail":null}
 4 entries
 ```
 

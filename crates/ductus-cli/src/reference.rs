@@ -902,7 +902,7 @@ fn doctor_codes() -> Page {
 
 Besides timing durable commits, `ductus doctor` reads the engine's Postgres settings that \
 decide whether a commit is durable, how much the server caches, whether there are connections \
-for an engine and a handover, and whether old rows are cleaned up (one query of `pg_settings` \
+for an engine and a handover, whether old rows are cleaned up, and whether its log is being archived when it's set to be (one query of `pg_settings` \
 and a count of `pg_stat_activity`, on its own connection). Its `settings` line shows each as \
 set, after the Postgres version and the day the PostgreSQL project stops supporting that major \
 version (`Postgres 18.6 (supported until 2030-11-14)`: the dates are carried in the program, \

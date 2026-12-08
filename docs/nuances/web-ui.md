@@ -12,6 +12,11 @@ What could surprise you here, why it is so, and what to do. Each entry has a lev
 - **Why:** a session is a person at a browser; it shouldn't outlive their access, and another site open in the same browser mustn't be able to use it.
 - **What to do:** give each person an account (or a directory sign-in), not a shared token, so the audit log says who looked at which message or paused what. Shorten `auth.session.idle` where screens are shared or left unlocked.
 
+## A page left open signs itself out (level 2)
+- **What:** the console refreshes itself every few seconds, but only a person counts as use: a mouse, a key, a touch. With nobody at the screen for `auth.session.idle` (12 hours by default), the session ends and the page goes to sign-in, even on a screen that never went dark. Signing in again comes back to the same page. Before 0.9.0 the refreshing counted, so a page left visible stayed signed in for the full 7 days.
+- **Why:** an unattended screen that shows patients' messages is what an automatic sign-out is for (HIPAA 164.312(a)(2)(iii), ASVS 7.3.1).
+- **What to do:** set `idle` to what your policy says for shared workstations (`30m`, say). For a status screen on a wall, where nobody touches anything, sign in as a `viewer` without `payloads`, and expect to sign in again after `idle`: the setting is for the whole engine, so a wall screen that must stay up for days needs `idle` as long as `max` (for everyone), or a dashboard of your own from [the metrics](../operate/monitoring.md) with a token, which never signs out.
+
 ## Your own colors can be unreadable on purpose (level 1)
 - **What:** Appearance (user menu → Customize colors…) takes five colors (header, accent, page background, panel, text) and works the rest out from them. It checks every pair the screens draw against WCAG AA (4.5:1 for text, 3:1 for the focus ring) and marks the ones below it "Hard to read". It warns and does not stop you: **Use these colors** works either way, and the pages are then as hard to read as the check said. The built-in High contrast theme is the one that promises AAA (7:1).
 - **Why:** it is your screen and your eyes; a rule that refuses a color nobody else sees would be in the way. But people spend all day in this, so the check is always shown.

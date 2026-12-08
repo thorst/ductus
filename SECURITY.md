@@ -1,8 +1,8 @@
 # Security
 
 Ductus is a healthcare integration engine before its 1.0 release: **don't put real patient data
-through it yet.** Its own security audit is under way (v0.9); a paid outside review follows once
-there is income for one. What Ductus protects, from whom, and what it leaves to the server, the
+through it yet.** Its own security audit is done (v0.9: no critical or high finding open); a paid
+outside review follows once there is income for one. What Ductus protects, from whom, and what it leaves to the server, the
 database and you: [the threat model](docs/operate/security.md), with where the audit stands.
 
 ## Reporting a vulnerability
@@ -37,8 +37,8 @@ Anything that lets someone:
 
 Not a vulnerability here: what [the threat model](docs/operate/security.md#who-its-protected-from)
 leaves to the site (someone with root or the engine's account on the server, or the database's
-login, can read everything), and the known gaps it lists (for example, ordering keys and error
-texts are shown without `payloads`). Reports about those are still welcome as issues.
+login, can read everything), and the known gaps it lists (for example, no second factor yet).
+Reports about those are still welcome as issues.
 
 ## What's checked automatically
 
@@ -52,5 +52,6 @@ those miss are the most valuable ones.
 
 None formally before 1.0. Nobody should run Ductus in production yet, and releases come often:
 a fix goes into the **next release**, not into older ones, and its advisory says which releases
-were affected. Upgrade to the latest release to get it. Long-term branches that take only fixes
+were affected. Upgrade to the latest release to get it, or, when a fix in a library can't wait for
+one, [build your version with it](docs/operate/vulnerabilities.md#patch-it-yourself). Long-term branches that take only fixes
 start with 1.0.

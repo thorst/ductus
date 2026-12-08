@@ -28,7 +28,7 @@ regex = "1.13.1"
 # values carry no positions.
 saphyr-parser = "0.4.1"
 serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.151"
+serde_json = "1.0.157"
 # Which setting a deserialization error is about (`destination.mllp.port`): already in the binary
 # through axum.
 serde_path_to_error = "0.1.20"
@@ -38,6 +38,8 @@ tokio = { version = "1.54.1", features = ["io-util"] }
 url = "2.5.9"
 
 [dev-dependencies]
+# As sqlx has it in the engine: what `document.rs` parses senders' JSON with must be tested with it.
+serde_json = { version = "1.0.157", features = ["raw_value"] }
 tokio = { version = "1.54.1", features = ["io-util", "rt", "macros"] }
 # The configuration files' JSON Schemas are made from the config types by a test (`schema.rs`): the
 # binary carries the committed text, never schemars.

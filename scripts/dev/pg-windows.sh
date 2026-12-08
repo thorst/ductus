@@ -16,7 +16,7 @@
 set -euo pipefail
 VERSION=18.7-1
 SHA256=ead0bbc27fb678fa24dcf86b738981323042abd073c744103bf7f3aed23f9a33
-BUILD=1
+BUILD=2
 [ "${1:-}" = --version ] && { echo "${VERSION%-*}.$BUILD"; exit 0; }
 [ $# -eq 1 ] || { echo "usage: pg-windows.sh DIR | --version" >&2; exit 2; }
 dir=$1

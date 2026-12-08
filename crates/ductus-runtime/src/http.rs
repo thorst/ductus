@@ -22,6 +22,8 @@ use tokio::sync::{mpsc, oneshot};
 pub struct HttpCall {
     /// JSON: method, path, params, query, headers, body. The SDK builds `HttpRequest` from it.
     pub envelope: String,
+    /// The caller's `traceparent` header, for `telemetry.otlp.traces`.
+    pub traceparent: Option<String>,
     /// The SDK's response envelope (status, headers, body), or the transform's error.
     pub reply: oneshot::Sender<Result<String>>,
 }
@@ -263,6 +265,7 @@ async fn handle(
                 .iter()
                 .filter_map(|(k, v)| v.to_str().ok().map(|v| (k.as_str().to_ascii_lowercase(), v.to_string())))
                 .collect();
+            let traceparent = headers.get("traceparent").cloned();
             let params: HashMap<&str, &str> = params.iter().collect();
             let envelope = serde_json::json!({
                 "method": method.as_str(),
@@ -275,7 +278,7 @@ async fn handle(
             .to_string();
 
             let (reply, answer) = oneshot::channel();
-            if calls.send(HttpCall { envelope, reply }).await.is_err() {
+            if calls.send(HttpCall { envelope, traceparent, reply }).await.is_err() {
                 return json(StatusCode::SERVICE_UNAVAILABLE, serde_json::json!({ "error": "interface not running" }));
             }
             match tokio::time::timeout(RESPOND_TIMEOUT, answer).await {

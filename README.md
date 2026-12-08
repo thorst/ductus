@@ -6,10 +6,9 @@
 
 One binary plus PostgreSQL. No message broker, no JVM, no Node.js.
 
-> **Early development, not production-ready.** The engine's core (persist-before-ACK, ordering,
-> retries, retention) is built and tested end to end, and the web UI and operations tooling are in
-> progress, but there has been no external security audit and the installers are development
-> builds. **Don't send real patient data through it yet.** See [SECURITY.md](SECURITY.md).
+> **Before 1.0, not production-ready.** The engine, the web console and the installers are built and
+> tested end to end, and the project's own security audit is done. An outside review and the long
+> soak test aren't. **Don't send real patient data through it yet.** See [SECURITY.md](SECURITY.md).
 
 ## Try it
 
