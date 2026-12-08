@@ -266,7 +266,9 @@ to the last minute before a failure, or to any moment in the last week or two, a
 In an administrator's PowerShell. On a replacement server, install ductus-postgres first and set up
 access to the share (`backup.ps1 -To` with an *empty* folder beside the old one, so the new server
 never writes into the backups you're about to read), and add `-From \\nas1\ductus-backup` after
-`-Restore "%p"` below.
+`-Restore "%p"` below. Where the share has an account of its own (`-Credential`), connect as it
+first, so that `Get-ChildItem` can see the backups; it asks for the password:
+`net use \\nas1\ductus-backup * /user:nas1\backup`.
 
 ```powershell
 $share = "\\nas1\ductus-backup"
@@ -287,8 +289,8 @@ Postgres replays the log (`data\log` says `archive recovery complete`), then ope
 the `restore_command` line from `postgresql.auto.conf` and start the engine (`Start-Service Ductus`).
 If it can't read the share halfway, Postgres stops rather than open with messages missing: fix the
 share and start the service again. What a restore means for messages, and stopping at an earlier
-moment, are [as on Linux](#restoring-a-backup). **Try it before you need it.** CI restores into a
-scratch folder this way on every push.
+moment, are [as on Linux](#restoring-a-backup). **Try it before you need it.** CI does these
+steps on every push.
 
 ### Uninstalling
 

@@ -63,12 +63,22 @@ function Settings {
 }
 function Connect-Share($s) {
     # With -Credential: a connection for this process's account, kept by Windows until it signs out
-    # or the machine restarts, so it's made once and not for every piece.
-    if (-not $s.user -or (Test-Path -LiteralPath $s.to)) { return }
+    # or the machine restarts; asked for again, it's the same one. Never "can I see the share
+    # already?" first: as this process's own account that's access denied, or a share everyone may
+    # read and only the given account may write.
+    if (-not $s.user) { return }
     Add-Type -AssemblyName System.Security
     $secret = [Security.Cryptography.ProtectedData]::Unprotect([Convert]::FromBase64String($s.secret), $null, "LocalMachine")
     $share = ($s.to -split '\\')[0..3] -join '\'
-    New-SmbMapping -RemotePath $share -UserName $s.user -Password ([Text.Encoding]::UTF8.GetString($secret)) | Out-Null
+    try {
+        # In this process (no drive letter, not remembered), so the password is on no command line.
+        (New-Object -ComObject WScript.Network).MapNetworkDrive("", $share, $false, $s.user, [Text.Encoding]::UTF8.GetString($secret))
+    } catch {
+        # An administrator already connected to that server as someone else (Windows allows one
+        # account at a time): fine when that account sees the share.
+        $why = "$_".Trim()
+        if (-not (Test-Path -LiteralPath $s.to -ErrorAction SilentlyContinue)) { throw "can't connect to $share as $($s.user): $why" }
+    }
 }
 function Compress-Flushed([string] $source, [string] $to) {
     # On the other machine's disk when this returns, not in a cache. Shared for writing: Postgres

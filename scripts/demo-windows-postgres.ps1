@@ -2,7 +2,7 @@
 #   install (silent) -> the service runs as NT SERVICE\ductus-postgres -> the engine's doctor logs
 #   in with the URL it wrote: the version and its support's end, wal_sync_method fsync (no DOC011)
 #   -> backups to a share, as an account of the share's (backup.ps1): archiving proven, a base
-#   backup by the scheduled task, a restore into a scratch folder has every row
+#   backup by the scheduled task, the documented restore has every row
 #   -> a stored row survives an upgrade to a newer build (the data kept, the login the same)
 #   -> uninstall: the service and the program gone, the data kept -> install again: the same data
 #   and login -> uninstall, data removed (by this demo; an uninstall never does).
@@ -95,24 +95,24 @@ $env:PGPASSWORD = $super
 function Super([string] $sql, [int] $at = $port) { & "$pgBin\psql.exe" -X -Atc $sql -h localhost -p $at -U postgres ductus }
 $piece = Super "SELECT pg_walfile_name(pg_switch_wal())"
 for ($i = 0; $i -lt 60; $i++) { if ((Super "SELECT last_archived_wal >= '$piece' FROM pg_stat_archiver") -eq "t") { break }; Start-Sleep 1 }
-# The documented restore (docs/install/postgres-with-ductus.md), into a scratch folder.
-$restored = Join-Path $env:TEMP "ductus-pg-restored"
-Remove-Item -Recurse -Force $restored -ErrorAction SilentlyContinue
-New-Item -ItemType Directory $restored | Out-Null
-$base = Get-ChildItem "$shareDir\base" -Directory | Sort-Object Name | Select-Object -Last 1
-& "$env:SystemRoot\System32\tar.exe" -xzf "$($base.FullName)\base.tar.gz" -C $restored
+# The documented restore (docs/install/postgres-with-ductus.md), step for step: by the service, as
+# its own account, through the share.
+$data = Join-Path $root "data"
+Stop-Service ductus-postgres
+Rename-Item $data data.before-restore
+New-Item -ItemType Directory $data | Out-Null
+& icacls.exe $data /grant "NT SERVICE\ductus-postgres:(OI)(CI)F" | Out-Null
+$base = Get-ChildItem "$share\base" -Directory | Sort-Object Name | Select-Object -Last 1
+& "$env:SystemRoot\System32\tar.exe" -xzf "$($base.FullName)\base.tar.gz" -C $data
 $command = 'move /y "restore-ahead\%f" "%p" >nul 2>&1 || powershell.exe -NoProfile -ExecutionPolicy Bypass -File "' + $backupPs1 + '" -Restore "%p" -Name "%f"'
-Add-Content -Encoding ascii "$restored\postgresql.auto.conf" "restore_command = '$($command.Replace('\', '\\'))'"
-New-Item "$restored\recovery.signal" | Out-Null
-$ctl = Start-Process "$pgBin\pg_ctl.exe" -NoNewWindow -PassThru -ArgumentList @("start", "-D", "`"$restored`"", "-w", "-t", "120", "-l", "`"$LogDir\restored.log`"", "-o", "`"-p 5599 -c archive_mode=off`"") -RedirectStandardOutput "$LogDir\restore-ctl.log" -RedirectStandardError "$LogDir\restore-ctl.err"
-$null = $ctl.Handle
-$ctl.WaitForExit()
-for ($i = 0; $i -lt 60 -and $ctl.ExitCode -eq 0; $i++) { if ((Super "SELECT pg_is_in_recovery()" 5599) -eq "f") { break }; Start-Sleep 1 }
-$rows = if ($ctl.ExitCode -eq 0) { Super "SELECT count(*) FROM demo_kept" 5599 }
-Write-Host "   restored rows: $rows (live: $(Super 'SELECT count(*) FROM demo_kept'))"
+Add-Content -Encoding ascii "$data\postgresql.auto.conf" "restore_command = '$($command.Replace([string][char]92, [string][char]92 * 2))'"
+New-Item "$data\recovery.signal" | Out-Null
+Start-Service ductus-postgres -ErrorAction Continue
+for ($i = 0; $i -lt 60; $i++) { if ((Super "SELECT pg_is_in_recovery()") -eq "f") { break }; Start-Sleep 1 }
+$rows = Super "SELECT count(*) FROM demo_kept"
+Write-Host "   restored rows: $rows of 2 (the second was written after the base backup)"
 Check "backup-restore" ($rows -eq "2")
-if ($rows -ne "2") { Get-Content "$LogDir\restored.log", "$LogDir\restore-ctl.err" -ErrorAction SilentlyContinue; Get-ChildItem "$restored\log" -ErrorAction SilentlyContinue | Get-Content -Tail 30 }
-if ($ctl.ExitCode -eq 0) { Start-Process "$pgBin\pg_ctl.exe" -NoNewWindow -Wait -ArgumentList @("stop", "-D", "`"$restored`"", "-m", "fast", "-w") }
+if ($rows -ne "2") { Get-ChildItem "$data\log" -ErrorAction SilentlyContinue | Get-Content -Tail 30 }
 Psql "DELETE FROM demo_kept WHERE note <> 'before the upgrade'" | Out-Null
 Remove-Item env:PGPASSWORD
 
@@ -145,7 +145,7 @@ Check "backup-off" ($backupExit -eq 0 -and $null -eq (Get-ScheduledTask "Ductus 
 Write-Host "== clean up"
 Remove-SmbShare -Name ductus-demo -Force
 Remove-LocalUser $shareUser
-Remove-Item -Recurse -Force $shareDir, $restored -ErrorAction SilentlyContinue
+Remove-Item -Recurse -Force $shareDir -ErrorAction SilentlyContinue
 $product = (Get-ItemProperty HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object DisplayName -eq "Ductus Postgres").PSChildName
 Msiexec "cleanup" @("/x", $product) | Out-Null
 Remove-Item -Recurse -Force $root
