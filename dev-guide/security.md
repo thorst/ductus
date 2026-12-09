@@ -17,6 +17,11 @@ are tracked privately in `ductus-enterprise/planning/security-findings.md` until
   needs). Only when no fix reaches us: read the advisory's affected functions and our use of the
   crate, and if Ductus can't reach it, add an `ignore` entry in `deny.toml` with the date, the
   finding's row (F-number) and the reason. Never to make CI green without that.
+- **A yank with no advisory** (serde 1.0.229, 2026-12-08, during 0.9.0's release): find out what it
+  was before taking a version an hour old. `crates.io/api/v1/crates/<crate>/versions` says who yanked
+  it and when; download both `.crate` files, compare each with its Git tag (`.cargo_vcs_info.json`
+  names the commit; symlinks and Cargo.toml differ) and our lock's checksum, and read the diff,
+  `build.rs` first. Clean: take the new one. Not clean, or too big to read: hold the release.
 - **cargo deny, a license**: read the crate's license; if it fits LICENSING.md (permissive, or
   file-level copyleft shipped unmodified), add it to `allow` with a comment; else find another crate.
 - **cargo deny, sources or bans**: a git dependency or OpenSSL arrived; don't allow it without a

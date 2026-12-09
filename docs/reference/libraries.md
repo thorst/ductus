@@ -613,10 +613,10 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | `secrecy` | 0.10.3 | Apache-2.0 OR MIT | ✓ | ✓ |
 | `semver` | 1.0.28 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `seq-macro` | 0.3.6 | MIT OR Apache-2.0 | ✓ | ✓ |
-| `serde` | 1.0.229 | MIT OR Apache-2.0 | ✓ | ✓ |
+| `serde` | 1.0.230 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `serde_bytes` | 0.11.19 | MIT OR Apache-2.0 | ✓ | ✓ |
-| `serde_core` | 1.0.229 | MIT OR Apache-2.0 | ✓ | ✓ |
-| `serde_derive` | 1.0.229 | MIT OR Apache-2.0 | ✓ | ✓ |
+| `serde_core` | 1.0.230 | MIT OR Apache-2.0 | ✓ | ✓ |
+| `serde_derive` | 1.0.230 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `serde_json` | 1.0.157 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `serde_path_to_error` | 0.1.20 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `serde_spanned` | 1.1.2 | MIT OR Apache-2.0 | ✓ | ✓ |
@@ -940,6 +940,6 @@ The packages its production build bundles (the build tools and test tools aren't
 Made by `scripts/dev/dependencies.sh` from these files (a test fails when either changes and this page
 isn't made again):
 
-<!-- made from: Cargo.lock 99b36d5d3de18a9b938c3fa0b1d164815a0a23526915df26445ddf49e7b107ed ui/package-lock.json 84f2fa115ce842a48e2d22d8e96c16d7d7b6607ed6b243e8da6f9fd9d33dd483 -->
-- `Cargo.lock`, SHA-256 `99b36d5d3de18a9b938c3fa0b1d164815a0a23526915df26445ddf49e7b107ed`
+<!-- made from: Cargo.lock dc4397b88f9e19ab6f3789c05558a2f07cc4ad151b13dc52c78258663423de84 ui/package-lock.json 84f2fa115ce842a48e2d22d8e96c16d7d7b6607ed6b243e8da6f9fd9d33dd483 -->
+- `Cargo.lock`, SHA-256 `dc4397b88f9e19ab6f3789c05558a2f07cc4ad151b13dc52c78258663423de84`
 - `ui/package-lock.json`, SHA-256 `84f2fa115ce842a48e2d22d8e96c16d7d7b6607ed6b243e8da6f9fd9d33dd483`
