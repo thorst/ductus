@@ -53,7 +53,10 @@ are tracked privately in `ductus-enterprise/planning/security-findings.md` until
   `demo-vscode.sh`.
 - **Grype (the image)**: a Debian package with a fix means the base image digest is behind:
   `docker buildx imagetools inspect debian:trixie-slim` and update the Dockerfile's digests (or
-  merge Dependabot's pull request). On a laptop it can also be
+  merge Dependabot's pull request). Since 2026-12-09 the image stage runs `apt-get upgrade`, so
+  a fix Debian has published is in the image even before Debian rebuilds `trixie-slim` (it was
+  two weeks behind on glibc that day); a finding that remains is one Debian hasn't fixed yet:
+  `.grype.yaml` with a reason, or wait. On a laptop it can also be
   Docker's cached `apt-get install` layer (openssl, 2026-12-07): `docker build --no-cache-filter
   stage-5 …` or look at what a fresh install gives before changing anything. One that can't reach Ductus goes in `.grype.yaml` with a reason.
 - **The daily advisories issue**: the same as above on `main`. On the release tag, the fix ships in

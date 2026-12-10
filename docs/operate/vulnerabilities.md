@@ -53,7 +53,8 @@ means nothing: use the SBOM.
   [`.grype.yaml`](https://github.com/thorst/ductus/blob/main/.grype.yaml), each with the reason. If
   it isn't there and no advisory mentions it, ask: admin@getductus.com.
 - **Postgres, the operating system and Docker's base image** aren't in this list. They're patched
-  the way you patch any server; for the container, pull or build a newer image.
+  the way you patch any server; for the container, pull or build a newer image (a build takes the
+  security fixes Debian has published by then, even before Debian's own base image has them).
 
 ## Patch it yourself
 

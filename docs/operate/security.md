@@ -291,7 +291,9 @@ CI. Each fails loudly; none is advisory-only.
 | [OpenSSF Scorecard](https://securityscorecards.dev/) | The repository's own practices (pinned dependencies, code review, signed releases, fuzzing, a security policy) | Every push; weekly | Its public score and code scanning alerts |
 
 Every action a workflow uses is pinned to a commit, and every base image to a digest: a tag that
-someone moves can't change what CI runs or what the image is built from. Releases are attested
+someone moves can't change what CI runs or what the image is built from. The image then takes
+Debian's published security fixes as it's built (`apt-get upgrade`): Debian rebuilds its base image
+only every few weeks, and a glibc fix shouldn't wait for that. Releases are attested
 ([build provenance](https://docs.github.com/actions/security-for-github-actions/using-artifact-attestations)),
 with an SBOM of every crate and package beside them.
 

@@ -6,9 +6,10 @@
 #
 #   bash scripts/dev/scan-image.sh [image]        # default: ductus:dev (demo-docker.sh builds it)
 #
-# Fails on a high or critical vulnerability **that has a fix** (`--only-fixed`): a fix in Debian
-# reaches the image when Dependabot's new base-image digest is merged, so failing on it is the
-# reminder. Ones without a fix are listed, not failed on: nothing can be done but wait (and
+# Fails on a high or critical vulnerability **that has a fix** (`--only-fixed`): the image takes
+# Debian's published fixes as it's built (`apt-get upgrade`), so one failing here is in the
+# binary's crates, or Docker reused an old upgrade layer (build with --no-cache-filter), and
+# failing on it is the reminder. Ones without a fix are listed, not failed on: nothing can be done but wait (and
 # docs/operate/security.md says which are known not to reach Ductus). A finding that doesn't
 # apply goes in .grype.yaml with its reason and date, never left failing. CI's `packaging` job
 # runs this after the image demo.

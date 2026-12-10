@@ -88,8 +88,12 @@ COPY --from=archive-build /out/ /
 
 # The image (the default target).
 FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
-# CA certificates: TLS to receivers, APIs and databases is verified against the system's.
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates tzdata \
+# Debian's security fixes first: its images are rebuilt only every few weeks, and the digest above
+# can be weeks behind a glibc fix (2026-12-09: glibc's two highs fixed by Debian, the newest
+# trixie-slim still without them). Then CA certificates: TLS to receivers, APIs and databases is
+# verified against the system's.
+RUN apt-get update && apt-get upgrade -y --no-install-recommends \
+    && apt-get install -y --no-install-recommends ca-certificates tzdata \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --system --uid 10001 --user-group --home-dir /project --no-create-home --shell /usr/sbin/nologin ductus
 COPY --from=engine /ductus /usr/local/bin/ductus
