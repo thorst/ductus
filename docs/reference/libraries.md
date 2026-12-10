@@ -273,14 +273,14 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | `dunce` | 1.0.5 | CC0-1.0 OR MIT-0 OR Apache-2.0 | ✓ | ✓ |
 | `eax` | 0.5.0 | Apache-2.0 OR MIT | ✓ | ✓ |
 | `ecdsa` | 0.16.9 | Apache-2.0 OR MIT | ✓ | ✓ |
-| `ecdsa` | 0.17.0 | Apache-2.0 OR MIT | ✓ | ✓ |
+| `ecdsa` | 0.17.1 | Apache-2.0 OR MIT | ✓ | ✓ |
 | `ed25519` | 2.2.3 | Apache-2.0 OR MIT | ✓ | ✓ |
 | `ed25519` | 3.0.0 | Apache-2.0 OR MIT | ✓ | ✓ |
 | `ed25519-dalek` | 2.2.0 | BSD-3-Clause | ✓ | ✓ |
 | `ed25519-dalek` | 3.0.0 | BSD-3-Clause | ✓ | ✓ |
 | `either` | 1.18.0 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `elliptic-curve` | 0.13.8 | Apache-2.0 OR MIT | ✓ | ✓ |
-| `elliptic-curve` | 0.14.1 | Apache-2.0 OR MIT | ✓ | ✓ |
+| `elliptic-curve` | 0.14.3 | Apache-2.0 OR MIT | ✓ | ✓ |
 | `email_address` | 0.2.9 | MIT | ✓ | ✓ |
 | `email-encoding` | 0.4.3 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `embed-resource` | 3.0.12 | MIT | ✓ | ✓ |
@@ -940,6 +940,6 @@ The packages its production build bundles (the build tools and test tools aren't
 Made by `scripts/dev/dependencies.sh` from these files (a test fails when either changes and this page
 isn't made again):
 
-<!-- made from: Cargo.lock dc4397b88f9e19ab6f3789c05558a2f07cc4ad151b13dc52c78258663423de84 ui/package-lock.json 84f2fa115ce842a48e2d22d8e96c16d7d7b6607ed6b243e8da6f9fd9d33dd483 -->
-- `Cargo.lock`, SHA-256 `dc4397b88f9e19ab6f3789c05558a2f07cc4ad151b13dc52c78258663423de84`
+<!-- made from: Cargo.lock 148a98819c5dd7cd39ce5da8bfb990843ba73418abe708b9dbfbace28a84e4f2 ui/package-lock.json 84f2fa115ce842a48e2d22d8e96c16d7d7b6607ed6b243e8da6f9fd9d33dd483 -->
+- `Cargo.lock`, SHA-256 `148a98819c5dd7cd39ce5da8bfb990843ba73418abe708b9dbfbace28a84e4f2`
 - `ui/package-lock.json`, SHA-256 `84f2fa115ce842a48e2d22d8e96c16d7d7b6607ed6b243e8da6f9fd9d33dd483`

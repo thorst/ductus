@@ -22,6 +22,12 @@ are tracked privately in `ductus-enterprise/planning/security-findings.md` until
   it and when; download both `.crate` files, compare each with its Git tag (`.cargo_vcs_info.json`
   names the commit; symlinks and Cargo.toml differ) and our lock's checksum, and read the diff,
   `build.rs` first. Clean: take the new one. Not clean, or too big to read: hold the release.
+  **A yank can be a security fix before its advisory** (ecdsa 0.17.0, 2026-12-09, the day after
+  0.9.0: 0.17.1's changelog has a `### Security` P-521 fix, no RustSec or GHSA yet). Read the
+  changelog and the crate's README warning, then judge whether we reach the bad path (here: only
+  prehashes of 66 bytes or more, and SSH's nistp521 signs a 64-byte SHA-512 digest, so no), and
+  write that down where the next person looks (history), since the daily advisories issue will
+  flag the release for the yank alone.
 - **cargo deny, a license**: read the crate's license; if it fits LICENSING.md (permissive, or
   file-level copyleft shipped unmodified), add it to `allow` with a comment; else find another crate.
 - **cargo deny, sources or bans**: a git dependency or OpenSSL arrived; don't allow it without a
