@@ -174,24 +174,32 @@ impl PgTls {
             eprintln!("(Postgres TLS tests skipped on Windows: scripts/dev/pgtls.sh is bash; Linux CI runs them)");
             return None;
         }
-        let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or_default();
-        let dir = std::env::temp_dir().join(format!("ductus-pgtls.{}.{nanos}", std::process::id()));
-        let port = std::net::TcpListener::bind("127.0.0.1:0").ok()?.local_addr().ok()?.port();
-        let started = std::process::Command::new("bash")
-            .arg(Self::script())
-            .args(["start", dir.to_str()?, &port.to_string()])
-            .status()
-            .expect("running scripts/dev/pgtls.sh");
         let required = std::env::var("DUCTUS_TEST_PGTLS").as_deref() == Ok("required");
-        match started.code() {
-            Some(0) => Some(Self { dir, port }),
-            Some(2) if !required => {
-                eprintln!("(Postgres TLS tests skipped: apt-get install postgresql)");
-                let _ = std::fs::remove_dir_all(&dir);
-                None
+        // A free port is free only until someone else binds it (another test in this binary, say),
+        // and Postgres then listens on 127.0.0.2 only: the script says so (3) and we pick another.
+        for _ in 0..5 {
+            let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or_default();
+            let dir = std::env::temp_dir().join(format!("ductus-pgtls.{}.{nanos}", std::process::id()));
+            let port = std::net::TcpListener::bind("127.0.0.1:0").ok()?.local_addr().ok()?.port();
+            let started = std::process::Command::new("bash")
+                .arg(Self::script())
+                .args(["start", dir.to_str()?, &port.to_string()])
+                .status()
+                .expect("running scripts/dev/pgtls.sh");
+            match started.code() {
+                Some(0) => return Some(Self { dir, port }),
+                Some(3) => {
+                    let _ = std::fs::remove_dir_all(&dir);
+                }
+                Some(2) if !required => {
+                    eprintln!("(Postgres TLS tests skipped: apt-get install postgresql)");
+                    let _ = std::fs::remove_dir_all(&dir);
+                    return None;
+                }
+                _ => panic!("the TLS Postgres didn't start (scripts/dev/pgtls.sh)"),
             }
-            _ => panic!("the TLS Postgres didn't start (scripts/dev/pgtls.sh)"),
         }
+        panic!("the TLS Postgres found its port taken five times running (scripts/dev/pgtls.sh)")
     }
 
     /// A file it made (`ca.pem`, `other-ca.pem`, `client.pem`, `client.key`, ...).

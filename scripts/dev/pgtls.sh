@@ -2,7 +2,7 @@
 # A throwaway Postgres with TLS for tests, demos and benchmarks (like slapd.sh): runs as this user
 # on 127.0.0.1 and 127.0.0.2, its own data, CA and certificates in DIR.
 #
-#   bash scripts/dev/pgtls.sh start DIR PORT   # ready when it returns
+#   bash scripts/dev/pgtls.sh start DIR PORT   # ready when it returns; exits 3 if PORT is taken
 #   bash scripts/dev/pgtls.sh reload DIR       # after replacing server.pem/.key: new connections get it
 #   bash scripts/dev/pgtls.sh stop DIR         # fast shutdown, then waits
 #
@@ -72,7 +72,19 @@ ssl_cert_file = '$DIR/server.pem'
 ssl_key_file = '$DIR/server.key'
 ssl_ca_file = '$DIR/ca.pem'
 EOF
-"$BIN/pg_ctl" -D "$DIR/data" -l "$DIR/postgres.log" -w -t 30 start >/dev/null || { cat "$DIR/postgres.log" >&2; exit 1; }
+# PORT was free when the caller picked it, but something else may have bound it since. Postgres
+# then only warns and listens on the other address, and a test reaching 127.0.0.1:PORT talks to
+# that something else: exit 3 (port taken) so the caller tries again on another port.
+port_taken() { grep -q 'could not bind' "$DIR/postgres.log" 2>/dev/null; }
+if ! "$BIN/pg_ctl" -D "$DIR/data" -l "$DIR/postgres.log" -w -t 30 start >/dev/null; then
+  port_taken && exit 3
+  cat "$DIR/postgres.log" >&2
+  exit 1
+fi
+if port_taken; then
+  "$BIN/pg_ctl" -D "$DIR/data" -m fast -w -t 30 stop >/dev/null 2>&1 || true
+  exit 3
+fi
 "$BIN/psql" -q -h "$DIR" -p "$PORT" -U ductus -d postgres -v ON_ERROR_STOP=1 \
   -c "CREATE DATABASE ductus OWNER ductus" -c "CREATE ROLE ductus_cert LOGIN" >/dev/null
 "$BIN/psql" -q -h "$DIR" -p "$PORT" -U ductus -d ductus -v ON_ERROR_STOP=1 -c "GRANT ALL ON SCHEMA public TO ductus_cert" >/dev/null
