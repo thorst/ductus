@@ -191,7 +191,8 @@ HOOK=$!
 "$CERTS" 7461=40 7462=20 7463=10 7464=3 7465=-2 >"$P/certs.log" 2>&1 &
 TLS=$!
 psql -q "$DB" -c "DELETE FROM certificate_status WHERE resource IN ('pharmacy', 'radiology', 'payer', 'hie', 'legacy-portal', 'fax-gateway', 'orders-tls', 'link-tls')"
-"$BIN" run >"$P/run.log" 2>&1 &
+# The key a second factor's app key is kept encrypted with (1.0.2; people.spec.ts sets one up).
+DUCTUS_SECRET_KEY=$(head -c 32 /dev/urandom | base64) "$BIN" run >"$P/run.log" 2>&1 &
 ENGINE=$!
 # cert-server has no SIGINT handler (a background job of a script ignores SIGINT): TERM. slapd too.
 # The people this run made, also in the browser tests (their audit rows and actions stay, as history).

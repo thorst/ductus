@@ -254,6 +254,12 @@ Whether the sign-in page also takes an API token instead of a username and passw
 
 Whether people may make API tokens of their own (for scripts, under Account in the web UI). A person's token can do no more than they can, and stops when their account is disabled. Turn it off to keep tokens to the ones admins make. Default: `true`. Example: `user_tokens: false`.
 
+### `auth.second_factor`
+
+**Type:** `optional`, `required`
+
+Whether local accounts must have a second factor: a 6-digit code from an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password, …) after the password, set up under Account. `optional`: each person chooses; `required`: someone without one is led to set it up at their next sign-in, and can do nothing else until they have. Directory accounts keep their directory's controls, and tokens are unaffected. Needs the engine's `DUCTUS_SECRET_KEY`, which keeps the apps' keys encrypted. Default: `optional`. Example: `second_factor: required`.
+
 ### `auth.ldap`
 
 **Type:** settings, below

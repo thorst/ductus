@@ -127,8 +127,9 @@ it, what the engine checks, and what's left to the site.
   can't be written.
 - **What's left to you:** TLS on the API ([`api.tls`](../reference/config/ductus.md#apitls))
   whenever it listens beyond `127.0.0.1`, or a TLS proxy in front; the directory's groups kept
-  current; a second factor in front of the engine where you require one (Ductus has none yet:
-  [accounts](../configure/people.md#accounts)). Control ids (MSH-10) are shown without `payloads`
+  current; a second factor where you require one (`auth.second_factor: required` for local
+  accounts, [a second factor](../configure/people.md#a-second-factor); the directory's own for
+  directory accounts) and `DUCTUS_SECRET_KEY` for the engine, which it needs. Control ids (MSH-10) are shown without `payloads`
   ([reading payloads is a permission](../nuances/people.md#reading-payloads-is-a-permission-not-part-of-a-role-level-4)).
 
 ### The database
@@ -211,8 +212,8 @@ medium and low ones go on the roadmap. A fixed finding that a release had gets a
 advisory (GitHub's security advisories) saying which versions, whether a setting avoids it until
 you upgrade, and which release fixes it ([what an advisory says](vulnerabilities.md#what-an-advisory-says)). v0.9 ends with no open critical or high findings.
 
-**What's left open:** a second factor for local accounts (medium; planned before 1.0), and three
-low ones: sign-ins aren't slowed per address, only per username; the `chrono` library is no longer
+**What's left open:** three low ones (a second factor for local accounts, open through v0.9, came
+in 1.0.2): sign-ins aren't slowed per address, only per username; the `chrono` library is no longer
 maintained; a few advisories in libraries whose affected code Ductus can't reach (`deny.toml` and
 `.grype.yaml` name each, with why).
 

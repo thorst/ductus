@@ -258,6 +258,33 @@ export async function endUserSessions(id: number) {
   return unwrap(await api.DELETE("/users/{id}/sessions", { params: { path: { id } } }));
 }
 
+/** Removes a person's second factor (admin): their next sign-in asks for the password only. */
+export async function resetSecondFactor(id: number) {
+  const { response, error } = await api.DELETE("/users/{id}/second-factor", { params: { path: { id } } });
+  if (!response.ok) unwrap({ response, error });
+}
+
+/** A new key for your authenticator app (the QR code and the key as text), until a code confirms it. */
+export async function startSecondFactor(password: string) {
+  return unwrap(await api.POST("/me/second-factor", { body: { password } }));
+}
+
+/** Confirms the key shown with a code from the app; the answer holds the recovery codes, shown once. */
+export async function confirmSecondFactor(code: string) {
+  return unwrap(await api.POST("/me/second-factor/confirm", { body: { code } }));
+}
+
+/** New recovery codes in place of yours (shown once). */
+export async function newRecoveryCodes(password: string) {
+  return unwrap(await api.POST("/me/second-factor/recovery-codes", { body: { password } }));
+}
+
+/** Removes your own second factor (where it isn't required). */
+export async function removeSecondFactor(password: string) {
+  const { response, error } = await api.DELETE("/me/second-factor", { body: { password } });
+  if (!response.ok) unwrap({ response, error });
+}
+
 export async function changePassword(current: string, next: string) {
   const { response, error } = await api.POST("/me/password", { body: { current, new: next } });
   if (!response.ok) unwrap({ response, error });

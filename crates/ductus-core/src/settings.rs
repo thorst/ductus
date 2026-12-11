@@ -337,6 +337,15 @@ pub struct AuthSettings {
     /// `user_tokens: false`.
     #[serde(default = "yes")]
     pub user_tokens: bool,
+    /// Whether local accounts must have a second factor: a 6-digit code from an authenticator app
+    /// (Google Authenticator, Microsoft Authenticator, 1Password, …) after the password, set up
+    /// under Account. `optional`: each person chooses; `required`: someone without one is led to
+    /// set it up at their next sign-in, and can do nothing else until they have. Directory
+    /// accounts keep their directory's controls, and tokens are unaffected. Needs the engine's
+    /// `DUCTUS_SECRET_KEY`, which keeps the apps' keys encrypted. Default: `optional`. Example:
+    /// `second_factor: required`.
+    #[serde(default)]
+    pub second_factor: SecondFactor,
     /// Sign-in with a directory (Active Directory, OpenLDAP), beside local accounts: which `ldap:`
     /// entry in resources.yaml, where people are, and which groups give which role. People in
     /// none of the groups can't sign in. Default: local accounts only. Example: `ldap: {
@@ -354,9 +363,22 @@ impl Default for AuthSettings {
             lockout: LockoutSettings::default(),
             token_sign_in: true,
             user_tokens: true,
+            second_factor: SecondFactor::default(),
             ldap: None,
         }
     }
+}
+
+/// Whether local accounts must have a second factor (`auth.second_factor`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(rename_all = "lowercase")]
+pub enum SecondFactor {
+    /// Each person chooses.
+    #[default]
+    Optional,
+    /// Everyone with a local account has one: without, a sign-in leads to setting it up.
+    Required,
 }
 
 fn yes() -> bool {

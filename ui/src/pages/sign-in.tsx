@@ -23,17 +23,24 @@ export function SignInPage() {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [token, setToken] = useState("");
+  // The account has a second factor: the password was right, and the engine asks for the code.
+  const [needCode, setNeedCode] = useState(false);
+  const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const ready = withToken ? token.trim() !== "" : username.trim() !== "" && password !== "";
+  const ready = withToken
+    ? token.trim() !== ""
+    : username.trim() !== "" && password !== "" && (!needCode || code.trim() !== "");
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setBusy(true);
     setError(null);
     try {
-      const body = withToken ? { token: token.trim() } : { username: username.trim(), password };
+      const body = withToken
+        ? { token: token.trim() }
+        : { username: username.trim(), password, ...(needCode ? { code: code.trim() } : {}) };
       const me = unwrap(await api.POST("/session", { body }));
       // The browser may have refused the cookie (plain http to another machine): check.
       const check = await api.GET("/session");
@@ -45,10 +52,18 @@ export function SignInPage() {
         return;
       }
       queryClient.setQueryData(session.queryKey, check.data);
-      // A password an admin chose has to be changed before anything else works.
-      await navigate({ to: me.must_change_password ? "/account" : (redirect ?? "/") });
+      // A password an admin chose has to be changed, and a second factor set up where one is
+      // required, before anything else works.
+      const account = me.must_change_password || me.second_factor_required;
+      await navigate({ to: account ? "/account" : (redirect ?? "/") });
     } catch (err) {
-      setPassword("");
+      if (err instanceof ApiError && err.message.startsWith("second_factor_required")) {
+        // Not a failure: the next step. The password stays for the second request.
+        setNeedCode(true);
+        return;
+      }
+      if (needCode) setCode("");
+      else setPassword("");
       setError(err instanceof ApiError ? err.message : "The engine didn't answer. Is it running?");
     } finally {
       setBusy(false);
@@ -62,7 +77,13 @@ export function SignInPage() {
           <Logo className="size-9" />
           <div>
             <h1 className="text-lg font-semibold">Sign in to Ductus</h1>
-            <p className="text-sm text-muted">{withToken ? "with an API token" : "with your username and password"}</p>
+            <p className="text-sm text-muted">
+              {withToken
+                ? "with an API token"
+                : needCode
+                  ? `as ${username.trim()}: the code from your authenticator app`
+                  : "with your username and password"}
+            </p>
           </div>
         </div>
         {withToken ? (
@@ -76,6 +97,20 @@ export function SignInPage() {
               placeholder="dux_…"
               value={token}
               onChange={(e) => setToken(e.target.value)}
+              aria-describedby={error ? "sign-in-error" : "sign-in-help"}
+            />
+          </label>
+        ) : needCode ? (
+          <label className="block space-y-1.5">
+            <span className="text-sm font-medium">Code</span>
+            <Input
+              autoComplete="one-time-code"
+              autoFocus
+              required
+              spellCheck={false}
+              placeholder="123456"
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
               aria-describedby={error ? "sign-in-error" : "sign-in-help"}
             />
           </label>
@@ -114,7 +149,12 @@ export function SignInPage() {
           {busy ? "Signing in…" : "Sign in"}
         </Button>
         <p id="sign-in-help" className="text-xs text-muted">
-          {withToken ? (
+          {needCode && !withToken ? (
+            <>
+              The 6 digits your app shows now, or one of your recovery codes. Lost your phone and your recovery codes?
+              An admin can reset your second factor.{" "}
+            </>
+          ) : withToken ? (
             <>
               Make one on the server: <code className="font-mono">ductus token create your-name --role viewer</code>
               .{" "}
@@ -131,11 +171,21 @@ export function SignInPage() {
           type="button"
           className="text-sm text-accent underline"
           onClick={() => {
-            setWithToken(!withToken);
+            if (needCode) {
+              setNeedCode(false);
+              setCode("");
+              setPassword("");
+            } else {
+              setWithToken(!withToken);
+            }
             setError(null);
           }}
         >
-          {withToken ? "Use a username and password instead" : "Use an API token instead"}
+          {needCode
+            ? "Sign in as someone else"
+            : withToken
+              ? "Use a username and password instead"
+              : "Use an API token instead"}
         </button>
       </form>
     </main>

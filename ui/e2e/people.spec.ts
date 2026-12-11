@@ -3,6 +3,7 @@
 // change, appearance that follows the person to another browser, and accessibility of the
 // account screens in every theme. Runs last (playwright.config.ts): it creates users.
 
+import { createHmac } from "node:crypto";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Browser, type Page } from "@playwright/test";
 
@@ -258,6 +259,94 @@ test("too many wrong passwords lock the account until an admin unlocks it", asyn
   await row.getByRole("button", { name: `Unlock ${name}` }).click();
   await expect(row).not.toContainText("Locked until");
   expect((await attempt("temporary pass phrase")).status()).toBe(200);
+});
+
+/** The code an authenticator app shows for `key` (base32, as the Account page shows it) in time step `step` (RFC 6238). */
+function totp(key: string, step: number) {
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  let bits = "";
+  for (const c of key.replace(/\s/g, "")) bits += alphabet.indexOf(c).toString(2).padStart(5, "0");
+  const bytes = Buffer.from((bits.match(/.{8}/g) ?? []).map((b) => parseInt(b, 2)));
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(step));
+  const hash = createHmac("sha1", bytes).update(counter).digest();
+  const at = hash[hash.length - 1]! & 0x0f;
+  return String((hash.readUInt32BE(at) & 0x7fffffff) % 1_000_000).padStart(6, "0");
+}
+
+const stepNow = () => Math.floor(Date.now() / 30_000);
+
+test("a second factor is set up on Account, asked for at sign-in, and reset by an admin", async ({ page, browser }) => {
+  const name = `${PREFIX}2fa-${Date.now()}`;
+  const mine = { user: name, password: "orchid canal pebble lantern" };
+  await signInAs(page, admin, "/users");
+  await page.getByRole("button", { name: "New user" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Username").fill(name);
+  await dialog.getByLabel("Temporary password").fill("temporary pass phrase");
+  await dialog.getByRole("button", { name: "Create" }).click();
+  const row = page.getByRole("table", { name: "Users" }).getByRole("row", { name: new RegExp(name) });
+  await expect(row).toContainText("password only");
+
+  // Their own browser: the temporary password changed first, then the second factor set up.
+  const theirs = await elsewhere(browser);
+  await signInAs(theirs.page, { user: name, password: "temporary pass phrase" }, "/account");
+  await theirs.page.getByLabel("Current password").fill("temporary pass phrase");
+  await theirs.page.getByLabel("New password", { exact: true }).fill(mine.password);
+  await theirs.page.getByLabel("New password again").fill(mine.password);
+  await theirs.page.getByRole("button", { name: "Change password" }).click();
+  await expect(theirs.page).not.toHaveURL(/\/account/);
+  await theirs.page.goto("/account");
+  const card = theirs.page.getByRole("region", { name: "Second factor" });
+  await card.getByRole("button", { name: "Set up" }).click();
+  const ask = theirs.page.getByRole("dialog");
+  await ask.getByLabel("Password").fill(mine.password);
+  await ask.getByRole("button", { name: "Continue" }).click();
+  await expect(card.getByRole("img", { name: /QR code/ })).toBeVisible();
+  const key = (await card.getByLabel("The key").textContent()) ?? "";
+  await card.getByLabel("Code from the app").fill("000000");
+  await card.getByRole("button", { name: "Turn on" }).click();
+  await expect(card.getByRole("alert")).toContainText("isn't the code the app shows now");
+  await card.getByLabel("Code from the app").fill(totp(key, stepNow()));
+  await card.getByRole("button", { name: "Turn on" }).click();
+  const codes = card.getByRole("list", { name: "Recovery codes" }).getByRole("listitem");
+  await expect(codes).toHaveCount(10);
+  const recovery = (await codes.first().textContent()) ?? "";
+  const { violations } = await new AxeBuilder({ page: theirs.page }).withTags(AA_TAGS).analyze();
+  expect(violations.map((v) => v.id)).toEqual([]);
+  await theirs.page.screenshot({ path: "test-results/second-factor-codes.png", fullPage: true });
+  await card.getByRole("button", { name: "I’ve saved them" }).click();
+  await expect(card).toContainText("10 recovery codes left");
+  await theirs.context.close();
+
+  // Signing in now takes the code after the password; a recovery code works in its place.
+  const later = await elsewhere(browser);
+  await later.page.goto("/");
+  await later.page.getByLabel("Username").fill(mine.user);
+  await later.page.getByLabel("Password").fill(mine.password);
+  await later.page.getByRole("button", { name: "Sign in" }).click();
+  await expect(later.page.getByText("the code from your authenticator app")).toBeVisible();
+  await later.page.getByLabel("Code").fill("000000");
+  await later.page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(later.page.getByRole("alert")).toContainText("wrong code");
+  await later.page.getByLabel("Code").fill(totp(key, stepNow() + 1));
+  await later.page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(later.page).not.toHaveURL(/\/sign-in/);
+  await later.context.close();
+  const another = await elsewhere(browser);
+  const asked = await another.page.request.post("/api/v1/session", {
+    headers: { "X-Ductus": "1" },
+    data: { username: mine.user, password: mine.password, code: recovery },
+  });
+  expect(asked.status()).toBe(200);
+  await another.context.close();
+
+  // The admin resets it: the password alone again.
+  await page.reload();
+  await expect(row).toContainText("with a second factor");
+  await row.getByRole("button", { name: `Reset second factor for ${name}` }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Reset" }).click();
+  await expect(row).toContainText("password only");
 });
 
 const AA_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];

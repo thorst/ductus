@@ -463,6 +463,26 @@ the others. The rules, so a name you add follows them too:
 **Why no transition period:** nothing ran 0.9 in production, and a name kept "for now" would have
 stayed for the whole of 1.x.
 
+### Time zone rules (1.0.2)
+
+1.0.2 reads named zones (`timezone:` in ductus.yaml and on a schedule) from a newer copy of the
+IANA database: 2026f, where earlier versions had 2025b. Every zone reads the same as before
+except where the clocks themselves changed since 2025b. A site in one of these zones sees its
+schedules, monitor hours and quiet hours move by an hour on 1.0.2, now on the right clock:
+
+| Zone | What changed | Earlier versions, from that date |
+|---|---|---|
+| `America/Vancouver` (British Columbia) | Summer time kept from 1 November 2026 (UTC-7) | fell back to UTC-8 |
+| `America/Edmonton`, `America/Yellowknife`, `America/Inuvik` | The same from 1 November 2026 (UTC-6) | fell back to UTC-7 |
+| `America/Winnipeg`, `America/Rainy_River` (Manitoba) | The same from 1 November 2026 (UTC-5) | fell back to UTC-6 |
+| `America/Havana` (Cuba) | Summer time kept until 7 November 2027 | fell back on 1 November 2026 |
+| `Africa/Casablanca`, `Africa/El_Aaiun` (Morocco) | UTC+0 from 20 September 2026 | stayed at UTC+1 |
+| `Europe/Chisinau` (Moldova) | Changes at 01:00 UTC, an hour later than 2025b had them, since 2022 | changed an hour early, twice a year |
+
+The old names for these zones (`Canada/Pacific` and the rest) follow them. Nothing to do but
+check that the times a partner expects still match. If you're in one of these zones and run
+`timezone:` unset, your server's own zone files decide, as before.
+
 ## On a server: the v0.6 demo
 
 **What:** an upgrade and a downgrade of the Linux package, each while a sender sends, on the

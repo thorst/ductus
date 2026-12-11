@@ -96,6 +96,11 @@ pub struct SignIn {
     password: Option<String>,
     /// ...or an API token (`dux_...`), unless `auth.token_sign_in` is off.
     token: Option<String>,
+    /// With `username` and `password`, for an account with a second factor: the 6-digit code its
+    /// authenticator app shows now, or one of its recovery codes. Without it, such an account's
+    /// sign-in answers 401 `second_factor_required` (the password was right: ask for the code and
+    /// send all three again). A wrong code counts towards the lockout like a wrong password.
+    code: Option<String>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -113,9 +118,12 @@ pub struct Session {
     ends_at: Option<DateTime<Utc>>,
     /// An admin chose this password: nothing else works until it is changed (`POST /me/password`).
     must_change_password: bool,
+    /// `auth.second_factor` is `required` and this person has none: nothing else works until
+    /// they set one up (`POST /me/second-factor`).
+    second_factor_required: bool,
 }
 
-pub fn describe(who: &Principal, ends_at: Option<DateTime<Utc>>) -> Session {
+pub fn describe(who: &Principal, ends_at: Option<DateTime<Utc>>, engine: &Shared) -> Session {
     let mut permissions = who.permissions.clone();
     if who.role == ductus_store::Role::Admin {
         permissions = ductus_store::PERMISSIONS.iter().map(|p| p.to_string()).collect();
@@ -127,10 +135,16 @@ pub fn describe(who: &Principal, ends_at: Option<DateTime<Utc>>) -> Session {
         permissions,
         ends_at,
         must_change_password: who.must_change_password,
+        second_factor_required: super::must_set_up_second_factor(engine, who),
     }
 }
 
 const WRONG: &str = "wrong username or password";
+
+/// The password was right and the account has a second factor: the code is asked for. The UI
+/// knows the answer by its start.
+const CODE_NEEDED: &str =
+    "second_factor_required: enter the 6-digit code your authenticator app shows, or one of your recovery codes";
 
 /// Sign a browser in with a username and password, or a token: answers with a session cookie
 /// (`__Host-ductus_session`), which then stands in for them; a session the browser already had
@@ -169,8 +183,13 @@ async fn sign_in(
         if username.is_empty() || password.is_empty() {
             return Err(ApiError::bad_request("give a username and password, or a token"));
         }
-        let user = user_sign_in(&engine, &username, password, ip).await?;
-        let with = if user.source == "ldap" { "ldap" } else { "password" };
+        let (user, second) = user_sign_in(&engine, &username, password, body.code, ip).await?;
+        let with = match (user.source.as_str(), second) {
+            ("ldap", _) => "ldap",
+            (_, Some("code")) => "password and code",
+            (_, Some(_)) => "password and recovery code",
+            _ => "password",
+        };
         let who = Principal {
             user_id: Some(user.id),
             token_id: None,
@@ -178,6 +197,7 @@ async fn sign_in(
             role: user.role,
             permissions: user.permissions,
             must_change_password: user.must_change_password,
+            without_second_factor: user.source == "local" && user.second_factor_at.is_none(),
         };
         (who, SessionFor::User(user.id), with)
     };
@@ -194,7 +214,7 @@ async fn sign_in(
     let (secret, ends_at) = engine.store.create_session(owner, limits(&engine), &audit).await?;
     tracing::info!(who = %who.name, kind = if who.token_id.is_some() { "token" } else { "user" }, "signed in to the web UI");
     let max_age = (ends_at - Utc::now()).num_seconds();
-    Ok((AppendHeaders([(SET_COOKIE, set_cookie(&secret, max_age))]), Json(describe(&who, Some(ends_at)))))
+    Ok((AppendHeaders([(SET_COOKIE, set_cookie(&secret, max_age))]), Json(describe(&who, Some(ends_at), &engine))))
 }
 
 /// A sign-in that failed for someone nobody knows (what they typed isn't kept: it may be a
@@ -211,13 +231,15 @@ async fn refuse(engine: &Shared, ip: Option<IpAddr>, detail: serde_json::Value) 
 /// lockout, a directory outage or a directory account without a group says the same thing, and
 /// takes about as long, so nobody learns which usernames exist. (With a directory, a name it
 /// doesn't know skips the bind: a few milliseconds quicker than a wrong password, against network
-/// times that vary more. The audit log does know which: its rows are for admins.)
+/// times that vary more. The audit log does know which: its rows are for admins.) A local account
+/// with a second factor needs its `code` too; which kind was used comes back with the account.
 async fn user_sign_in(
     engine: &Shared,
     username: &str,
     password: String,
+    code: Option<String>,
     ip: Option<IpAddr>,
-) -> Result<ductus_store::User, ApiError> {
+) -> Result<(ductus_store::User, Option<&'static str>), ApiError> {
     let wrong = || ApiError::new(StatusCode::UNAUTHORIZED, WRONG);
     let failed = |id: i32, reason: &'static str| {
         let audit = Audit::new(By::user(id, username, "session", ip), "session.failed")
@@ -234,7 +256,8 @@ async fn user_sign_in(
     let candidate = match (candidate, &engine.directory) {
         (Some(c), _) if c.source == "local" => c,
         (candidate, Some(directory)) => {
-            return directory_sign_in(engine, directory, candidate, username, password, ip).await;
+            let user = directory_sign_in(engine, directory, candidate, username, password, ip).await?;
+            return Ok((user, None));
         }
         (Some(c), None) => {
             waste_time(password).await;
@@ -267,8 +290,71 @@ async fn user_sign_in(
         }
         return Err(wrong());
     }
+    let second = match candidate.second_factor_key.as_deref() {
+        Some(sealed) => Some(second_factor(engine, candidate.id, username, sealed, code, ip).await?),
+        None => None,
+    };
     engine.store.record_sign_in(candidate.id).await?;
-    engine.store.user(candidate.id).await?.ok_or_else(wrong)
+    let user = engine.store.user(candidate.id).await?.ok_or_else(wrong)?;
+    Ok((user, second))
+}
+
+/// The second step of a local account's sign-in, its password right: `code` is the code its app
+/// shows now (taken once: the time step is kept), or one of its recovery codes (removed as it's
+/// used). Which it was, or the refusal: none given asks for one (not counted: the person was
+/// only asked), a wrong one counts towards the lockout like a wrong password.
+async fn second_factor(
+    engine: &Shared,
+    id: i32,
+    username: &str,
+    sealed: &[u8],
+    code: Option<String>,
+    ip: Option<IpAddr>,
+) -> Result<&'static str, ApiError> {
+    use ductus_core::totp;
+    let Some(code) = code.filter(|c| !c.trim().is_empty()) else {
+        return Err(ApiError::new(StatusCode::UNAUTHORIZED, CODE_NEEDED));
+    };
+    if totp::looks_like_code(&code) {
+        let key = totp::sealing_key().and_then(|k| totp::open(&k, id, sealed)).map_err(|e| {
+            tracing::error!(user = username, error = %format!("{e:#}"), "sign-in: the second factor can't be checked");
+            ApiError::new(StatusCode::SERVICE_UNAVAILABLE, format!("{e:#}"))
+        })?;
+        let Some(step) = totp::check(&key, &code, Utc::now().timestamp()) else {
+            return Err(wrong_code(engine, id, username, ip, "wrong code").await?);
+        };
+        if !engine.store.take_second_factor_step(id, step).await? {
+            return Err(wrong_code(engine, id, username, ip, "code used already").await?);
+        }
+        return Ok("code");
+    }
+    match engine.store.take_recovery_code(id, &totp::recovery_hash(&code)).await? {
+        Some(left) => {
+            tracing::warn!(user = username, left, "signed in with a recovery code");
+            Ok("recovery code")
+        }
+        None => Err(wrong_code(engine, id, username, ip, "wrong recovery code").await?),
+    }
+}
+
+/// A wrong second-factor code: counted and logged like a wrong password (`reason` says which).
+async fn wrong_code(
+    engine: &Shared,
+    id: i32,
+    username: &str,
+    ip: Option<IpAddr>,
+    reason: &'static str,
+) -> Result<ApiError, ApiError> {
+    let audit = Audit::new(By::user(id, username, "session", ip), "session.failed")
+        .failed()
+        .detail(serde_json::json!({ "reason": reason }));
+    let locked = engine.store.record_failed_login(id, lockout(engine), &audit).await?;
+    tracing::warn!(user = username, locked = locked.is_some(), "sign-in failed: {reason}");
+    let message = match reason {
+        "code used already" => "that code was used already: wait for the next one your app shows",
+        _ => "wrong code: type the one your authenticator app shows now, or a recovery code",
+    };
+    Ok(ApiError::new(StatusCode::UNAUTHORIZED, message))
 }
 
 /// The refusal of a locked account (logged).
@@ -287,7 +373,9 @@ async fn locked(
     engine.store.record(&audit).await?;
     Ok(ApiError::new(
         StatusCode::TOO_MANY_REQUESTS,
-        format!("too many wrong passwords: try again in {minutes} minute(s), or ask an admin to unlock the account"),
+        format!(
+            "too many wrong passwords or codes: try again in {minutes} minute(s), or ask an admin to unlock the account"
+        ),
     ))
 }
 
@@ -381,8 +469,8 @@ async fn directory_sign_in(
 
 /// Who is calling, and as what. Works while a password change is still required.
 #[utoipa::path(get, path = "/session", operation_id = "get_session", tag = "session", responses((status = 200, body = Session), (status = 401, body = super::ErrorBody)))]
-async fn whoami(MustChange(caller): MustChange) -> ApiResult<Session> {
-    Ok(Json(describe(&caller.who, caller.session)))
+async fn whoami(engine: Eng, MustChange(caller): MustChange) -> ApiResult<Session> {
+    Ok(Json(describe(&caller.who, caller.session, &engine)))
 }
 
 /// Sign out: the session ends at once, the cookie is cleared, and the browser is told to drop

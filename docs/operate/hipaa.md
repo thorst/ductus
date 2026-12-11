@@ -30,7 +30,7 @@ something else is reasonable for you.
 | **Encryption at rest**, (a)(2)(iv), addressable | Secrets are encrypted in the project. **Messages are not encrypted by Ductus**: they're in Postgres as received, and in any folder a file source or destination uses | Encrypt the disks (LUKS, BitLocker, the cloud's) of the database, its backups and those folders. Files that travel: [OpenPGP](../configure/pgp.md) |
 | **Audit controls**, (b), required | The audit log: sign-ins, failed ones, every payload read (written before it's shown), resend, edit, pause, deploy and account change, with who, when and from where, kept six years ([actions](../reference/audit.md)) | Review it on a schedule; send it to your SIEM (`ductus audit export`). Log database logins in Postgres: [what's read with SQL isn't in it](../nuances/people.md#the-audit-log-records-who-did-what-and-what-it-leaves-out-level-2) |
 | **Integrity**, (c)(1), and a way to tell that data wasn't altered, (c)(2), addressable | A message is stored before it's acknowledged and the stored original is never edited: a correction is [a new message linked to it](resend.md#edit-and-resend), with who and why. No API changes the audit log | Whoever has the database's login can change both, so limit who does. Ductus doesn't sign or checksum stored messages. Keep Postgres's data checksums on (`SHOW data_checksums`): they catch a failing disk, not a person |
-| **Person or entity authentication**, (d), required | Passwords (argon2id, breached ones refused, lockout) or the directory's; certificates for systems ([`tls.clients`](../configure/tls.md#on-what-the-engine-listens-on)) | MLLP has no sign-in: use client certificates, or `allow:` with a firewall. Ductus has [no second factor yet](../configure/people.md#accounts): put the console behind a VPN or jump host that has one |
+| **Person or entity authentication**, (d), required | Passwords (argon2id, breached ones refused, lockout) or the directory's, and [a second factor](../configure/people.md#a-second-factor) (codes from an app, 1.0.2); certificates for systems ([`tls.clients`](../configure/tls.md#on-what-the-engine-listens-on)) | MLLP has no sign-in: use client certificates, or `allow:` with a firewall. A second factor for everyone is `auth.second_factor: required` (the default leaves it to each person) |
 | **Transmission security**, (e)(1), with integrity controls, (e)(2)(i), and encryption, (e)(2)(ii), both addressable | TLS 1.2 and 1.3 on listeners, outbound connections, the console and the database. **MLLP is plain until you turn TLS on**, as on every engine ([TLS](../configure/tls.md)) | Turn it on wherever the partner can. Where one can't, use a VPN, and write that down. The database on another server: [`sslmode=verify-full`](../install/postgres.md#tls-to-the-database) |
 
 ## Settings to start from
@@ -88,5 +88,6 @@ A risk analysis starts from this list.
 
 The January 2025 proposal would make encryption (at rest and in transit) and a second factor
 required, with few exceptions. With Ductus today: in transit is a setting; at rest is the disk's
-or the database service's; a second factor has to come from in front of the engine. One-time codes
-for local accounts are planned before 1.0.
+or the database service's; a second factor is `auth.second_factor: required` for local accounts
+([a second factor](../configure/people.md#a-second-factor), since 1.0.2) and the directory's own
+for directory accounts.

@@ -25,7 +25,7 @@ A token acts with its own role, and a person's token never above that person. Re
 |---|---|
 | [Engine](engine.md) | The engine, its interfaces and live updates. |
 | [Session](session.md) | Signing a browser in and out. |
-| [Your account](me.md) | The signed-in user's own account: password, sessions, tokens, appearance. |
+| [Your account](me.md) | The signed-in user's own account: password, second factor, sessions, tokens, appearance. |
 | [Users](users.md) | People who sign in (admin). |
 | [Messages](messages.md) | The message browser, the quarantine, and resending or correcting messages. |
 | [Drain](drain.md) | Stop taking messages and deliver what's stored. |

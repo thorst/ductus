@@ -49,7 +49,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [SQL Server Windows logins](sqlserver-windows-logins.md) (6)
 - [Certificates](certificates.md) (10)
 - [OpenPGP on files](pgp.md) (9)
-- [People and access](people.md) (20)
+- [People and access](people.md) (21)
 - [Local development](dev.md) (3)
 - [Upgrades](upgrades.md) (18)
 - [What runs, recorded](deployments.md) (19)
@@ -108,7 +108,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [The installer isn't signed yet: SmartScreen says "unknown publisher"](windows.md#the-installer-isnt-signed-yet-smartscreen-says-unknown-publisher-level-1) (Windows)
 - [Certificate files: write the drive](windows.md#certificate-files-write-the-drive-level-1) (Windows)
 
-## Level 2: Practitioner (146)
+## Level 2: Practitioner (147)
 
 - [Stopping the engine: what finishes and what waits](delivery.md#stopping-the-engine-what-finishes-and-what-waits-level-2) (Messages and delivery)
 - [A start waits 30 s for a database that refuses, then says why](store.md#a-start-waits-30-s-for-a-database-that-refuses-then-says-why-level-2) (The store (Postgres))
@@ -201,6 +201,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [Keys count down like certificates, to their last usable part](pgp.md#keys-count-down-like-certificates-to-their-last-usable-part-level-2) (OpenPGP on files)
 - [An error has two texts, and only the message keeps the full one](people.md#an-error-has-two-texts-and-only-the-message-keeps-the-full-one-level-2) (People and access)
 - [Passwords, lockout and what a disabled account loses](people.md#passwords-lockout-and-what-a-disabled-account-loses-level-2) (People and access)
+- [A second factor hangs on DUCTUS_SECRET_KEY, and each code works once](people.md#a-second-factor-hangs-on-ductus_secret_key-and-each-code-works-once-level-2) (People and access)
 - [The audit log records who did what, and what it leaves out](people.md#the-audit-log-records-who-did-what-and-what-it-leaves-out-level-2) (People and access)
 - [Dismissing a quarantined message is not deleting it](people.md#dismissing-a-quarantined-message-is-not-deleting-it-level-2) (People and access)
 - [Signing in with the directory: local names first, groups decide the role](people.md#signing-in-with-the-directory-local-names-first-groups-decide-the-role-level-2) (People and access)

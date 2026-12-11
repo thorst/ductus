@@ -24,6 +24,7 @@ mod releases;
 mod replay;
 mod retention;
 pub mod scratch;
+mod second_factor;
 #[cfg(feature = "testing")]
 pub mod testing;
 pub mod tls;
@@ -53,6 +54,7 @@ pub use releases::{
 };
 pub use replay::{Original, Recorded};
 pub use retention::{Expired, HELD, HeldArea, HeldInterface, HeldMonth, Kept, RetentionState, Step, TIERS, Tier};
+pub use second_factor::SecondFactorState;
 pub use users::{
     Accounts, Candidate, FormerName, Lockout, NewUser, SessionRow, User, UserChange, UserName, UserSettings,
 };

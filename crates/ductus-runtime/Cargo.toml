@@ -36,8 +36,11 @@ flate2 = "1.1.10"
 tar = "0.4.46"
 ldap3 = { version = "0.12.1", default-features = false, features = ["tls-rustls-aws-lc-rs"] }
 rcgen = { version = "0.14.10", default-features = false, features = ["aws_lc_rs", "crypto", "pem"] }
-lettre = { version = "0.11.25", default-features = false, features = ["smtp-transport", "pool", "builder", "hostname", "tokio1", "tokio1-rustls", "rustls-platform-verifier", "aws-lc-rs"] }
+lettre = { version = "0.11.26", default-features = false, features = ["smtp-transport", "pool", "builder", "hostname", "tokio1", "tokio1-rustls", "rustls-platform-verifier", "aws-lc-rs"] }
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "http2"] }
+# The QR code a person scans to set up a second factor (`api/second_factor.rs`), drawn as SVG:
+# no image crates.
+qrcode = { version = "0.14.1", default-features = false, features = ["svg"] }
 # prefer-post-quantum (rustls's own default): the hybrid X25519MLKEM768 key exchange first, for
 # every TLS connection in the binary (features unify); peers without it fall back at no extra cost.
 rustls = { version = "0.23.48", default-features = false, features = ["aws_lc_rs", "std", "tls12", "prefer-post-quantum"] }

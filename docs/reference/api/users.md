@@ -77,6 +77,24 @@ Give a user a new temporary password (their sessions end; they must change it wh
 - `403` (application/json): [`ErrorBody`](#errorbody)
 - `404` (application/json): [`ErrorBody`](#errorbody)
 
+## `DELETE /api/v1/users/{id}/second-factor`
+
+Remove a person's second factor (a lost phone and no recovery codes left): their next sign-in asks for the password only, and where one is required, leads them to set it up again. Their sessions stay (end them with `DELETE /users/{id}/sessions` if the phone was stolen). The last admin, locked out, does it on the server: `ductus user reset-second-factor`. Admin.
+
+**Who may call it:** an admin.
+
+**Parameters**
+
+| | In | Type | |
+|---|---|---|---|
+| `id` (required) | path | number | User id. |
+
+**Answers**
+
+- `204`
+- `403` (application/json): [`ErrorBody`](#errorbody)
+- `404` (application/json): [`ErrorBody`](#errorbody)
+
 ## `DELETE /api/v1/users/{id}/sessions`
 
 Sign a person out everywhere: every session of theirs ends at once (yours too, if it's you). For a stolen laptop, or someone who left before their account was disabled. Their tokens keep working: revoke those separately. Admin.
@@ -163,6 +181,7 @@ The JSON bodies the operations above take and return.
 | `must_change_password` | true or false | An admin chose the password; the next sign-in can only change it. |
 | `permissions` | list of text | `payloads`, `audit` (admins have both whatever is listed). |
 | `role` | text | `viewer`, `operator` or `admin`. |
+| `second_factor_at` (optional) | time (RFC 3339) or null | When they set up a second factor (a local account's codes from an app); None: they have none. An admin resets it with `DELETE /users/{id}/second-factor`. |
 | `source` | text | Where the password is checked: `local`, or a directory. |
 | `username` | text |  |
 

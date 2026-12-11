@@ -122,3 +122,17 @@ ductus user unlock [OPTIONS] <USERNAME>
 |---|---|---|---|
 | `<USERNAME>` | The account's sign-in name. |  |  |
 
+## `ductus user reset-second-factor`
+
+Remove a user's second factor (a lost phone, no recovery codes left): their next sign-in asks for the password only, and where `auth.second_factor` is `required`, leads them to set it up again. How the last admin gets back in; others can also be reset on the Users page. Their sessions stay.
+
+```text
+ductus user reset-second-factor [OPTIONS] <USERNAME>
+```
+
+**Arguments**
+
+| | What it does | Default | Environment |
+|---|---|---|---|
+| `<USERNAME>` | The account's sign-in name. |  |  |
+

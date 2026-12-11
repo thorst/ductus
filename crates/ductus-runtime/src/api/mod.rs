@@ -28,6 +28,7 @@ mod releases;
 mod reload;
 mod reports;
 mod retention;
+mod second_factor;
 mod session;
 mod status;
 mod tokens;
@@ -67,7 +68,7 @@ pub type Shared = Arc<Engine>;
     tags(
         (name = "engine", description = "The engine, its interfaces and live updates"),
         (name = "session", description = "Signing a browser in and out"),
-        (name = "me", description = "The signed-in user's own account: password, sessions, tokens, appearance"),
+        (name = "me", description = "The signed-in user's own account: password, second factor, sessions, tokens, appearance"),
         (name = "users", description = "People who sign in (admin)"),
         (name = "messages", description = "The message browser, the quarantine, and resending or correcting messages"),
         (name = "drain", description = "Stop taking messages and deliver what's stored"),
@@ -98,6 +99,7 @@ fn parts() -> (axum::Router<Shared>, utoipa::openapi::OpenApi) {
         .merge(status::routes())
         .merge(session::routes())
         .merge(me::routes())
+        .merge(second_factor::routes())
         .merge(users::routes())
         .merge(hotspots::routes())
         .merge(messages::routes())
@@ -178,6 +180,11 @@ pub const ACCESS: &[(&str, &str, &str)] = &[
     ("GET", "/me", "user"),
     ("PATCH", "/me", "user"),
     ("POST", "/me/password", "user"),
+    ("GET", "/me/second-factor", "user"),
+    ("POST", "/me/second-factor", "user"),
+    ("DELETE", "/me/second-factor", "user"),
+    ("POST", "/me/second-factor/confirm", "user"),
+    ("POST", "/me/second-factor/recovery-codes", "user"),
     ("GET", "/me/sessions", "user"),
     ("DELETE", "/me/sessions", "user"),
     ("DELETE", "/me/sessions/{id}", "user"),
@@ -195,6 +202,7 @@ pub const ACCESS: &[(&str, &str, &str)] = &[
     ("POST", "/users/{id}/password", "admin"),
     ("POST", "/users/{id}/unlock", "admin"),
     ("DELETE", "/users/{id}/sessions", "admin"),
+    ("DELETE", "/users/{id}/second-factor", "admin"),
     ("GET", "/releases", "signed"),
     ("POST", "/releases", "deploy"),
     ("GET", "/releases/{id}", "signed"),
@@ -666,8 +674,22 @@ impl FromRequestParts<Shared> for Caller {
                 "password_change_required: choose a new password first (POST /me/password)",
             ));
         }
+        if must_set_up_second_factor(engine, &caller.who) {
+            return Err(ApiError::new(
+                StatusCode::FORBIDDEN,
+                "second_factor_setup_required: this engine requires a second factor: set yours up first (Account in the web UI; POST /me/second-factor)",
+            ));
+        }
         Ok(caller)
     }
+}
+
+/// `auth.second_factor` is `required` and `who` is a person's own session without one: only
+/// setting it up (and saying who they are, changing their password, signing out) works.
+pub fn must_set_up_second_factor(engine: &Shared, who: &Principal) -> bool {
+    engine.auth.second_factor == ductus_core::settings::SecondFactor::Required
+        && who.without_second_factor
+        && who.token_id.is_none()
 }
 
 impl FromRequestParts<Shared> for MustChange {

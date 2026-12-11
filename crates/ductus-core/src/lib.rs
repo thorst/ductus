@@ -31,6 +31,7 @@ pub mod settings;
 pub mod split;
 pub mod telemetry;
 pub mod tls;
+pub mod totp;
 pub mod yaml;
 pub mod zone;
 

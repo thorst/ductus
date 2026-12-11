@@ -109,6 +109,9 @@ pub struct Principal {
     pub permissions: Vec<String>,
     /// Signed in with a password an admin chose: nothing works until it is changed.
     pub must_change_password: bool,
+    /// A person's own session, on a local account with no second factor: where
+    /// `auth.second_factor` is `required`, nothing works until they set one up.
+    pub without_second_factor: bool,
 }
 
 impl Principal {
@@ -171,7 +174,8 @@ const TOKEN_COLUMNS: &str =
 const WHO: &str =
     "t.id AS t_id, t.name AS t_name, t.role AS t_role, t.permissions AS t_perms, t.revoked_at AS t_revoked,
     t.last_used_at AS t_last_used, u.id AS u_id, u.username AS u_name, u.role AS u_role, u.permissions AS u_perms,
-    COALESCE(u.disabled_at, u.directory_refused_at) AS u_disabled, u.must_change_password AS u_must";
+    COALESCE(u.disabled_at, u.directory_refused_at) AS u_disabled, u.must_change_password AS u_must,
+    (u.source = 'local' AND u.second_factor_key IS NULL) AS u_no_second";
 
 #[derive(sqlx::FromRow)]
 struct WhoRow {
@@ -191,6 +195,7 @@ struct WhoRow {
     u_perms: Option<Vec<String>>,
     u_disabled: Option<DateTime<Utc>>,
     u_must: Option<bool>,
+    u_no_second: Option<bool>,
 }
 
 impl WhoRow {
@@ -209,6 +214,7 @@ impl WhoRow {
                 role: user_role?,
                 permissions: self.u_perms.clone().unwrap_or_default(),
                 must_change_password: self.u_must.unwrap_or(false),
+                without_second_factor: self.u_no_second.unwrap_or(false),
             });
         }
         if self.t_revoked.is_some() {
@@ -235,6 +241,7 @@ impl WhoRow {
             role,
             permissions,
             must_change_password: false,
+            without_second_factor: false,
         })
     }
 }

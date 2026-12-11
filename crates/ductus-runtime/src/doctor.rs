@@ -659,7 +659,27 @@ impl Run<'_> {
             }
         }
         self.settings(&mut connection).await;
+        self.admins(&mut connection).await;
         endpoint
+    }
+
+    /// Admins with a local account and no second factor (1.0.2): a warning, with who. Said only
+    /// where the engine's tables are there and this new (a database before 1.0.2 has no such
+    /// column: nothing to say).
+    async fn admins(&mut self, connection: &mut PgConnection) {
+        let read = sqlx::query_scalar::<_, String>(
+            "SELECT username FROM users
+             WHERE role = 2 AND source = 'local' AND disabled_at IS NULL AND second_factor_key IS NULL
+             ORDER BY lower(username)",
+        )
+        .fetch_all(&mut *connection);
+        let Ok(Ok(names)) = tokio::time::timeout(self.timeout, read).await else { return };
+        if names.is_empty() {
+            return;
+        }
+        let list = names.iter().map(|n| format!("`{n}`")).collect::<Vec<_>>().join(", ");
+        self.step("admins", Outcome::Warn, format!("without a second factor: {list}"));
+        self.advise("An admin's password alone can change everything here: each sets up a second factor under Account in the web UI, or require one for everyone (`auth.second_factor: required`).");
     }
 
     /// Postgres's settings that matter to the engine, each finding a `DOC` code

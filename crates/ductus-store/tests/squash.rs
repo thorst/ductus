@@ -102,9 +102,12 @@ async fn a_database_made_by_the_baseline_and_one_from_0_9_are_the_same() {
     );
     assert!(a.len() > 300, "the comparison saw the schema: {} lines", a.len());
 
-    // The baseline was recorded on the upgraded one, not run; 0042 ran on both.
+    // The baseline was recorded on the upgraded one, not run; 0042 ran on both (and every later
+    // one, which the shapes above compare).
     let versions = |schema: &str| {
-        format!("SELECT array_agg(version ORDER BY version) FROM {schema}._sqlx_migrations WHERE version > 39")
+        format!(
+            "SELECT array_agg(version ORDER BY version) FROM {schema}._sqlx_migrations WHERE version BETWEEN 40 AND 42"
+        )
     };
     let fresh_versions: Vec<i64> =
         sqlx::query_scalar(sqlx::AssertSqlSafe(versions(fresh.name()))).fetch_one(&pool).await.unwrap();

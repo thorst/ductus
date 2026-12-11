@@ -25,7 +25,7 @@ fn file(root: &Path, env: &str) -> PathBuf {
     root.join("secrets").join(format!("{env}.json"))
 }
 
-fn cipher(key_b64: &str) -> Result<ChaCha20Poly1305> {
+pub(crate) fn cipher(key_b64: &str) -> Result<ChaCha20Poly1305> {
     let key = B64.decode(key_b64.trim()).context("secret key is not valid base64")?;
     if key.len() != 32 {
         bail!("secret key must be 32 bytes (got {})", key.len());
@@ -34,7 +34,7 @@ fn cipher(key_b64: &str) -> Result<ChaCha20Poly1305> {
     Ok(ChaCha20Poly1305::new(&Key::from(key)))
 }
 
-fn random<const N: usize>() -> [u8; N] {
+pub(crate) fn random<const N: usize>() -> [u8; N] {
     let mut bytes = [0u8; N];
     getrandom::fill(&mut bytes).expect("OS random number generator");
     bytes

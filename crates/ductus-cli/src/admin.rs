@@ -97,6 +97,9 @@ pub enum UserCommand {
     Unlock {
         username: String,
     },
+    ResetSecondFactor {
+        username: String,
+    },
 }
 
 /// A password from stdin (one line), or asked for twice without showing it.
@@ -171,10 +174,11 @@ pub async fn user(database_url: &str, root: &std::path::Path, command: UserComma
                 } else {
                     ""
                 };
+                let second = if u.second_factor_at.is_some() { "  second factor" } else { "" };
                 let extra =
                     if u.permissions.is_empty() { String::new() } else { format!("  [{}]", u.permissions.join(", ")) };
                 let source = if u.source == "local" { "" } else { "  (directory)" };
-                println!("{:<24} {:<9} {}{extra}{source}{state}", u.username, u.role.label(), u.email);
+                println!("{:<24} {:<9} {}{extra}{source}{second}{state}", u.username, u.role.label(), u.email);
             }
         }
         UserCommand::Set { username, role, permissions } => {
@@ -218,6 +222,19 @@ pub async fn user(database_url: &str, root: &std::path::Path, command: UserComma
             let user = find(username).await?;
             store.unlock_user(user.id, &Audit::new(by, "user.unlock")).await?;
             println!("user `{}` can try again", user.username);
+        }
+        UserCommand::ResetSecondFactor { username } => {
+            let user = find(username).await?;
+            if !store.remove_second_factor(user.id, &Audit::new(by, "user.reset_second_factor")).await? {
+                bail!("`{}` has no second factor", user.username);
+            }
+            let next = match settings.auth.second_factor {
+                ductus_core::settings::SecondFactor::Required => {
+                    "their next sign-in asks for the password, then leads them to set it up again"
+                }
+                ductus_core::settings::SecondFactor::Optional => "their next sign-in asks for the password only",
+            };
+            println!("`{}`'s second factor is removed: {next}", user.username);
         }
     }
     Ok(())

@@ -3,18 +3,21 @@
 //!
 //! [`Zone::Server`] (the default) is the server's own zone, as the operating system says (on
 //! Windows, the service account's). A named zone (`timezone: America/Chicago`, an IANA name)
-//! comes from the zone database built into the binary, so Windows, Linux and a container with no
-//! zone files all read it the same way; it changes with a Ductus release, not with the server's
-//! updates.
+//! comes from the zone database built into the binary (jiff's copy of the IANA database), so
+//! Windows, Linux and a container with no zone files all read it the same way; it changes with a
+//! Ductus release, not with the server's updates.
 //!
 //! `Zone` is a chrono [`TimeZone`], so croner finds a cron's times in it directly, daylight
 //! saving rules included: a time skipped in spring runs at the first minute after the gap, a
-//! fixed time that repeats in autumn runs once.
+//! fixed time that repeats in autumn runs once. The rules themselves come from jiff (chrono-tz
+//! is no longer maintained); only the offsets cross over, as chrono's `FixedOffset`.
 
 use anyhow::{Result, anyhow};
-use chrono::{DateTime, FixedOffset, LocalResult, NaiveDate, NaiveDateTime, Offset, TimeZone, Timelike, Utc};
+use chrono::{DateTime, Datelike, FixedOffset, LocalResult, NaiveDate, NaiveDateTime, Offset, TimeZone, Timelike, Utc};
+use jiff::tz::{AmbiguousOffset, TimeZoneDatabase};
 use serde::Deserialize;
 use std::fmt;
+use std::sync::{Mutex, OnceLock};
 
 /// Where wall-clock times are read: the server's zone, or a named one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -23,19 +26,60 @@ pub enum Zone {
     #[default]
     Server,
     /// An IANA zone from the database inside the binary.
-    Named(chrono_tz::Tz),
+    Named(&'static Named),
 }
+
+/// A named zone's rules, loaded once per name and kept for the life of the process (a site
+/// names a handful; the database has about 600), so a [`Zone`] stays a small `Copy` value.
+#[derive(Debug)]
+pub struct Named {
+    name: &'static str,
+    rules: jiff::tz::TimeZone,
+}
+
+impl PartialEq for Named {
+    fn eq(&self, other: &Self) -> bool {
+        self.name == other.name
+    }
+}
+
+impl Eq for Named {}
+
+/// The database built into the binary, never the server's zone files: the same rules on every
+/// machine, changed by a Ductus release.
+fn database() -> &'static TimeZoneDatabase {
+    static DATABASE: OnceLock<TimeZoneDatabase> = OnceLock::new();
+    DATABASE.get_or_init(TimeZoneDatabase::bundled)
+}
+
+/// The one [`Named`] for `name`, loading it the first time.
+fn named(name: &str, rules: jiff::tz::TimeZone) -> &'static Named {
+    static LOADED: OnceLock<Mutex<Vec<&'static Named>>> = OnceLock::new();
+    let mut loaded = LOADED.get_or_init(Default::default).lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some(found) = loaded.iter().find(|n| n.name == name) {
+        return found;
+    }
+    let new: &'static Named = Box::leak(Box::new(Named { name: Box::leak(name.into()), rules }));
+    loaded.push(new);
+    new
+}
+
+/// Names in the database that are no place's clock: `Factory` reads as "-00", "the local time is
+/// unknown" (for machines before they're set up), and chrono-tz never offered it. jiff's own
+/// stand-in `Etc/Unknown` has no IANA name, so it is refused without being listed here.
+const NOT_A_PLACE: &[&str] = &["Factory"];
 
 impl Zone {
     /// An IANA name as it's spelled in the database (`America/Chicago`, `Europe/Amsterdam`,
     /// `UTC`). A name in the wrong case is refused with the right spelling.
     pub fn parse(name: &str) -> Result<Self> {
         let name = name.trim();
-        if let Ok(tz) = name.parse::<chrono_tz::Tz>() {
-            return Ok(Self::Named(tz));
-        }
-        let hint = match chrono_tz::TZ_VARIANTS.iter().find(|tz| tz.name().eq_ignore_ascii_case(name)) {
-            Some(tz) => format!("did you mean `{}`?", tz.name()),
+        // jiff finds a name in any case; the setting must spell it as the database does, so one
+        // site's files read the same as another's.
+        let found = database().get(name).ok().and_then(|tz| Some((tz.iana_name()?.to_owned(), tz)));
+        let hint = match found.filter(|(spelled, _)| !NOT_A_PLACE.contains(&spelled.as_str())) {
+            Some((spelled, tz)) if spelled == name => return Ok(Self::Named(named(name, tz))),
+            Some((spelled, _)) => format!("did you mean `{spelled}`?"),
             None => "give an IANA name such as `America/Chicago`, `Europe/Amsterdam` or `UTC` \
                      (the list: https://en.wikipedia.org/wiki/List_of_tz_database_time_zones)"
                 .into(),
@@ -45,7 +89,19 @@ impl Zone {
 
     /// Every name `parse` takes (the configuration's JSON Schema lists them for editors).
     pub fn names() -> impl Iterator<Item = &'static str> {
-        chrono_tz::TZ_VARIANTS.iter().map(|tz| tz.name())
+        static NAMES: OnceLock<Vec<String>> = OnceLock::new();
+        NAMES
+            .get_or_init(|| {
+                let mut names: Vec<String> = database()
+                    .available()
+                    .map(|n| n.as_str().to_owned())
+                    .filter(|n| !NOT_A_PLACE.contains(&n.as_str()))
+                    .collect();
+                names.sort();
+                names
+            })
+            .iter()
+            .map(String::as_str)
     }
 
     /// `t` on this zone's clock.
@@ -75,7 +131,7 @@ impl Zone {
     pub fn describe(self) -> String {
         match self {
             Zone::Server => "the server's time zone".into(),
-            Zone::Named(tz) => tz.name().into(),
+            Zone::Named(named) => named.name.into(),
         }
     }
 
@@ -84,11 +140,42 @@ impl Zone {
     }
 }
 
+/// jiff's offset as chrono's. Every offset in the database is well inside a day, which is all
+/// chrono refuses.
+fn fixed(offset: jiff::tz::Offset) -> FixedOffset {
+    FixedOffset::east_opt(offset.seconds()).unwrap_or(FixedOffset::east_opt(0).expect("zero is an offset"))
+}
+
+/// A chrono wall-clock time as jiff's. jiff's calendar ends at the years ±9999; a time past them
+/// takes the rules of the last year (no schedule reaches there).
+fn civil(time: &NaiveDateTime) -> jiff::civil::DateTime {
+    let year = time.year().clamp(-9999, 9999) as i16;
+    let nanosecond = time.nanosecond().min(999_999_999) as i32; // a leap second reads as :59.999…
+    jiff::civil::DateTime::new(
+        year,
+        time.month() as i8,
+        time.day() as i8,
+        time.hour() as i8,
+        time.minute() as i8,
+        time.second() as i8,
+        nanosecond,
+    )
+    // 29 February of a year that the clamp made common.
+    .or_else(|_| jiff::civil::DateTime::new(year, time.month() as i8, 28, time.hour() as i8, 0, 0, 0))
+    .unwrap_or(jiff::civil::DateTime::ZERO)
+}
+
+/// A UTC time as jiff's, held inside jiff's range the same way.
+fn timestamp(time: &NaiveDateTime) -> jiff::Timestamp {
+    let second = time.and_utc().timestamp().clamp(jiff::Timestamp::MIN.as_second(), jiff::Timestamp::MAX.as_second());
+    jiff::Timestamp::new(second, 0).unwrap_or(jiff::Timestamp::UNIX_EPOCH)
+}
+
 impl fmt::Display for Zone {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Zone::Server => f.write_str("server"),
-            Zone::Named(tz) => f.write_str(tz.name()),
+            Zone::Named(named) => f.write_str(named.name),
         }
     }
 }
@@ -127,30 +214,30 @@ impl TimeZone for Zone {
     }
 
     fn offset_from_local_date(&self, local: &NaiveDate) -> LocalResult<ZoneOffset> {
-        match self {
-            Zone::Server => chrono::Local.offset_from_local_date(local).map(|o| self.offset(o)),
-            Zone::Named(tz) => tz.offset_from_local_date(local).map(|o| self.offset(o.fix())),
-        }
+        self.offset_from_local_datetime(&local.and_time(chrono::NaiveTime::MIN))
     }
 
     fn offset_from_local_datetime(&self, local: &NaiveDateTime) -> LocalResult<ZoneOffset> {
         match self {
             Zone::Server => chrono::Local.offset_from_local_datetime(local).map(|o| self.offset(o)),
-            Zone::Named(tz) => tz.offset_from_local_datetime(local).map(|o| self.offset(o.fix())),
+            Zone::Named(named) => match named.rules.to_ambiguous_timestamp(civil(local)).offset() {
+                AmbiguousOffset::Unambiguous { offset } => LocalResult::Single(self.offset(fixed(offset))),
+                AmbiguousOffset::Gap { .. } => LocalResult::None,
+                AmbiguousOffset::Fold { before, after } => {
+                    LocalResult::Ambiguous(self.offset(fixed(before)), self.offset(fixed(after)))
+                }
+            },
         }
     }
 
     fn offset_from_utc_date(&self, utc: &NaiveDate) -> ZoneOffset {
-        match self {
-            Zone::Server => self.offset(chrono::Local.offset_from_utc_date(utc)),
-            Zone::Named(tz) => self.offset(tz.offset_from_utc_date(utc).fix()),
-        }
+        self.offset_from_utc_datetime(&utc.and_time(chrono::NaiveTime::MIN))
     }
 
     fn offset_from_utc_datetime(&self, utc: &NaiveDateTime) -> ZoneOffset {
         match self {
             Zone::Server => self.offset(chrono::Local.offset_from_utc_datetime(utc)),
-            Zone::Named(tz) => self.offset(tz.offset_from_utc_datetime(utc).fix()),
+            Zone::Named(named) => self.offset(fixed(named.rules.to_offset(timestamp(utc)))),
         }
     }
 }
@@ -183,6 +270,26 @@ mod tests {
         let yaml: Zone = serde_yaml_ng::from_str("Asia/Kolkata").unwrap();
         assert_eq!(yaml.describe(), "Asia/Kolkata");
         assert_eq!(Zone::Server.describe(), "the server's time zone");
+        // Loaded once: the same name is the same zone.
+        assert_eq!(Zone::parse("Asia/Kolkata").unwrap(), yaml);
+        assert!(
+            matches!((yaml, Zone::parse("Asia/Kolkata").unwrap()), (Zone::Named(a), Zone::Named(b)) if std::ptr::eq(a, b))
+        );
+        // jiff's stand-in for a zone it can't name isn't a zone.
+        assert!(Zone::parse("Etc/Unknown").is_err());
+        assert!(Zone::parse("Factory").is_err() && !Zone::names().any(|n| n == "Factory"));
+        // Every listed name is taken as it's listed.
+        assert!(Zone::names().count() > 400);
+        assert!(Zone::names().all(|n| Zone::parse(n).is_ok()));
+    }
+
+    #[test]
+    fn times_past_the_database_s_calendar_read_without_a_panic() {
+        // jiff's calendar ends at 9999; chrono's doesn't. 29 February 12000 is past it and in a
+        // leap year that 9999 isn't.
+        let far = NaiveDate::from_ymd_opt(12000, 2, 29).unwrap().and_hms_opt(12, 0, 0).unwrap();
+        assert_eq!(chicago().moment(far), far.and_utc() + chrono::Duration::hours(6));
+        assert_eq!(chicago().at(far.and_utc()).offset().fix().local_minus_utc(), -6 * 3600);
     }
 
     #[test]
@@ -202,5 +309,16 @@ mod tests {
         // 2026-11-01 01:00-02:00 happens twice: the first (CDT).
         assert_eq!(chicago().moment(naive("2026-11-01 01:30")), utc("2026-11-01T06:30:00Z"));
         assert_eq!(chicago().moment(naive("2026-11-01 09:00")), utc("2026-11-01T15:00:00Z"));
+    }
+
+    #[test]
+    fn the_rules_are_the_databases_latest() {
+        // British Columbia kept summer time from 1 November 2026 (IANA 2026 releases); chrono-tz,
+        // which 1.0.2 replaced, still had it falling back to -08:00.
+        let vancouver = Zone::parse("America/Vancouver").unwrap();
+        assert_eq!(vancouver.at(utc("2026-12-15T20:00:00Z")).to_rfc3339(), "2026-12-15T13:00:00-07:00");
+        // Morocco: +00:00 from 20 September 2026.
+        let casablanca = Zone::parse("Africa/Casablanca").unwrap();
+        assert_eq!(casablanca.at(utc("2026-10-15T12:00:00Z")).to_rfc3339(), "2026-10-15T12:00:00+00:00");
     }
 }

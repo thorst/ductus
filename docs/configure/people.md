@@ -79,15 +79,16 @@ alerts reach them.
   least every 30 days; the defaults are well inside that, and shorter suits shared screens. A
   person may have any number of sessions at once (one per browser); they're listed, and can be
   ended, under Account. Signing in ends the session the browser had before.
-- **No second factor yet.** Ductus has no one-time codes; a directory sign-in is a password too.
-  Where a second factor is required, sign in through the directory and keep the engine's port
-  reachable only from where your second factor already guards the way in (a VPN, a jump host).
+- **A second factor** (local accounts, since 1.0.2): after the password, the 6-digit code an
+  authenticator app on the person's phone shows (Google Authenticator, Microsoft Authenticator,
+  1Password, any app for time-based codes). Someone who learns a password still can't sign in.
+  [Below](#a-second-factor).
 
 **The ways in**, and what each one is held to:
 
 | Way in | Who | Held to |
 |---|---|---|
-| Username and password, local account | people | the password rules and lockout above |
+| Username and password, local account | people | the password rules and lockout above, and a code from their app when they have a [second factor](#a-second-factor) |
 | Username and password, the directory | people | the directory's password, Ductus's lockout as well ([Signing in with the directory](#signing-in-with-the-directory)) |
 | A token, in the sign-in page | people with a token | the token's role; off with `auth.token_sign_in: false` |
 | A token, `Authorization: Bearer` | scripts | the token's role and permissions; revocable, logged when refused |
@@ -103,10 +104,44 @@ auth:
   lockout: { attempts: 5, window: 15m, for: 15m }
   token_sign_in: false
   user_tokens: true
+  second_factor: required
 ```
 
 All of it is under [`auth`](../reference/config/ductus.md#auth) in ductus.yaml; the defaults suit
 most sites. Shorten `session.idle` where screens are shared or left unlocked.
+
+### A second factor
+
+Each person with a local account sets it up under **Account → Second factor**: their password
+again, then they scan the QR code with their app (or type in the key shown under it) and type the
+code the app then shows. They get **ten recovery codes**, shown that once: each signs them in once
+in place of a code, for a lost or broken phone. From then on, signing in asks for the code after
+the password.
+
+| | |
+|---|---|
+| **When** | for every admin at least (`ductus doctor` warns about admins without one); for everyone where your policy asks for multi-factor sign-in (HIPAA's proposed rule, cyber insurance, ASVS level 2) |
+| **Needs** | the engine's `DUCTUS_SECRET_KEY` set (`ductus secret init` makes one), the same on every engine that shares the database: the apps' keys are kept encrypted with it ([nuance](../nuances/people.md#a-second-factor-hangs-on-ductus_secret_key-and-each-code-works-once-level-2)) |
+| **Default** | `auth.second_factor: optional`: each person chooses |
+| **Required** | `second_factor: required`: someone without one signs in with the password and can do nothing but set it up; it can't be removed, only reset by an admin |
+| **Not for** | directory accounts (their directory's own MFA decides), tokens (one secret, revocable, limited by its role) |
+
+**Lost phone.** A recovery code signs them in; under Account they then remove the second factor
+and set it up on the new phone (where one is required, an admin resets it instead). With no
+recovery codes left, an admin resets it on the **Users** page (**Reset second factor**), or on the
+server, which is also how the last admin gets back in:
+
+```sh
+ductus user reset-second-factor ana
+```
+
+```text
+`ana`'s second factor is removed: their next sign-in asks for the password, then leads them to set it up again
+```
+
+A stolen phone: reset it and **Sign out everywhere** for that person too (a reset leaves their
+sessions). Wrong codes count towards the lockout like wrong passwords, and every set-up, removal,
+reset and set of new recovery codes is in the audit log.
 
 ## Tokens
 

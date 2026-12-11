@@ -155,6 +155,7 @@ CheckInfo.ok: boolean
 CheckInfo.problems: integer
 CheckInfo.report: object
 CheckInfo.seconds: number
+CodeCheck.code: text
 CodeInfo.hash: text
 CodeInfo.since: DeploymentRef
 CodeInfo.version: text
@@ -183,11 +184,13 @@ DELETE /drain end_drain
 DELETE /interfaces/{name}/console end_console
 DELETE /interfaces/{name}/destinations/{destination}/pause resume_destination
 DELETE /interfaces/{name}/link/pause resume_link
+DELETE /me/second-factor remove_my_second_factor
 DELETE /me/sessions end_other_sessions
 DELETE /me/sessions/{id} end_my_session
 DELETE /me/tokens/{name} revoke_my_token
 DELETE /session sign_out
 DELETE /tokens/{name} revoke_token
+DELETE /users/{id}/second-factor reset_second_factor
 DELETE /users/{id}/sessions end_user_sessions
 DecidedBy.deployed: Deployed
 DecidedBy.hash: text
@@ -357,6 +360,9 @@ EngineInfo.started_at: text
 EngineInfo.stopped: integer
 EngineInfo.uptime_seconds: integer
 EngineInfo.version: text
+Enrolment.key: text
+Enrolment.qr_svg: text
+Enrolment.uri: text
 ErrorBody.error: text
 FindingInfo.kind: text
 FindingInfo.lane: integer
@@ -384,6 +390,7 @@ GET /interfaces/{name}/history get_interface_history
 GET /interfaces/{name}/messages list_messages
 GET /me get_me
 GET /me/activity list_my_activity
+GET /me/second-factor get_my_second_factor
 GET /me/sessions list_my_sessions
 GET /me/settings get_my_settings
 GET /me/tokens list_my_tokens
@@ -745,6 +752,9 @@ POST /interfaces/{name}/console set_console
 POST /interfaces/{name}/destinations/{destination}/pause pause_destination
 POST /interfaces/{name}/link/pause pause_link
 POST /me/password change_password
+POST /me/second-factor start_my_second_factor
+POST /me/second-factor/confirm confirm_my_second_factor
+POST /me/second-factor/recovery-codes new_my_recovery_codes
 POST /me/tokens create_my_token
 POST /messages/dismiss dismiss_messages
 POST /messages/resend resend_messages
@@ -764,6 +774,7 @@ POST /users/{id}/unlock unlock_user
 PUT /me/settings save_my_settings
 PasswordChange.current: text
 PasswordChange.new: text
+PasswordCheck.password: text
 PasswordReset.password: text
 PauseInfo.at: text
 PauseInfo.by: text
@@ -833,6 +844,7 @@ ReassignRequest.from: text
 ReassignRequest.interfaces: list of text
 ReassignRequest.resources: list of text
 ReassignRequest.to: text
+RecoveryCodes.codes: list of text
 ReleaseDetail.deployed: list of PlaceInfo
 ReleaseDetail.here: Here
 ReleaseDetail.manifest: object
@@ -915,6 +927,11 @@ RunInfo.short: text
 RunPage.next_before: text
 RunPage.runs: list of RunInfo
 RunPage.total: integer
+SecondFactorStatus.enabled_at: text
+SecondFactorStatus.local: boolean
+SecondFactorStatus.recovery_codes_left: integer
+SecondFactorStatus.required: boolean
+SecondFactorStatus.unavailable: text
 SeenCertificate.chain_earliest: text
 SeenCertificate.chain_not_after: text
 SeenCertificate.error: text
@@ -933,6 +950,7 @@ Session.must_change_password: boolean
 Session.name: text
 Session.permissions: list of text
 Session.role: text
+Session.second_factor_required: boolean
 SessionInfo.created_at: text
 SessionInfo.current: boolean
 SessionInfo.expires_at: text
@@ -941,6 +959,7 @@ SessionInfo.last_seen_at: text
 SessionPage.next_before: text
 SessionPage.sessions: list of SessionInfo
 SessionPage.total: integer
+SignIn.code: text
 SignIn.password: text
 SignIn.token: text
 SignIn.username: text
@@ -1019,6 +1038,7 @@ UserInfo.made_for_owner: boolean
 UserInfo.must_change_password: boolean
 UserInfo.permissions: list of text
 UserInfo.role: text
+UserInfo.second_factor_at: text
 UserInfo.source: text
 UserInfo.username: text
 UserPage.matched: integer
@@ -1048,6 +1068,11 @@ check_release answers 404 application/json: ErrorBody
 check_release answers 409 application/json: ErrorBody
 check_release path id: text
 check_release query all_tests: boolean
+confirm_my_second_factor answers 200 application/json: RecoveryCodes
+confirm_my_second_factor answers 400 application/json: ErrorBody
+confirm_my_second_factor answers 403 application/json: ErrorBody
+confirm_my_second_factor answers 409 application/json: ErrorBody
+confirm_my_second_factor takes application/json: CodeCheck
 confirm_retention answers 200 application/json: InterfaceRetention
 confirm_retention answers 404 application/json: ErrorBody
 confirm_retention answers 409 application/json: ErrorBody
@@ -1161,6 +1186,8 @@ get_message answers 200 application/json: MessageDetail
 get_message answers 404 application/json: ErrorBody
 get_message path id: integer
 get_metrics answers 200 text/plain: text
+get_my_second_factor answers 200 application/json: SecondFactorStatus
+get_my_second_factor answers 403 application/json: ErrorBody
 get_my_settings answers 200 application/json: Appearance
 get_my_settings answers 403 application/json: ErrorBody
 get_release answers 200 application/json: ReleaseDetail
@@ -1288,6 +1315,11 @@ list_users answers 403 application/json: ErrorBody
 list_users query before: text
 list_users query limit: integer
 list_users query q: text
+new_my_recovery_codes answers 200 application/json: RecoveryCodes
+new_my_recovery_codes answers 400 application/json: ErrorBody
+new_my_recovery_codes answers 403 application/json: ErrorBody
+new_my_recovery_codes answers 404 application/json: ErrorBody
+new_my_recovery_codes takes application/json: PasswordCheck
 pause_destination answers 200 application/json: PauseStatus
 pause_destination answers 403 application/json: ErrorBody
 pause_destination answers 404 application/json: ErrorBody
@@ -1315,6 +1347,10 @@ reload_engine answers 403 application/json: ErrorBody
 reload_engine answers 409 application/json: ReloadReport
 reload_engine answers 500 application/json: ReloadReport
 reload_engine takes application/json: ReloadRequest
+remove_my_second_factor answers 400 application/json: ErrorBody
+remove_my_second_factor answers 403 application/json: ErrorBody
+remove_my_second_factor answers 404 application/json: ErrorBody
+remove_my_second_factor takes application/json: PasswordCheck
 resend_message answers 200 application/json: ResentMessage
 resend_message answers 400 application/json: ErrorBody
 resend_message answers 403 application/json: ErrorBody
@@ -1331,6 +1367,9 @@ reset_password answers 403 application/json: ErrorBody
 reset_password answers 404 application/json: ErrorBody
 reset_password path id: integer
 reset_password takes application/json: PasswordReset
+reset_second_factor answers 403 application/json: ErrorBody
+reset_second_factor answers 404 application/json: ErrorBody
+reset_second_factor path id: integer
 resume_destination answers 200 application/json: PauseStatus
 resume_destination answers 403 application/json: ErrorBody
 resume_destination answers 404 application/json: ErrorBody
@@ -1375,6 +1414,11 @@ silence_alert takes application/json: SilenceRequest
 start_drain answers 200 application/json: DrainStatus
 start_drain answers 403 application/json: ErrorBody
 start_drain takes application/json: DrainRequest
+start_my_second_factor answers 200 application/json: Enrolment
+start_my_second_factor answers 400 application/json: ErrorBody
+start_my_second_factor answers 403 application/json: ErrorBody
+start_my_second_factor answers 409 application/json: ErrorBody
+start_my_second_factor takes application/json: PasswordCheck
 store_release answers 200 application/json: Stored
 store_release answers 201 application/json: Stored
 store_release answers 400 application/json: ErrorBody

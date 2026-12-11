@@ -1,10 +1,23 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { KeyRound, Lock, LockOpen, LogOut, Network, Pencil, Plus, UserRoundX, UserRoundCheck } from "lucide-react";
+import {
+  KeyRound,
+  Lock,
+  LockOpen,
+  LogOut,
+  Network,
+  Pencil,
+  Plus,
+  ShieldCheck,
+  ShieldOff,
+  UserRoundX,
+  UserRoundCheck,
+} from "lucide-react";
 import { useState } from "react";
 import {
   createUser,
   endUserSessions,
   resetPassword,
+  resetSecondFactor,
   unlockUser,
   updateUser,
   useIsAdmin,
@@ -45,7 +58,7 @@ export function UsersPage() {
 type Dialog =
   | { kind: "new" }
   | { kind: "edit" | "password"; user: Schemas["UserInfo"] }
-  | { kind: "disable"; user: Schemas["UserInfo"] };
+  | { kind: "disable" | "second-factor"; user: Schemas["UserInfo"] };
 
 function Users() {
   const [text, setText] = useState("");
@@ -114,8 +127,13 @@ function Users() {
                                 {u.made_for_owner && <>, made because they own something</>}
                                 {u.directory_checked_at && <>, checked {ago(u.directory_checked_at)}</>}
                               </span>
+                            ) : u.second_factor_at ? (
+                              <span className="inline-flex items-center gap-1">
+                                <ShieldCheck aria-hidden className="size-3" />
+                                Local account, with a second factor
+                              </span>
                             ) : (
-                              "Local account"
+                              "Local account, password only"
                             )}
                           </div>
                         </Td>
@@ -146,6 +164,16 @@ function Users() {
                                   <KeyRound aria-hidden />
                                   Reset password<span className="sr-only"> for {u.username}</span>
                                 </Button>
+                                {u.second_factor_at && (
+                                  <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    onClick={() => setDialog({ kind: "second-factor", user: u })}
+                                  >
+                                    <ShieldOff aria-hidden />
+                                    Reset second factor<span className="sr-only"> for {u.username}</span>
+                                  </Button>
+                                )}
                               </>
                             )}
                             {u.locked_until && (
@@ -202,6 +230,20 @@ function Users() {
           confirm="Disable"
           onConfirm={async () => {
             await updateUser(dialog.user.id, { disabled: true });
+            await refresh();
+          }}
+        />
+      )}
+      {dialog?.kind === "second-factor" && (
+        <ActionDialog
+          open
+          onOpenChange={(open) => !open && setDialog(null)}
+          reason={false}
+          title={`Reset ${dialog.user.username}'s second factor`}
+          description="For a lost phone with no recovery codes left: their next sign-in asks for the password only (where a second factor is required, they then set it up again). Their sessions stay: sign them out everywhere too if the phone was stolen."
+          confirm="Reset"
+          onConfirm={async () => {
+            await resetSecondFactor(dialog.user.id);
             await refresh();
           }}
         />

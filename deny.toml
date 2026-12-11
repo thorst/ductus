@@ -32,11 +32,10 @@ ignore = [
   # only by a nightly Rust (`cfg(nightly)` in its backend/mod.rs), and every build of Ductus uses
   # the stable Rust rust-toolchain.toml pins. (Its 5.x, in the tree too, is 5.1.0: fixed.)
   { id = "RUSTSEC-2026-0620", reason = "the AVX-512 backend needs nightly; Ductus builds on stable: F5" },
-  # 2026-12-04, F6. `chrono` and `chrono-tz` are no longer maintained (no fix will come). They
-  # work; a move to `jiff` is on the roadmap ("Towards v1.0"). A vulnerability in either would
-  # still fail this check: only these "unmaintained" notices are ignored.
-  { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained; the move to jiff is on the roadmap: F6" },
-  { id = "RUSTSEC-2026-0555", reason = "chrono-tz unmaintained; the move to jiff is on the roadmap: F6" },
+  # 2026-12-04, F6. `chrono` is no longer maintained (no fix will come). It works; `croner` and
+  # `russh-sftp` still need it, so it stays until they move (time zones left `chrono-tz` for jiff
+  # in 1.0.2). A vulnerability in it would still fail this check: only "unmaintained" is ignored.
+  { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained; croner and russh-sftp need it: F6" },
 ]
 
 [licenses]

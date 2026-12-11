@@ -1,6 +1,6 @@
 # Your account
 
-The signed-in user's own account: password, sessions, tokens, appearance.
+The signed-in user's own account: password, second factor, sessions, tokens, appearance.
 
 ## `GET /api/v1/me`
 
@@ -57,6 +57,77 @@ Change your own password. Your other sessions end. Works while a change is requi
 - `204`
 - `400` (application/json): [`ErrorBody`](#errorbody)
 - `403` (application/json): [`ErrorBody`](#errorbody)
+
+## `GET /api/v1/me/second-factor`
+
+Your second factor: whether you have one, recovery codes left, whether this engine requires one. Works while setting one up is required.
+
+**Who may call it:** a person signed in with a password.
+
+**Answers**
+
+- `200` (application/json): [`SecondFactorStatus`](#secondfactorstatus)
+- `403` (application/json): [`ErrorBody`](#errorbody)
+
+## `POST /api/v1/me/second-factor`
+
+Start setting up a second factor: a new key for your authenticator app, to scan (or type in). Nothing changes until a code from the app confirms it (`POST /me/second-factor/confirm`); asking again replaces the key shown. Needs your password; refused when you have one already (remove it first, or an admin resets it), for a directory account, and when the engine has no `DUCTUS_SECRET_KEY` (409: it keeps the key encrypted with it). Works while setting one up is required.
+
+**Who may call it:** a person signed in with a password.
+
+**Body** (application/json): [`PasswordCheck`](#passwordcheck)
+
+**Answers**
+
+- `200` (application/json): [`Enrolment`](#enrolment)
+- `400` (application/json): [`ErrorBody`](#errorbody)
+- `403` (application/json): [`ErrorBody`](#errorbody)
+- `409` (application/json): [`ErrorBody`](#errorbody)
+
+## `DELETE /api/v1/me/second-factor`
+
+Remove your second factor: your next sign-in asks for the password only. Needs your password; refused where the engine requires one (`auth.second_factor: required`: an admin resets it instead, and you set it up again).
+
+**Who may call it:** a person signed in with a password.
+
+**Body** (application/json): [`PasswordCheck`](#passwordcheck)
+
+**Answers**
+
+- `204`
+- `400` (application/json): [`ErrorBody`](#errorbody)
+- `403` (application/json): [`ErrorBody`](#errorbody)
+- `404` (application/json): [`ErrorBody`](#errorbody)
+
+## `POST /api/v1/me/second-factor/confirm`
+
+Finish setting up a second factor with the code the app shows now: it is on from your next sign-in, and the answer has ten recovery codes, shown this once (keep them somewhere apart from the phone). Your sessions stay. Works while setting one up is required.
+
+**Who may call it:** a person signed in with a password.
+
+**Body** (application/json): [`CodeCheck`](#codecheck)
+
+**Answers**
+
+- `200` (application/json): [`RecoveryCodes`](#recoverycodes)
+- `400` (application/json): [`ErrorBody`](#errorbody)
+- `403` (application/json): [`ErrorBody`](#errorbody)
+- `409` (application/json): [`ErrorBody`](#errorbody)
+
+## `POST /api/v1/me/second-factor/recovery-codes`
+
+New recovery codes in place of the ones you have (which stop working), shown this once. Needs your password.
+
+**Who may call it:** a person signed in with a password.
+
+**Body** (application/json): [`PasswordCheck`](#passwordcheck)
+
+**Answers**
+
+- `200` (application/json): [`RecoveryCodes`](#recoverycodes)
+- `400` (application/json): [`ErrorBody`](#errorbody)
+- `403` (application/json): [`ErrorBody`](#errorbody)
+- `404` (application/json): [`ErrorBody`](#errorbody)
 
 ## `GET /api/v1/me/sessions`
 
@@ -217,12 +288,30 @@ The JSON bodies the operations above take and return.
 | `entries` | list of [`AuditEntry`](#auditentry) | Newest first. |
 | `next_before` (optional) | number or null | Pass as `before` for the next (older) page; absent on the last page. |
 
+### `CodeCheck`
+
+A code from the app.
+
+| Field | Type | |
+|---|---|---|
+| `code` | text | The 6 digits the app shows now. |
+
 ### `CreatedToken`
 
 | Field | Type | |
 |---|---|---|
 | `secret` | text | The token itself: shown this once, never stored (only its hash is). |
 | `token` | [`TokenInfo`](#tokeninfo) |  |
+
+### `Enrolment`
+
+A new key for your authenticator app, until a code from it confirms it.
+
+| Field | Type | |
+|---|---|---|
+| `key` | text | The key as text, in groups of four, for an app that can't scan (type it in as a time-based key). |
+| `qr_svg` | text | The QR code to scan, as an SVG image. |
+| `uri` | text | The `otpauth://` link the QR code holds (opens the app on a phone). |
 
 ### `ErrorBody`
 
@@ -245,12 +334,40 @@ The JSON bodies the operations above take and return.
 | `current` | text | The password you have now. |
 | `new` | text |  |
 
+### `PasswordCheck`
+
+Your current password, asked again before a change to how you sign in.
+
+| Field | Type | |
+|---|---|---|
+| `password` | text |  |
+
 ### `ProfileUpdate`
 
 | Field | Type | |
 |---|---|---|
 | `display_name` (optional) | text or null |  |
 | `email` (optional) | text or null |  |
+
+### `RecoveryCodes`
+
+Recovery codes, shown this once: each signs in once in place of a code from the app.
+
+| Field | Type | |
+|---|---|---|
+| `codes` | list of text |  |
+
+### `SecondFactorStatus`
+
+Where your second factor stands.
+
+| Field | Type | |
+|---|---|---|
+| `enabled_at` (optional) | time (RFC 3339) or null | When you set it up; absent: you have none. |
+| `local` | true or false | Whether this account can have one: local accounts only (a directory account uses its directory's controls). |
+| `recovery_codes_left` | number | Recovery codes you haven't used yet (each works once). |
+| `required` | true or false | This engine requires one (`auth.second_factor: required`): it can't be removed, only reset by an admin. |
+| `unavailable` (optional) | text or null | Why one can't be set up here now, if it can't (the engine has no `DUCTUS_SECRET_KEY`). |
 
 ### `SessionInfo`
 
@@ -311,6 +428,7 @@ One page of tokens.
 | `must_change_password` | true or false | An admin chose the password; the next sign-in can only change it. |
 | `permissions` | list of text | `payloads`, `audit` (admins have both whatever is listed). |
 | `role` | text | `viewer`, `operator` or `admin`. |
+| `second_factor_at` (optional) | time (RFC 3339) or null | When they set up a second factor (a local account's codes from an app); None: they have none. An admin resets it with `DELETE /users/{id}/second-factor`. |
 | `source` | text | Where the password is checked: `local`, or a directory. |
 | `username` | text |  |
 

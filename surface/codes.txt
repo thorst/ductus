@@ -39,6 +39,9 @@ audit release.rollback
 audit release.store
 audit retention.change
 audit retention.confirm
+audit second_factor.enrol
+audit second_factor.recovery_codes
+audit second_factor.remove
 audit session.failed
 audit session.sign_in
 audit session.sign_out
@@ -48,6 +51,7 @@ audit user.create
 audit user.directory_change
 audit user.directory_refused
 audit user.disable
+audit user.reset_second_factor
 audit user.sign_out
 audit user.unlock
 audit user.update

@@ -1510,6 +1510,14 @@ enum UserAction {
         /// The account's sign-in name.
         username: String,
     },
+    /// Remove a user's second factor (a lost phone, no recovery codes left): their next sign-in
+    /// asks for the password only, and where `auth.second_factor` is `required`, leads them to
+    /// set it up again. How the last admin gets back in; others can also be reset on the Users
+    /// page. Their sessions stay.
+    ResetSecondFactor {
+        /// The account's sign-in name.
+        username: String,
+    },
 }
 
 #[derive(Subcommand)]
@@ -1941,6 +1949,7 @@ async fn run(cli: Cli) -> Result<()> {
                 UserAction::Disable { username } => admin::UserCommand::Disable { username, disabled: true },
                 UserAction::Enable { username } => admin::UserCommand::Disable { username, disabled: false },
                 UserAction::Unlock { username } => admin::UserCommand::Unlock { username },
+                UserAction::ResetSecondFactor { username } => admin::UserCommand::ResetSecondFactor { username },
             };
             admin::user(&tools::database_url(database_url)?, &root, command).await
         }

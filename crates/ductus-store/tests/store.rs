@@ -3497,6 +3497,82 @@ async fn password_changes_end_other_sessions() {
     people.forget().await.unwrap();
 }
 
+/// A second factor (1.0.2): a key shown becomes the account's only when the code confirms that
+/// same key; each code's time step is taken once and never an older one; a recovery code works
+/// once; a reset clears it all, and only a local account can start one. The store keeps what it's
+/// given (sealing is the engine's): these bytes stand in for sealed keys.
+#[tokio::test]
+async fn a_second_factor_s_codes_work_once() {
+    let Some(store) = store().await else { return };
+    let limits = SessionLimits::default();
+    let people = people();
+    let user = make_user(&store, &people, Role::Operator, &[]).await;
+    let (session, _) = store.create_session(SessionFor::User(user.id), limits, &quiet()).await.unwrap();
+    let (who, _) = store.authenticate_session(&session, limits).await.unwrap().unwrap();
+    assert!(who.without_second_factor, "a local account without one");
+    assert!(store.candidate(&user.username).await.unwrap().unwrap().second_factor_key.is_none());
+
+    // Started twice: only the newest key shown can be confirmed.
+    store.start_second_factor(user.id, b"first key").await.unwrap();
+    store.start_second_factor(user.id, b"second key").await.unwrap();
+    let state = store.second_factor(user.id).await.unwrap();
+    assert_eq!((state.at, state.pending.as_deref()), (None, Some(&b"second key"[..])));
+    let codes = vec![b"hash-1".to_vec(), b"hash-2".to_vec()];
+    assert!(!store.confirm_second_factor(user.id, b"first key", 100, &codes, &quiet()).await.unwrap());
+    assert!(store.confirm_second_factor(user.id, b"second key", 100, &codes, &quiet()).await.unwrap());
+    let state = store.second_factor(user.id).await.unwrap();
+    assert!(state.at.is_some() && state.pending.is_none(), "{state:?}");
+    assert_eq!(state.recovery_left, 2);
+    let candidate = store.candidate(&user.username).await.unwrap().unwrap();
+    assert_eq!(candidate.second_factor_key.as_deref(), Some(&b"second key"[..]));
+    assert!(store.user(user.id).await.unwrap().unwrap().second_factor_at.is_some());
+    let (who, _) = store.authenticate_session(&session, limits).await.unwrap().unwrap();
+    assert!(!who.without_second_factor);
+
+    // The step that confirmed it is spent; a later one works once; an earlier one never.
+    assert!(!store.take_second_factor_step(user.id, 100).await.unwrap(), "the confirming code");
+    assert!(store.take_second_factor_step(user.id, 101).await.unwrap());
+    assert!(!store.take_second_factor_step(user.id, 101).await.unwrap(), "the same code again");
+    assert!(!store.take_second_factor_step(user.id, 99).await.unwrap(), "an older code");
+
+    // Recovery codes: each once.
+    assert_eq!(store.take_recovery_code(user.id, b"hash-1").await.unwrap(), Some(1));
+    assert_eq!(store.take_recovery_code(user.id, b"hash-1").await.unwrap(), None);
+    assert_eq!(store.take_recovery_code(user.id, b"nobody's").await.unwrap(), None);
+    assert!(store.new_recovery_codes(user.id, &[b"hash-3".to_vec()], &quiet()).await.unwrap());
+    assert_eq!(store.take_recovery_code(user.id, b"hash-2").await.unwrap(), None, "replaced");
+    assert_eq!(store.second_factor(user.id).await.unwrap().recovery_left, 1);
+
+    // A reset: nothing left, and a second reset has nothing to do.
+    assert!(store.remove_second_factor(user.id, &quiet()).await.unwrap());
+    assert!(!store.remove_second_factor(user.id, &quiet()).await.unwrap());
+    let state = store.second_factor(user.id).await.unwrap();
+    assert_eq!((state.at, state.recovery_left, state.pending), (None, 0, None));
+    assert!(!store.take_second_factor_step(user.id, 500).await.unwrap(), "no key, no code");
+    assert!(!store.new_recovery_codes(user.id, &codes, &quiet()).await.unwrap());
+
+    // A directory account can't start one.
+    let directory = store
+        .create_user(
+            &ductus_store::NewUser {
+                username: &people.name("test-user"),
+                display_name: "",
+                email: "",
+                role: Role::Viewer,
+                permissions: &[],
+                password_hash: None,
+                must_change_password: false,
+                source: "ldap",
+            },
+            &quiet(),
+        )
+        .await
+        .unwrap();
+    let refused = store.start_second_factor(directory.id, b"key").await.unwrap_err().to_string();
+    assert!(refused.contains("for local accounts"), "{refused}");
+    people.forget().await.unwrap();
+}
+
 /// Appearance is saved per user and replaced as a whole.
 #[tokio::test]
 async fn appearance_is_kept_per_user() {
@@ -5283,6 +5359,7 @@ fn deploy_is_for_operators_and_admins() {
         role,
         permissions: deploy.clone(),
         must_change_password: false,
+        without_second_factor: false,
     };
     assert!(!who(Role::Viewer).can("deploy"));
     assert!(who(Role::Operator).can("deploy"));

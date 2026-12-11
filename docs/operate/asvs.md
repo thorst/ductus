@@ -6,9 +6,10 @@ How the REST API, the web console, sessions and tokens meet each requirement of 
 questionnaire about Ductus, and for a penetration tester or reviewer looking for a place to
 start. It's the project's own review (December 2026), not an outside certification.
 
-**One requirement isn't met: a second factor** (6.3.3). It's planned before 1.0; until then, put
-the console behind a VPN or jump host that has one. Two are *deviations*: not met on purpose, with
-the reason in their row.
+**One requirement is met only when you turn it on: a second factor for everyone** (6.3.3, since
+1.0.2): `auth.second_factor: required`. The default leaves it to each person, and `ductus doctor`
+warns about admins without one. Two are *deviations*: not met on purpose, with the reason in their
+row.
 
 How to read it: `#` is the requirement's number in
 [ASVS 5.0](https://github.com/OWASP/ASVS/tree/v5.0.0/5.0/en), `L` its level. *Met, from 0.9.0*: the
@@ -75,13 +76,18 @@ V5, V11 and V12 (input, files, cryptography, TLS) were reviewed with the boundar
 | 6.2.12 | 2 | met, from 0.9.0 | the list is SecLists' xato-net (breach compilations); no online check (engines often have no internet: offline by design) |
 | 6.3.1 | 1 | met | per-username lockout (`record_failed_login`); spraying across usernames meets the breached list instead; no throttling per address yet (roadmap) |
 | 6.3.2 | 1 | met | no default account; `ductus dev`'s admin gets a random 24-letter password |
-| 6.3.3 | 2 | **not met yet** | no second factor; [what to put in front meanwhile](../configure/people.md#accounts). Planned before 1.0 |
+| 6.3.3 | 2 | met, with `auth.second_factor: required` (1.0.2) | a code from an authenticator app after the password ([TOTP](../configure/people.md#a-second-factor), `ductus_core::totp`; each code once, wrong ones count to the lockout); directory accounts use their directory's; tests `a_second_factor_is_set_up_and_asked_for_at_sign_in`, `a_second_factor_s_codes_work_once`, e2e |
 | 6.3.4 | 2 | met | four ways in, all listed; the CLI needs the database login |
 | 6.4.1 | 1 | met | an admin-chosen password must be changed at first use (`must_change_password`; e2e) |
 | 6.4.2 | 1 | met | no hints, no questions |
 | 6.4.3 | 2 | met | no self-service reset: an admin resets (forces a change), or `ductus user password` on the server |
-| 6.4.4 | 2 | n/a | no second factor yet |
-| 6.5.x, 6.6.x | 2 | n/a | no OTPs, lookup secrets or out-of-band codes |
+| 6.4.4 | 2 | met (1.0.2) | a lost second factor: a recovery code given at set-up, or a reset by an admin (Users page) or on the server (`ductus user reset-second-factor`), each audited; changing one needs the password again |
+| 6.5.1 | 2 | met (1.0.2) | an app's code works once (the last 30-second step taken is kept: `take_second_factor_step`), a recovery code once (removed as it's used) |
+| 6.5.2 | 2 | met (1.0.2) | recovery codes are 120 random bits (24 base32 characters), kept as SHA-256 only |
+| 6.5.3 | 2 | met (1.0.2) | app keys (160 bits) and recovery codes from the OS's random generator (`getrandom`) |
+| 6.5.4 | 2 | met (1.0.2) | recovery codes 120 bits |
+| 6.5.5 | 2 | met (1.0.2) | a code is taken for its 30 seconds and one step either side, no further |
+| 6.6.x | 2 | n/a | no out-of-band codes (SMS, email, push) |
 | 6.8.1 | 2 | met | local names checked locally only; a directory account is bound to its directory id (`session.rs` `user_sign_in`, `same_person`) |
 | 6.8.2–4 | 2 | n/a | no SAML/OIDC (single sign-on comes after 1.0) |
 

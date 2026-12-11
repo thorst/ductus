@@ -32,11 +32,14 @@ pub struct User {
     pub directory_refused_at: Option<DateTime<Utc>>,
     /// A directory account: its person's id there (`<attribute>:<value>`), once a check read it.
     pub directory_id: Option<String>,
+    /// When their second factor was set up; None: they have none.
+    pub second_factor_at: Option<DateTime<Utc>>,
 }
 
 pub(crate) const USER_COLUMNS: &str =
     "id, username, display_name, email, role, permissions, source, must_change_password,
-    disabled_at, locked_until, created_at, last_sign_in_at, directory_checked_at, directory_refused_at, directory_id";
+    disabled_at, locked_until, created_at, last_sign_in_at, directory_checked_at, directory_refused_at, directory_id,
+    CASE WHEN second_factor_key IS NULL THEN NULL ELSE second_factor_at END AS second_factor_at";
 
 /// Keep what an account was called before a change (`kind`: `username`, `email` or
 /// `display_name`), in the change's transaction. An empty value is nothing to remember.
@@ -113,6 +116,8 @@ pub struct Candidate {
     pub locked_until: Option<DateTime<Utc>>,
     /// A directory account's id there, if known.
     pub directory_id: Option<String>,
+    /// Their second factor's key, sealed (`ductus_core::totp`); None: they have none.
+    pub second_factor_key: Option<Vec<u8>>,
 }
 
 /// One of a user's sessions, for them to see and end.
@@ -307,7 +312,7 @@ impl Store {
     /// What a sign-in as `username` needs (None: nobody has that name).
     pub async fn candidate(&self, username: &str) -> Result<Option<Candidate>> {
         sqlx::query_as::<_, Candidate>(
-            "SELECT id, password_hash, source, disabled_at, locked_until, directory_id FROM users
+            "SELECT id, password_hash, source, disabled_at, locked_until, directory_id, second_factor_key FROM users
              WHERE lower(username) = lower($1)",
         )
         .bind(username.trim())
@@ -316,8 +321,9 @@ impl Store {
         .context("reading the account")
     }
 
-    /// A wrong password: counted within the window, and past the limit the account is locked for
-    /// a while. Returns when it is locked until, if it now is.
+    /// A wrong password, or a wrong second-factor code (the audit row's `reason` says which;
+    /// without one it reads `wrong password`): counted within the window, and past the limit the
+    /// account is locked for a while. Returns when it is locked until, if it now is.
     pub async fn record_failed_login(
         &self,
         id: i32,
@@ -344,8 +350,13 @@ impl Store {
         .context("noting the wrong password")?
         .flatten();
         let locked = locked.filter(|until| *until > Utc::now());
-        let detail = serde_json::json!({ "reason": "wrong password", "locked": locked.is_some() });
-        audit::insert(&mut tx, &Audit { detail: Some(detail), ..audit.clone() }).await?;
+        let mut detail = match audit.detail.clone() {
+            Some(serde_json::Value::Object(given)) => given,
+            _ => serde_json::Map::new(),
+        };
+        detail.entry("reason").or_insert_with(|| "wrong password".into());
+        detail.insert("locked".into(), locked.is_some().into());
+        audit::insert(&mut tx, &Audit { detail: Some(detail.into()), ..audit.clone() }).await?;
         tx.commit().await.context("noting the wrong password")?;
         Ok(locked)
     }

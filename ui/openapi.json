@@ -2206,6 +2206,251 @@
         }
       }
     },
+    "/me/second-factor": {
+      "get": {
+        "tags": [
+          "me"
+        ],
+        "summary": "Your second factor: whether you have one, recovery codes left, whether this engine requires\none. Works while setting one up is required.",
+        "operationId": "get_my_second_factor",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecondFactorStatus"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "me"
+        ],
+        "summary": "Start setting up a second factor: a new key for your authenticator app, to scan (or type in).\nNothing changes until a code from the app confirms it (`POST /me/second-factor/confirm`);\nasking again replaces the key shown. Needs your password; refused when you have one already\n(remove it first, or an admin resets it), for a directory account, and when the engine has no\n`DUCTUS_SECRET_KEY` (409: it keeps the key encrypted with it). Works while setting one up is\nrequired.",
+        "operationId": "start_my_second_factor",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordCheck"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Enrolment"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "me"
+        ],
+        "summary": "Remove your second factor: your next sign-in asks for the password only. Needs your password;\nrefused where the engine requires one (`auth.second_factor: required`: an admin resets it\ninstead, and you set it up again).",
+        "operationId": "remove_my_second_factor",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordCheck"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/me/second-factor/confirm": {
+      "post": {
+        "tags": [
+          "me"
+        ],
+        "summary": "Finish setting up a second factor with the code the app shows now: it is on from your next\nsign-in, and the answer has ten recovery codes, shown this once (keep them somewhere apart\nfrom the phone). Your sessions stay. Works while setting one up is required.",
+        "operationId": "confirm_my_second_factor",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CodeCheck"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecoveryCodes"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/me/second-factor/recovery-codes": {
+      "post": {
+        "tags": [
+          "me"
+        ],
+        "summary": "New recovery codes in place of the ones you have (which stop working), shown this once. Needs\nyour password.",
+        "operationId": "new_my_recovery_codes",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordCheck"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecoveryCodes"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/me/sessions": {
       "get": {
         "tags": [
@@ -4319,6 +4564,48 @@
         }
       }
     },
+    "/users/{id}/second-factor": {
+      "delete": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Remove a person's second factor (a lost phone and no recovery codes left): their next sign-in\nasks for the password only, and where one is required, leads them to set it up again. Their\nsessions stay (end them with `DELETE /users/{id}/sessions` if the phone was stolen). The last\nadmin, locked out, does it on the server: `ductus user reset-second-factor`. Admin.",
+        "operationId": "reset_second_factor",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "User id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/users/{id}/sessions": {
       "delete": {
         "tags": [
@@ -5539,6 +5826,19 @@
           "seconds": {
             "type": "number",
             "format": "float"
+          }
+        }
+      },
+      "CodeCheck": {
+        "type": "object",
+        "description": "A code from the app.",
+        "required": [
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "The 6 digits the app shows now."
           }
         }
       },
@@ -6982,6 +7282,29 @@
           },
           "version": {
             "type": "string"
+          }
+        }
+      },
+      "Enrolment": {
+        "type": "object",
+        "description": "A new key for your authenticator app, until a code from it confirms it.",
+        "required": [
+          "key",
+          "uri",
+          "qr_svg"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "The key as text, in groups of four, for an app that can't scan (type it in as a\ntime-based key)."
+          },
+          "qr_svg": {
+            "type": "string",
+            "description": "The QR code to scan, as an SVG image."
+          },
+          "uri": {
+            "type": "string",
+            "description": "The `otpauth://` link the QR code holds (opens the app on a phone)."
           }
         }
       },
@@ -9570,6 +9893,18 @@
           }
         }
       },
+      "PasswordCheck": {
+        "type": "object",
+        "description": "Your current password, asked again before a change to how you sign in.",
+        "required": [
+          "password"
+        ],
+        "properties": {
+          "password": {
+            "type": "string"
+          }
+        }
+      },
       "PasswordReset": {
         "type": "object",
         "required": [
@@ -10111,6 +10446,21 @@
           "to": {
             "type": "string",
             "description": "The new owner."
+          }
+        }
+      },
+      "RecoveryCodes": {
+        "type": "object",
+        "description": "Recovery codes, shown this once: each signs in once in place of a code from the app.",
+        "required": [
+          "codes"
+        ],
+        "properties": {
+          "codes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         }
       },
@@ -10733,6 +11083,45 @@
           }
         }
       },
+      "SecondFactorStatus": {
+        "type": "object",
+        "description": "Where your second factor stands.",
+        "required": [
+          "recovery_codes_left",
+          "required",
+          "local"
+        ],
+        "properties": {
+          "enabled_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When you set it up; absent: you have none."
+          },
+          "local": {
+            "type": "boolean",
+            "description": "Whether this account can have one: local accounts only (a directory account uses its\ndirectory's controls)."
+          },
+          "recovery_codes_left": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Recovery codes you haven't used yet (each works once)."
+          },
+          "required": {
+            "type": "boolean",
+            "description": "This engine requires one (`auth.second_factor: required`): it can't be removed, only reset\nby an admin."
+          },
+          "unavailable": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why one can't be set up here now, if it can't (the engine has no `DUCTUS_SECRET_KEY`)."
+          }
+        }
+      },
       "SeenCertificate": {
         "type": "object",
         "description": "A server's certificate as a check saw it.",
@@ -10824,7 +11213,8 @@
           "name",
           "role",
           "permissions",
-          "must_change_password"
+          "must_change_password",
+          "second_factor_required"
         ],
         "properties": {
           "ends_at": {
@@ -10857,6 +11247,10 @@
           "role": {
             "type": "string",
             "description": "`viewer`, `operator` or `admin`."
+          },
+          "second_factor_required": {
+            "type": "boolean",
+            "description": "`auth.second_factor` is `required` and this person has none: nothing else works until\nthey set one up (`POST /me/second-factor`)."
           }
         }
       },
@@ -10924,6 +11318,13 @@
       "SignIn": {
         "type": "object",
         "properties": {
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "With `username` and `password`, for an account with a second factor: the 6-digit code its\nauthenticator app shows now, or one of its recovery codes. Without it, such an account's\nsign-in answers 401 `second_factor_required` (the password was right: ask for the code and\nsend all three again). A wrong code counts towards the lockout like a wrong password."
+          },
           "password": {
             "type": [
               "string",
@@ -11487,6 +11888,14 @@
             "type": "string",
             "description": "`viewer`, `operator` or `admin`."
           },
+          "second_factor_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When they set up a second factor (a local account's codes from an app); None: they have\nnone. An admin resets it with `DELETE /users/{id}/second-factor`."
+          },
           "source": {
             "type": "string",
             "description": "Where the password is checked: `local`, or a directory."
@@ -11635,7 +12044,7 @@
     },
     {
       "name": "me",
-      "description": "The signed-in user's own account: password, sessions, tokens, appearance"
+      "description": "The signed-in user's own account: password, second factor, sessions, tokens, appearance"
     },
     {
       "name": "users",

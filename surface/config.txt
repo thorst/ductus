@@ -97,6 +97,9 @@ ductus.yaml auth.lockout: LockoutSettings
 ductus.yaml auth.password.min_length: number
 ductus.yaml auth.password.words: list of text
 ductus.yaml auth.password: PasswordSettings
+ductus.yaml auth.second_factor = optional
+ductus.yaml auth.second_factor = required
+ductus.yaml auth.second_factor: choice
 ductus.yaml auth.session.idle: duration
 ductus.yaml auth.session.max: duration
 ductus.yaml auth.session: SessionSettings

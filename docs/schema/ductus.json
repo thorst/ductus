@@ -1028,6 +1028,15 @@
           "default": true,
           "markdownDescription": "Whether people may make API tokens of their own (for scripts, under Account in the web UI). A person's token can do no more than they can, and stops when their account is disabled. Turn it off to keep tokens to the ones admins make. Default: `true`. Example: `user_tokens: false`."
         },
+        "second_factor": {
+          "description": "Whether local accounts must have a second factor: a 6-digit code from an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password, …) after the password, set up under Account. `optional`: each person chooses; `required`: someone without one is led to set it up at their next sign-in, and can do nothing else until they have. Directory accounts keep their directory's controls, and tokens are unaffected. Needs the engine's `DUCTUS_SECRET_KEY`, which keeps the apps' keys encrypted. Default: `optional`. Example: `second_factor: required`.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/SecondFactor"
+            }
+          ],
+          "markdownDescription": "Whether local accounts must have a second factor: a 6-digit code from an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password, …) after the password, set up under Account. `optional`: each person chooses; `required`: someone without one is led to set it up at their next sign-in, and can do nothing else until they have. Directory accounts keep their directory's controls, and tokens are unaffected. Needs the engine's `DUCTUS_SECRET_KEY`, which keeps the apps' keys encrypted. Default: `optional`. Example: `second_factor: required`."
+        },
         "ldap": {
           "description": "Sign-in with a directory (Active Directory, OpenLDAP), beside local accounts: which `ldap:` entry in resources.yaml, where people are, and which groups give which role. People in none of the groups can't sign in. Default: local accounts only. Example: `ldap: { resource: corp-ad, user_base: \"OU=Staff,DC=hospital,DC=org\", groups: { admin: \"CN=Ductus Admins,OU=Groups,DC=hospital,DC=org\" } }`.",
           "anyOf": [
@@ -1122,6 +1131,24 @@
       },
       "additionalProperties": false,
       "markdownDescription": "Wrong passwords for one username: after `attempts` within `window`, sign-in as that user is refused for `for`."
+    },
+    "SecondFactor": {
+      "description": "Whether local accounts must have a second factor (`auth.second_factor`).",
+      "oneOf": [
+        {
+          "description": "Each person chooses.",
+          "type": "string",
+          "const": "optional",
+          "markdownDescription": "Each person chooses."
+        },
+        {
+          "description": "Everyone with a local account has one: without, a sign-in leads to setting it up.",
+          "type": "string",
+          "const": "required",
+          "markdownDescription": "Everyone with a local account has one: without, a sign-in leads to setting it up."
+        }
+      ],
+      "markdownDescription": "Whether local accounts must have a second factor (`auth.second_factor`)."
     },
     "LdapAuth": {
       "description": "`auth.ldap` in ductus.yaml.",

@@ -637,6 +637,80 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/me/second-factor": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Your second factor: whether you have one, recovery codes left, whether this engine requires
+         *     one. Works while setting one up is required.
+         */
+        get: operations["get_my_second_factor"];
+        put?: never;
+        /**
+         * Start setting up a second factor: a new key for your authenticator app, to scan (or type in).
+         *     Nothing changes until a code from the app confirms it (`POST /me/second-factor/confirm`);
+         *     asking again replaces the key shown. Needs your password; refused when you have one already
+         *     (remove it first, or an admin resets it), for a directory account, and when the engine has no
+         *     `DUCTUS_SECRET_KEY` (409: it keeps the key encrypted with it). Works while setting one up is
+         *     required.
+         */
+        post: operations["start_my_second_factor"];
+        /**
+         * Remove your second factor: your next sign-in asks for the password only. Needs your password;
+         *     refused where the engine requires one (`auth.second_factor: required`: an admin resets it
+         *     instead, and you set it up again).
+         */
+        delete: operations["remove_my_second_factor"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/second-factor/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Finish setting up a second factor with the code the app shows now: it is on from your next
+         *     sign-in, and the answer has ten recovery codes, shown this once (keep them somewhere apart
+         *     from the phone). Your sessions stay. Works while setting one up is required.
+         */
+        post: operations["confirm_my_second_factor"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/second-factor/recovery-codes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * New recovery codes in place of the ones you have (which stop working), shown this once. Needs
+         *     your password.
+         */
+        post: operations["new_my_recovery_codes"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/me/sessions": {
         parameters: {
             query?: never;
@@ -1316,6 +1390,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/users/{id}/second-factor": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove a person's second factor (a lost phone and no recovery codes left): their next sign-in
+         *     asks for the password only, and where one is required, leads them to set it up again. Their
+         *     sessions stay (end them with `DELETE /users/{id}/sessions` if the phone was stolen). The last
+         *     admin, locked out, does it on the server: `ductus user reset-second-factor`. Admin.
+         */
+        delete: operations["reset_second_factor"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/users/{id}/sessions": {
         parameters: {
             query?: never;
@@ -1794,6 +1890,11 @@ export interface components {
             report: Record<string, never>;
             /** Format: float */
             seconds: number;
+        };
+        /** @description A code from the app. */
+        CodeCheck: {
+            /** @description The 6 digits the app shows now. */
+            code: string;
         };
         /** @description What an interface runs, and the deployment it came with. */
         CodeInfo: {
@@ -2398,6 +2499,18 @@ export interface components {
             /** Format: int64 */
             uptime_seconds: number;
             version: string;
+        };
+        /** @description A new key for your authenticator app, until a code from it confirms it. */
+        Enrolment: {
+            /**
+             * @description The key as text, in groups of four, for an app that can't scan (type it in as a
+             *     time-based key).
+             */
+            key: string;
+            /** @description The QR code to scan, as an SVG image. */
+            qr_svg: string;
+            /** @description The `otpauth://` link the QR code holds (opens the app on a phone). */
+            uri: string;
         };
         ErrorBody: {
             /** @description What went wrong, in plain words. */
@@ -3435,6 +3548,10 @@ export interface components {
             current: string;
             new: string;
         };
+        /** @description Your current password, asked again before a change to how you sign in. */
+        PasswordCheck: {
+            password: string;
+        };
         PasswordReset: {
             /** @description The temporary password; the person must change it at their next sign-in. */
             password: string;
@@ -3643,6 +3760,10 @@ export interface components {
             resources?: string[];
             /** @description The new owner. */
             to: string;
+        };
+        /** @description Recovery codes, shown this once: each signs in once in place of a code from the app. */
+        RecoveryCodes: {
+            codes: string[];
         };
         /**
          * Format: binary
@@ -3910,6 +4031,31 @@ export interface components {
             /** @description Every run in this environment. */
             total: number;
         };
+        /** @description Where your second factor stands. */
+        SecondFactorStatus: {
+            /**
+             * Format: date-time
+             * @description When you set it up; absent: you have none.
+             */
+            enabled_at?: string | null;
+            /**
+             * @description Whether this account can have one: local accounts only (a directory account uses its
+             *     directory's controls).
+             */
+            local: boolean;
+            /**
+             * Format: int32
+             * @description Recovery codes you haven't used yet (each works once).
+             */
+            recovery_codes_left: number;
+            /**
+             * @description This engine requires one (`auth.second_factor: required`): it can't be removed, only reset
+             *     by an admin.
+             */
+            required: boolean;
+            /** @description Why one can't be set up here now, if it can't (the engine has no `DUCTUS_SECRET_KEY`). */
+            unavailable?: string | null;
+        };
         /** @description A server's certificate as a check saw it. */
         SeenCertificate: {
             /** @description Whose that is, when it isn't the server certificate's (an intermediate). */
@@ -3958,6 +4104,11 @@ export interface components {
             permissions: string[];
             /** @description `viewer`, `operator` or `admin`. */
             role: string;
+            /**
+             * @description `auth.second_factor` is `required` and this person has none: nothing else works until
+             *     they set one up (`POST /me/second-factor`).
+             */
+            second_factor_required: boolean;
         };
         SessionInfo: {
             /** Format: date-time */
@@ -3981,6 +4132,13 @@ export interface components {
             total: number;
         };
         SignIn: {
+            /**
+             * @description With `username` and `password`, for an account with a second factor: the 6-digit code its
+             *     authenticator app shows now, or one of its recovery codes. Without it, such an account's
+             *     sign-in answers 401 `second_factor_required` (the password was right: ask for the code and
+             *     send all three again). A wrong code counts towards the lockout like a wrong password.
+             */
+            code?: string | null;
             password?: string | null;
             /** @description ...or an API token (`dux_...`), unless `auth.token_sign_in` is off. */
             token?: string | null;
@@ -4181,6 +4339,12 @@ export interface components {
             permissions: string[];
             /** @description `viewer`, `operator` or `admin`. */
             role: string;
+            /**
+             * Format: date-time
+             * @description When they set up a second factor (a local account's codes from an app); None: they have
+             *     none. An admin resets it with `DELETE /users/{id}/second-factor`.
+             */
+            second_factor_at?: string | null;
             /** @description Where the password is checked: `local`, or a directory. */
             source: string;
             username: string;
@@ -5684,6 +5848,219 @@ export interface operations {
                 };
             };
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    get_my_second_factor: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecondFactorStatus"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    start_my_second_factor: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasswordCheck"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Enrolment"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    remove_my_second_factor: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasswordCheck"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    confirm_my_second_factor: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CodeCheck"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecoveryCodes"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    new_my_recovery_codes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasswordCheck"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecoveryCodes"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -7224,6 +7601,42 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    reset_second_factor: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             403: {
                 headers: {

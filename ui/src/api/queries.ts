@@ -283,6 +283,12 @@ export const account = queryOptions({
   queryFn: async () => unwrap(await api.GET("/me")),
 });
 
+/** Your second factor: whether you have one, recovery codes left, whether one is required. */
+export const mySecondFactor = queryOptions({
+  queryKey: ["me", "second-factor"],
+  queryFn: async () => unwrap(await api.GET("/me/second-factor")),
+});
+
 /** Your sessions, this one first, then the newest. */
 export const mySessions = infiniteQueryOptions({
   queryKey: ["me", "sessions"],

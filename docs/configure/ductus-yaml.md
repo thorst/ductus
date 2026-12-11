@@ -182,6 +182,12 @@ timezone: America/Chicago
   Windows, Linux and a container without zone files agree: a time the clock skips in spring
   runs at the first minute after the gap, a time it shows twice in autumn runs once
   ([nuance](../nuances/files.md#daylight-saving-a-skipped-time-runs-at-the-next-minute-a-repeated-time-runs-once-level-3)).
+- **The rules are as new as your Ductus.** Each release carries the IANA database that was
+  current when it was built (1.0.2 has 2026f; the release notes say when it changes). Countries change their clocks with a few months' notice. When yours announces a
+  change, check that a Ductus release carries it before the change takes effect, and upgrade to
+  it. 1.0.2 is the first with British Columbia's, Alberta's and Manitoba's permanent summer time
+  (from 1 November 2026), Cuba's and Morocco's 2026 changes. Earlier versions read those zones'
+  clocks an hour off from those dates.
 - **A schedule can name its own** (`schedule: { cron: "0 6 * * *", timezone: America/New_York
   }`) for a partner in another zone ([schedules](sources.md#schedules)). Monitor hours and quiet
   hours are the site's: there's one per engine.

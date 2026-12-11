@@ -20,6 +20,7 @@ auth:
   session: { idle: 30m, max: 1d }
   password: { min_length: 16, words: [stmarys, smh] }
   lockout: { attempts: 10, window: 1h, for: 30m }
+  second_factor: required
   token_sign_in: false
   user_tokens: false
   ldap:

@@ -4,15 +4,19 @@ import { Palette, Plus, Trash2 } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import {
   changePassword,
+  confirmSecondFactor,
   endOtherSessions,
   endSession,
   makeMyToken,
+  newRecoveryCodes,
+  removeSecondFactor,
   revokeMyToken,
+  startSecondFactor,
   updateProfile,
   useRefresh,
 } from "@/api/actions";
 import { ApiError, type Schemas } from "@/api/client";
-import { account, loaded, myActivity, myTokens, mySessions, session } from "@/api/queries";
+import { account, loaded, myActivity, mySecondFactor, myTokens, mySessions, session } from "@/api/queries";
 import { ActionDialog } from "@/components/action-dialog";
 import { AuditTable } from "@/components/audit-table";
 import { Loaded, PageHeader } from "@/components/page";
@@ -56,6 +60,11 @@ export function AccountPage() {
           An admin chose your password. Choose your own to continue: nothing else works until you do.
         </p>
       )}
+      {!me.must_change_password && me.second_factor_required && (
+        <p role="note" className="mb-4 rounded-md border border-warn/50 bg-warn/10 p-3 text-sm">
+          This engine requires a second factor: set yours up below to continue. Nothing else works until you do.
+        </p>
+      )}
       <div className="max-w-3xl space-y-6">
         {user?.source === "ldap" ? (
           <Card aria-label="Password">
@@ -72,7 +81,9 @@ export function AccountPage() {
         ) : (
           <PasswordCard mustChange={me.must_change_password} />
         )}
-        {!me.must_change_password && (
+        {/* Before the others, so it stays put (and keeps the recovery codes it shows) when they appear. */}
+        {!me.must_change_password && <SecondFactorCard />}
+        {!me.must_change_password && !me.second_factor_required && (
           <>
             <ProfileCard />
             <PermissionsCard me={me} directory={user?.source === "ldap"} />
@@ -202,6 +213,243 @@ function PasswordCard({ mustChange }: { mustChange: boolean }) {
         </form>
       </CardBody>
     </Card>
+  );
+}
+
+/**
+ * A second factor for a local account: codes from an authenticator app after the password. Set up
+ * in two steps (the password again, then a code from the app confirms the key shown); the recovery
+ * codes are shown once, here, until "I've saved them". A directory account has none here.
+ */
+function SecondFactorCard() {
+  const query = useQuery(mySecondFactor);
+  const queryClient = useQueryClient();
+  const [enrolment, setEnrolment] = useState<Schemas["Enrolment"] | null>(null);
+  const [codes, setCodes] = useState<string[] | null>(null);
+  const [asking, setAsking] = useState<"start" | "codes" | "remove" | null>(null);
+  const [password, setPassword] = useState("");
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ["me", "second-factor"] });
+  if (query.data && !query.data.local) return null;
+  const ask = (what: "start" | "codes" | "remove") => {
+    setPassword("");
+    setAsking(what);
+  };
+  return (
+    <Card aria-label="Second factor">
+      <CardHeader>
+        <CardTitle>Second factor</CardTitle>
+      </CardHeader>
+      <CardBody>
+        <Loaded query={query}>
+          {(state) =>
+            codes ? (
+              <RecoveryCodesShown
+                codes={codes}
+                onDone={async () => {
+                  setCodes(null);
+                  await refresh();
+                  // Where one is required, the rest of the engine opens now.
+                  await queryClient.invalidateQueries({ queryKey: ["session"] });
+                }}
+              />
+            ) : enrolment ? (
+              <Enrol
+                enrolment={enrolment}
+                onCancel={() => setEnrolment(null)}
+                onConfirmed={(made) => {
+                  setEnrolment(null);
+                  setCodes(made);
+                }}
+              />
+            ) : state.enabled_at ? (
+              <div className="space-y-3 text-sm">
+                <p>
+                  <strong className="text-ok">On</strong> since {timestamp(state.enabled_at)}: signing in asks for the
+                  code your authenticator app shows. {state.recovery_codes_left} recovery code
+                  {state.recovery_codes_left === 1 ? "" : "s"} left.
+                </p>
+                {state.recovery_codes_left < 3 && (
+                  <p role="note" className="text-warn">
+                    Few recovery codes left: make new ones, so a lost phone doesn&rsquo;t lock you out.
+                  </p>
+                )}
+                <div className="flex flex-wrap gap-2">
+                  <Button variant="outline" onClick={() => ask("codes")}>
+                    New recovery codes
+                  </Button>
+                  {!state.required && (
+                    <Button variant="ghost" onClick={() => ask("remove")}>
+                      Remove
+                    </Button>
+                  )}
+                </div>
+                {state.required && (
+                  <p className="text-xs text-muted">
+                    This engine requires one, so it can&rsquo;t be removed. New phone? Ask an admin to reset it, then
+                    set it up again.
+                  </p>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-3 text-sm">
+                <p className="max-w-prose">
+                  A code from an app on your phone (Google Authenticator, Microsoft Authenticator, 1Password …) after
+                  your password: someone who learns your password still can&rsquo;t sign in as you.
+                </p>
+                {state.unavailable ? (
+                  <p role="note" className="rounded-md border border-warn/50 bg-warn/10 p-3">
+                    It can&rsquo;t be set up on this engine yet: {state.unavailable}
+                  </p>
+                ) : (
+                  <Button onClick={() => ask("start")}>Set up</Button>
+                )}
+              </div>
+            )
+          }
+        </Loaded>
+      </CardBody>
+      <ActionDialog
+        open={asking !== null}
+        onOpenChange={(open) => !open && setAsking(null)}
+        reason={false}
+        title={
+          asking === "start"
+            ? "Set up a second factor"
+            : asking === "codes"
+              ? "New recovery codes"
+              : "Remove your second factor"
+        }
+        description={
+          asking === "codes"
+            ? "Your password again. The recovery codes you have stop working."
+            : asking === "remove"
+              ? "Your password again. Signing in then asks for the password only."
+              : "Your password again, before changing how you sign in."
+        }
+        confirm={asking === "start" ? "Continue" : asking === "codes" ? "Make new codes" : "Remove"}
+        disabled={!password}
+        onConfirm={async () => {
+          if (asking === "start") setEnrolment(await startSecondFactor(password));
+          else if (asking === "codes") setCodes((await newRecoveryCodes(password)).codes);
+          else {
+            await removeSecondFactor(password);
+            await refresh();
+          }
+          setPassword("");
+        }}
+      >
+        <label className="block text-sm">
+          <span className="text-muted">Password</span>
+          <Input
+            type="password"
+            autoComplete="current-password"
+            className="mt-1"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+          />
+        </label>
+      </ActionDialog>
+    </Card>
+  );
+}
+
+/** The key to scan (or type in), and the code that confirms it. */
+function Enrol({
+  enrolment,
+  onCancel,
+  onConfirmed,
+}: {
+  enrolment: Schemas["Enrolment"];
+  onCancel: () => void;
+  onConfirmed: (codes: string[]) => void;
+}) {
+  const [code, setCode] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      onConfirmed((await confirmSecondFactor(code.trim())).codes);
+    } catch (err) {
+      setCode("");
+      setError(err instanceof ApiError ? err.message : "The engine didn't answer.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="space-y-4 text-sm">
+      <ol className="list-decimal space-y-1 pl-5">
+        <li>In your authenticator app, add an account and scan this code.</li>
+        <li>Type the 6 digits the app then shows.</li>
+      </ol>
+      <img
+        src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(enrolment.qr_svg)}`}
+        alt="QR code holding the key for your authenticator app"
+        className="size-48 rounded-md bg-white p-1"
+      />
+      <p>
+        Can&rsquo;t scan? Enter this key in the app as a time-based key:{" "}
+        <code className="font-mono break-all" aria-label="The key">
+          {enrolment.key}
+        </code>
+      </p>
+      <form onSubmit={submit} className="flex max-w-sm items-end gap-2">
+        <label className="block flex-1">
+          <span className="text-muted">Code from the app</span>
+          <Input
+            className="mt-1"
+            autoComplete="one-time-code"
+            inputMode="numeric"
+            placeholder="123456"
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+          />
+        </label>
+        <Button type="submit" disabled={busy || code.trim() === ""}>
+          {busy ? "Checking…" : "Turn on"}
+        </Button>
+        <Button type="button" variant="ghost" onClick={onCancel}>
+          Cancel
+        </Button>
+      </form>
+      {error && (
+        <p role="alert" className="rounded-md border border-bad/40 bg-bad/10 p-3 text-bad">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** Recovery codes, shown this once. */
+function RecoveryCodesShown({ codes, onDone }: { codes: string[]; onDone: () => Promise<unknown> }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className="space-y-3 text-sm">
+      <p role="status" className="max-w-prose">
+        <strong>Your recovery codes</strong>, shown this once. Each signs you in once in place of a code from the app,
+        if you lose your phone. Keep them somewhere apart from the phone: a password manager, or printed.
+      </p>
+      <ul aria-label="Recovery codes" className="grid max-w-2xl gap-x-6 gap-y-1 font-mono sm:grid-cols-2">
+        {codes.map((c) => (
+          <li key={c}>{c}</li>
+        ))}
+      </ul>
+      <div className="flex gap-2">
+        <Button
+          variant="outline"
+          onClick={() => {
+            void navigator.clipboard?.writeText(codes.join("\n")).then(() => setCopied(true));
+          }}
+        >
+          {copied ? "Copied" : "Copy"}
+        </Button>
+        <Button onClick={() => void onDone()}>I&rsquo;ve saved them</Button>
+      </div>
+    </div>
   );
 }
 

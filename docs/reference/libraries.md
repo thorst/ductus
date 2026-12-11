@@ -8,7 +8,7 @@ that only run while the binary is compiled (macros, build scripts), since they s
 Nothing on this page is downloaded when Ductus runs, except Postgres for `ductus dev` (below). The binary
 needs only the operating system's C library on Linux (glibc 2.34 or later).
 
-- Rust crates: **726** (698 in the Linux build, 710 in the Windows build)
+- Rust crates: **724** (697 in the Linux build, 708 in the Windows build)
 - npm packages in the web UI: **102**
 - TypeScript **7.0.2** (Microsoft, Apache-2.0): its compiler, `tsc` (a native program), ships beside the binary in every package, and `ductus validate` type-checks interface code with it
 
@@ -66,7 +66,7 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | License | Rust crates | npm packages |
 |---|---|---|
 | MIT OR Apache-2.0 | 351 |  |
-| MIT | 121 | 98 |
+| MIT | 119 | 98 |
 | Apache-2.0 OR MIT | 90 |  |
 | Apache-2.0 | 45 | 1 |
 | MIT/Apache-2.0 | 27 |  |
@@ -191,7 +191,6 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | `chacha20` | 0.10.2 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `chacha20poly1305` | 0.11.0 | Apache-2.0 OR MIT | ✓ | ✓ |
 | `chrono` | 0.4.45 | MIT OR Apache-2.0 | ✓ | ✓ |
-| `chrono-tz` | 0.10.4 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `cipher` | 0.4.4 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `cipher` | 0.5.2 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `clang-sys` | 1.9.1 | Apache-2.0 | ✓ | ✓ |
@@ -432,7 +431,7 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | `ixdtf` | 0.6.6 | Unicode-3.0 | ✓ | ✓ |
 | `jiff` | 1.1.0 | Unlicense OR MIT | ✓ | ✓ |
 | `jiff-core` | 1.1.0 | Unlicense OR MIT | ✓ | ✓ |
-| `jiff-tzdb` | 1.0.0 | Unlicense OR MIT |  | ✓ |
+| `jiff-tzdb` | 1.0.0 | Unlicense OR MIT | ✓ | ✓ |
 | `jiff-tzdb-platform` | 1.0.0 | Unlicense OR MIT |  | ✓ |
 | `jobserver` | 0.1.35 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `k256` | 0.13.4 | Apache-2.0 OR MIT | ✓ | ✓ |
@@ -523,11 +522,9 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | `pgp` | 0.21.1 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `phc` | 0.6.1 | Apache-2.0 OR MIT | ✓ | ✓ |
 | `phf` | 0.11.3 | MIT | ✓ | ✓ |
-| `phf` | 0.12.1 | MIT | ✓ | ✓ |
 | `phf_generator` | 0.11.3 | MIT | ✓ | ✓ |
 | `phf_macros` | 0.11.3 | MIT | ✓ | ✓ |
 | `phf_shared` | 0.11.3 | MIT | ✓ | ✓ |
-| `phf_shared` | 0.12.1 | MIT | ✓ | ✓ |
 | `picky` | 7.0.0-rc.26 | MIT OR Apache-2.0 | ✓ |  |
 | `picky-asn1` | 0.10.1 | MIT OR Apache-2.0 | ✓ |  |
 | `picky-asn1-der` | 0.5.7 | MIT OR Apache-2.0 | ✓ |  |
@@ -561,6 +558,7 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | `prost` | 0.14.6 | Apache-2.0 | ✓ | ✓ |
 | `prost-derive` | 0.14.6 | Apache-2.0 | ✓ | ✓ |
 | `psm` | 0.1.32 | MIT OR Apache-2.0 | ✓ | ✓ |
+| `qrcode` | 0.14.1 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `quick-xml` | 0.42.0 | MIT | ✓ | ✓ |
 | `quote` | 1.0.47 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `quoted_printable` | 0.5.2 | 0BSD | ✓ | ✓ |
@@ -947,6 +945,6 @@ The packages its production build bundles (the build tools and test tools aren't
 Made by `scripts/dev/dependencies.sh` from these files (a test fails when either changes and this page
 isn't made again):
 
-<!-- made from: Cargo.lock b4728ae1a440644e915b5909c2d6a4ee9b8a5719d2495b0e8969404331d80a74 ui/package-lock.json 84f2fa115ce842a48e2d22d8e96c16d7d7b6607ed6b243e8da6f9fd9d33dd483 -->
-- `Cargo.lock`, SHA-256 `b4728ae1a440644e915b5909c2d6a4ee9b8a5719d2495b0e8969404331d80a74`
+<!-- made from: Cargo.lock 34ed235e707339f57fe51d4d98ed137764bf336bea112dfab0fcd7c1a54b678c ui/package-lock.json 84f2fa115ce842a48e2d22d8e96c16d7d7b6607ed6b243e8da6f9fd9d33dd483 -->
+- `Cargo.lock`, SHA-256 `34ed235e707339f57fe51d4d98ed137764bf336bea112dfab0fcd7c1a54b678c`
 - `ui/package-lock.json`, SHA-256 `84f2fa115ce842a48e2d22d8e96c16d7d7b6607ed6b243e8da6f9fd9d33dd483`

@@ -50,8 +50,10 @@ const app = createRoute({
   beforeLoad: async ({ context, location }) => {
     try {
       const me = await context.queryClient.ensureQueryData(session);
-      // A password an admin chose has to be changed before anything else works.
-      if (me.must_change_password && location.pathname !== "/account") throw redirect({ to: "/account" });
+      // A password an admin chose has to be changed, and a second factor set up where one is
+      // required, before anything else works.
+      const blocked = me.must_change_password || me.second_factor_required;
+      if (blocked && location.pathname !== "/account") throw redirect({ to: "/account" });
       await syncAppearance(me);
     } catch (e) {
       if (isRedirect(e)) throw e;

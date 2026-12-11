@@ -4508,6 +4508,284 @@ async fn the_ui_is_served_and_a_browser_signs_in_with_a_session() {
     assert!(ended.text().await.unwrap().contains("sign in again"));
 }
 
+/// RFC 4648 base32, as an authenticator app reads the key typed in (spaces ignored).
+fn from_base32(text: &str) -> Vec<u8> {
+    let (mut out, mut buffer, mut bits) = (Vec::new(), 0u32, 0);
+    for c in text.chars().filter(|c| !c.is_whitespace()) {
+        let value = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".find(c).expect("base32") as u32;
+        buffer = (buffer << 5) | value;
+        bits += 5;
+        if bits >= 8 {
+            out.push((buffer >> (bits - 8)) as u8);
+            bits -= 8;
+        }
+    }
+    out
+}
+
+/// A second factor where one is required (1.0.2), as the web UI does it: a person without one
+/// signs in and can do nothing but set it up (with their password again, then a code from the
+/// app), gets ten recovery codes once, and from then on signs in with the password and a code.
+/// A code works once, wrong ones count towards the lockout, each recovery code works once, it
+/// can't be removed where it's required, and an admin (on the API or the server's command line)
+/// resets it. Without `DUCTUS_SECRET_KEY` it can't be set up, and says why.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_second_factor_is_set_up_and_asked_for_at_sign_in() {
+    use ductus_core::totp;
+    let Ok(db) = std::env::var("DUCTUS_TEST_DATABASE_URL") else { return };
+    let api = free_port();
+    let people = TestUsers::new(&db);
+    let admin = people.name("test-user-cli-2fa");
+    let dir = project(&[
+        ("ductus.yaml", "auth: { second_factor: required, lockout: { attempts: 3 } }\n"),
+        (
+            "interfaces/codes/interface.yaml",
+            format!("name: codes\nsource: {{ mllp: {{ host: 127.0.0.1, port: {} }} }}\ndestinations: {{ files: {{ file: {{ dir: out }} }} }}\n", free_port()).as_str(),
+        ),
+    ]);
+    let root = dir.path().to_string_lossy().to_string();
+    let sealing = ductus_core::secrets::generate_key();
+    let run = |args: &[&str], stdin: Option<&str>| {
+        use std::io::Write;
+        let mut child = Command::new(env!("CARGO_BIN_EXE_ductus"))
+            .args(args)
+            .env("DUCTUS_DATABASE_URL", &db)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        child.stdin.take().unwrap().write_all(stdin.unwrap_or("").as_bytes()).unwrap();
+        let out = child.wait_with_output().unwrap();
+        let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+        (out.status.success(), text.trim().to_string())
+    };
+    let (ok, out) = run(
+        &["user", "create", &admin, "--role", "admin", "--password-stdin", "--root", &root],
+        Some("tulip river lantern\n"),
+    );
+    assert!(ok, "{out}");
+    let (ok, out) = run(&["user", "reset-second-factor", &admin, "--root", &root], None);
+    assert!(!ok && out.contains("has no second factor"), "{out}");
+
+    let engine = |api: u16, key: Option<&str>| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_ductus"));
+        command
+            .args(["run", "--root", &root, "--threads", "1"])
+            .args(["--api-listen", &format!("127.0.0.1:{api}")])
+            .env("DUCTUS_DATABASE_URL", &db)
+            .env_remove("DUCTUS_SECRET_KEY")
+            .stdout(std::process::Stdio::null());
+        if let Some(key) = key {
+            command.env("DUCTUS_SECRET_KEY", key);
+        }
+        Child(command.spawn().unwrap())
+    };
+    let http = reqwest::Client::new();
+    let up = |base: String| {
+        let http = http.clone();
+        async move {
+            for _ in 0..100 {
+                if http.get(format!("{base}/health")).send().await.is_ok_and(|r| r.status().is_success()) {
+                    return;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            }
+            panic!("the API never came up");
+        }
+    };
+    let sign_in = |base: &str, body: serde_json::Value| {
+        http.post(format!("{base}/session")).header("X-Ductus", "1").json(&body).send()
+    };
+    let cookie_of =
+        |r: &reqwest::Response| r.headers()["set-cookie"].to_str().unwrap().split(';').next().unwrap().to_string();
+    let call = |method: reqwest::Method, base: &str, cookie: &str, path: &str, body: Option<serde_json::Value>| {
+        let mut r = http.request(method, format!("{base}{path}")).header("cookie", cookie).header("X-Ductus", "1");
+        if let Some(b) = body {
+            r = r.json(&b);
+        }
+        r.send()
+    };
+    use reqwest::Method as M;
+    let password = serde_json::json!({ "username": admin, "password": "tulip river lantern" });
+    let with_code =
+        |code: &str| serde_json::json!({ "username": admin, "password": "tulip river lantern", "code": code });
+
+    // Without DUCTUS_SECRET_KEY: signed in, told to set one up, and told why it can't be.
+    {
+        let base = format!("http://127.0.0.1:{api}/api/v1");
+        let _engine = engine(api, None);
+        up(base.clone()).await;
+        let signed = sign_in(&base, password.clone()).await.unwrap();
+        assert_eq!(signed.status(), 200);
+        let cookie = cookie_of(&signed);
+        let me: serde_json::Value = signed.json().await.unwrap();
+        assert_eq!(me["second_factor_required"], true, "{me}");
+        let state: serde_json::Value =
+            call(M::GET, &base, &cookie, "/me/second-factor", None).await.unwrap().json().await.unwrap();
+        assert!(state["unavailable"].as_str().unwrap().contains("DUCTUS_SECRET_KEY"), "{state}");
+        let refused = call(
+            M::POST,
+            &base,
+            &cookie,
+            "/me/second-factor",
+            Some(serde_json::json!({"password": "tulip river lantern"})),
+        )
+        .await
+        .unwrap();
+        assert_eq!(refused.status(), 409);
+        assert!(refused.text().await.unwrap().contains("ductus secret init"));
+    }
+
+    let api = free_port();
+    let base = format!("http://127.0.0.1:{api}/api/v1");
+    let _engine = engine(api, Some(&sealing));
+    up(base.clone()).await;
+    let signed = sign_in(&base, password.clone()).await.unwrap();
+    assert_eq!(signed.status(), 200);
+    let cookie = cookie_of(&signed);
+
+    // Nothing but setting it up works.
+    let blocked = call(M::GET, &base, &cookie, "/interfaces", None).await.unwrap();
+    assert_eq!(blocked.status(), 403);
+    assert!(blocked.text().await.unwrap().contains("second_factor_setup_required"));
+    assert_eq!(call(M::GET, &base, &cookie, "/session", None).await.unwrap().status(), 200);
+    let wrong_password =
+        call(M::POST, &base, &cookie, "/me/second-factor", Some(serde_json::json!({"password": "nope"})))
+            .await
+            .unwrap();
+    assert_eq!(wrong_password.status(), 400);
+    let enrolment: serde_json::Value = call(
+        M::POST,
+        &base,
+        &cookie,
+        "/me/second-factor",
+        Some(serde_json::json!({"password": "tulip river lantern"})),
+    )
+    .await
+    .unwrap()
+    .json()
+    .await
+    .unwrap();
+    assert!(enrolment["qr_svg"].as_str().unwrap().starts_with("<?xml"), "{enrolment}");
+    assert!(enrolment["uri"].as_str().unwrap().starts_with("otpauth://totp/Ductus%20"), "{enrolment}");
+    let key = from_base32(enrolment["key"].as_str().unwrap());
+    assert_eq!(key.len(), 20);
+    let now = || totp::step_of(chrono::Utc::now().timestamp());
+    let bad = call(M::POST, &base, &cookie, "/me/second-factor/confirm", Some(serde_json::json!({"code": "000000"})))
+        .await
+        .unwrap();
+    assert_eq!(bad.status(), 400, "a wrong code confirms nothing");
+    let confirmed_at = now();
+    let recovery: serde_json::Value = call(
+        M::POST,
+        &base,
+        &cookie,
+        "/me/second-factor/confirm",
+        Some(serde_json::json!({"code": totp::code(&key, confirmed_at)})),
+    )
+    .await
+    .unwrap()
+    .json()
+    .await
+    .unwrap();
+    let recovery: Vec<String> =
+        recovery["codes"].as_array().unwrap().iter().map(|c| c.as_str().unwrap().to_string()).collect();
+    assert_eq!(recovery.len(), 10);
+    assert_eq!(call(M::GET, &base, &cookie, "/interfaces", None).await.unwrap().status(), 200, "set up: all works");
+    let state: serde_json::Value =
+        call(M::GET, &base, &cookie, "/me/second-factor", None).await.unwrap().json().await.unwrap();
+    assert_eq!((&state["recovery_codes_left"], &state["required"]), (&10.into(), &true.into()), "{state}");
+    let removal = call(
+        M::DELETE,
+        &base,
+        &cookie,
+        "/me/second-factor",
+        Some(serde_json::json!({"password": "tulip river lantern"})),
+    )
+    .await
+    .unwrap();
+    assert_eq!(removal.status(), 403, "required here: only an admin resets it");
+
+    // Sign-in now asks for the code; the password alone isn't enough.
+    let asked = sign_in(&base, password.clone()).await.unwrap();
+    assert_eq!(asked.status(), 401);
+    assert!(asked.text().await.unwrap().starts_with(r#"{"error":"second_factor_required"#));
+    let next = totp::code(&key, confirmed_at + 1);
+    let signed = sign_in(&base, with_code(&next)).await.unwrap();
+    assert_eq!(signed.status(), 200, "the next step's code");
+    let cookie = cookie_of(&signed);
+    let again = sign_in(&base, with_code(&next)).await.unwrap();
+    assert_eq!(again.status(), 401);
+    assert!(again.text().await.unwrap().contains("used already"), "a code works once");
+
+    // A recovery code works once (any case, with or without its dash); the sign-in clears the
+    // count of wrong ones.
+    let first = recovery[0].to_uppercase().replace('-', "");
+    assert_eq!(sign_in(&base, with_code(&first)).await.unwrap().status(), 200);
+    assert_eq!(sign_in(&base, with_code(&recovery[0])).await.unwrap().status(), 401, "used");
+    // Wrong codes count like wrong passwords: the third locks the account, even for a right code.
+    assert_eq!(sign_in(&base, with_code("not-a-code")).await.unwrap().status(), 401);
+    assert_eq!(sign_in(&base, with_code("000000")).await.unwrap().status(), 401);
+    let locked = sign_in(&base, with_code(&recovery[1])).await.unwrap();
+    assert_eq!(locked.status(), 429, "locked");
+    assert!(locked.text().await.unwrap().contains("wrong passwords or codes"));
+    let (ok, out) = run(&["user", "unlock", &admin], None);
+    assert!(ok, "{out}");
+    assert_eq!(sign_in(&base, with_code(&recovery[1])).await.unwrap().status(), 200);
+
+    // New recovery codes replace the old.
+    let fresh: serde_json::Value = call(
+        M::POST,
+        &base,
+        &cookie,
+        "/me/second-factor/recovery-codes",
+        Some(serde_json::json!({"password": "tulip river lantern"})),
+    )
+    .await
+    .unwrap()
+    .json()
+    .await
+    .unwrap();
+    assert_eq!(fresh["codes"].as_array().unwrap().len(), 10);
+    assert_eq!(sign_in(&base, with_code(&recovery[2])).await.unwrap().status(), 401, "the old ones stopped");
+
+    // An admin resets someone's on the API; the server's command line resets the admin's own.
+    let other = people.name("test-user-cli-2fb");
+    let (ok, out) = run(
+        &["user", "create", &other, "--role", "viewer", "--password-stdin", "--root", &root],
+        Some("orchid canal pebble\n"),
+    );
+    assert!(ok, "{out}");
+    let other_id = call(M::GET, &base, &cookie, &format!("/users?q={other}"), None)
+        .await
+        .unwrap()
+        .json::<serde_json::Value>()
+        .await
+        .unwrap()["users"][0]["id"]
+        .as_i64()
+        .unwrap();
+    let none = call(M::DELETE, &base, &cookie, &format!("/users/{other_id}/second-factor"), None).await.unwrap();
+    assert_eq!(none.status(), 404, "nothing to reset");
+    let (ok, out) = run(&["user", "list"], None);
+    assert!(ok && out.lines().any(|l| l.starts_with(&admin) && l.contains("second factor")), "{out}");
+    let (ok, out) = run(&["user", "reset-second-factor", &admin, "--root", &root], None);
+    assert!(ok && out.contains("leads them to set it up again"), "{out}");
+    let signed = sign_in(&base, password.clone()).await.unwrap();
+    assert_eq!(signed.status(), 200, "the password alone again");
+    assert_eq!(signed.json::<serde_json::Value>().await.unwrap()["second_factor_required"], true);
+
+    // Each change is in the audit log.
+    let (ok, out) = run(&["audit", "export", "--actor", &admin], None);
+    assert!(ok, "{out}");
+    for action in ["second_factor.enrol", "second_factor.recovery_codes", "session.failed"] {
+        assert!(out.contains(action), "no {action} in\n{out}");
+    }
+    let (ok, out) = run(&["audit", "export", "--action", "user.reset_second_factor"], None);
+    assert!(ok && out.contains(&admin), "{out}");
+    people.forget().await.unwrap();
+}
+
 /// People sign in with a username and password: wrong ones are refused the same way whoever
 /// they name, too many lock the account until an admin unlocks it, a password an admin chose has
 /// to be changed before anything else works, users make tokens that never go above them,
@@ -6464,7 +6742,8 @@ async fn upgrade_check_reads_the_database_and_the_project() {
     assert!(!ok);
     let report: serde_json::Value = parse_json(&out);
     assert_eq!((report["ok"].as_bool(), report["problems"].as_u64()), (Some(false), Some(1)), "{out}");
-    assert_eq!(report["migrations"]["pending"][0]["version"], last.version, "{out}");
+    let pending = report["migrations"]["pending"].as_array().unwrap();
+    assert_eq!(pending.last().unwrap()["version"], last.version, "{out}");
     assert_eq!(report["project"]["test"]["ok"], false, "{out}");
     assert_eq!(report["project"]["validate"]["ok"], true, "{out}");
     std::fs::remove_file(&broken).unwrap();

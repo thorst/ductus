@@ -15,12 +15,18 @@ croner = "5.0.1"
 chacha20poly1305 = "0.11.0"
 # A CSV message's first record, for its keys at intake (`document.rs`).
 csv = "1.4.0"
-# `timezone:` (`zone.rs`): the IANA zone database built into the binary, so Windows, Linux and a
-# container without zone files read `America/Chicago` alike.
-chrono-tz = "0.10.4"
+# `timezone:` (`zone.rs`): the IANA zone database built into the binary (`tzdb-bundle-always`), so
+# Windows, Linux and a container without zone files read `America/Chicago` alike. Maintained, where
+# chrono-tz (before 1.0.2) no longer is (F6); already in the binary through gix.
+jiff = { version = "1.1.0", default-features = false, features = ["std", "tzdb-bundle-always"] }
 # Key paths compiled for validation and intake (`keys.rs`).
 ductus-hl7 = { path = "../ductus-hl7" }
 getrandom = "0.4.3"
+# The second factor's codes (`totp.rs`): HMAC-SHA1 is what RFC 6238 and every authenticator app
+# use; SHA-256 keeps recovery codes. All three are in the binary already (russh, sqlx).
+hmac = "0.13.0"
+sha1 = "0.11.0"
+sha2 = "0.11.0"
 # `{ regex: … }` keys (`keys.rs`): linear time, so no message can make a key slow. Already in the
 # binary through deno_ast (swc_ecma_codegen).
 regex = "1.13.1"

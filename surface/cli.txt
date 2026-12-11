@@ -453,6 +453,8 @@ ductus user list
 ductus user password
 ductus user password --password-stdin
 ductus user password <USERNAME>
+ductus user reset-second-factor
+ductus user reset-second-factor <USERNAME>
 ductus user set
 ductus user set --permission <PERMISSIONS>
 ductus user set --role <ROLE>

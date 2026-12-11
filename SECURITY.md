@@ -37,7 +37,8 @@ Anything that lets someone:
 
 Not a vulnerability here: what [the threat model](docs/operate/security.md#who-its-protected-from)
 leaves to the site (someone with root or the engine's account on the server, or the database's
-login, can read everything), and the known gaps it lists (for example, no second factor yet).
+login, can read everything), and the known gaps it lists (for example, sign-ins slowed per
+username but not per address).
 Reports about those are still welcome as issues.
 
 ## What's checked automatically

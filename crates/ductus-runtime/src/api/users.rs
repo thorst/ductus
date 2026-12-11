@@ -49,6 +49,9 @@ pub struct UserInfo {
     /// A directory account the engine made because an owner text names them, before their first
     /// sign-in (directory accounts are otherwise made at one).
     pub made_for_owner: bool,
+    /// When they set up a second factor (a local account's codes from an app); None: they have
+    /// none. An admin resets it with `DELETE /users/{id}/second-factor`.
+    pub second_factor_at: Option<DateTime<Utc>>,
 }
 
 impl From<User> for UserInfo {
@@ -71,6 +74,7 @@ impl From<User> for UserInfo {
             last_sign_in_at: u.last_sign_in_at,
             directory_checked_at: u.directory_checked_at,
             directory_refused: u.directory_refused_at.is_some(),
+            second_factor_at: u.second_factor_at,
         }
     }
 }

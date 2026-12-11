@@ -58,11 +58,13 @@ The JSON bodies the operations above take and return.
 | `name` | text | The username, or the token's name. |
 | `permissions` | list of text | What the role doesn't say: `payloads`, `audit`. Admins have both. |
 | `role` | text | `viewer`, `operator` or `admin`. |
+| `second_factor_required` | true or false | `auth.second_factor` is `required` and this person has none: nothing else works until they set one up (`POST /me/second-factor`). |
 
 ### `SignIn`
 
 | Field | Type | |
 |---|---|---|
+| `code` (optional) | text or null | With `username` and `password`, for an account with a second factor: the 6-digit code its authenticator app shows now, or one of its recovery codes. Without it, such an account's sign-in answers 401 `second_factor_required` (the password was right: ask for the code and send all three again). A wrong code counts towards the lockout like a wrong password. |
 | `password` (optional) | text or null |  |
 | `token` (optional) | text or null | ...or an API token (`dux_...`), unless `auth.token_sign_in` is off. |
 | `username` (optional) | text or null | A user's name (with `password`)... |
