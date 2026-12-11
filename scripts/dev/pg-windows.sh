@@ -31,8 +31,17 @@ fi
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 # All of it, then what isn't shipped removed: some unzips' `*` stops at a `/` (Git for Windows'),
-# so a pattern like pgsql/share/* would leave share's folders behind.
-unzip -q "$zip" -d "$work"
+# so a pattern like pgsql/share/* would leave share's folders behind. GitHub's Windows runners'
+# Git Bash lost `unzip` (December 2026): there Windows' own tar.exe (bsdtar, which reads zip)
+# unpacks it; Git Bash's tar is GNU's, which doesn't.
+if command -v unzip >/dev/null; then
+  unzip -q "$zip" -d "$work"
+elif [ -n "${SYSTEMROOT:-}" ]; then
+  "$(cygpath -u "$SYSTEMROOT")/System32/tar.exe" -xf "$(cygpath -w "$zip")" -C "$(cygpath -w "$work")"
+else
+  echo "pg-windows.sh: needs unzip (or Windows' tar.exe)" >&2
+  exit 1
+fi
 rm -rf "$work/pgsql/pgAdmin 4" "$work/pgsql/StackBuilder" "$work/pgsql/doc" "$work/pgsql/include" \
   "$work/pgsql/bin/stackbuilder.exe" "$work"/pgsql/bin/wx* "$work"/pgsql/pgAdmin* "$work"/pgsql/StackBuilder*
 [ -d "$work/pgsql/share/timezonesets" ] || { echo "pg-windows.sh: share/ came out incomplete" >&2; exit 1; }

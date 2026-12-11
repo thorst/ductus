@@ -156,12 +156,17 @@ pub fn verdict(load: &Load, peak: Option<f64>, cores: usize) -> Vec<String> {
     // them (the op, the thread waking) is the engine's, not a resource's, and on a slow machine
     // a 0 ms mock's 12 µs of it outweighed 7 µs of code (CI on v0.8.0's tag).
     let mocked = !load.lookups.is_empty() && load.lookups.iter().all(|l| l.latency_ms.is_some());
-    let waits_ms = if mocked {
-        load.lookups.iter().map(|l| l.calls as f64 * l.latency_ms.unwrap_or(0.0)).sum::<f64>() / load.messages as f64
+    // The same goes for a mocked wait's overshoot (a loaded machine wakes the thread late: a 5 ms
+    // mock waited 11.91 ms on Windows CI): it comes out of the wall too, or the waits asked for
+    // are compared with a wall the overshoot swelled, and the code is wrongly called the limit.
+    let (waits_ms, compared_wall) = if mocked {
+        let asked = load.lookups.iter().map(|l| l.calls as f64 * l.latency_ms.unwrap_or(0.0)).sum::<f64>()
+            / load.messages as f64;
+        (asked, wall - (load.lookups_ms - asked).max(0.0))
     } else {
-        load.lookups_ms
+        (load.lookups_ms, wall)
     };
-    if waits_ms >= wall / 2.0 {
+    if waits_ms >= compared_wall / 2.0 {
         let most = load
             .lookups
             .iter()
@@ -575,6 +580,20 @@ mod tests {
         instant.lookups[0].waited_ms = 0.012;
         let said = verdict(&instant, None, 8);
         assert!(said[0].starts_with("The code is the limit: 45,000 msg/s a thread"), "{}", said[0]);
+        // Mocked waits that overshot on a loaded machine (Windows CI: 5 ms and 1 ms mocks waited
+        // 11.91 and 1.20 ms, a wall of 18.35 ms): the 6 ms asked for are still most of the rest.
+        let mut late = load(1000.0 / 18.35, 13.11, false);
+        late.lookups[0].latency_ms = Some(5.0);
+        late.lookups[0].waited_ms = 11.91;
+        late.lookups.push(Lookup {
+            name: "audit_db".into(),
+            latency_ms: Some(1.0),
+            waited_ms: 1.2,
+            ..late.lookups[0].clone()
+        });
+        let said = verdict(&late, None, 8);
+        assert!(said[0].starts_with("The lookups are the limit: a message waits "), "{}", said[0]);
+        assert!(said[0].contains(", most on database `provider_db`;"), "{}", said[0]);
         // A core or more is said in cores, not as a share of one.
         let busy = Load { per_second: 4000.0, threads: 4, ..load(1000.0, 0.0, true) };
         let said = verdict(&busy, Some(2500.0), 8);
