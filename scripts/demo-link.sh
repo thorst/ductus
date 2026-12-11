@@ -163,7 +163,8 @@ echo "== B's operator pauses its links (planned maintenance): A holds, says why,
 T=$(q "SELECT now()")
 before=$(stored_at_b)
 "$BIN" gen --to 127.0.0.1:6751 --count 200 --patients 20 --offset 400000 >gen5.log 2>&1 || fail+=" gen5"
-wait_for 20 'site_b | grep -q "paused by .engine-b. until [0-9:]*: planned maintenance, 200 waiting"' || fail+=" pause-not-said($(site_b))"
+# `until` is a time, or a date and a time when it ends tomorrow (a run near midnight UTC).
+wait_for 20 'site_b | grep -q "paused by .engine-b. until [0-9: -]*: planned maintenance, 200 waiting"' || fail+=" pause-not-said($(site_b))"
 echo "   A: $(site_b)"
 sleep 2
 [ "$(stored_at_b)" = "$before" ] || fail+=" stored-while-paused($(stored_at_b) of $before)"
