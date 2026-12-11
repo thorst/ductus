@@ -30,10 +30,33 @@ const SDK_FILES: &[(&str, &str)] = &[
     ("/sdk/http.ts", include_str!("../../../sdk/src/http.ts")),
     ("/sdk/paths.ts", include_str!("../../../sdk/src/paths.ts")),
     ("/sdk/schema.ts", include_str!("../../../sdk/src/schema.ts")),
+    ("/sdk/segments-v25.ts", include_str!("../../../sdk/src/segments-v25.ts")),
     ("/sdk/services.ts", include_str!("../../../sdk/src/services.ts")),
     ("/sdk/testing.ts", include_str!("../../../sdk/src/testing.ts")),
     ("/sdk/typegen.ts", include_str!("../../../sdk/src/typegen.ts")),
 ];
+
+/// SDK files that are tables and nothing a debugger steps into or a stack trace points at (no
+/// code), so they go to V8 with no source map. Every isolate holds each SDK file's JavaScript and
+/// its inline map, and a map carries the whole TypeScript again: for the 40 KB of generated HL7
+/// segments, 183 KB of every isolate's heap with the map, 100 KB without (1.0.1, measured with
+/// `superseded_code_costs`'s first heap figure against the tables emptied; an isolate is ~2.1 MB).
+const DATA_ONLY: &[&str] = &["/sdk/segments-v25.ts"];
+
+/// `transpile`, without the source map (`DATA_ONLY`).
+fn transpile_without_map(specifier: &ModuleSpecifier, ts: &str) -> anyhow::Result<String> {
+    let emitted = parse(specifier, ts, deno_ast::MediaType::TypeScript)?
+        .transpile(
+            &deno_ast::TranspileOptions {
+                imports_not_used_as_values: deno_ast::ImportsNotUsedAsValues::Remove,
+                ..Default::default()
+            },
+            &Default::default(),
+            &deno_ast::EmitOptions { source_map: deno_ast::SourceMapOption::None, ..Default::default() },
+        )?
+        .into_source();
+    Ok(emitted.text)
+}
 
 /// Transpile TypeScript to JavaScript (type annotations stripped, no type check).
 pub fn transpile(specifier: &ModuleSpecifier, ts: &str) -> anyhow::Result<String> {
@@ -222,7 +245,11 @@ fn sdk_javascript(index: usize, specifier: &ModuleSpecifier) -> anyhow::Result<S
         return Ok(js.clone());
     }
     // Two threads may both transpile the first time: the same text, one kept.
-    let js = transpile(specifier, SDK_FILES[index].1)?;
+    let js = if DATA_ONLY.contains(&SDK_FILES[index].0) {
+        transpile_without_map(specifier, SDK_FILES[index].1)?
+    } else {
+        transpile(specifier, SDK_FILES[index].1)?
+    };
     Ok(JAVASCRIPT[index].get_or_init(|| js).clone())
 }
 
@@ -417,7 +444,12 @@ mod tests {
         for (index, (path, source)) in SDK_FILES.iter().enumerate() {
             let specifier = ModuleSpecifier::parse(&format!("ductus://{path}")).unwrap();
             let first = sdk_javascript(index, &specifier).unwrap();
-            assert_eq!(first, transpile(&specifier, source).unwrap(), "{path}: what transpiling gives");
+            if DATA_ONLY.contains(path) {
+                assert!(!first.contains("sourceMappingURL"), "{path}: a table, no source map");
+                assert!(!first.contains(": Record<"), "{path}: transpiled");
+            } else {
+                assert_eq!(first, transpile(&specifier, source).unwrap(), "{path}: what transpiling gives");
+            }
             // From a thread of its own (isolates on other threads share it): the same text.
             let again = std::thread::spawn(move || sdk_javascript(index, &specifier).unwrap()).join().unwrap();
             assert_eq!(again, first, "{path}");

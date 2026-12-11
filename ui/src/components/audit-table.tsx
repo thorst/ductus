@@ -22,7 +22,7 @@ export const ACTIONS: Record<string, string> = {
   "token.create": "Created a token",
   "token.revoke": "Revoked a token",
   "message.payload.read": "Viewed a payload",
-  "message.release": "Resent a quarantined message",
+  "message.resend": "Resent a quarantined message",
   "message.replay": "Replayed a message",
   "message.edit": "Edited and resent a message",
   "message.dismiss": "Dismissed a quarantined message",

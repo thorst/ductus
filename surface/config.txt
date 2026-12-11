@@ -1,0 +1,1702 @@
+# The public surface frozen at 1.0: one name per line (see surface/README.md).
+# Written by the test `the_public_surface_only_grows`; a line may be added, never removed in 1.x.
+docs-schema.yaml fields.<name>.applies_to: list of choice
+docs-schema.yaml fields.<name>.help: text
+docs-schema.yaml fields.<name>.label: text
+docs-schema.yaml fields.<name>.required: yes/no
+docs-schema.yaml fields.<name>.type = date
+docs-schema.yaml fields.<name>.type = enum
+docs-schema.yaml fields.<name>.type = list
+docs-schema.yaml fields.<name>.type = person
+docs-schema.yaml fields.<name>.type = text
+docs-schema.yaml fields.<name>.type = url
+docs-schema.yaml fields.<name>.type: choice
+docs-schema.yaml fields.<name>.values: list of text
+docs-schema.yaml fields: map of Field
+ductus.yaml alerts.certificates.warn_before: list of duration
+ductus.yaml alerts.certificates: CertificateSettings
+ductus.yaml alerts.channels.<name>.email: text, or a list
+ductus.yaml alerts.channels.<name>.webhook.ca: text
+ductus.yaml alerts.channels.<name>.webhook.certificate: text
+ductus.yaml alerts.channels.<name>.webhook.format = json
+ductus.yaml alerts.channels.<name>.webhook.format = slack
+ductus.yaml alerts.channels.<name>.webhook.format = teams
+ductus.yaml alerts.channels.<name>.webhook.format: choice
+ductus.yaml alerts.channels.<name>.webhook.url: text
+ductus.yaml alerts.channels.<name>.webhook: Webhook
+ductus.yaml alerts.channels: map of Channel
+ductus.yaml alerts.heartbeat.ca: text
+ductus.yaml alerts.heartbeat.certificate: text
+ductus.yaml alerts.heartbeat.every: duration
+ductus.yaml alerts.heartbeat.url: text
+ductus.yaml alerts.heartbeat: Heartbeat
+ductus.yaml alerts.keep: duration (or years: 6y)
+ductus.yaml alerts.quiet.between: hours (06:00-22:00)
+ductus.yaml alerts.quiet.severities: list of choice
+ductus.yaml alerts.quiet: Quiet
+ductus.yaml alerts.recovery: yes/no
+ductus.yaml alerts.repeat = 0
+ductus.yaml alerts.repeat: duration, or 0
+ductus.yaml alerts.rules: list of Rule
+ductus.yaml alerts.rules[].severity = critical
+ductus.yaml alerts.rules[].severity = warning
+ductus.yaml alerts.rules[].severity: choice
+ductus.yaml alerts.rules[].to: list of text
+ductus.yaml alerts.rules[].when: list of choice
+ductus.yaml alerts.settle = 0
+ductus.yaml alerts.settle: duration, or 0
+ductus.yaml alerts.smtp.ca: text
+ductus.yaml alerts.smtp.certificate: text
+ductus.yaml alerts.smtp.from: text
+ductus.yaml alerts.smtp.host: text
+ductus.yaml alerts.smtp.password: text
+ductus.yaml alerts.smtp.port: number
+ductus.yaml alerts.smtp.tls = none
+ductus.yaml alerts.smtp.tls = starttls
+ductus.yaml alerts.smtp.tls = tls
+ductus.yaml alerts.smtp.tls: choice
+ductus.yaml alerts.smtp.username: text
+ductus.yaml alerts.smtp: Smtp
+ductus.yaml alerts: AlertSettings
+ductus.yaml api.allow: list of text
+ductus.yaml api.listen: text
+ductus.yaml api.tls.certificate: text
+ductus.yaml api.tls.clients.ca: text
+ductus.yaml api.tls.clients.subjects: list of text
+ductus.yaml api.tls.clients: Clients
+ductus.yaml api.tls: ListenTls
+ductus.yaml api: ApiSettings
+ductus.yaml audit.keep: duration (or years: 6y)
+ductus.yaml audit.payload_read_window: duration
+ductus.yaml audit.payload_reads: yes/no
+ductus.yaml audit: AuditSettings
+ductus.yaml auth.ldap.attributes.display_name: text
+ductus.yaml auth.ldap.attributes.email: text
+ductus.yaml auth.ldap.attributes.id: text
+ductus.yaml auth.ldap.attributes.username: text
+ductus.yaml auth.ldap.attributes: LdapAttributes
+ductus.yaml auth.ldap.group_base: text
+ductus.yaml auth.ldap.groups.admin: text, or a list
+ductus.yaml auth.ldap.groups.operator: text, or a list
+ductus.yaml auth.ldap.groups.permissions.audit: text, or a list
+ductus.yaml auth.ldap.groups.permissions.deploy: text, or a list
+ductus.yaml auth.ldap.groups.permissions.payloads: text, or a list
+ductus.yaml auth.ldap.groups.permissions: LdapPermissionGroups
+ductus.yaml auth.ldap.groups.viewer: text, or a list
+ductus.yaml auth.ldap.groups: LdapGroups
+ductus.yaml auth.ldap.nested: yes/no
+ductus.yaml auth.ldap.refresh: duration
+ductus.yaml auth.ldap.resource: text
+ductus.yaml auth.ldap.user_base: text
+ductus.yaml auth.ldap.user_filter: text
+ductus.yaml auth.ldap: LdapAuth
+ductus.yaml auth.lockout.attempts: number
+ductus.yaml auth.lockout.for: duration
+ductus.yaml auth.lockout.window: duration
+ductus.yaml auth.lockout: LockoutSettings
+ductus.yaml auth.password.min_length: number
+ductus.yaml auth.password.words: list of text
+ductus.yaml auth.password: PasswordSettings
+ductus.yaml auth.session.idle: duration
+ductus.yaml auth.session.max: duration
+ductus.yaml auth.session: SessionSettings
+ductus.yaml auth.token_sign_in: yes/no
+ductus.yaml auth.user_tokens: yes/no
+ductus.yaml auth: AuthSettings
+ductus.yaml doctor.mode = certificates
+ductus.yaml doctor.mode = full
+ductus.yaml doctor.mode: choice
+ductus.yaml doctor.schedule: duration, or off
+ductus.yaml doctor: DoctorSettings
+ductus.yaml fetch.allow: list of text
+ductus.yaml fetch: FetchSettings
+ductus.yaml isolates.heap_mb: number
+ductus.yaml isolates.superseded_mb: number
+ductus.yaml isolates: Isolates
+ductus.yaml link.allow: list of text
+ductus.yaml link.listen: text
+ductus.yaml link.tls.certificate: text
+ductus.yaml link.tls.clients.ca: text
+ductus.yaml link.tls.clients.subjects: list of text
+ductus.yaml link.tls.clients: Clients
+ductus.yaml link.tls: ListenTls
+ductus.yaml link: LinkSettings
+ductus.yaml listeners.max_connections: number
+ductus.yaml listeners: ListenerSettings
+ductus.yaml owners.<name>.email: text, or a list
+ductus.yaml owners: map of OwnerContact
+ductus.yaml ports.http: port range (6661-6699)
+ductus.yaml ports.mllp: port range (6661-6699)
+ductus.yaml ports: PortRanges
+ductus.yaml quarantined = keep
+ductus.yaml quarantined = purge
+ductus.yaml quarantined: choice
+ductus.yaml require_about: yes/no
+ductus.yaml retention = 21
+ductus.yaml retention = 49
+ductus.yaml retention = 7
+ductus.yaml retention: 1w, 3w or 7w
+ductus.yaml telemetry.otlp.ca: text
+ductus.yaml telemetry.otlp.certificate: text
+ductus.yaml telemetry.otlp.endpoint: text
+ductus.yaml telemetry.otlp.headers: map of text
+ductus.yaml telemetry.otlp.interval: duration
+ductus.yaml telemetry.otlp.traces.sample: number
+ductus.yaml telemetry.otlp.traces: TraceSettings
+ductus.yaml telemetry.otlp: Otlp
+ductus.yaml telemetry: TelemetrySettings
+ductus.yaml timezone = Africa/Abidjan
+ductus.yaml timezone = Africa/Accra
+ductus.yaml timezone = Africa/Addis_Ababa
+ductus.yaml timezone = Africa/Algiers
+ductus.yaml timezone = Africa/Asmara
+ductus.yaml timezone = Africa/Asmera
+ductus.yaml timezone = Africa/Bamako
+ductus.yaml timezone = Africa/Bangui
+ductus.yaml timezone = Africa/Banjul
+ductus.yaml timezone = Africa/Bissau
+ductus.yaml timezone = Africa/Blantyre
+ductus.yaml timezone = Africa/Brazzaville
+ductus.yaml timezone = Africa/Bujumbura
+ductus.yaml timezone = Africa/Cairo
+ductus.yaml timezone = Africa/Casablanca
+ductus.yaml timezone = Africa/Ceuta
+ductus.yaml timezone = Africa/Conakry
+ductus.yaml timezone = Africa/Dakar
+ductus.yaml timezone = Africa/Dar_es_Salaam
+ductus.yaml timezone = Africa/Djibouti
+ductus.yaml timezone = Africa/Douala
+ductus.yaml timezone = Africa/El_Aaiun
+ductus.yaml timezone = Africa/Freetown
+ductus.yaml timezone = Africa/Gaborone
+ductus.yaml timezone = Africa/Harare
+ductus.yaml timezone = Africa/Johannesburg
+ductus.yaml timezone = Africa/Juba
+ductus.yaml timezone = Africa/Kampala
+ductus.yaml timezone = Africa/Khartoum
+ductus.yaml timezone = Africa/Kigali
+ductus.yaml timezone = Africa/Kinshasa
+ductus.yaml timezone = Africa/Lagos
+ductus.yaml timezone = Africa/Libreville
+ductus.yaml timezone = Africa/Lome
+ductus.yaml timezone = Africa/Luanda
+ductus.yaml timezone = Africa/Lubumbashi
+ductus.yaml timezone = Africa/Lusaka
+ductus.yaml timezone = Africa/Malabo
+ductus.yaml timezone = Africa/Maputo
+ductus.yaml timezone = Africa/Maseru
+ductus.yaml timezone = Africa/Mbabane
+ductus.yaml timezone = Africa/Mogadishu
+ductus.yaml timezone = Africa/Monrovia
+ductus.yaml timezone = Africa/Nairobi
+ductus.yaml timezone = Africa/Ndjamena
+ductus.yaml timezone = Africa/Niamey
+ductus.yaml timezone = Africa/Nouakchott
+ductus.yaml timezone = Africa/Ouagadougou
+ductus.yaml timezone = Africa/Porto-Novo
+ductus.yaml timezone = Africa/Sao_Tome
+ductus.yaml timezone = Africa/Timbuktu
+ductus.yaml timezone = Africa/Tripoli
+ductus.yaml timezone = Africa/Tunis
+ductus.yaml timezone = Africa/Windhoek
+ductus.yaml timezone = America/Adak
+ductus.yaml timezone = America/Anchorage
+ductus.yaml timezone = America/Anguilla
+ductus.yaml timezone = America/Antigua
+ductus.yaml timezone = America/Araguaina
+ductus.yaml timezone = America/Argentina/Buenos_Aires
+ductus.yaml timezone = America/Argentina/Catamarca
+ductus.yaml timezone = America/Argentina/ComodRivadavia
+ductus.yaml timezone = America/Argentina/Cordoba
+ductus.yaml timezone = America/Argentina/Jujuy
+ductus.yaml timezone = America/Argentina/La_Rioja
+ductus.yaml timezone = America/Argentina/Mendoza
+ductus.yaml timezone = America/Argentina/Rio_Gallegos
+ductus.yaml timezone = America/Argentina/Salta
+ductus.yaml timezone = America/Argentina/San_Juan
+ductus.yaml timezone = America/Argentina/San_Luis
+ductus.yaml timezone = America/Argentina/Tucuman
+ductus.yaml timezone = America/Argentina/Ushuaia
+ductus.yaml timezone = America/Aruba
+ductus.yaml timezone = America/Asuncion
+ductus.yaml timezone = America/Atikokan
+ductus.yaml timezone = America/Atka
+ductus.yaml timezone = America/Bahia
+ductus.yaml timezone = America/Bahia_Banderas
+ductus.yaml timezone = America/Barbados
+ductus.yaml timezone = America/Belem
+ductus.yaml timezone = America/Belize
+ductus.yaml timezone = America/Blanc-Sablon
+ductus.yaml timezone = America/Boa_Vista
+ductus.yaml timezone = America/Bogota
+ductus.yaml timezone = America/Boise
+ductus.yaml timezone = America/Buenos_Aires
+ductus.yaml timezone = America/Cambridge_Bay
+ductus.yaml timezone = America/Campo_Grande
+ductus.yaml timezone = America/Cancun
+ductus.yaml timezone = America/Caracas
+ductus.yaml timezone = America/Catamarca
+ductus.yaml timezone = America/Cayenne
+ductus.yaml timezone = America/Cayman
+ductus.yaml timezone = America/Chicago
+ductus.yaml timezone = America/Chihuahua
+ductus.yaml timezone = America/Ciudad_Juarez
+ductus.yaml timezone = America/Coral_Harbour
+ductus.yaml timezone = America/Cordoba
+ductus.yaml timezone = America/Costa_Rica
+ductus.yaml timezone = America/Coyhaique
+ductus.yaml timezone = America/Creston
+ductus.yaml timezone = America/Cuiaba
+ductus.yaml timezone = America/Curacao
+ductus.yaml timezone = America/Danmarkshavn
+ductus.yaml timezone = America/Dawson
+ductus.yaml timezone = America/Dawson_Creek
+ductus.yaml timezone = America/Denver
+ductus.yaml timezone = America/Detroit
+ductus.yaml timezone = America/Dominica
+ductus.yaml timezone = America/Edmonton
+ductus.yaml timezone = America/Eirunepe
+ductus.yaml timezone = America/El_Salvador
+ductus.yaml timezone = America/Ensenada
+ductus.yaml timezone = America/Fort_Nelson
+ductus.yaml timezone = America/Fort_Wayne
+ductus.yaml timezone = America/Fortaleza
+ductus.yaml timezone = America/Glace_Bay
+ductus.yaml timezone = America/Godthab
+ductus.yaml timezone = America/Goose_Bay
+ductus.yaml timezone = America/Grand_Turk
+ductus.yaml timezone = America/Grenada
+ductus.yaml timezone = America/Guadeloupe
+ductus.yaml timezone = America/Guatemala
+ductus.yaml timezone = America/Guayaquil
+ductus.yaml timezone = America/Guyana
+ductus.yaml timezone = America/Halifax
+ductus.yaml timezone = America/Havana
+ductus.yaml timezone = America/Hermosillo
+ductus.yaml timezone = America/Indiana/Indianapolis
+ductus.yaml timezone = America/Indiana/Knox
+ductus.yaml timezone = America/Indiana/Marengo
+ductus.yaml timezone = America/Indiana/Petersburg
+ductus.yaml timezone = America/Indiana/Tell_City
+ductus.yaml timezone = America/Indiana/Vevay
+ductus.yaml timezone = America/Indiana/Vincennes
+ductus.yaml timezone = America/Indiana/Winamac
+ductus.yaml timezone = America/Indianapolis
+ductus.yaml timezone = America/Inuvik
+ductus.yaml timezone = America/Iqaluit
+ductus.yaml timezone = America/Jamaica
+ductus.yaml timezone = America/Jujuy
+ductus.yaml timezone = America/Juneau
+ductus.yaml timezone = America/Kentucky/Louisville
+ductus.yaml timezone = America/Kentucky/Monticello
+ductus.yaml timezone = America/Knox_IN
+ductus.yaml timezone = America/Kralendijk
+ductus.yaml timezone = America/La_Paz
+ductus.yaml timezone = America/Lima
+ductus.yaml timezone = America/Los_Angeles
+ductus.yaml timezone = America/Louisville
+ductus.yaml timezone = America/Lower_Princes
+ductus.yaml timezone = America/Maceio
+ductus.yaml timezone = America/Managua
+ductus.yaml timezone = America/Manaus
+ductus.yaml timezone = America/Marigot
+ductus.yaml timezone = America/Martinique
+ductus.yaml timezone = America/Matamoros
+ductus.yaml timezone = America/Mazatlan
+ductus.yaml timezone = America/Mendoza
+ductus.yaml timezone = America/Menominee
+ductus.yaml timezone = America/Merida
+ductus.yaml timezone = America/Metlakatla
+ductus.yaml timezone = America/Mexico_City
+ductus.yaml timezone = America/Miquelon
+ductus.yaml timezone = America/Moncton
+ductus.yaml timezone = America/Monterrey
+ductus.yaml timezone = America/Montevideo
+ductus.yaml timezone = America/Montreal
+ductus.yaml timezone = America/Montserrat
+ductus.yaml timezone = America/Nassau
+ductus.yaml timezone = America/New_York
+ductus.yaml timezone = America/Nipigon
+ductus.yaml timezone = America/Nome
+ductus.yaml timezone = America/Noronha
+ductus.yaml timezone = America/North_Dakota/Beulah
+ductus.yaml timezone = America/North_Dakota/Center
+ductus.yaml timezone = America/North_Dakota/New_Salem
+ductus.yaml timezone = America/Nuuk
+ductus.yaml timezone = America/Ojinaga
+ductus.yaml timezone = America/Panama
+ductus.yaml timezone = America/Pangnirtung
+ductus.yaml timezone = America/Paramaribo
+ductus.yaml timezone = America/Phoenix
+ductus.yaml timezone = America/Port-au-Prince
+ductus.yaml timezone = America/Port_of_Spain
+ductus.yaml timezone = America/Porto_Acre
+ductus.yaml timezone = America/Porto_Velho
+ductus.yaml timezone = America/Puerto_Rico
+ductus.yaml timezone = America/Punta_Arenas
+ductus.yaml timezone = America/Rainy_River
+ductus.yaml timezone = America/Rankin_Inlet
+ductus.yaml timezone = America/Recife
+ductus.yaml timezone = America/Regina
+ductus.yaml timezone = America/Resolute
+ductus.yaml timezone = America/Rio_Branco
+ductus.yaml timezone = America/Rosario
+ductus.yaml timezone = America/Santa_Isabel
+ductus.yaml timezone = America/Santarem
+ductus.yaml timezone = America/Santiago
+ductus.yaml timezone = America/Santo_Domingo
+ductus.yaml timezone = America/Sao_Paulo
+ductus.yaml timezone = America/Scoresbysund
+ductus.yaml timezone = America/Shiprock
+ductus.yaml timezone = America/Sitka
+ductus.yaml timezone = America/St_Barthelemy
+ductus.yaml timezone = America/St_Johns
+ductus.yaml timezone = America/St_Kitts
+ductus.yaml timezone = America/St_Lucia
+ductus.yaml timezone = America/St_Thomas
+ductus.yaml timezone = America/St_Vincent
+ductus.yaml timezone = America/Swift_Current
+ductus.yaml timezone = America/Tegucigalpa
+ductus.yaml timezone = America/Thule
+ductus.yaml timezone = America/Thunder_Bay
+ductus.yaml timezone = America/Tijuana
+ductus.yaml timezone = America/Toronto
+ductus.yaml timezone = America/Tortola
+ductus.yaml timezone = America/Vancouver
+ductus.yaml timezone = America/Virgin
+ductus.yaml timezone = America/Whitehorse
+ductus.yaml timezone = America/Winnipeg
+ductus.yaml timezone = America/Yakutat
+ductus.yaml timezone = America/Yellowknife
+ductus.yaml timezone = Antarctica/Casey
+ductus.yaml timezone = Antarctica/Davis
+ductus.yaml timezone = Antarctica/DumontDUrville
+ductus.yaml timezone = Antarctica/Macquarie
+ductus.yaml timezone = Antarctica/Mawson
+ductus.yaml timezone = Antarctica/McMurdo
+ductus.yaml timezone = Antarctica/Palmer
+ductus.yaml timezone = Antarctica/Rothera
+ductus.yaml timezone = Antarctica/South_Pole
+ductus.yaml timezone = Antarctica/Syowa
+ductus.yaml timezone = Antarctica/Troll
+ductus.yaml timezone = Antarctica/Vostok
+ductus.yaml timezone = Arctic/Longyearbyen
+ductus.yaml timezone = Asia/Aden
+ductus.yaml timezone = Asia/Almaty
+ductus.yaml timezone = Asia/Amman
+ductus.yaml timezone = Asia/Anadyr
+ductus.yaml timezone = Asia/Aqtau
+ductus.yaml timezone = Asia/Aqtobe
+ductus.yaml timezone = Asia/Ashgabat
+ductus.yaml timezone = Asia/Ashkhabad
+ductus.yaml timezone = Asia/Atyrau
+ductus.yaml timezone = Asia/Baghdad
+ductus.yaml timezone = Asia/Bahrain
+ductus.yaml timezone = Asia/Baku
+ductus.yaml timezone = Asia/Bangkok
+ductus.yaml timezone = Asia/Barnaul
+ductus.yaml timezone = Asia/Beirut
+ductus.yaml timezone = Asia/Bishkek
+ductus.yaml timezone = Asia/Brunei
+ductus.yaml timezone = Asia/Calcutta
+ductus.yaml timezone = Asia/Chita
+ductus.yaml timezone = Asia/Choibalsan
+ductus.yaml timezone = Asia/Chongqing
+ductus.yaml timezone = Asia/Chungking
+ductus.yaml timezone = Asia/Colombo
+ductus.yaml timezone = Asia/Dacca
+ductus.yaml timezone = Asia/Damascus
+ductus.yaml timezone = Asia/Dhaka
+ductus.yaml timezone = Asia/Dili
+ductus.yaml timezone = Asia/Dubai
+ductus.yaml timezone = Asia/Dushanbe
+ductus.yaml timezone = Asia/Famagusta
+ductus.yaml timezone = Asia/Gaza
+ductus.yaml timezone = Asia/Harbin
+ductus.yaml timezone = Asia/Hebron
+ductus.yaml timezone = Asia/Ho_Chi_Minh
+ductus.yaml timezone = Asia/Hong_Kong
+ductus.yaml timezone = Asia/Hovd
+ductus.yaml timezone = Asia/Irkutsk
+ductus.yaml timezone = Asia/Istanbul
+ductus.yaml timezone = Asia/Jakarta
+ductus.yaml timezone = Asia/Jayapura
+ductus.yaml timezone = Asia/Jerusalem
+ductus.yaml timezone = Asia/Kabul
+ductus.yaml timezone = Asia/Kamchatka
+ductus.yaml timezone = Asia/Karachi
+ductus.yaml timezone = Asia/Kashgar
+ductus.yaml timezone = Asia/Kathmandu
+ductus.yaml timezone = Asia/Katmandu
+ductus.yaml timezone = Asia/Khandyga
+ductus.yaml timezone = Asia/Kolkata
+ductus.yaml timezone = Asia/Krasnoyarsk
+ductus.yaml timezone = Asia/Kuala_Lumpur
+ductus.yaml timezone = Asia/Kuching
+ductus.yaml timezone = Asia/Kuwait
+ductus.yaml timezone = Asia/Macao
+ductus.yaml timezone = Asia/Macau
+ductus.yaml timezone = Asia/Magadan
+ductus.yaml timezone = Asia/Makassar
+ductus.yaml timezone = Asia/Manila
+ductus.yaml timezone = Asia/Muscat
+ductus.yaml timezone = Asia/Nicosia
+ductus.yaml timezone = Asia/Novokuznetsk
+ductus.yaml timezone = Asia/Novosibirsk
+ductus.yaml timezone = Asia/Omsk
+ductus.yaml timezone = Asia/Oral
+ductus.yaml timezone = Asia/Phnom_Penh
+ductus.yaml timezone = Asia/Pontianak
+ductus.yaml timezone = Asia/Pyongyang
+ductus.yaml timezone = Asia/Qatar
+ductus.yaml timezone = Asia/Qostanay
+ductus.yaml timezone = Asia/Qyzylorda
+ductus.yaml timezone = Asia/Rangoon
+ductus.yaml timezone = Asia/Riyadh
+ductus.yaml timezone = Asia/Saigon
+ductus.yaml timezone = Asia/Sakhalin
+ductus.yaml timezone = Asia/Samarkand
+ductus.yaml timezone = Asia/Seoul
+ductus.yaml timezone = Asia/Shanghai
+ductus.yaml timezone = Asia/Singapore
+ductus.yaml timezone = Asia/Srednekolymsk
+ductus.yaml timezone = Asia/Taipei
+ductus.yaml timezone = Asia/Tashkent
+ductus.yaml timezone = Asia/Tbilisi
+ductus.yaml timezone = Asia/Tehran
+ductus.yaml timezone = Asia/Tel_Aviv
+ductus.yaml timezone = Asia/Thimbu
+ductus.yaml timezone = Asia/Thimphu
+ductus.yaml timezone = Asia/Tokyo
+ductus.yaml timezone = Asia/Tomsk
+ductus.yaml timezone = Asia/Ujung_Pandang
+ductus.yaml timezone = Asia/Ulaanbaatar
+ductus.yaml timezone = Asia/Ulan_Bator
+ductus.yaml timezone = Asia/Urumqi
+ductus.yaml timezone = Asia/Ust-Nera
+ductus.yaml timezone = Asia/Vientiane
+ductus.yaml timezone = Asia/Vladivostok
+ductus.yaml timezone = Asia/Yakutsk
+ductus.yaml timezone = Asia/Yangon
+ductus.yaml timezone = Asia/Yekaterinburg
+ductus.yaml timezone = Asia/Yerevan
+ductus.yaml timezone = Atlantic/Azores
+ductus.yaml timezone = Atlantic/Bermuda
+ductus.yaml timezone = Atlantic/Canary
+ductus.yaml timezone = Atlantic/Cape_Verde
+ductus.yaml timezone = Atlantic/Faeroe
+ductus.yaml timezone = Atlantic/Faroe
+ductus.yaml timezone = Atlantic/Jan_Mayen
+ductus.yaml timezone = Atlantic/Madeira
+ductus.yaml timezone = Atlantic/Reykjavik
+ductus.yaml timezone = Atlantic/South_Georgia
+ductus.yaml timezone = Atlantic/St_Helena
+ductus.yaml timezone = Atlantic/Stanley
+ductus.yaml timezone = Australia/ACT
+ductus.yaml timezone = Australia/Adelaide
+ductus.yaml timezone = Australia/Brisbane
+ductus.yaml timezone = Australia/Broken_Hill
+ductus.yaml timezone = Australia/Canberra
+ductus.yaml timezone = Australia/Currie
+ductus.yaml timezone = Australia/Darwin
+ductus.yaml timezone = Australia/Eucla
+ductus.yaml timezone = Australia/Hobart
+ductus.yaml timezone = Australia/LHI
+ductus.yaml timezone = Australia/Lindeman
+ductus.yaml timezone = Australia/Lord_Howe
+ductus.yaml timezone = Australia/Melbourne
+ductus.yaml timezone = Australia/NSW
+ductus.yaml timezone = Australia/North
+ductus.yaml timezone = Australia/Perth
+ductus.yaml timezone = Australia/Queensland
+ductus.yaml timezone = Australia/South
+ductus.yaml timezone = Australia/Sydney
+ductus.yaml timezone = Australia/Tasmania
+ductus.yaml timezone = Australia/Victoria
+ductus.yaml timezone = Australia/West
+ductus.yaml timezone = Australia/Yancowinna
+ductus.yaml timezone = Brazil/Acre
+ductus.yaml timezone = Brazil/DeNoronha
+ductus.yaml timezone = Brazil/East
+ductus.yaml timezone = Brazil/West
+ductus.yaml timezone = CET
+ductus.yaml timezone = CST6CDT
+ductus.yaml timezone = Canada/Atlantic
+ductus.yaml timezone = Canada/Central
+ductus.yaml timezone = Canada/Eastern
+ductus.yaml timezone = Canada/Mountain
+ductus.yaml timezone = Canada/Newfoundland
+ductus.yaml timezone = Canada/Pacific
+ductus.yaml timezone = Canada/Saskatchewan
+ductus.yaml timezone = Canada/Yukon
+ductus.yaml timezone = Chile/Continental
+ductus.yaml timezone = Chile/EasterIsland
+ductus.yaml timezone = Cuba
+ductus.yaml timezone = EET
+ductus.yaml timezone = EST
+ductus.yaml timezone = EST5EDT
+ductus.yaml timezone = Egypt
+ductus.yaml timezone = Eire
+ductus.yaml timezone = Etc/GMT
+ductus.yaml timezone = Etc/GMT+0
+ductus.yaml timezone = Etc/GMT+1
+ductus.yaml timezone = Etc/GMT+10
+ductus.yaml timezone = Etc/GMT+11
+ductus.yaml timezone = Etc/GMT+12
+ductus.yaml timezone = Etc/GMT+2
+ductus.yaml timezone = Etc/GMT+3
+ductus.yaml timezone = Etc/GMT+4
+ductus.yaml timezone = Etc/GMT+5
+ductus.yaml timezone = Etc/GMT+6
+ductus.yaml timezone = Etc/GMT+7
+ductus.yaml timezone = Etc/GMT+8
+ductus.yaml timezone = Etc/GMT+9
+ductus.yaml timezone = Etc/GMT-0
+ductus.yaml timezone = Etc/GMT-1
+ductus.yaml timezone = Etc/GMT-10
+ductus.yaml timezone = Etc/GMT-11
+ductus.yaml timezone = Etc/GMT-12
+ductus.yaml timezone = Etc/GMT-13
+ductus.yaml timezone = Etc/GMT-14
+ductus.yaml timezone = Etc/GMT-2
+ductus.yaml timezone = Etc/GMT-3
+ductus.yaml timezone = Etc/GMT-4
+ductus.yaml timezone = Etc/GMT-5
+ductus.yaml timezone = Etc/GMT-6
+ductus.yaml timezone = Etc/GMT-7
+ductus.yaml timezone = Etc/GMT-8
+ductus.yaml timezone = Etc/GMT-9
+ductus.yaml timezone = Etc/GMT0
+ductus.yaml timezone = Etc/Greenwich
+ductus.yaml timezone = Etc/UCT
+ductus.yaml timezone = Etc/UTC
+ductus.yaml timezone = Etc/Universal
+ductus.yaml timezone = Etc/Zulu
+ductus.yaml timezone = Europe/Amsterdam
+ductus.yaml timezone = Europe/Andorra
+ductus.yaml timezone = Europe/Astrakhan
+ductus.yaml timezone = Europe/Athens
+ductus.yaml timezone = Europe/Belfast
+ductus.yaml timezone = Europe/Belgrade
+ductus.yaml timezone = Europe/Berlin
+ductus.yaml timezone = Europe/Bratislava
+ductus.yaml timezone = Europe/Brussels
+ductus.yaml timezone = Europe/Bucharest
+ductus.yaml timezone = Europe/Budapest
+ductus.yaml timezone = Europe/Busingen
+ductus.yaml timezone = Europe/Chisinau
+ductus.yaml timezone = Europe/Copenhagen
+ductus.yaml timezone = Europe/Dublin
+ductus.yaml timezone = Europe/Gibraltar
+ductus.yaml timezone = Europe/Guernsey
+ductus.yaml timezone = Europe/Helsinki
+ductus.yaml timezone = Europe/Isle_of_Man
+ductus.yaml timezone = Europe/Istanbul
+ductus.yaml timezone = Europe/Jersey
+ductus.yaml timezone = Europe/Kaliningrad
+ductus.yaml timezone = Europe/Kiev
+ductus.yaml timezone = Europe/Kirov
+ductus.yaml timezone = Europe/Kyiv
+ductus.yaml timezone = Europe/Lisbon
+ductus.yaml timezone = Europe/Ljubljana
+ductus.yaml timezone = Europe/London
+ductus.yaml timezone = Europe/Luxembourg
+ductus.yaml timezone = Europe/Madrid
+ductus.yaml timezone = Europe/Malta
+ductus.yaml timezone = Europe/Mariehamn
+ductus.yaml timezone = Europe/Minsk
+ductus.yaml timezone = Europe/Monaco
+ductus.yaml timezone = Europe/Moscow
+ductus.yaml timezone = Europe/Nicosia
+ductus.yaml timezone = Europe/Oslo
+ductus.yaml timezone = Europe/Paris
+ductus.yaml timezone = Europe/Podgorica
+ductus.yaml timezone = Europe/Prague
+ductus.yaml timezone = Europe/Riga
+ductus.yaml timezone = Europe/Rome
+ductus.yaml timezone = Europe/Samara
+ductus.yaml timezone = Europe/San_Marino
+ductus.yaml timezone = Europe/Sarajevo
+ductus.yaml timezone = Europe/Saratov
+ductus.yaml timezone = Europe/Simferopol
+ductus.yaml timezone = Europe/Skopje
+ductus.yaml timezone = Europe/Sofia
+ductus.yaml timezone = Europe/Stockholm
+ductus.yaml timezone = Europe/Tallinn
+ductus.yaml timezone = Europe/Tirane
+ductus.yaml timezone = Europe/Tiraspol
+ductus.yaml timezone = Europe/Ulyanovsk
+ductus.yaml timezone = Europe/Uzhgorod
+ductus.yaml timezone = Europe/Vaduz
+ductus.yaml timezone = Europe/Vatican
+ductus.yaml timezone = Europe/Vienna
+ductus.yaml timezone = Europe/Vilnius
+ductus.yaml timezone = Europe/Volgograd
+ductus.yaml timezone = Europe/Warsaw
+ductus.yaml timezone = Europe/Zagreb
+ductus.yaml timezone = Europe/Zaporozhye
+ductus.yaml timezone = Europe/Zurich
+ductus.yaml timezone = GB
+ductus.yaml timezone = GB-Eire
+ductus.yaml timezone = GMT
+ductus.yaml timezone = GMT+0
+ductus.yaml timezone = GMT-0
+ductus.yaml timezone = GMT0
+ductus.yaml timezone = Greenwich
+ductus.yaml timezone = HST
+ductus.yaml timezone = Hongkong
+ductus.yaml timezone = Iceland
+ductus.yaml timezone = Indian/Antananarivo
+ductus.yaml timezone = Indian/Chagos
+ductus.yaml timezone = Indian/Christmas
+ductus.yaml timezone = Indian/Cocos
+ductus.yaml timezone = Indian/Comoro
+ductus.yaml timezone = Indian/Kerguelen
+ductus.yaml timezone = Indian/Mahe
+ductus.yaml timezone = Indian/Maldives
+ductus.yaml timezone = Indian/Mauritius
+ductus.yaml timezone = Indian/Mayotte
+ductus.yaml timezone = Indian/Reunion
+ductus.yaml timezone = Iran
+ductus.yaml timezone = Israel
+ductus.yaml timezone = Jamaica
+ductus.yaml timezone = Japan
+ductus.yaml timezone = Kwajalein
+ductus.yaml timezone = Libya
+ductus.yaml timezone = MET
+ductus.yaml timezone = MST
+ductus.yaml timezone = MST7MDT
+ductus.yaml timezone = Mexico/BajaNorte
+ductus.yaml timezone = Mexico/BajaSur
+ductus.yaml timezone = Mexico/General
+ductus.yaml timezone = NZ
+ductus.yaml timezone = NZ-CHAT
+ductus.yaml timezone = Navajo
+ductus.yaml timezone = PRC
+ductus.yaml timezone = PST8PDT
+ductus.yaml timezone = Pacific/Apia
+ductus.yaml timezone = Pacific/Auckland
+ductus.yaml timezone = Pacific/Bougainville
+ductus.yaml timezone = Pacific/Chatham
+ductus.yaml timezone = Pacific/Chuuk
+ductus.yaml timezone = Pacific/Easter
+ductus.yaml timezone = Pacific/Efate
+ductus.yaml timezone = Pacific/Enderbury
+ductus.yaml timezone = Pacific/Fakaofo
+ductus.yaml timezone = Pacific/Fiji
+ductus.yaml timezone = Pacific/Funafuti
+ductus.yaml timezone = Pacific/Galapagos
+ductus.yaml timezone = Pacific/Gambier
+ductus.yaml timezone = Pacific/Guadalcanal
+ductus.yaml timezone = Pacific/Guam
+ductus.yaml timezone = Pacific/Honolulu
+ductus.yaml timezone = Pacific/Johnston
+ductus.yaml timezone = Pacific/Kanton
+ductus.yaml timezone = Pacific/Kiritimati
+ductus.yaml timezone = Pacific/Kosrae
+ductus.yaml timezone = Pacific/Kwajalein
+ductus.yaml timezone = Pacific/Majuro
+ductus.yaml timezone = Pacific/Marquesas
+ductus.yaml timezone = Pacific/Midway
+ductus.yaml timezone = Pacific/Nauru
+ductus.yaml timezone = Pacific/Niue
+ductus.yaml timezone = Pacific/Norfolk
+ductus.yaml timezone = Pacific/Noumea
+ductus.yaml timezone = Pacific/Pago_Pago
+ductus.yaml timezone = Pacific/Palau
+ductus.yaml timezone = Pacific/Pitcairn
+ductus.yaml timezone = Pacific/Pohnpei
+ductus.yaml timezone = Pacific/Ponape
+ductus.yaml timezone = Pacific/Port_Moresby
+ductus.yaml timezone = Pacific/Rarotonga
+ductus.yaml timezone = Pacific/Saipan
+ductus.yaml timezone = Pacific/Samoa
+ductus.yaml timezone = Pacific/Tahiti
+ductus.yaml timezone = Pacific/Tarawa
+ductus.yaml timezone = Pacific/Tongatapu
+ductus.yaml timezone = Pacific/Truk
+ductus.yaml timezone = Pacific/Wake
+ductus.yaml timezone = Pacific/Wallis
+ductus.yaml timezone = Pacific/Yap
+ductus.yaml timezone = Poland
+ductus.yaml timezone = Portugal
+ductus.yaml timezone = ROC
+ductus.yaml timezone = ROK
+ductus.yaml timezone = Singapore
+ductus.yaml timezone = Turkey
+ductus.yaml timezone = UCT
+ductus.yaml timezone = US/Alaska
+ductus.yaml timezone = US/Aleutian
+ductus.yaml timezone = US/Arizona
+ductus.yaml timezone = US/Central
+ductus.yaml timezone = US/East-Indiana
+ductus.yaml timezone = US/Eastern
+ductus.yaml timezone = US/Hawaii
+ductus.yaml timezone = US/Indiana-Starke
+ductus.yaml timezone = US/Michigan
+ductus.yaml timezone = US/Mountain
+ductus.yaml timezone = US/Pacific
+ductus.yaml timezone = US/Samoa
+ductus.yaml timezone = UTC
+ductus.yaml timezone = Universal
+ductus.yaml timezone = W-SU
+ductus.yaml timezone = WET
+ductus.yaml timezone = Zulu
+ductus.yaml timezone: time zone (America/Chicago)
+environments/*.yaml console = debug
+environments/*.yaml console = info
+environments/*.yaml console = off
+environments/*.yaml console = warn
+environments/*.yaml console: choice
+environments/*.yaml variables: object
+interfaces/**/interface.yaml about.description: text
+interfaces/**/interface.yaml about.from.application: text
+interfaces/**/interface.yaml about.from.hosts: list of text
+interfaces/**/interface.yaml about.from.vendor: text
+interfaces/**/interface.yaml about.from: Origin
+interfaces/**/interface.yaml about.owner: text
+interfaces/**/interface.yaml about.to.application: text
+interfaces/**/interface.yaml about.to.vendor: text
+interfaces/**/interface.yaml about.to: System
+interfaces/**/interface.yaml about: About
+interfaces/**/interface.yaml alert.mute: yes/no
+interfaces/**/interface.yaml alert.to: list of text
+interfaces/**/interface.yaml alert: AlertOptions
+interfaces/**/interface.yaml custom: object
+interfaces/**/interface.yaml dedicated_pools: map of number
+interfaces/**/interface.yaml dedupe.keys: list of path, { regex } or { script }
+interfaces/**/interface.yaml dedupe.keys[].function: text
+interfaces/**/interface.yaml dedupe.keys[].regex: text
+interfaces/**/interface.yaml dedupe.keys[].script: text
+interfaces/**/interface.yaml dedupe.window: duration
+interfaces/**/interface.yaml dedupe: Dedupe
+interfaces/**/interface.yaml destinations.<name>.application: text
+interfaces/**/interface.yaml destinations.<name>.custom: object
+interfaces/**/interface.yaml destinations.<name>.ductus.host: text
+interfaces/**/interface.yaml destinations.<name>.ductus.interface: text
+interfaces/**/interface.yaml destinations.<name>.ductus.port: number
+interfaces/**/interface.yaml destinations.<name>.ductus.timeout: duration
+interfaces/**/interface.yaml destinations.<name>.ductus.tls.ca: text
+interfaces/**/interface.yaml destinations.<name>.ductus.tls.certificate: text
+interfaces/**/interface.yaml destinations.<name>.ductus.tls: ConnectTls
+interfaces/**/interface.yaml destinations.<name>.ductus: DuctusDestination
+interfaces/**/interface.yaml destinations.<name>.file.dir: text
+interfaces/**/interface.yaml destinations.<name>.file.pgp.armor: yes/no
+interfaces/**/interface.yaml destinations.<name>.file.pgp.encrypt: text
+interfaces/**/interface.yaml destinations.<name>.file.pgp.sign: text
+interfaces/**/interface.yaml destinations.<name>.file.pgp: Send
+interfaces/**/interface.yaml destinations.<name>.file: object
+interfaces/**/interface.yaml destinations.<name>.http.api: text
+interfaces/**/interface.yaml destinations.<name>.http.ca: text
+interfaces/**/interface.yaml destinations.<name>.http.certificate: text
+interfaces/**/interface.yaml destinations.<name>.http.headers: map of text
+interfaces/**/interface.yaml destinations.<name>.http.method: text
+interfaces/**/interface.yaml destinations.<name>.http.path: text
+interfaces/**/interface.yaml destinations.<name>.http.timeout: duration
+interfaces/**/interface.yaml destinations.<name>.http.url: text
+interfaces/**/interface.yaml destinations.<name>.http: object
+interfaces/**/interface.yaml destinations.<name>.interface: text
+interfaces/**/interface.yaml destinations.<name>.mllp.ack = none
+interfaces/**/interface.yaml destinations.<name>.mllp.ack = wait
+interfaces/**/interface.yaml destinations.<name>.mllp.ack: choice
+interfaces/**/interface.yaml destinations.<name>.mllp.host: text
+interfaces/**/interface.yaml destinations.<name>.mllp.on_reject = quarantine
+interfaces/**/interface.yaml destinations.<name>.mllp.on_reject = retry
+interfaces/**/interface.yaml destinations.<name>.mllp.on_reject: choice
+interfaces/**/interface.yaml destinations.<name>.mllp.port: number
+interfaces/**/interface.yaml destinations.<name>.mllp.timeout: duration
+interfaces/**/interface.yaml destinations.<name>.mllp.tls.ca: text
+interfaces/**/interface.yaml destinations.<name>.mllp.tls.certificate: text
+interfaces/**/interface.yaml destinations.<name>.mllp.tls: true, or { ca, certificate }
+interfaces/**/interface.yaml destinations.<name>.mllp: object
+interfaces/**/interface.yaml destinations.<name>.monitor.behind.age: text
+interfaces/**/interface.yaml destinations.<name>.monitor.behind.messages: number
+interfaces/**/interface.yaml destinations.<name>.monitor.behind: messages, age, or { messages, age }
+interfaces/**/interface.yaml destinations.<name>.monitor: object
+interfaces/**/interface.yaml destinations.<name>.output.csv.delimiter: text
+interfaces/**/interface.yaml destinations.<name>.output.csv.header: yes/no
+interfaces/**/interface.yaml destinations.<name>.output.csv: CsvOptions
+interfaces/**/interface.yaml destinations.<name>.output.fixed.fields: list of FixedFieldConfig
+interfaces/**/interface.yaml destinations.<name>.output.fixed.fields[].align = left
+interfaces/**/interface.yaml destinations.<name>.output.fixed.fields[].align = right
+interfaces/**/interface.yaml destinations.<name>.output.fixed.fields[].align: choice
+interfaces/**/interface.yaml destinations.<name>.output.fixed.fields[].name: text
+interfaces/**/interface.yaml destinations.<name>.output.fixed.fields[].pad: text
+interfaces/**/interface.yaml destinations.<name>.output.fixed.fields[].start: number
+interfaces/**/interface.yaml destinations.<name>.output.fixed.fields[].width: number
+interfaces/**/interface.yaml destinations.<name>.output.fixed.trim: yes/no
+interfaces/**/interface.yaml destinations.<name>.output.fixed: FixedLayoutConfig
+interfaces/**/interface.yaml destinations.<name>.output.xml.names = local
+interfaces/**/interface.yaml destinations.<name>.output.xml.names = qualified
+interfaces/**/interface.yaml destinations.<name>.output.xml.names: choice
+interfaces/**/interface.yaml destinations.<name>.output.xml: XmlOptions
+interfaces/**/interface.yaml destinations.<name>.output: hl7, json, xml, text, csv, or { csv | xml | fixed: options }
+interfaces/**/interface.yaml destinations.<name>.owner: text
+interfaces/**/interface.yaml destinations.<name>.rate_limit.burst: number
+interfaces/**/interface.yaml destinations.<name>.rate_limit.mode = average
+interfaces/**/interface.yaml destinations.<name>.rate_limit.mode = hard
+interfaces/**/interface.yaml destinations.<name>.rate_limit.mode: choice
+interfaces/**/interface.yaml destinations.<name>.rate_limit.over_limit = drop
+interfaces/**/interface.yaml destinations.<name>.rate_limit.over_limit = wait
+interfaces/**/interface.yaml destinations.<name>.rate_limit.over_limit: choice
+interfaces/**/interface.yaml destinations.<name>.rate_limit.per_minute: number
+interfaces/**/interface.yaml destinations.<name>.rate_limit: object
+interfaces/**/interface.yaml destinations.<name>.retry.initial_backoff: duration
+interfaces/**/interface.yaml destinations.<name>.retry.max_attempts: number
+interfaces/**/interface.yaml destinations.<name>.retry.max_backoff: duration
+interfaces/**/interface.yaml destinations.<name>.retry: object
+interfaces/**/interface.yaml destinations.<name>.save_output: yes/no
+interfaces/**/interface.yaml destinations.<name>.script: text
+interfaces/**/interface.yaml destinations.<name>.sftp.dir: text
+interfaces/**/interface.yaml destinations.<name>.sftp.pgp.armor: yes/no
+interfaces/**/interface.yaml destinations.<name>.sftp.pgp.encrypt: text
+interfaces/**/interface.yaml destinations.<name>.sftp.pgp.sign: text
+interfaces/**/interface.yaml destinations.<name>.sftp.pgp: Send
+interfaces/**/interface.yaml destinations.<name>.sftp.server: text
+interfaces/**/interface.yaml destinations.<name>.sftp: object
+interfaces/**/interface.yaml destinations.<name>.transform: text
+interfaces/**/interface.yaml destinations.<name>.vendor: text
+interfaces/**/interface.yaml destinations: map of a connector (mllp, file, sftp, http, interface) and options
+interfaces/**/interface.yaml durability = relaxed
+interfaces/**/interface.yaml durability = strict
+interfaces/**/interface.yaml durability: choice
+interfaces/**/interface.yaml format.csv.delimiter: text
+interfaces/**/interface.yaml format.csv.header: yes/no
+interfaces/**/interface.yaml format.csv: CsvOptions
+interfaces/**/interface.yaml format.fixed.fields: list of FixedFieldConfig
+interfaces/**/interface.yaml format.fixed.fields[].align = left
+interfaces/**/interface.yaml format.fixed.fields[].align = right
+interfaces/**/interface.yaml format.fixed.fields[].align: choice
+interfaces/**/interface.yaml format.fixed.fields[].name: text
+interfaces/**/interface.yaml format.fixed.fields[].pad: text
+interfaces/**/interface.yaml format.fixed.fields[].start: number
+interfaces/**/interface.yaml format.fixed.fields[].width: number
+interfaces/**/interface.yaml format.fixed.trim: yes/no
+interfaces/**/interface.yaml format.fixed: FixedLayoutConfig
+interfaces/**/interface.yaml format.xml.names = local
+interfaces/**/interface.yaml format.xml.names = qualified
+interfaces/**/interface.yaml format.xml.names: choice
+interfaces/**/interface.yaml format.xml: XmlOptions
+interfaces/**/interface.yaml format: hl7, json, xml, text, csv, or { csv | xml | fixed: options }
+interfaces/**/interface.yaml isolation = dedicated
+interfaces/**/interface.yaml isolation = shared
+interfaces/**/interface.yaml isolation: choice
+interfaces/**/interface.yaml monitor.active_by: time (09:00, Mon-Fri 09:00, or cron)
+interfaces/**/interface.yaml monitor.active_within: duration
+interfaces/**/interface.yaml monitor.behind.age: text
+interfaces/**/interface.yaml monitor.behind.messages: number
+interfaces/**/interface.yaml monitor.behind: messages, age, or { messages, age }
+interfaces/**/interface.yaml monitor.between: hours (06:00-22:00)
+interfaces/**/interface.yaml monitor.empty_keys.last: number
+interfaces/**/interface.yaml monitor.empty_keys.percent: number
+interfaces/**/interface.yaml monitor.empty_keys: EmptyKeys
+interfaces/**/interface.yaml monitor.from: time (09:00, Mon-Fri 09:00, or cron)
+interfaces/**/interface.yaml monitor: Monitor
+interfaces/**/interface.yaml name: text
+interfaces/**/interface.yaml ordering.key.function: text
+interfaces/**/interface.yaml ordering.key.regex: text
+interfaces/**/interface.yaml ordering.key.script: text
+interfaces/**/interface.yaml ordering.key: path, { regex }, { script }, or a list of them
+interfaces/**/interface.yaml ordering.key[].function: text
+interfaces/**/interface.yaml ordering.key[].regex: text
+interfaces/**/interface.yaml ordering.key[].script: text
+interfaces/**/interface.yaml ordering.partitions: number
+interfaces/**/interface.yaml ordering: Ordering
+interfaces/**/interface.yaml output.csv.delimiter: text
+interfaces/**/interface.yaml output.csv.header: yes/no
+interfaces/**/interface.yaml output.csv: CsvOptions
+interfaces/**/interface.yaml output.fixed.fields: list of FixedFieldConfig
+interfaces/**/interface.yaml output.fixed.fields[].align = left
+interfaces/**/interface.yaml output.fixed.fields[].align = right
+interfaces/**/interface.yaml output.fixed.fields[].align: choice
+interfaces/**/interface.yaml output.fixed.fields[].name: text
+interfaces/**/interface.yaml output.fixed.fields[].pad: text
+interfaces/**/interface.yaml output.fixed.fields[].start: number
+interfaces/**/interface.yaml output.fixed.fields[].width: number
+interfaces/**/interface.yaml output.fixed.trim: yes/no
+interfaces/**/interface.yaml output.fixed: FixedLayoutConfig
+interfaces/**/interface.yaml output.xml.names = local
+interfaces/**/interface.yaml output.xml.names = qualified
+interfaces/**/interface.yaml output.xml.names: choice
+interfaces/**/interface.yaml output.xml: XmlOptions
+interfaces/**/interface.yaml output: hl7, json, xml, text, csv, or { csv | xml | fixed: options }
+interfaces/**/interface.yaml quarantined = keep
+interfaces/**/interface.yaml quarantined = purge
+interfaces/**/interface.yaml quarantined: choice
+interfaces/**/interface.yaml rate_limit.burst: number
+interfaces/**/interface.yaml rate_limit.mode = average
+interfaces/**/interface.yaml rate_limit.mode = hard
+interfaces/**/interface.yaml rate_limit.mode: choice
+interfaces/**/interface.yaml rate_limit.over_limit = drop
+interfaces/**/interface.yaml rate_limit.over_limit = wait
+interfaces/**/interface.yaml rate_limit.over_limit: choice
+interfaces/**/interface.yaml rate_limit.per_minute: number
+interfaces/**/interface.yaml rate_limit: RateLimit
+interfaces/**/interface.yaml retention: 1w, 3w or 7w
+interfaces/**/interface.yaml retry.initial_backoff: duration
+interfaces/**/interface.yaml retry.max_attempts: number
+interfaces/**/interface.yaml retry.max_backoff: duration
+interfaces/**/interface.yaml retry: Retry
+interfaces/**/interface.yaml script: text
+interfaces/**/interface.yaml source = internal
+interfaces/**/interface.yaml source.file.after = delete
+interfaces/**/interface.yaml source.file.after = move
+interfaces/**/interface.yaml source.file.after: choice
+interfaces/**/interface.yaml source.file.archive_dir: text
+interfaces/**/interface.yaml source.file.dir: text
+interfaces/**/interface.yaml source.file.marker: text
+interfaces/**/interface.yaml source.file.pattern: text
+interfaces/**/interface.yaml source.file.pgp.decrypt: text
+interfaces/**/interface.yaml source.file.pgp.verify: text
+interfaces/**/interface.yaml source.file.pgp: Receive
+interfaces/**/interface.yaml source.file.poll: duration
+interfaces/**/interface.yaml source.file.server: text
+interfaces/**/interface.yaml source.file.split = none
+interfaces/**/interface.yaml source.file.split = records
+interfaces/**/interface.yaml source.file.split: choice
+interfaces/**/interface.yaml source.file: FileSource
+interfaces/**/interface.yaml source.http.allow: list of text
+interfaces/**/interface.yaml source.http.host: text
+interfaces/**/interface.yaml source.http.max_message_mb: number
+interfaces/**/interface.yaml source.http.method: text
+interfaces/**/interface.yaml source.http.mode = queue
+interfaces/**/interface.yaml source.http.mode = respond
+interfaces/**/interface.yaml source.http.mode: choice
+interfaces/**/interface.yaml source.http.path: text
+interfaces/**/interface.yaml source.http.port: number
+interfaces/**/interface.yaml source.http.tls.certificate: text
+interfaces/**/interface.yaml source.http.tls.clients.ca: text
+interfaces/**/interface.yaml source.http.tls.clients.subjects: list of text
+interfaces/**/interface.yaml source.http.tls.clients: Clients
+interfaces/**/interface.yaml source.http.tls: ListenTls
+interfaces/**/interface.yaml source.http: object
+interfaces/**/interface.yaml source.link.from: list of text
+interfaces/**/interface.yaml source.link: LinkSource
+interfaces/**/interface.yaml source.mllp.allow: list of text
+interfaces/**/interface.yaml source.mllp.host: text
+interfaces/**/interface.yaml source.mllp.max_message_mb: number
+interfaces/**/interface.yaml source.mllp.port: number
+interfaces/**/interface.yaml source.mllp.tls.certificate: text
+interfaces/**/interface.yaml source.mllp.tls.clients.ca: text
+interfaces/**/interface.yaml source.mllp.tls.clients.subjects: list of text
+interfaces/**/interface.yaml source.mllp.tls.clients: Clients
+interfaces/**/interface.yaml source.mllp.tls: ListenTls
+interfaces/**/interface.yaml source.mllp: object
+interfaces/**/interface.yaml source.schedule.cron: text
+interfaces/**/interface.yaml source.schedule.every: duration
+interfaces/**/interface.yaml source.schedule.timezone = Africa/Abidjan
+interfaces/**/interface.yaml source.schedule.timezone = Africa/Accra
+interfaces/**/interface.yaml source.schedule.timezone = Africa/Addis_Ababa
+interfaces/**/interface.yaml source.schedule.timezone = Africa/Algiers
+interfaces/**/interface.yaml source.schedule.timezone = Africa/Asmara
+interfaces/**/interface.yaml source.schedule.timezone = Africa/Asmera
+interfaces/**/interface.yaml source.schedule.timezone = Africa/Bamako
+interfaces/**/interface.yaml source.schedule.timezone = Africa/Bangui
+interfaces/**/interface.yaml source.schedule.timezone = Africa/Banjul
+interfaces/**/interface.yaml source.schedule.timezone = Africa/Bissau
+interfaces/**/interface.yaml source.schedule.timezone = Africa/Blantyre
+interfaces/**/interface.yaml source.schedule.timezone = Africa/Brazzaville
+interfaces/**/interface.yaml source.schedule.timezone = Africa/Bujumbura
+interfaces/**/interface.yaml source.schedule.timezone = Africa/Cairo
+interfaces/**/interface.yaml source.schedule.timezone = Africa/Casablanca
+interfaces/**/interface.yaml source.schedule.timezone = Africa/Ceuta
+interfaces/**/interface.yaml source.schedule.timezone = Africa/Conakry
+interfaces/**/interface.yaml source.schedule.timezone = Africa/Dakar
+interfaces/**/interface.yaml source.schedule.timezone = Africa/Dar_es_Salaam
+interfaces/**/interface.yaml source.schedule.timezone = Africa/Djibouti
+interfaces/**/interface.yaml source.schedule.timezone = Africa/Douala
+interfaces/**/interface.yaml source.schedule.timezone = Africa/El_Aaiun
+interfaces/**/interface.yaml source.schedule.timezone = Africa/Freetown
+interfaces/**/interface.yaml source.schedule.timezone = Africa/Gaborone
+interfaces/**/interface.yaml source.schedule.timezone = Africa/Harare
+interfaces/**/interface.yaml source.schedule.timezone = Africa/Johannesburg
+interfaces/**/interface.yaml source.schedule.timezone = Africa/Juba
+interfaces/**/interface.yaml source.schedule.timezone = Africa/Kampala
+interfaces/**/interface.yaml source.schedule.timezone = Africa/Khartoum
+interfaces/**/interface.yaml source.schedule.timezone = Africa/Kigali
+interfaces/**/interface.yaml source.schedule.timezone = Africa/Kinshasa
+interfaces/**/interface.yaml source.schedule.timezone = Africa/Lagos
+interfaces/**/interface.yaml source.schedule.timezone = Africa/Libreville
+interfaces/**/interface.yaml source.schedule.timezone = Africa/Lome
+interfaces/**/interface.yaml source.schedule.timezone = Africa/Luanda
+interfaces/**/interface.yaml source.schedule.timezone = Africa/Lubumbashi
+interfaces/**/interface.yaml source.schedule.timezone = Africa/Lusaka
+interfaces/**/interface.yaml source.schedule.timezone = Africa/Malabo
+interfaces/**/interface.yaml source.schedule.timezone = Africa/Maputo
+interfaces/**/interface.yaml source.schedule.timezone = Africa/Maseru
+interfaces/**/interface.yaml source.schedule.timezone = Africa/Mbabane
+interfaces/**/interface.yaml source.schedule.timezone = Africa/Mogadishu
+interfaces/**/interface.yaml source.schedule.timezone = Africa/Monrovia
+interfaces/**/interface.yaml source.schedule.timezone = Africa/Nairobi
+interfaces/**/interface.yaml source.schedule.timezone = Africa/Ndjamena
+interfaces/**/interface.yaml source.schedule.timezone = Africa/Niamey
+interfaces/**/interface.yaml source.schedule.timezone = Africa/Nouakchott
+interfaces/**/interface.yaml source.schedule.timezone = Africa/Ouagadougou
+interfaces/**/interface.yaml source.schedule.timezone = Africa/Porto-Novo
+interfaces/**/interface.yaml source.schedule.timezone = Africa/Sao_Tome
+interfaces/**/interface.yaml source.schedule.timezone = Africa/Timbuktu
+interfaces/**/interface.yaml source.schedule.timezone = Africa/Tripoli
+interfaces/**/interface.yaml source.schedule.timezone = Africa/Tunis
+interfaces/**/interface.yaml source.schedule.timezone = Africa/Windhoek
+interfaces/**/interface.yaml source.schedule.timezone = America/Adak
+interfaces/**/interface.yaml source.schedule.timezone = America/Anchorage
+interfaces/**/interface.yaml source.schedule.timezone = America/Anguilla
+interfaces/**/interface.yaml source.schedule.timezone = America/Antigua
+interfaces/**/interface.yaml source.schedule.timezone = America/Araguaina
+interfaces/**/interface.yaml source.schedule.timezone = America/Argentina/Buenos_Aires
+interfaces/**/interface.yaml source.schedule.timezone = America/Argentina/Catamarca
+interfaces/**/interface.yaml source.schedule.timezone = America/Argentina/ComodRivadavia
+interfaces/**/interface.yaml source.schedule.timezone = America/Argentina/Cordoba
+interfaces/**/interface.yaml source.schedule.timezone = America/Argentina/Jujuy
+interfaces/**/interface.yaml source.schedule.timezone = America/Argentina/La_Rioja
+interfaces/**/interface.yaml source.schedule.timezone = America/Argentina/Mendoza
+interfaces/**/interface.yaml source.schedule.timezone = America/Argentina/Rio_Gallegos
+interfaces/**/interface.yaml source.schedule.timezone = America/Argentina/Salta
+interfaces/**/interface.yaml source.schedule.timezone = America/Argentina/San_Juan
+interfaces/**/interface.yaml source.schedule.timezone = America/Argentina/San_Luis
+interfaces/**/interface.yaml source.schedule.timezone = America/Argentina/Tucuman
+interfaces/**/interface.yaml source.schedule.timezone = America/Argentina/Ushuaia
+interfaces/**/interface.yaml source.schedule.timezone = America/Aruba
+interfaces/**/interface.yaml source.schedule.timezone = America/Asuncion
+interfaces/**/interface.yaml source.schedule.timezone = America/Atikokan
+interfaces/**/interface.yaml source.schedule.timezone = America/Atka
+interfaces/**/interface.yaml source.schedule.timezone = America/Bahia
+interfaces/**/interface.yaml source.schedule.timezone = America/Bahia_Banderas
+interfaces/**/interface.yaml source.schedule.timezone = America/Barbados
+interfaces/**/interface.yaml source.schedule.timezone = America/Belem
+interfaces/**/interface.yaml source.schedule.timezone = America/Belize
+interfaces/**/interface.yaml source.schedule.timezone = America/Blanc-Sablon
+interfaces/**/interface.yaml source.schedule.timezone = America/Boa_Vista
+interfaces/**/interface.yaml source.schedule.timezone = America/Bogota
+interfaces/**/interface.yaml source.schedule.timezone = America/Boise
+interfaces/**/interface.yaml source.schedule.timezone = America/Buenos_Aires
+interfaces/**/interface.yaml source.schedule.timezone = America/Cambridge_Bay
+interfaces/**/interface.yaml source.schedule.timezone = America/Campo_Grande
+interfaces/**/interface.yaml source.schedule.timezone = America/Cancun
+interfaces/**/interface.yaml source.schedule.timezone = America/Caracas
+interfaces/**/interface.yaml source.schedule.timezone = America/Catamarca
+interfaces/**/interface.yaml source.schedule.timezone = America/Cayenne
+interfaces/**/interface.yaml source.schedule.timezone = America/Cayman
+interfaces/**/interface.yaml source.schedule.timezone = America/Chicago
+interfaces/**/interface.yaml source.schedule.timezone = America/Chihuahua
+interfaces/**/interface.yaml source.schedule.timezone = America/Ciudad_Juarez
+interfaces/**/interface.yaml source.schedule.timezone = America/Coral_Harbour
+interfaces/**/interface.yaml source.schedule.timezone = America/Cordoba
+interfaces/**/interface.yaml source.schedule.timezone = America/Costa_Rica
+interfaces/**/interface.yaml source.schedule.timezone = America/Coyhaique
+interfaces/**/interface.yaml source.schedule.timezone = America/Creston
+interfaces/**/interface.yaml source.schedule.timezone = America/Cuiaba
+interfaces/**/interface.yaml source.schedule.timezone = America/Curacao
+interfaces/**/interface.yaml source.schedule.timezone = America/Danmarkshavn
+interfaces/**/interface.yaml source.schedule.timezone = America/Dawson
+interfaces/**/interface.yaml source.schedule.timezone = America/Dawson_Creek
+interfaces/**/interface.yaml source.schedule.timezone = America/Denver
+interfaces/**/interface.yaml source.schedule.timezone = America/Detroit
+interfaces/**/interface.yaml source.schedule.timezone = America/Dominica
+interfaces/**/interface.yaml source.schedule.timezone = America/Edmonton
+interfaces/**/interface.yaml source.schedule.timezone = America/Eirunepe
+interfaces/**/interface.yaml source.schedule.timezone = America/El_Salvador
+interfaces/**/interface.yaml source.schedule.timezone = America/Ensenada
+interfaces/**/interface.yaml source.schedule.timezone = America/Fort_Nelson
+interfaces/**/interface.yaml source.schedule.timezone = America/Fort_Wayne
+interfaces/**/interface.yaml source.schedule.timezone = America/Fortaleza
+interfaces/**/interface.yaml source.schedule.timezone = America/Glace_Bay
+interfaces/**/interface.yaml source.schedule.timezone = America/Godthab
+interfaces/**/interface.yaml source.schedule.timezone = America/Goose_Bay
+interfaces/**/interface.yaml source.schedule.timezone = America/Grand_Turk
+interfaces/**/interface.yaml source.schedule.timezone = America/Grenada
+interfaces/**/interface.yaml source.schedule.timezone = America/Guadeloupe
+interfaces/**/interface.yaml source.schedule.timezone = America/Guatemala
+interfaces/**/interface.yaml source.schedule.timezone = America/Guayaquil
+interfaces/**/interface.yaml source.schedule.timezone = America/Guyana
+interfaces/**/interface.yaml source.schedule.timezone = America/Halifax
+interfaces/**/interface.yaml source.schedule.timezone = America/Havana
+interfaces/**/interface.yaml source.schedule.timezone = America/Hermosillo
+interfaces/**/interface.yaml source.schedule.timezone = America/Indiana/Indianapolis
+interfaces/**/interface.yaml source.schedule.timezone = America/Indiana/Knox
+interfaces/**/interface.yaml source.schedule.timezone = America/Indiana/Marengo
+interfaces/**/interface.yaml source.schedule.timezone = America/Indiana/Petersburg
+interfaces/**/interface.yaml source.schedule.timezone = America/Indiana/Tell_City
+interfaces/**/interface.yaml source.schedule.timezone = America/Indiana/Vevay
+interfaces/**/interface.yaml source.schedule.timezone = America/Indiana/Vincennes
+interfaces/**/interface.yaml source.schedule.timezone = America/Indiana/Winamac
+interfaces/**/interface.yaml source.schedule.timezone = America/Indianapolis
+interfaces/**/interface.yaml source.schedule.timezone = America/Inuvik
+interfaces/**/interface.yaml source.schedule.timezone = America/Iqaluit
+interfaces/**/interface.yaml source.schedule.timezone = America/Jamaica
+interfaces/**/interface.yaml source.schedule.timezone = America/Jujuy
+interfaces/**/interface.yaml source.schedule.timezone = America/Juneau
+interfaces/**/interface.yaml source.schedule.timezone = America/Kentucky/Louisville
+interfaces/**/interface.yaml source.schedule.timezone = America/Kentucky/Monticello
+interfaces/**/interface.yaml source.schedule.timezone = America/Knox_IN
+interfaces/**/interface.yaml source.schedule.timezone = America/Kralendijk
+interfaces/**/interface.yaml source.schedule.timezone = America/La_Paz
+interfaces/**/interface.yaml source.schedule.timezone = America/Lima
+interfaces/**/interface.yaml source.schedule.timezone = America/Los_Angeles
+interfaces/**/interface.yaml source.schedule.timezone = America/Louisville
+interfaces/**/interface.yaml source.schedule.timezone = America/Lower_Princes
+interfaces/**/interface.yaml source.schedule.timezone = America/Maceio
+interfaces/**/interface.yaml source.schedule.timezone = America/Managua
+interfaces/**/interface.yaml source.schedule.timezone = America/Manaus
+interfaces/**/interface.yaml source.schedule.timezone = America/Marigot
+interfaces/**/interface.yaml source.schedule.timezone = America/Martinique
+interfaces/**/interface.yaml source.schedule.timezone = America/Matamoros
+interfaces/**/interface.yaml source.schedule.timezone = America/Mazatlan
+interfaces/**/interface.yaml source.schedule.timezone = America/Mendoza
+interfaces/**/interface.yaml source.schedule.timezone = America/Menominee
+interfaces/**/interface.yaml source.schedule.timezone = America/Merida
+interfaces/**/interface.yaml source.schedule.timezone = America/Metlakatla
+interfaces/**/interface.yaml source.schedule.timezone = America/Mexico_City
+interfaces/**/interface.yaml source.schedule.timezone = America/Miquelon
+interfaces/**/interface.yaml source.schedule.timezone = America/Moncton
+interfaces/**/interface.yaml source.schedule.timezone = America/Monterrey
+interfaces/**/interface.yaml source.schedule.timezone = America/Montevideo
+interfaces/**/interface.yaml source.schedule.timezone = America/Montreal
+interfaces/**/interface.yaml source.schedule.timezone = America/Montserrat
+interfaces/**/interface.yaml source.schedule.timezone = America/Nassau
+interfaces/**/interface.yaml source.schedule.timezone = America/New_York
+interfaces/**/interface.yaml source.schedule.timezone = America/Nipigon
+interfaces/**/interface.yaml source.schedule.timezone = America/Nome
+interfaces/**/interface.yaml source.schedule.timezone = America/Noronha
+interfaces/**/interface.yaml source.schedule.timezone = America/North_Dakota/Beulah
+interfaces/**/interface.yaml source.schedule.timezone = America/North_Dakota/Center
+interfaces/**/interface.yaml source.schedule.timezone = America/North_Dakota/New_Salem
+interfaces/**/interface.yaml source.schedule.timezone = America/Nuuk
+interfaces/**/interface.yaml source.schedule.timezone = America/Ojinaga
+interfaces/**/interface.yaml source.schedule.timezone = America/Panama
+interfaces/**/interface.yaml source.schedule.timezone = America/Pangnirtung
+interfaces/**/interface.yaml source.schedule.timezone = America/Paramaribo
+interfaces/**/interface.yaml source.schedule.timezone = America/Phoenix
+interfaces/**/interface.yaml source.schedule.timezone = America/Port-au-Prince
+interfaces/**/interface.yaml source.schedule.timezone = America/Port_of_Spain
+interfaces/**/interface.yaml source.schedule.timezone = America/Porto_Acre
+interfaces/**/interface.yaml source.schedule.timezone = America/Porto_Velho
+interfaces/**/interface.yaml source.schedule.timezone = America/Puerto_Rico
+interfaces/**/interface.yaml source.schedule.timezone = America/Punta_Arenas
+interfaces/**/interface.yaml source.schedule.timezone = America/Rainy_River
+interfaces/**/interface.yaml source.schedule.timezone = America/Rankin_Inlet
+interfaces/**/interface.yaml source.schedule.timezone = America/Recife
+interfaces/**/interface.yaml source.schedule.timezone = America/Regina
+interfaces/**/interface.yaml source.schedule.timezone = America/Resolute
+interfaces/**/interface.yaml source.schedule.timezone = America/Rio_Branco
+interfaces/**/interface.yaml source.schedule.timezone = America/Rosario
+interfaces/**/interface.yaml source.schedule.timezone = America/Santa_Isabel
+interfaces/**/interface.yaml source.schedule.timezone = America/Santarem
+interfaces/**/interface.yaml source.schedule.timezone = America/Santiago
+interfaces/**/interface.yaml source.schedule.timezone = America/Santo_Domingo
+interfaces/**/interface.yaml source.schedule.timezone = America/Sao_Paulo
+interfaces/**/interface.yaml source.schedule.timezone = America/Scoresbysund
+interfaces/**/interface.yaml source.schedule.timezone = America/Shiprock
+interfaces/**/interface.yaml source.schedule.timezone = America/Sitka
+interfaces/**/interface.yaml source.schedule.timezone = America/St_Barthelemy
+interfaces/**/interface.yaml source.schedule.timezone = America/St_Johns
+interfaces/**/interface.yaml source.schedule.timezone = America/St_Kitts
+interfaces/**/interface.yaml source.schedule.timezone = America/St_Lucia
+interfaces/**/interface.yaml source.schedule.timezone = America/St_Thomas
+interfaces/**/interface.yaml source.schedule.timezone = America/St_Vincent
+interfaces/**/interface.yaml source.schedule.timezone = America/Swift_Current
+interfaces/**/interface.yaml source.schedule.timezone = America/Tegucigalpa
+interfaces/**/interface.yaml source.schedule.timezone = America/Thule
+interfaces/**/interface.yaml source.schedule.timezone = America/Thunder_Bay
+interfaces/**/interface.yaml source.schedule.timezone = America/Tijuana
+interfaces/**/interface.yaml source.schedule.timezone = America/Toronto
+interfaces/**/interface.yaml source.schedule.timezone = America/Tortola
+interfaces/**/interface.yaml source.schedule.timezone = America/Vancouver
+interfaces/**/interface.yaml source.schedule.timezone = America/Virgin
+interfaces/**/interface.yaml source.schedule.timezone = America/Whitehorse
+interfaces/**/interface.yaml source.schedule.timezone = America/Winnipeg
+interfaces/**/interface.yaml source.schedule.timezone = America/Yakutat
+interfaces/**/interface.yaml source.schedule.timezone = America/Yellowknife
+interfaces/**/interface.yaml source.schedule.timezone = Antarctica/Casey
+interfaces/**/interface.yaml source.schedule.timezone = Antarctica/Davis
+interfaces/**/interface.yaml source.schedule.timezone = Antarctica/DumontDUrville
+interfaces/**/interface.yaml source.schedule.timezone = Antarctica/Macquarie
+interfaces/**/interface.yaml source.schedule.timezone = Antarctica/Mawson
+interfaces/**/interface.yaml source.schedule.timezone = Antarctica/McMurdo
+interfaces/**/interface.yaml source.schedule.timezone = Antarctica/Palmer
+interfaces/**/interface.yaml source.schedule.timezone = Antarctica/Rothera
+interfaces/**/interface.yaml source.schedule.timezone = Antarctica/South_Pole
+interfaces/**/interface.yaml source.schedule.timezone = Antarctica/Syowa
+interfaces/**/interface.yaml source.schedule.timezone = Antarctica/Troll
+interfaces/**/interface.yaml source.schedule.timezone = Antarctica/Vostok
+interfaces/**/interface.yaml source.schedule.timezone = Arctic/Longyearbyen
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Aden
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Almaty
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Amman
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Anadyr
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Aqtau
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Aqtobe
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Ashgabat
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Ashkhabad
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Atyrau
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Baghdad
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Bahrain
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Baku
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Bangkok
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Barnaul
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Beirut
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Bishkek
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Brunei
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Calcutta
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Chita
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Choibalsan
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Chongqing
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Chungking
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Colombo
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Dacca
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Damascus
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Dhaka
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Dili
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Dubai
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Dushanbe
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Famagusta
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Gaza
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Harbin
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Hebron
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Ho_Chi_Minh
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Hong_Kong
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Hovd
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Irkutsk
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Istanbul
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Jakarta
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Jayapura
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Jerusalem
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Kabul
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Kamchatka
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Karachi
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Kashgar
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Kathmandu
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Katmandu
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Khandyga
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Kolkata
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Krasnoyarsk
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Kuala_Lumpur
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Kuching
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Kuwait
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Macao
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Macau
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Magadan
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Makassar
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Manila
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Muscat
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Nicosia
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Novokuznetsk
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Novosibirsk
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Omsk
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Oral
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Phnom_Penh
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Pontianak
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Pyongyang
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Qatar
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Qostanay
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Qyzylorda
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Rangoon
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Riyadh
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Saigon
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Sakhalin
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Samarkand
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Seoul
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Shanghai
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Singapore
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Srednekolymsk
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Taipei
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Tashkent
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Tbilisi
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Tehran
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Tel_Aviv
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Thimbu
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Thimphu
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Tokyo
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Tomsk
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Ujung_Pandang
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Ulaanbaatar
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Ulan_Bator
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Urumqi
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Ust-Nera
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Vientiane
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Vladivostok
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Yakutsk
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Yangon
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Yekaterinburg
+interfaces/**/interface.yaml source.schedule.timezone = Asia/Yerevan
+interfaces/**/interface.yaml source.schedule.timezone = Atlantic/Azores
+interfaces/**/interface.yaml source.schedule.timezone = Atlantic/Bermuda
+interfaces/**/interface.yaml source.schedule.timezone = Atlantic/Canary
+interfaces/**/interface.yaml source.schedule.timezone = Atlantic/Cape_Verde
+interfaces/**/interface.yaml source.schedule.timezone = Atlantic/Faeroe
+interfaces/**/interface.yaml source.schedule.timezone = Atlantic/Faroe
+interfaces/**/interface.yaml source.schedule.timezone = Atlantic/Jan_Mayen
+interfaces/**/interface.yaml source.schedule.timezone = Atlantic/Madeira
+interfaces/**/interface.yaml source.schedule.timezone = Atlantic/Reykjavik
+interfaces/**/interface.yaml source.schedule.timezone = Atlantic/South_Georgia
+interfaces/**/interface.yaml source.schedule.timezone = Atlantic/St_Helena
+interfaces/**/interface.yaml source.schedule.timezone = Atlantic/Stanley
+interfaces/**/interface.yaml source.schedule.timezone = Australia/ACT
+interfaces/**/interface.yaml source.schedule.timezone = Australia/Adelaide
+interfaces/**/interface.yaml source.schedule.timezone = Australia/Brisbane
+interfaces/**/interface.yaml source.schedule.timezone = Australia/Broken_Hill
+interfaces/**/interface.yaml source.schedule.timezone = Australia/Canberra
+interfaces/**/interface.yaml source.schedule.timezone = Australia/Currie
+interfaces/**/interface.yaml source.schedule.timezone = Australia/Darwin
+interfaces/**/interface.yaml source.schedule.timezone = Australia/Eucla
+interfaces/**/interface.yaml source.schedule.timezone = Australia/Hobart
+interfaces/**/interface.yaml source.schedule.timezone = Australia/LHI
+interfaces/**/interface.yaml source.schedule.timezone = Australia/Lindeman
+interfaces/**/interface.yaml source.schedule.timezone = Australia/Lord_Howe
+interfaces/**/interface.yaml source.schedule.timezone = Australia/Melbourne
+interfaces/**/interface.yaml source.schedule.timezone = Australia/NSW
+interfaces/**/interface.yaml source.schedule.timezone = Australia/North
+interfaces/**/interface.yaml source.schedule.timezone = Australia/Perth
+interfaces/**/interface.yaml source.schedule.timezone = Australia/Queensland
+interfaces/**/interface.yaml source.schedule.timezone = Australia/South
+interfaces/**/interface.yaml source.schedule.timezone = Australia/Sydney
+interfaces/**/interface.yaml source.schedule.timezone = Australia/Tasmania
+interfaces/**/interface.yaml source.schedule.timezone = Australia/Victoria
+interfaces/**/interface.yaml source.schedule.timezone = Australia/West
+interfaces/**/interface.yaml source.schedule.timezone = Australia/Yancowinna
+interfaces/**/interface.yaml source.schedule.timezone = Brazil/Acre
+interfaces/**/interface.yaml source.schedule.timezone = Brazil/DeNoronha
+interfaces/**/interface.yaml source.schedule.timezone = Brazil/East
+interfaces/**/interface.yaml source.schedule.timezone = Brazil/West
+interfaces/**/interface.yaml source.schedule.timezone = CET
+interfaces/**/interface.yaml source.schedule.timezone = CST6CDT
+interfaces/**/interface.yaml source.schedule.timezone = Canada/Atlantic
+interfaces/**/interface.yaml source.schedule.timezone = Canada/Central
+interfaces/**/interface.yaml source.schedule.timezone = Canada/Eastern
+interfaces/**/interface.yaml source.schedule.timezone = Canada/Mountain
+interfaces/**/interface.yaml source.schedule.timezone = Canada/Newfoundland
+interfaces/**/interface.yaml source.schedule.timezone = Canada/Pacific
+interfaces/**/interface.yaml source.schedule.timezone = Canada/Saskatchewan
+interfaces/**/interface.yaml source.schedule.timezone = Canada/Yukon
+interfaces/**/interface.yaml source.schedule.timezone = Chile/Continental
+interfaces/**/interface.yaml source.schedule.timezone = Chile/EasterIsland
+interfaces/**/interface.yaml source.schedule.timezone = Cuba
+interfaces/**/interface.yaml source.schedule.timezone = EET
+interfaces/**/interface.yaml source.schedule.timezone = EST
+interfaces/**/interface.yaml source.schedule.timezone = EST5EDT
+interfaces/**/interface.yaml source.schedule.timezone = Egypt
+interfaces/**/interface.yaml source.schedule.timezone = Eire
+interfaces/**/interface.yaml source.schedule.timezone = Etc/GMT
+interfaces/**/interface.yaml source.schedule.timezone = Etc/GMT+0
+interfaces/**/interface.yaml source.schedule.timezone = Etc/GMT+1
+interfaces/**/interface.yaml source.schedule.timezone = Etc/GMT+10
+interfaces/**/interface.yaml source.schedule.timezone = Etc/GMT+11
+interfaces/**/interface.yaml source.schedule.timezone = Etc/GMT+12
+interfaces/**/interface.yaml source.schedule.timezone = Etc/GMT+2
+interfaces/**/interface.yaml source.schedule.timezone = Etc/GMT+3
+interfaces/**/interface.yaml source.schedule.timezone = Etc/GMT+4
+interfaces/**/interface.yaml source.schedule.timezone = Etc/GMT+5
+interfaces/**/interface.yaml source.schedule.timezone = Etc/GMT+6
+interfaces/**/interface.yaml source.schedule.timezone = Etc/GMT+7
+interfaces/**/interface.yaml source.schedule.timezone = Etc/GMT+8
+interfaces/**/interface.yaml source.schedule.timezone = Etc/GMT+9
+interfaces/**/interface.yaml source.schedule.timezone = Etc/GMT-0
+interfaces/**/interface.yaml source.schedule.timezone = Etc/GMT-1
+interfaces/**/interface.yaml source.schedule.timezone = Etc/GMT-10
+interfaces/**/interface.yaml source.schedule.timezone = Etc/GMT-11
+interfaces/**/interface.yaml source.schedule.timezone = Etc/GMT-12
+interfaces/**/interface.yaml source.schedule.timezone = Etc/GMT-13
+interfaces/**/interface.yaml source.schedule.timezone = Etc/GMT-14
+interfaces/**/interface.yaml source.schedule.timezone = Etc/GMT-2
+interfaces/**/interface.yaml source.schedule.timezone = Etc/GMT-3
+interfaces/**/interface.yaml source.schedule.timezone = Etc/GMT-4
+interfaces/**/interface.yaml source.schedule.timezone = Etc/GMT-5
+interfaces/**/interface.yaml source.schedule.timezone = Etc/GMT-6
+interfaces/**/interface.yaml source.schedule.timezone = Etc/GMT-7
+interfaces/**/interface.yaml source.schedule.timezone = Etc/GMT-8
+interfaces/**/interface.yaml source.schedule.timezone = Etc/GMT-9
+interfaces/**/interface.yaml source.schedule.timezone = Etc/GMT0
+interfaces/**/interface.yaml source.schedule.timezone = Etc/Greenwich
+interfaces/**/interface.yaml source.schedule.timezone = Etc/UCT
+interfaces/**/interface.yaml source.schedule.timezone = Etc/UTC
+interfaces/**/interface.yaml source.schedule.timezone = Etc/Universal
+interfaces/**/interface.yaml source.schedule.timezone = Etc/Zulu
+interfaces/**/interface.yaml source.schedule.timezone = Europe/Amsterdam
+interfaces/**/interface.yaml source.schedule.timezone = Europe/Andorra
+interfaces/**/interface.yaml source.schedule.timezone = Europe/Astrakhan
+interfaces/**/interface.yaml source.schedule.timezone = Europe/Athens
+interfaces/**/interface.yaml source.schedule.timezone = Europe/Belfast
+interfaces/**/interface.yaml source.schedule.timezone = Europe/Belgrade
+interfaces/**/interface.yaml source.schedule.timezone = Europe/Berlin
+interfaces/**/interface.yaml source.schedule.timezone = Europe/Bratislava
+interfaces/**/interface.yaml source.schedule.timezone = Europe/Brussels
+interfaces/**/interface.yaml source.schedule.timezone = Europe/Bucharest
+interfaces/**/interface.yaml source.schedule.timezone = Europe/Budapest
+interfaces/**/interface.yaml source.schedule.timezone = Europe/Busingen
+interfaces/**/interface.yaml source.schedule.timezone = Europe/Chisinau
+interfaces/**/interface.yaml source.schedule.timezone = Europe/Copenhagen
+interfaces/**/interface.yaml source.schedule.timezone = Europe/Dublin
+interfaces/**/interface.yaml source.schedule.timezone = Europe/Gibraltar
+interfaces/**/interface.yaml source.schedule.timezone = Europe/Guernsey
+interfaces/**/interface.yaml source.schedule.timezone = Europe/Helsinki
+interfaces/**/interface.yaml source.schedule.timezone = Europe/Isle_of_Man
+interfaces/**/interface.yaml source.schedule.timezone = Europe/Istanbul
+interfaces/**/interface.yaml source.schedule.timezone = Europe/Jersey
+interfaces/**/interface.yaml source.schedule.timezone = Europe/Kaliningrad
+interfaces/**/interface.yaml source.schedule.timezone = Europe/Kiev
+interfaces/**/interface.yaml source.schedule.timezone = Europe/Kirov
+interfaces/**/interface.yaml source.schedule.timezone = Europe/Kyiv
+interfaces/**/interface.yaml source.schedule.timezone = Europe/Lisbon
+interfaces/**/interface.yaml source.schedule.timezone = Europe/Ljubljana
+interfaces/**/interface.yaml source.schedule.timezone = Europe/London
+interfaces/**/interface.yaml source.schedule.timezone = Europe/Luxembourg
+interfaces/**/interface.yaml source.schedule.timezone = Europe/Madrid
+interfaces/**/interface.yaml source.schedule.timezone = Europe/Malta
+interfaces/**/interface.yaml source.schedule.timezone = Europe/Mariehamn
+interfaces/**/interface.yaml source.schedule.timezone = Europe/Minsk
+interfaces/**/interface.yaml source.schedule.timezone = Europe/Monaco
+interfaces/**/interface.yaml source.schedule.timezone = Europe/Moscow
+interfaces/**/interface.yaml source.schedule.timezone = Europe/Nicosia
+interfaces/**/interface.yaml source.schedule.timezone = Europe/Oslo
+interfaces/**/interface.yaml source.schedule.timezone = Europe/Paris
+interfaces/**/interface.yaml source.schedule.timezone = Europe/Podgorica
+interfaces/**/interface.yaml source.schedule.timezone = Europe/Prague
+interfaces/**/interface.yaml source.schedule.timezone = Europe/Riga
+interfaces/**/interface.yaml source.schedule.timezone = Europe/Rome
+interfaces/**/interface.yaml source.schedule.timezone = Europe/Samara
+interfaces/**/interface.yaml source.schedule.timezone = Europe/San_Marino
+interfaces/**/interface.yaml source.schedule.timezone = Europe/Sarajevo
+interfaces/**/interface.yaml source.schedule.timezone = Europe/Saratov
+interfaces/**/interface.yaml source.schedule.timezone = Europe/Simferopol
+interfaces/**/interface.yaml source.schedule.timezone = Europe/Skopje
+interfaces/**/interface.yaml source.schedule.timezone = Europe/Sofia
+interfaces/**/interface.yaml source.schedule.timezone = Europe/Stockholm
+interfaces/**/interface.yaml source.schedule.timezone = Europe/Tallinn
+interfaces/**/interface.yaml source.schedule.timezone = Europe/Tirane
+interfaces/**/interface.yaml source.schedule.timezone = Europe/Tiraspol
+interfaces/**/interface.yaml source.schedule.timezone = Europe/Ulyanovsk
+interfaces/**/interface.yaml source.schedule.timezone = Europe/Uzhgorod
+interfaces/**/interface.yaml source.schedule.timezone = Europe/Vaduz
+interfaces/**/interface.yaml source.schedule.timezone = Europe/Vatican
+interfaces/**/interface.yaml source.schedule.timezone = Europe/Vienna
+interfaces/**/interface.yaml source.schedule.timezone = Europe/Vilnius
+interfaces/**/interface.yaml source.schedule.timezone = Europe/Volgograd
+interfaces/**/interface.yaml source.schedule.timezone = Europe/Warsaw
+interfaces/**/interface.yaml source.schedule.timezone = Europe/Zagreb
+interfaces/**/interface.yaml source.schedule.timezone = Europe/Zaporozhye
+interfaces/**/interface.yaml source.schedule.timezone = Europe/Zurich
+interfaces/**/interface.yaml source.schedule.timezone = GB
+interfaces/**/interface.yaml source.schedule.timezone = GB-Eire
+interfaces/**/interface.yaml source.schedule.timezone = GMT
+interfaces/**/interface.yaml source.schedule.timezone = GMT+0
+interfaces/**/interface.yaml source.schedule.timezone = GMT-0
+interfaces/**/interface.yaml source.schedule.timezone = GMT0
+interfaces/**/interface.yaml source.schedule.timezone = Greenwich
+interfaces/**/interface.yaml source.schedule.timezone = HST
+interfaces/**/interface.yaml source.schedule.timezone = Hongkong
+interfaces/**/interface.yaml source.schedule.timezone = Iceland
+interfaces/**/interface.yaml source.schedule.timezone = Indian/Antananarivo
+interfaces/**/interface.yaml source.schedule.timezone = Indian/Chagos
+interfaces/**/interface.yaml source.schedule.timezone = Indian/Christmas
+interfaces/**/interface.yaml source.schedule.timezone = Indian/Cocos
+interfaces/**/interface.yaml source.schedule.timezone = Indian/Comoro
+interfaces/**/interface.yaml source.schedule.timezone = Indian/Kerguelen
+interfaces/**/interface.yaml source.schedule.timezone = Indian/Mahe
+interfaces/**/interface.yaml source.schedule.timezone = Indian/Maldives
+interfaces/**/interface.yaml source.schedule.timezone = Indian/Mauritius
+interfaces/**/interface.yaml source.schedule.timezone = Indian/Mayotte
+interfaces/**/interface.yaml source.schedule.timezone = Indian/Reunion
+interfaces/**/interface.yaml source.schedule.timezone = Iran
+interfaces/**/interface.yaml source.schedule.timezone = Israel
+interfaces/**/interface.yaml source.schedule.timezone = Jamaica
+interfaces/**/interface.yaml source.schedule.timezone = Japan
+interfaces/**/interface.yaml source.schedule.timezone = Kwajalein
+interfaces/**/interface.yaml source.schedule.timezone = Libya
+interfaces/**/interface.yaml source.schedule.timezone = MET
+interfaces/**/interface.yaml source.schedule.timezone = MST
+interfaces/**/interface.yaml source.schedule.timezone = MST7MDT
+interfaces/**/interface.yaml source.schedule.timezone = Mexico/BajaNorte
+interfaces/**/interface.yaml source.schedule.timezone = Mexico/BajaSur
+interfaces/**/interface.yaml source.schedule.timezone = Mexico/General
+interfaces/**/interface.yaml source.schedule.timezone = NZ
+interfaces/**/interface.yaml source.schedule.timezone = NZ-CHAT
+interfaces/**/interface.yaml source.schedule.timezone = Navajo
+interfaces/**/interface.yaml source.schedule.timezone = PRC
+interfaces/**/interface.yaml source.schedule.timezone = PST8PDT
+interfaces/**/interface.yaml source.schedule.timezone = Pacific/Apia
+interfaces/**/interface.yaml source.schedule.timezone = Pacific/Auckland
+interfaces/**/interface.yaml source.schedule.timezone = Pacific/Bougainville
+interfaces/**/interface.yaml source.schedule.timezone = Pacific/Chatham
+interfaces/**/interface.yaml source.schedule.timezone = Pacific/Chuuk
+interfaces/**/interface.yaml source.schedule.timezone = Pacific/Easter
+interfaces/**/interface.yaml source.schedule.timezone = Pacific/Efate
+interfaces/**/interface.yaml source.schedule.timezone = Pacific/Enderbury
+interfaces/**/interface.yaml source.schedule.timezone = Pacific/Fakaofo
+interfaces/**/interface.yaml source.schedule.timezone = Pacific/Fiji
+interfaces/**/interface.yaml source.schedule.timezone = Pacific/Funafuti
+interfaces/**/interface.yaml source.schedule.timezone = Pacific/Galapagos
+interfaces/**/interface.yaml source.schedule.timezone = Pacific/Gambier
+interfaces/**/interface.yaml source.schedule.timezone = Pacific/Guadalcanal
+interfaces/**/interface.yaml source.schedule.timezone = Pacific/Guam
+interfaces/**/interface.yaml source.schedule.timezone = Pacific/Honolulu
+interfaces/**/interface.yaml source.schedule.timezone = Pacific/Johnston
+interfaces/**/interface.yaml source.schedule.timezone = Pacific/Kanton
+interfaces/**/interface.yaml source.schedule.timezone = Pacific/Kiritimati
+interfaces/**/interface.yaml source.schedule.timezone = Pacific/Kosrae
+interfaces/**/interface.yaml source.schedule.timezone = Pacific/Kwajalein
+interfaces/**/interface.yaml source.schedule.timezone = Pacific/Majuro
+interfaces/**/interface.yaml source.schedule.timezone = Pacific/Marquesas
+interfaces/**/interface.yaml source.schedule.timezone = Pacific/Midway
+interfaces/**/interface.yaml source.schedule.timezone = Pacific/Nauru
+interfaces/**/interface.yaml source.schedule.timezone = Pacific/Niue
+interfaces/**/interface.yaml source.schedule.timezone = Pacific/Norfolk
+interfaces/**/interface.yaml source.schedule.timezone = Pacific/Noumea
+interfaces/**/interface.yaml source.schedule.timezone = Pacific/Pago_Pago
+interfaces/**/interface.yaml source.schedule.timezone = Pacific/Palau
+interfaces/**/interface.yaml source.schedule.timezone = Pacific/Pitcairn
+interfaces/**/interface.yaml source.schedule.timezone = Pacific/Pohnpei
+interfaces/**/interface.yaml source.schedule.timezone = Pacific/Ponape
+interfaces/**/interface.yaml source.schedule.timezone = Pacific/Port_Moresby
+interfaces/**/interface.yaml source.schedule.timezone = Pacific/Rarotonga
+interfaces/**/interface.yaml source.schedule.timezone = Pacific/Saipan
+interfaces/**/interface.yaml source.schedule.timezone = Pacific/Samoa
+interfaces/**/interface.yaml source.schedule.timezone = Pacific/Tahiti
+interfaces/**/interface.yaml source.schedule.timezone = Pacific/Tarawa
+interfaces/**/interface.yaml source.schedule.timezone = Pacific/Tongatapu
+interfaces/**/interface.yaml source.schedule.timezone = Pacific/Truk
+interfaces/**/interface.yaml source.schedule.timezone = Pacific/Wake
+interfaces/**/interface.yaml source.schedule.timezone = Pacific/Wallis
+interfaces/**/interface.yaml source.schedule.timezone = Pacific/Yap
+interfaces/**/interface.yaml source.schedule.timezone = Poland
+interfaces/**/interface.yaml source.schedule.timezone = Portugal
+interfaces/**/interface.yaml source.schedule.timezone = ROC
+interfaces/**/interface.yaml source.schedule.timezone = ROK
+interfaces/**/interface.yaml source.schedule.timezone = Singapore
+interfaces/**/interface.yaml source.schedule.timezone = Turkey
+interfaces/**/interface.yaml source.schedule.timezone = UCT
+interfaces/**/interface.yaml source.schedule.timezone = US/Alaska
+interfaces/**/interface.yaml source.schedule.timezone = US/Aleutian
+interfaces/**/interface.yaml source.schedule.timezone = US/Arizona
+interfaces/**/interface.yaml source.schedule.timezone = US/Central
+interfaces/**/interface.yaml source.schedule.timezone = US/East-Indiana
+interfaces/**/interface.yaml source.schedule.timezone = US/Eastern
+interfaces/**/interface.yaml source.schedule.timezone = US/Hawaii
+interfaces/**/interface.yaml source.schedule.timezone = US/Indiana-Starke
+interfaces/**/interface.yaml source.schedule.timezone = US/Michigan
+interfaces/**/interface.yaml source.schedule.timezone = US/Mountain
+interfaces/**/interface.yaml source.schedule.timezone = US/Pacific
+interfaces/**/interface.yaml source.schedule.timezone = US/Samoa
+interfaces/**/interface.yaml source.schedule.timezone = UTC
+interfaces/**/interface.yaml source.schedule.timezone = Universal
+interfaces/**/interface.yaml source.schedule.timezone = W-SU
+interfaces/**/interface.yaml source.schedule.timezone = WET
+interfaces/**/interface.yaml source.schedule.timezone = Zulu
+interfaces/**/interface.yaml source.schedule.timezone = null
+interfaces/**/interface.yaml source.schedule.timezone: time zone (America/Chicago)
+interfaces/**/interface.yaml source.schedule: Schedule
+interfaces/**/interface.yaml source.sftp.after = delete
+interfaces/**/interface.yaml source.sftp.after = move
+interfaces/**/interface.yaml source.sftp.after: choice
+interfaces/**/interface.yaml source.sftp.archive_dir: text
+interfaces/**/interface.yaml source.sftp.dir: text
+interfaces/**/interface.yaml source.sftp.marker: text
+interfaces/**/interface.yaml source.sftp.pattern: text
+interfaces/**/interface.yaml source.sftp.pgp.decrypt: text
+interfaces/**/interface.yaml source.sftp.pgp.verify: text
+interfaces/**/interface.yaml source.sftp.pgp: Receive
+interfaces/**/interface.yaml source.sftp.poll: duration
+interfaces/**/interface.yaml source.sftp.server: text
+interfaces/**/interface.yaml source.sftp.split = none
+interfaces/**/interface.yaml source.sftp.split = records
+interfaces/**/interface.yaml source.sftp.split: choice
+interfaces/**/interface.yaml source.sftp: FileSource
+interfaces/**/interface.yaml source: Source
+interfaces/**/interface.yaml timeout: duration
+interfaces/**/interface.yaml workers: number
+resources.yaml apis.<name>.application: text
+resources.yaml apis.<name>.ca: text
+resources.yaml apis.<name>.certificate: text
+resources.yaml apis.<name>.custom: object
+resources.yaml apis.<name>.headers: map of text
+resources.yaml apis.<name>.owner: text
+resources.yaml apis.<name>.timeout: duration
+resources.yaml apis.<name>.url: text
+resources.yaml apis.<name>.vendor: text
+resources.yaml apis: map of Api
+resources.yaml certificates.<name>.application: text
+resources.yaml certificates.<name>.ca_file: text
+resources.yaml certificates.<name>.ca_pem: text
+resources.yaml certificates.<name>.certificate_file: text
+resources.yaml certificates.<name>.certificate_pem: text
+resources.yaml certificates.<name>.custom: object
+resources.yaml certificates.<name>.key_file: text
+resources.yaml certificates.<name>.key_pem: text
+resources.yaml certificates.<name>.owner: text
+resources.yaml certificates.<name>.vendor: text
+resources.yaml certificates: map of CertificateEntry
+resources.yaml databases.<name>.postgres.application: text
+resources.yaml databases.<name>.postgres.ca: text
+resources.yaml databases.<name>.postgres.certificate: text
+resources.yaml databases.<name>.postgres.custom: object
+resources.yaml databases.<name>.postgres.database: text
+resources.yaml databases.<name>.postgres.host: text
+resources.yaml databases.<name>.postgres.max_connections: number
+resources.yaml databases.<name>.postgres.owner: text
+resources.yaml databases.<name>.postgres.password: text
+resources.yaml databases.<name>.postgres.port: number
+resources.yaml databases.<name>.postgres.tls = disable
+resources.yaml databases.<name>.postgres.tls = prefer
+resources.yaml databases.<name>.postgres.tls = require
+resources.yaml databases.<name>.postgres.tls = verify-ca
+resources.yaml databases.<name>.postgres.tls = verify-full
+resources.yaml databases.<name>.postgres.tls: choice
+resources.yaml databases.<name>.postgres.user: text
+resources.yaml databases.<name>.postgres.vendor: text
+resources.yaml databases.<name>.postgres: DbConnection
+resources.yaml databases.<name>.sqlserver.application: text
+resources.yaml databases.<name>.sqlserver.auth = sql
+resources.yaml databases.<name>.sqlserver.auth = windows
+resources.yaml databases.<name>.sqlserver.auth: choice
+resources.yaml databases.<name>.sqlserver.ca: text
+resources.yaml databases.<name>.sqlserver.custom: object
+resources.yaml databases.<name>.sqlserver.database: text
+resources.yaml databases.<name>.sqlserver.encrypt = mandatory
+resources.yaml databases.<name>.sqlserver.encrypt = strict
+resources.yaml databases.<name>.sqlserver.encrypt = true
+resources.yaml databases.<name>.sqlserver.encrypt: mandatory or strict
+resources.yaml databases.<name>.sqlserver.host: text
+resources.yaml databases.<name>.sqlserver.instance: text
+resources.yaml databases.<name>.sqlserver.max_connections: number
+resources.yaml databases.<name>.sqlserver.name_in_certificate: text
+resources.yaml databases.<name>.sqlserver.owner: text
+resources.yaml databases.<name>.sqlserver.password: text
+resources.yaml databases.<name>.sqlserver.port: number
+resources.yaml databases.<name>.sqlserver.trust_server_certificate: yes/no
+resources.yaml databases.<name>.sqlserver.user: text
+resources.yaml databases.<name>.sqlserver.vendor: text
+resources.yaml databases.<name>.sqlserver: SqlServerConnection
+resources.yaml databases: map of Database
+resources.yaml ldap.<name>.application: text
+resources.yaml ldap.<name>.bind_dn: text
+resources.yaml ldap.<name>.bind_password: text
+resources.yaml ldap.<name>.ca: text
+resources.yaml ldap.<name>.custom: object
+resources.yaml ldap.<name>.owner: text
+resources.yaml ldap.<name>.plaintext: yes/no
+resources.yaml ldap.<name>.starttls: yes/no
+resources.yaml ldap.<name>.timeout: duration
+resources.yaml ldap.<name>.url: text
+resources.yaml ldap.<name>.vendor: text
+resources.yaml ldap: map of LdapServer
+resources.yaml pgp.<name>.application: text
+resources.yaml pgp.<name>.custom: object
+resources.yaml pgp.<name>.owner: text
+resources.yaml pgp.<name>.passphrase: text
+resources.yaml pgp.<name>.private_key: text
+resources.yaml pgp.<name>.private_key_file: text
+resources.yaml pgp.<name>.public_key: text
+resources.yaml pgp.<name>.public_key_file: text
+resources.yaml pgp.<name>.vendor: text
+resources.yaml pgp: map of PgpKey
+resources.yaml sftp.<name>.application: text
+resources.yaml sftp.<name>.custom: object
+resources.yaml sftp.<name>.host: text
+resources.yaml sftp.<name>.host_key: text
+resources.yaml sftp.<name>.owner: text
+resources.yaml sftp.<name>.passphrase: text
+resources.yaml sftp.<name>.password: text
+resources.yaml sftp.<name>.port: number
+resources.yaml sftp.<name>.private_key: text
+resources.yaml sftp.<name>.user: text
+resources.yaml sftp.<name>.vendor: text
+resources.yaml sftp: map of SftpServer

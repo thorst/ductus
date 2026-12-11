@@ -63,8 +63,8 @@ itself, so MSH-9 is the message type, as in every spec.
   it first with msg.add("PV1")"): a missing segment is usually a mistake worth seeing.
 - **Simple fields read as text, composite ones as fields.** PV1-2 (a code) is a string;
   PID-5 (a name, with components) is a field you index into. The engine and the editor know
-  which is which for these segments of HL7 2.5, and the editor shows each field's name and type
-  on hover (`IN1-4 Insurance Company Name (XON)`):
+  which is which for all 150 segments of HL7 2.5, and the editor shows each field's name and type
+  on hover (`IN1-4 Insurance Company Name (XON)`). The ones most feeds carry:
 
   | Feeds | Segments |
   |---|---|
@@ -77,8 +77,9 @@ itself, so MSH-9 is the message type, as in every spec.
   | Pharmacy and immunization (RDE, RAS, VXU) | RXO, RXE, RXR, RXA |
   | Master files (MFN) | MFI, MFE |
 
-  Any other segment, Z segments included, works the same way with numbers, every field read as
-  a field: `String(msg.ZPV[2])` or `msg.ZPV[2].value` for its text
+  The rest of the standard's are defined too (QAK and QPD in query responses, SFT, ACC, DB1,
+  UB2 and the others). Z segments, the site's own, work the same way with numbers, every field
+  read as a field: `String(msg.ZPV[2])` or `msg.ZPV[2].value` for its text
   ([nuance](../nuances/transforms.md#a-segment-without-a-definition-reads-every-field-as-a-field-level-2)).
 - **Escaping is done for you.** Reading decodes `\F\`, `\S\`, `\T\`, `\R\` and `\E\`; writing a
   component or simple field encodes the delimiters in it. A composite field set as a whole

@@ -165,7 +165,7 @@ mod tests {
         assert_eq!(args.env, "prod", "the command line wins");
         assert_eq!(args.takeover, None, "never a handover's descriptor");
         assert_eq!(args.releases.as_deref(), Some(std::path::Path::new("C:\\ProgramData\\Ductus\\releases")));
-        assert_eq!(args.db_connections, 32, "the default, with no variable");
+        assert_eq!(args.database_connections, 32, "the default, with no variable");
         assert!(args.root.is_none());
     }
 

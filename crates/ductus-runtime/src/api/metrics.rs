@@ -90,7 +90,7 @@ pub const METRICS: &[Metric] = &[
         help: "Messages that couldn't be stored (the sender was told to retry).",
     },
     Metric {
-        name: "ductus_keys_empty_total",
+        name: "ductus_empty_keys_total",
         kind: "counter",
         labels: "interface, key",
         help: "Messages stored whose key read empty: `key=\"ordering\"` (`ordering.key`: it waited in one lane with every other keyless message) or `key=\"dedupe\"` (every `dedupe.keys` empty: not checked for duplicates). Only for interfaces with that key. Mostly empty means a wrong key path (the interface is `keyless`).",
@@ -257,7 +257,7 @@ fn family(out: &mut impl Sink, name: &str) {
 /// (receipt to sent, sends, transforms, respond-mode requests, database and API calls), queue
 /// sizes, stopped interfaces, drain state.
 #[utoipa::path(
-    get, path = "/metrics", tag = "engine",
+    get, path = "/metrics", operation_id = "get_metrics", tag = "engine",
     responses((status = 200, description = "Prometheus text format (0.0.4)", body = String, content_type = "text/plain"))
 )]
 async fn metrics(engine: Eng, _caller: Caller) -> Result<impl IntoResponse, ApiError> {
@@ -336,7 +336,7 @@ pub(crate) async fn collect(engine: &Shared, out: &mut (impl Sink + Send)) -> an
             out.sample(&[("interface", &i.config.name)], value(&i.stats).into());
         }
     }
-    family(out, "ductus_keys_empty_total");
+    family(out, "ductus_empty_keys_total");
     for i in queued() {
         let name = i.config.name.as_str();
         if i.config.ordering.key.is_some() {

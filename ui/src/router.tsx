@@ -133,8 +133,8 @@ export interface AuditPageSearch {
   action?: string;
   interface?: string;
   message?: number;
-  from?: string;
-  to?: string;
+  since?: string;
+  until?: string;
 }
 
 export interface HotspotsSearch {
@@ -188,8 +188,8 @@ const auditPage = createRoute({
       action: str(search.action),
       interface: str(search.interface),
       message: Number.isInteger(message) && message > 0 ? message : undefined,
-      from: day(search.from),
-      to: day(search.to),
+      since: day(search.since),
+      until: day(search.until),
     };
   },
   component: lazyRouteComponent(() => import("@/pages/audit"), "AuditPage"),

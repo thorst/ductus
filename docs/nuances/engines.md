@@ -23,4 +23,4 @@ What could surprise you here, why it is so, and what to do. Each entry has a lev
 
 ## PgBouncer in transaction mode can't hold the engine's lock (level 3)
 - **What:** the lock is a session advisory lock: it needs one database session for the engine's whole life. A pooler in transaction (or statement) mode hands each transaction a different server connection, so the lock would be taken on one and lost at once.
-- **What to do:** point the engine at Postgres directly, or through a pooler in session mode. The engine pools its own connections (`--db-connections` / `DUCTUS_DB_CONNECTIONS`, 32 by default) plus one for the lock.
+- **What to do:** point the engine at Postgres directly, or through a pooler in session mode. The engine pools its own connections (`--database-connections` / `DUCTUS_DATABASE_CONNECTIONS`, 32 by default) plus one for the lock.

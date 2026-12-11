@@ -32,7 +32,7 @@ export interface paths {
             cookie?: never;
         };
         /** Where alerts go, and how sending has gone lately. Secrets are never shown. Operator. */
-        get: operations["alert_channels"];
+        get: operations["list_alert_channels"];
         put?: never;
         post?: never;
         delete?: never;
@@ -54,7 +54,7 @@ export interface paths {
          * Send a test notification to a channel now (it says it is a test). Answers 502 with the reason
          *     when it can't be sent. Operator; logged.
          */
-        post: operations["test_channel"];
+        post: operations["test_alert_channel"];
         delete?: never;
         options?: never;
         head?: never;
@@ -91,7 +91,7 @@ export interface paths {
          * Acknowledge an open alert: someone is on it. No reminders until it gets worse or recovers.
          *     Operator.
          */
-        post: operations["acknowledge"];
+        post: operations["acknowledge_alert"];
         delete?: never;
         options?: never;
         head?: never;
@@ -112,9 +112,9 @@ export interface paths {
          *     is up. It still shows. Works before anything fires (planned work). A silence is not a pause:
          *     messages still wait. Operator.
          */
-        post: operations["silence"];
+        post: operations["silence_alert"];
         /** End a silence early. Operator. */
-        delete: operations["unsilence"];
+        delete: operations["unsilence_alert"];
         options?: never;
         head?: never;
         patch?: never;
@@ -211,7 +211,7 @@ export interface paths {
          * The company-defined documentation fields and every interface's, destination's and resource's
          *     values, a page at a time. Read-only: the project's files are the source of truth.
          */
-        get: operations["docs_report"];
+        get: operations["get_docs_report"];
         put?: never;
         post?: never;
         delete?: never;
@@ -236,7 +236,7 @@ export interface paths {
          *     ports aren't checked (the engine holds them). The run is kept (`/doctor/runs`), and the
          *     certificates it saw (`/certificates`). Operator.
          */
-        post: operations["doctor_report"];
+        post: operations["run_doctor"];
         delete?: never;
         options?: never;
         head?: never;
@@ -288,15 +288,15 @@ export interface paths {
             cookie?: never;
         };
         /** Drain mode: accepting, draining or drained, and what's still pending. */
-        get: operations["drain_status"];
+        get: operations["get_drain"];
         put?: never;
         /**
          * Start draining: stop taking new messages (MLLP listeners close, queued HTTP answers 503,
          *     file pickup and schedules pause) and keep delivering what's stored. Operator.
          */
-        post: operations["drain"];
+        post: operations["start_drain"];
         /** Stop draining: take messages again. Operator. */
-        delete: operations["resume"];
+        delete: operations["end_drain"];
         options?: never;
         head?: never;
         patch?: never;
@@ -310,7 +310,7 @@ export interface paths {
             cookie?: never;
         };
         /** The engine: version, environment, uptime, drain state. */
-        get: operations["engine"];
+        get: operations["get_engine"];
         put?: never;
         post?: never;
         delete?: never;
@@ -362,7 +362,7 @@ export interface paths {
          *     previous update. A client that reconnects gets everything again in its first update. The
          *     stream ends when the engine stops (a browser reconnects, to the engine that took over).
          */
-        get: operations["events"];
+        get: operations["stream_events"];
         put?: never;
         post?: never;
         delete?: never;
@@ -379,7 +379,7 @@ export interface paths {
             cookie?: never;
         };
         /** Is the engine up? Needs no token (for load balancers and monitoring). */
-        get: operations["health"];
+        get: operations["get_health"];
         put?: never;
         post?: never;
         delete?: never;
@@ -402,7 +402,7 @@ export interface paths {
          *     one listed reads its lanes from the database; those not on the page aren't read). `q`
          *     searches the interface and destination names.
          */
-        get: operations["hotspots"];
+        get: operations["get_hotspots"];
         put?: never;
         post?: never;
         delete?: never;
@@ -424,7 +424,7 @@ export interface paths {
          *     Exactly one of `vendor`, `application`, `host`; `q` then searches the hits (interface, owner,
          *     role, reason).
          */
-        get: operations["impact_report"];
+        get: operations["get_impact_report"];
         put?: never;
         post?: never;
         delete?: never;
@@ -444,7 +444,7 @@ export interface paths {
          * The engine's interfaces with their state and each destination's queue, a page at a time:
          *     worst first (or by name), searched and filtered here, with counts over all of them.
          */
-        get: operations["interfaces"];
+        get: operations["list_interfaces"];
         put?: never;
         post?: never;
         delete?: never;
@@ -461,7 +461,7 @@ export interface paths {
             cookie?: never;
         };
         /** One interface: its state, queues and what it connects. */
-        get: operations["interface"];
+        get: operations["get_interface"];
         put?: never;
         post?: never;
         delete?: never;
@@ -508,9 +508,9 @@ export interface paths {
          *     finishes). Messages keep queueing. No reason needed; send one now or later (pausing again
          *     with a reason adds it). Survives restarts. Operator.
          */
-        post: operations["pause"];
+        post: operations["pause_destination"];
         /** Resume a paused destination: it sends its backlog in order. Operator. */
-        delete: operations["unpause"];
+        delete: operations["resume_destination"];
         options?: never;
         head?: never;
         patch?: never;
@@ -530,7 +530,7 @@ export interface paths {
          *     changes. Each entry says which parts it touches (`touches`); `source=true` or
          *     `destination=NAME` returns only one part's.
          */
-        get: operations["interface_history"];
+        get: operations["get_interface_history"];
         put?: never;
         post?: never;
         delete?: never;
@@ -573,7 +573,7 @@ export interface paths {
             cookie?: never;
         };
         /** An interface's messages, newest first, a page at a time. */
-        get: operations["list"];
+        get: operations["list_messages"];
         put?: never;
         post?: never;
         delete?: never;
@@ -611,7 +611,7 @@ export interface paths {
          * What you did yourself (and what your tokens did): the same entries, only yours. Anyone signed
          *     in with a username and password.
          */
-        get: operations["my_activity"];
+        get: operations["list_my_activity"];
         put?: never;
         post?: never;
         delete?: never;
@@ -645,7 +645,7 @@ export interface paths {
             cookie?: never;
         };
         /** Your signed-in browsers: this one first, then the newest, a page at a time. */
-        get: operations["my_sessions"];
+        get: operations["list_my_sessions"];
         put?: never;
         post?: never;
         /** Sign out everywhere else: every session of yours but this one ends. */
@@ -698,13 +698,13 @@ export interface paths {
             cookie?: never;
         };
         /** Your own tokens (live ones), by name, a page at a time. */
-        get: operations["my_tokens"];
+        get: operations["list_my_tokens"];
         put?: never;
         /**
          * Make a token of your own, for scripts. It acts as you at most: never above your role or
          *     permissions, and it stops working if you are disabled. Its secret is in this answer only.
          */
-        post: operations["make_my_token"];
+        post: operations["create_my_token"];
         delete?: never;
         options?: never;
         head?: never;
@@ -741,7 +741,7 @@ export interface paths {
          * Dismiss many messages' quarantined deliveries at once (the quarantine screen's "dismiss
          *     selected"), in one transaction, with one reason. Operator.
          */
-        post: operations["dismiss_many"];
+        post: operations["dismiss_messages"];
         delete?: never;
         options?: never;
         head?: never;
@@ -761,7 +761,7 @@ export interface paths {
          * Send many messages again at once (the quarantine screen's "resend selected"): as
          *     `POST /messages/{id}/resend` for each, in one transaction. Operator.
          */
-        post: operations["resend_many"];
+        post: operations["resend_messages"];
         delete?: never;
         options?: never;
         head?: never;
@@ -776,7 +776,7 @@ export interface paths {
             cookie?: never;
         };
         /** One message: what was received, and what each destination did with it. */
-        get: operations["message"];
+        get: operations["get_message"];
         put?: never;
         post?: never;
         delete?: never;
@@ -800,7 +800,7 @@ export interface paths {
          *     the message and what happened to it stay, and the dismissal is in the audit log with the reason.
          *     Works the same in the held area. Operator.
          */
-        post: operations["dismiss"];
+        post: operations["dismiss_message"];
         delete?: never;
         options?: never;
         head?: never;
@@ -822,7 +822,7 @@ export interface paths {
          *     id, so a new `meta.id`), never deduplicated, with the original's `origin`. Refused for a
          *     destination where the original is still pending (it may be being sent right now). Operator.
          */
-        post: operations["edit"];
+        post: operations["edit_message"];
         delete?: never;
         options?: never;
         head?: never;
@@ -843,7 +843,7 @@ export interface paths {
          *     (whatever they ended as: a replay). Each goes back to pending in place and is sent next in
          *     its lane. Pending deliveries are left alone. Operator.
          */
-        post: operations["resend"];
+        post: operations["resend_message"];
         delete?: never;
         options?: never;
         head?: never;
@@ -862,7 +862,7 @@ export interface paths {
          *     (receipt to sent, sends, transforms, respond-mode requests, database and API calls), queue
          *     sizes, stopped interfaces, drain state.
          */
-        get: operations["metrics"];
+        get: operations["get_metrics"];
         put?: never;
         post?: never;
         delete?: never;
@@ -885,7 +885,7 @@ export interface paths {
          *     owner, a page at a time; `q` searches the owner, their account's name and email, and what
          *     they own.
          */
-        get: operations["owners"];
+        get: operations["list_owners"];
         put?: never;
         post?: never;
         delete?: never;
@@ -905,7 +905,7 @@ export interface paths {
          * The accounts that can own things (enabled ones), for choosing a new owner: name and email,
          *     by name, a page at a time; `q` searches username, name and email (the picker asks as you type).
          */
-        get: operations["owner_people"];
+        get: operations["list_owner_people"];
         put?: never;
         post?: never;
         delete?: never;
@@ -929,7 +929,7 @@ export interface paths {
          *     interfaces' files are the project's (in git), so the change is made there and deployed. Reads
          *     the files as they are on the engine's server now.
          */
-        post: operations["reassign_preview"];
+        post: operations["preview_reassign"];
         delete?: never;
         options?: never;
         head?: never;
@@ -948,7 +948,7 @@ export interface paths {
          *     port, a page at a time: the first half of `ductus ports` (`/ports/outbound` is the other).
          *     `q` searches the port, host, protocol, interface and route.
          */
-        get: operations["ports"];
+        get: operations["list_ports"];
         put?: never;
         post?: never;
         delete?: never;
@@ -969,7 +969,7 @@ export interface paths {
          *     TLS, by host, a page at a time: the second half of `ductus ports`. `q` searches the host,
          *     port, protocol and what uses it.
          */
-        get: operations["outbound_ports"];
+        get: operations["list_outbound_ports"];
         put?: never;
         post?: never;
         delete?: never;
@@ -989,7 +989,7 @@ export interface paths {
          * Quarantined deliveries across this engine's interfaces (or one interface or destination),
          *     newest message first: what needs a person. Counts per destination are in `GET /interfaces`.
          */
-        get: operations["quarantine"];
+        get: operations["list_quarantine"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1121,7 +1121,7 @@ export interface paths {
          * Every interface's retention, by name, a page at a time; expired partitions that had to stay,
          *     and the held area.
          */
-        get: operations["retention"];
+        get: operations["get_retention"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1143,7 +1143,7 @@ export interface paths {
          * Confirm an interface's shorter retention, which deletes its messages past it. It's applied
          *     at once (or when the running change finishes). Operator.
          */
-        post: operations["confirm"];
+        post: operations["confirm_retention"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1158,7 +1158,7 @@ export interface paths {
             cookie?: never;
         };
         /** Who is calling, and as what. Works while a password change is still required. */
-        get: operations["whoami"];
+        get: operations["get_session"];
         put?: never;
         /**
          * Sign a browser in with a username and password, or a token: answers with a session cookie
@@ -1224,7 +1224,7 @@ export interface paths {
          *     with whether it's stored here. 404 when this engine pulls from none; 502 when that engine
          *     can't be reached or refuses the token.
          */
-        get: operations["list_upstream"];
+        get: operations["list_upstream_releases"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1667,7 +1667,7 @@ export interface components {
              */
             stage?: number | null;
             /**
-             * @description `ok`, `expiring` (within the first of `alerts.certificates.warn_days`), `expired`, or
+             * @description `ok`, `expiring` (within the first of `alerts.certificates.warn_before`), `expired`, or
              *     `unknown` (never read: not checked yet, or never reachable). An OpenPGP key that never
              *     expires is `ok`, with no `days_left`.
              */
@@ -1700,8 +1700,8 @@ export interface components {
             /** @description Every certificate and key listed here, whatever the filters. */
             total: number;
             unknown: number;
-            /** @description The steps of the countdown (`alerts.certificates.warn_days`). */
-            warn_days: number[];
+            /** @description The steps of the countdown, as `alerts.certificates.warn_before` takes them (`30d`). */
+            warn_before: string[];
         };
         Change: {
             /** Format: int32 */
@@ -1731,7 +1731,7 @@ export interface components {
             failed: number;
             last_error?: string | null;
             /** Format: date-time */
-            last_sent?: string | null;
+            last_sent_at?: string | null;
             name: string;
             /**
              * Format: int64
@@ -2098,7 +2098,7 @@ export interface components {
              * Format: int64
              * @description Seconds to catch up at the last few minutes' rates (only while catching up).
              */
-            catch_up_s?: number | null;
+            catch_up_seconds?: number | null;
             /**
              * @description Why a backlog grows: `burst` (more arriving than normal for this hour of the week),
              *     `slow_receiver` (each send slower than normal).
@@ -2109,14 +2109,14 @@ export interface components {
              * Format: date-time
              * @description When it last delivered (kept across restarts).
              */
-            last_sent?: string | null;
+            last_sent_at?: string | null;
             /** @description Normal for this hour of the week, learned from the hours watched (none until then). */
             normal: components["schemas"]["Rates"];
             /**
              * Format: int64
              * @description Seconds the oldest waiting message has waited.
              */
-            oldest_waiting_s?: number | null;
+            oldest_waiting_seconds?: number | null;
             recent?: components["schemas"]["Rates"] | null;
             /**
              * @description `ok`, `behind` (past its `behind` limit), `error` (has quarantined messages), `stalled`
@@ -2467,7 +2467,7 @@ export interface components {
             /** Format: date-time */
             received_at: string;
             /** Format: int64 */
-            waiting_s: number;
+            waiting_seconds: number;
         };
         Health: {
             /**
@@ -2869,7 +2869,7 @@ export interface components {
              * Format: date-time
              * @description When something last arrived (kept across restarts).
              */
-            last_received?: string | null;
+            last_received_at?: string | null;
             /**
              * @description `ok`, `keyless` (its ordering or dedupe keys read empty in most of its latest messages:
              *     `empty_keys`), `silent` (nothing within `active_within`), `missed` (nothing by
@@ -2995,7 +2995,7 @@ export interface components {
              * Format: int64
              * @description Seconds the oldest of them has waited (0 when none waits).
              */
-            oldest_waiting_s: number;
+            oldest_waiting_seconds: number;
             /** Format: int64 */
             quarantined: number;
             stopped: number;
@@ -4007,7 +4007,7 @@ export interface components {
             /** @description The list as written: addresses, subnets and host names. */
             entries: string[];
             /** @description The last refused connection's address and time. */
-            last_refused?: string | null;
+            last_refused_address?: string | null;
             /** Format: date-time */
             last_refused_at?: string | null;
             /** @description Each host name in it with what it resolves to now. */
@@ -4257,7 +4257,7 @@ export interface operations {
             };
         };
     };
-    alert_channels: {
+    list_alert_channels: {
         parameters: {
             query?: never;
             header?: never;
@@ -4284,7 +4284,7 @@ export interface operations {
             };
         };
     };
-    test_channel: {
+    test_alert_channel: {
         parameters: {
             query?: never;
             header?: never;
@@ -4360,7 +4360,7 @@ export interface operations {
             };
         };
     };
-    acknowledge: {
+    acknowledge_alert: {
         parameters: {
             query?: never;
             header?: never;
@@ -4406,7 +4406,7 @@ export interface operations {
             };
         };
     };
-    silence: {
+    silence_alert: {
         parameters: {
             query?: never;
             header?: never;
@@ -4456,7 +4456,7 @@ export interface operations {
             };
         };
     };
-    unsilence: {
+    unsilence_alert: {
         parameters: {
             query?: never;
             header?: never;
@@ -4505,9 +4505,9 @@ export interface operations {
                 /** @description A message id. */
                 message?: number;
                 /** @description From this time (inclusive). */
-                from?: string;
+                since?: string;
                 /** @description Until this time (exclusive). */
-                to?: string;
+                until?: string;
                 /** @description Entries older than this id (the previous page's `next_before`). */
                 before?: number;
                 /** @description Entries newer than this id, oldest first (what an export follows). */
@@ -4684,7 +4684,7 @@ export interface operations {
             };
         };
     };
-    docs_report: {
+    get_docs_report: {
         parameters: {
             query?: {
                 /** @description Only those with every word of this in them (ignoring case). */
@@ -4727,7 +4727,7 @@ export interface operations {
             };
         };
     };
-    doctor_report: {
+    run_doctor: {
         parameters: {
             query?: never;
             header?: never;
@@ -4836,7 +4836,7 @@ export interface operations {
             };
         };
     };
-    drain_status: {
+    get_drain: {
         parameters: {
             query?: never;
             header?: never;
@@ -4855,7 +4855,7 @@ export interface operations {
             };
         };
     };
-    drain: {
+    start_drain: {
         parameters: {
             query?: never;
             header?: never;
@@ -4886,7 +4886,7 @@ export interface operations {
             };
         };
     };
-    resume: {
+    end_drain: {
         parameters: {
             query?: never;
             header?: never;
@@ -4913,7 +4913,7 @@ export interface operations {
             };
         };
     };
-    engine: {
+    get_engine: {
         parameters: {
             query?: never;
             header?: never;
@@ -4982,7 +4982,7 @@ export interface operations {
             };
         };
     };
-    events: {
+    stream_events: {
         parameters: {
             query?: never;
             header?: never;
@@ -5002,7 +5002,7 @@ export interface operations {
             };
         };
     };
-    health: {
+    get_health: {
         parameters: {
             query?: never;
             header?: never;
@@ -5021,7 +5021,7 @@ export interface operations {
             };
         };
     };
-    hotspots: {
+    get_hotspots: {
         parameters: {
             query?: {
                 /** @description Only this interface's destinations. */
@@ -5063,7 +5063,7 @@ export interface operations {
             };
         };
     };
-    impact_report: {
+    get_impact_report: {
         parameters: {
             query?: {
                 /** @description e.g. `Epic Systems` (ignores case). */
@@ -5105,7 +5105,7 @@ export interface operations {
             };
         };
     };
-    interfaces: {
+    list_interfaces: {
         parameters: {
             query?: {
                 /**
@@ -5164,7 +5164,7 @@ export interface operations {
             };
         };
     };
-    interface: {
+    get_interface: {
         parameters: {
             query?: never;
             header?: never;
@@ -5282,7 +5282,7 @@ export interface operations {
             };
         };
     };
-    pause: {
+    pause_destination: {
         parameters: {
             query?: never;
             header?: never;
@@ -5326,7 +5326,7 @@ export interface operations {
             };
         };
     };
-    unpause: {
+    resume_destination: {
         parameters: {
             query?: never;
             header?: never;
@@ -5366,7 +5366,7 @@ export interface operations {
             };
         };
     };
-    interface_history: {
+    get_interface_history: {
         parameters: {
             query?: {
                 /** @description Entries older than this one (the previous page's `next_before`). */
@@ -5521,7 +5521,7 @@ export interface operations {
             };
         };
     };
-    list: {
+    list_messages: {
         parameters: {
             query?: {
                 /** @description Only messages with this overall status. */
@@ -5624,7 +5624,7 @@ export interface operations {
             };
         };
     };
-    my_activity: {
+    list_my_activity: {
         parameters: {
             query?: {
                 /** @description Entries older than this id */
@@ -5693,7 +5693,7 @@ export interface operations {
             };
         };
     };
-    my_sessions: {
+    list_my_sessions: {
         parameters: {
             query?: {
                 /** @description The previous page's `next_before`. */
@@ -5852,7 +5852,7 @@ export interface operations {
             };
         };
     };
-    my_tokens: {
+    list_my_tokens: {
         parameters: {
             query?: {
                 /** @description Only those with every word of this in them (ignoring case). */
@@ -5886,7 +5886,7 @@ export interface operations {
             };
         };
     };
-    make_my_token: {
+    create_my_token: {
         parameters: {
             query?: never;
             header?: never;
@@ -5961,7 +5961,7 @@ export interface operations {
             };
         };
     };
-    dismiss_many: {
+    dismiss_messages: {
         parameters: {
             query?: never;
             header?: never;
@@ -6000,7 +6000,7 @@ export interface operations {
             };
         };
     };
-    resend_many: {
+    resend_messages: {
         parameters: {
             query?: never;
             header?: never;
@@ -6039,7 +6039,7 @@ export interface operations {
             };
         };
     };
-    message: {
+    get_message: {
         parameters: {
             query?: never;
             header?: never;
@@ -6069,7 +6069,7 @@ export interface operations {
             };
         };
     };
-    dismiss: {
+    dismiss_message: {
         parameters: {
             query?: never;
             header?: never;
@@ -6128,7 +6128,7 @@ export interface operations {
             };
         };
     };
-    edit: {
+    edit_message: {
         parameters: {
             query?: never;
             header?: never;
@@ -6187,7 +6187,7 @@ export interface operations {
             };
         };
     };
-    resend: {
+    resend_message: {
         parameters: {
             query?: never;
             header?: never;
@@ -6246,7 +6246,7 @@ export interface operations {
             };
         };
     };
-    metrics: {
+    get_metrics: {
         parameters: {
             query?: never;
             header?: never;
@@ -6266,7 +6266,7 @@ export interface operations {
             };
         };
     };
-    owners: {
+    list_owners: {
         parameters: {
             query?: {
                 /** @description Only those with every word of this in them (ignoring case). */
@@ -6301,7 +6301,7 @@ export interface operations {
             };
         };
     };
-    owner_people: {
+    list_owner_people: {
         parameters: {
             query?: {
                 /** @description Only those with every word of this in them (ignoring case). */
@@ -6327,7 +6327,7 @@ export interface operations {
             };
         };
     };
-    reassign_preview: {
+    preview_reassign: {
         parameters: {
             query?: never;
             header?: never;
@@ -6358,7 +6358,7 @@ export interface operations {
             };
         };
     };
-    ports: {
+    list_ports: {
         parameters: {
             query?: {
                 /** @description Only those with every word of this in them (ignoring case). */
@@ -6384,7 +6384,7 @@ export interface operations {
             };
         };
     };
-    outbound_ports: {
+    list_outbound_ports: {
         parameters: {
             query?: {
                 /** @description Only those with every word of this in them (ignoring case). */
@@ -6410,7 +6410,7 @@ export interface operations {
             };
         };
     };
-    quarantine: {
+    list_quarantine: {
         parameters: {
             query?: {
                 /** @description Only this interface's. */
@@ -6698,7 +6698,7 @@ export interface operations {
             };
         };
     };
-    retention: {
+    get_retention: {
         parameters: {
             query?: {
                 /** @description Only those with every word of this in them (ignoring case). */
@@ -6729,7 +6729,7 @@ export interface operations {
             };
         };
     };
-    confirm: {
+    confirm_retention: {
         parameters: {
             query?: never;
             header?: never;
@@ -6767,7 +6767,7 @@ export interface operations {
             };
         };
     };
-    whoami: {
+    get_session: {
         parameters: {
             query?: never;
             header?: never;
@@ -6968,7 +6968,7 @@ export interface operations {
             };
         };
     };
-    list_upstream: {
+    list_upstream_releases: {
         parameters: {
             query?: never;
             header?: never;

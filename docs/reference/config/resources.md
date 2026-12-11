@@ -370,11 +370,11 @@ The directory server: `ldaps://host` (TLS from the start, port 636 unless given)
 
 With an `ldap://` URL: turn the connection into TLS (StartTLS) before anything else is sent, for directories that don't offer ldaps://. Refused if the server can't. Default: `false`. Example: `starttls: true`.
 
-### `ldap.<name>.insecure`
+### `ldap.<name>.plaintext`
 
 **Type:** `true` or `false`
 
-Allow plain `ldap://` with no TLS at all: people's passwords then cross the network readable to anyone in between. Only for a test directory on this machine; `ductus validate` and the engine's start warn about it. Default: `false`. Example: `insecure: true`.
+Allow plain `ldap://` with no TLS at all: people's passwords then cross the network readable to anyone in between. Only for a test directory on this machine; `ductus validate` and the engine's start warn about it. Default: `false`. Example: `plaintext: true`.
 
 ### `ldap.<name>.bind_dn`
 
@@ -428,45 +428,45 @@ Your company's documentation fields for this entry (`applies_to: [resource]` in 
 
 **Type:** names, each with settings, below
 
-Certificates the engine presents (`tls: { certificate: <name> }` on listeners and the API, `certificate: <name>` on connections it makes), and CAs it trusts or checks clients against (`ca: <name>`). Each entry is a certificate with its key (from files or secrets) or a CA alone. Their expiry is watched and alerts at 30, 14 and 7 days. Default: none. Example: `certificates: { ductus-mllp: { cert_file: /etc/ductus/tls/mllp.pem, key_file: /etc/ductus/tls/mllp.key } }`.
+Certificates the engine presents (`tls: { certificate: <name> }` on listeners and the API, `certificate: <name>` on connections it makes), and CAs it trusts or checks clients against (`ca: <name>`). Each entry is a certificate with its key (from files or secrets) or a CA alone. Their expiry is watched and alerts at 30, 14 and 7 days. Default: none. Example: `certificates: { ductus-mllp: { certificate_file: /etc/ductus/tls/mllp.pem, key_file: /etc/ductus/tls/mllp.key } }`.
 
-### `certificates.<name>.cert_file`
+### `certificates.<name>.certificate_file`
 
 **Type:** text
 
 A PEM file with the certificate to present, followed by the intermediate certificates that issued it (not the root): the "full chain" a CA sends. Goes with `key_file`.
 
-The engine reads both files at start (a certificate it can't use stops the start, saying why) and again whenever they change, checked every minute: to renew, replace both files, with no restart. Senders that don't have the intermediates can't check a certificate without them, so leave none out. A relative path is read from the project folder; on Windows, write the drive. To keep the PEM in a secret instead, use `cert` and `key`. Example: `cert_file: /etc/ductus/tls/mllp.pem`.
+The engine reads both files at start (a certificate it can't use stops the start, saying why) and again whenever they change, checked every minute: to renew, replace both files, with no restart. Senders that don't have the intermediates can't check a certificate without them, so leave none out. A relative path is read from the project folder; on Windows, write the drive. To keep the PEM in a secret instead, use `certificate_pem` and `key_pem`. Example: `certificate_file: /etc/ductus/tls/mllp.pem`.
 
 ### `certificates.<name>.key_file`
 
 **Type:** text
 
-The PEM file with the certificate's private key, unencrypted, readable by the account the engine runs as and nobody else (`chmod 600`, or the service's account only on Windows). Goes with `cert_file`, renewed with it. `ductus cert request` makes one with its CSR. Example: `key_file: /etc/ductus/tls/mllp.key`.
+The PEM file with the certificate's private key, unencrypted, readable by the account the engine runs as and nobody else (`chmod 600`, or the service's account only on Windows). Goes with `certificate_file`, renewed with it. `ductus cert request` makes one with its CSR. Example: `key_file: /etc/ductus/tls/mllp.key`.
 
-### `certificates.<name>.cert`
-
-**Type:** text
-
-The certificate (then its intermediates) as PEM text, usually from a secret (`${secret:MLLP_CERT}`), for servers where certificates live in a vault rather than in files. Goes with `key`. Read at start only: a renewal needs a restart, unlike files. Example: `cert: "${secret:MLLP_CERT}"`.
-
-### `certificates.<name>.key`
+### `certificates.<name>.certificate_pem`
 
 **Type:** text
 
-The private key as PEM text, from a secret (`${secret:MLLP_KEY}`). Goes with `cert`. Example: `key: "${secret:MLLP_KEY}"`.
+The certificate (then its intermediates) as PEM text, usually from a secret (`${secret:MLLP_CERT}`), for servers where certificates live in a vault rather than in files. Goes with `key_pem`. Read at start only: a renewal needs a restart, unlike files. Example: `certificate_pem: "${secret:MLLP_CERT}"`.
 
-### `certificates.<name>.ca`
+### `certificates.<name>.key_pem`
 
 **Type:** text
 
-A CA's certificate (or several) as PEM text, often from a secret. An entry with only this is a CA: what `ca: <name>` trusts for a server the engine connects to, and what `clients: { ca: <name> }` checks senders' certificates against. Example: `ca: "${secret:HOSPITAL_CA}"`.
+The private key as PEM text, from a secret (`${secret:MLLP_KEY}`). Goes with `certificate_pem`. Example: `key_pem: "${secret:MLLP_KEY}"`.
+
+### `certificates.<name>.ca_pem`
+
+**Type:** text
+
+A CA's certificate (or several) as PEM text, often from a secret. An entry with only this is a CA: what `ca: <name>` trusts for a server the engine connects to, and what `clients: { ca: <name> }` checks senders' certificates against. Example: `ca_pem: "${secret:HOSPITAL_CA}"`.
 
 ### `certificates.<name>.ca_file`
 
 **Type:** text
 
-A CA's certificate (or several) in a PEM file; the same as `ca`, read from a file (relative to the project folder unless written whole). Example: `ca_file: /etc/ductus/tls/hospital-ca.pem`.
+A CA's certificate (or several) in a PEM file; the same as `ca_pem`, read from a file (relative to the project folder unless written whole). Example: `ca_file: /etc/ductus/tls/hospital-ca.pem`.
 
 ### `certificates.<name>.application`
 
@@ -496,19 +496,19 @@ Your company's documentation fields for this entry (those whose `applies_to` in 
 
 **Type:** names, each with settings, below
 
-OpenPGP keys for files (`pgp:` on file and SFTP sources and destinations): our secret key, which decrypts what partners send and signs what we send, and partners' public keys, which encrypt what we send them and check what they send us. Their expiry is watched like the certificates'. A name can't also be a `certificates:` entry's. Default: none. Example: `pgp: { ours: { key_file: /etc/ductus/pgp/ours.asc, passphrase: "${secret:PGP_PASSPHRASE}" }, payer: { public_key_file: pgp/payer.asc } }`.
+OpenPGP keys for files (`pgp:` on file and SFTP sources and destinations): our secret key, which decrypts what partners send and signs what we send, and partners' public keys, which encrypt what we send them and check what they send us. Their expiry is watched like the certificates'. A name can't also be a `certificates:` entry's. Default: none. Example: `pgp: { ours: { private_key_file: /etc/ductus/pgp/ours.asc, passphrase: "${secret:PGP_PASSPHRASE}" }, payer: { public_key_file: pgp/payer.asc } }`.
 
-### `pgp.<name>.key_file`
-
-**Type:** text
-
-A file with our secret key, armored (`-----BEGIN PGP PRIVATE KEY BLOCK-----`, what `gpg --export-secret-keys --armor` writes) or binary. It decrypts files partners encrypted to us (`decrypt:`) and signs the files we send (`sign:`). Re-read when it changes, checked every minute: replace the file to change keys, with no restart. Readable by the account the engine runs as and nobody else. A relative path is read from the project folder. Example: `key_file: /etc/ductus/pgp/ours.asc`.
-
-### `pgp.<name>.key`
+### `pgp.<name>.private_key_file`
 
 **Type:** text
 
-Our secret key as text (armored), usually from a secret (`${secret:PGP_KEY}`), for servers where keys live in a vault rather than in files. Read at start only. Example: `key: "${secret:PGP_KEY}"`.
+A file with our secret key, armored (`-----BEGIN PGP PRIVATE KEY BLOCK-----`, what `gpg --export-secret-keys --armor` writes) or binary. It decrypts files partners encrypted to us (`decrypt:`) and signs the files we send (`sign:`). Re-read when it changes, checked every minute: replace the file to change keys, with no restart. Readable by the account the engine runs as and nobody else. A relative path is read from the project folder. Example: `private_key_file: /etc/ductus/pgp/ours.asc`.
+
+### `pgp.<name>.private_key`
+
+**Type:** text
+
+Our secret key as text (armored), usually from a secret (`${secret:PGP_KEY}`), for servers where keys live in a vault rather than in files. Read at start only. Example: `private_key: "${secret:PGP_KEY}"`.
 
 ### `pgp.<name>.passphrase`
 

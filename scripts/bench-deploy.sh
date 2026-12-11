@@ -23,7 +23,7 @@
 #      ports of their own, no traffic to them);
 #   6. (0.7.5.2.2) a port moved: v-0012's MLLP port, then back;
 #   7. (0.7.5.2.3) a variable's new value: V13_PORT (v-0013's port), then SEND_TIMEOUT (every
-#      destination's `timeout_ms`: all COUNT interfaces reached);
+#      destination's `timeout`: all COUNT interfaces reached);
 #   8. (0.7.5.2.4) A restarted alone: an ordering key, 2 dedicated workers, then back;
 #   9. (0.7.5.3.2) A alone from a release changing A and T (`--interface`: composed, its gate run
 #      in the deploy), then A and T from the next one sent at once (the second waits its turn).
@@ -61,7 +61,7 @@ mkdir -p "$P/lib" "$P/environments"
 # SEND_TIMEOUT: every destination's; V13_PORT: v-0013's port (phase 7 changes their values).
 variables() { # variables <SEND_TIMEOUT> <V13_PORT>
   for e in dev prod; do
-    printf 'variables: { SLOW_URL: "http://127.0.0.1:%d/", SEND_TIMEOUT: %d, V13_PORT: %d }\nconsole: warn\n' \
+    printf 'variables: { SLOW_URL: "http://127.0.0.1:%d/", SEND_TIMEOUT: %dms, V13_PORT: %d }\nconsole: warn\n' \
       "$SLOW_PORT" "$1" "$2" >"$P/environments/$e.yaml"
   done
 }
@@ -81,7 +81,7 @@ for i in $(seq 0 $((COUNT - 1))); do
   mkdir -p "$d"
   port=$((BASE + i))
   [ "$i" = 13 ] && port='${V13_PORT}'
-  printf 'name: %s\nsource: { mllp: { host: 127.0.0.1, port: %s } }\ndestinations: { receiver: { mllp: { host: 127.0.0.1, port: %d, timeout_ms: ${SEND_TIMEOUT} }, script: transform.ts } }\n' \
+  printf 'name: %s\nsource: { mllp: { host: 127.0.0.1, port: %s } }\ndestinations: { receiver: { mllp: { host: 127.0.0.1, port: %d, timeout: ${SEND_TIMEOUT} }, script: transform.ts } }\n' \
     "$n" "$port" "$SINK" >"$d/interface.yaml"
   printf 'export const ROUND = 0;\nexport function clean(s: string): string {\n  return s.trim().toUpperCase();\n}\n' >"$d/map.ts"
   if [ "$i" = 4 ]; then
@@ -331,7 +331,7 @@ move_port $((BASE + 12))
 phase "a port moved back (v-0012)" deploy "$(release "v-0012 moved back")" in_place
 
 # A variable's new value in place (0.7.5.2.3): only the environment files change. V13_PORT moves
-# v-0013's port (one interface reached); SEND_TIMEOUT is every destination's `timeout_ms` (all
+# v-0013's port (one interface reached); SEND_TIMEOUT is every destination's `timeout` (all
 # COUNT reached, each restarted between messages). The plan reads every interface.yaml and code
 # file then: `plan_over` says how long.
 variables 5000 $((BASE + COUNT + 101))

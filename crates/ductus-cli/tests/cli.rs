@@ -277,7 +277,7 @@ fn validate_and_ports_say_how_sql_server_is_protected() {
         ),
         (
             "resources.yaml",
-            "certificates:\n  hospital-ca: { ca: CA }\ndatabases:\n  billing: { sqlserver: { host: sql1.hospital.org, database: b, user: u, trust_server_certificate: true } }\n  claims: { sqlserver: { host: sql2.hospital.org, database: c, user: u, ca: hospital-ca, encrypt: strict } }\n",
+            "certificates:\n  hospital-ca: { ca_pem: CA }\ndatabases:\n  billing: { sqlserver: { host: sql1.hospital.org, database: b, user: u, trust_server_certificate: true } }\n  claims: { sqlserver: { host: sql2.hospital.org, database: c, user: u, ca: hospital-ca, encrypt: strict } }\n",
         ),
     ]);
     let (_, out) = ductus(dir.path(), &["validate"]);
@@ -419,7 +419,7 @@ fn tested() -> tempfile::TempDir {
         ),
         (
             "interfaces/adt/route.test.ts",
-            r#"import { parse, test, expect } from "@ductus/sdk";
+            r#"import { parseHl7, test, expect } from "@ductus/sdk";
 import { transform } from "./route.ts";
 
 test("passes", () => {
@@ -431,7 +431,7 @@ test("fails an expect", () => {
 });
 
 test("throws from the code", () => {
-  transform(parse("MSH|^~\\&|A|B|C|D|20260101||ADT^A01|1|P|2.5\rPID|1\r"));
+  transform(parseHl7("MSH|^~\\&|A|B|C|D|20260101||ADT^A01|1|P|2.5\rPID|1\r"));
 });
 "#,
         ),
@@ -610,12 +610,12 @@ fn logging() -> tempfile::TempDir {
         ),
         (
             "interfaces/adt/route.test.ts",
-            r#"import { parse, test, expect } from "@ductus/sdk";
+            r#"import { parseHl7, test, expect } from "@ductus/sdk";
 import { transform } from "./route.ts";
 
 test("logs", () => {
   console.log("checking", { id: 7 });
-  transform(parse("MSH|^~\\&|A|B|C|D|20260101||ADT^A01|42|P|2.5\r"));
+  transform(parseHl7("MSH|^~\\&|A|B|C|D|20260101||ADT^A01|42|P|2.5\r"));
 });
 
 test("silent", () => {});
@@ -2291,7 +2291,7 @@ Connects to
     // presents, and the API over HTTPS.
     std::fs::write(
         dir.path().join("resources.yaml"),
-        "certificates:\n  web: { cert: C, key: K }\n  hie-ca: { ca: CA }\n",
+        "certificates:\n  web: { certificate_pem: C, key_pem: K }\n  hie-ca: { ca_pem: CA }\n",
     )
     .unwrap();
     std::fs::write(
@@ -2771,9 +2771,9 @@ async fn an_ordering_key_that_reads_empty_makes_the_interface_keyless() {
 
     let metrics = http.get(format!("{base}/metrics")).bearer_auth(&viewer).send().await.unwrap().text().await.unwrap();
     for line in [
-        format!("ductus_keys_empty_total{{interface=\"{wrong}\",key=\"ordering\"}} 20\n"),
-        format!("ductus_keys_empty_total{{interface=\"{wrong}\",key=\"dedupe\"}} 0\n"),
-        format!("ductus_keys_empty_total{{interface=\"{right}\",key=\"ordering\"}} 0\n"),
+        format!("ductus_empty_keys_total{{interface=\"{wrong}\",key=\"ordering\"}} 20\n"),
+        format!("ductus_empty_keys_total{{interface=\"{wrong}\",key=\"dedupe\"}} 0\n"),
+        format!("ductus_empty_keys_total{{interface=\"{right}\",key=\"ordering\"}} 0\n"),
         format!("ductus_interface_state{{interface=\"{wrong}\"}} 4\n"),
         format!("ductus_interface_state{{interface=\"{right}\"}} 0\n"),
     ] {
@@ -3185,7 +3185,7 @@ async fn interfaces_are_paged_searched_and_counted_by_the_engine() {
     let ports: Vec<u16> = names.iter().map(|_| free_port()).collect();
     let yaml = |n: usize, more: &str| {
         format!(
-            "name: {}\nsource: {{ mllp: {{ host: 127.0.0.1, port: {} }} }}\n{more}destinations:\n  out: {{ mllp: {{ host: 127.0.0.1, port: {receiver}, timeout_ms: 300 }} }}\n",
+            "name: {}\nsource: {{ mllp: {{ host: 127.0.0.1, port: {} }} }}\n{more}destinations:\n  out: {{ mllp: {{ host: 127.0.0.1, port: {receiver}, timeout: 300ms }} }}\n",
             names[n], ports[n]
         )
     };
@@ -3310,7 +3310,7 @@ async fn people_and_reports_are_paged_and_searched_by_the_engine() {
     let ports: Vec<u16> = names.iter().map(|_| free_port()).collect();
     let yaml = |n: usize, more: &str| {
         format!(
-            "name: {}\nsource: {{ mllp: {{ host: 127.0.0.1, port: {} }} }}\n{more}destinations:\n  out: {{ mllp: {{ host: 127.0.0.1, port: {receiver}, timeout_ms: 300 }} }}\n",
+            "name: {}\nsource: {{ mllp: {{ host: 127.0.0.1, port: {} }} }}\n{more}destinations:\n  out: {{ mllp: {{ host: 127.0.0.1, port: {receiver}, timeout: 300ms }} }}\n",
             names[n], ports[n]
         )
     };
@@ -3477,7 +3477,7 @@ async fn the_api_shows_the_engine_and_drains_it() {
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
     let name = format!("api-test-{nanos}");
     let config = format!(
-        "name: {name}\nsource: {{ mllp: {{ host: 127.0.0.1, port: {mllp} }} }}\nabout: {{ owner: Lab team }}\nordering: {{ key: PID-3.1 }}\nmonitor: {{ behind: 2 }}\ndestinations:\n  lab: {{ mllp: {{ host: 127.0.0.1, port: {receiver}, timeout_ms: 500 }} }}\n"
+        "name: {name}\nsource: {{ mllp: {{ host: 127.0.0.1, port: {mllp} }} }}\nabout: {{ owner: Lab team }}\nordering: {{ key: PID-3.1 }}\nmonitor: {{ behind: 2 }}\ndestinations:\n  lab: {{ mllp: {{ host: 127.0.0.1, port: {receiver}, timeout: 500ms }} }}\n"
     );
     let dir = project(&[(format!("interfaces/{name}/interface.yaml").as_str(), config.as_str())]);
     let run = |args: &[&str]| {
@@ -3551,7 +3551,7 @@ async fn the_api_shows_the_engine_and_drains_it() {
     let health = &mine["destinations"][0]["health"];
     assert_eq!((&health["state"], &health["behind"]), (&"behind".into(), &"messages".into()), "{health}");
     assert!(health["summary"].as_str().unwrap().starts_with("behind 3"), "{health}");
-    assert!(health["oldest_waiting_s"].is_u64(), "{health}");
+    assert!(health["oldest_waiting_seconds"].is_u64(), "{health}");
     let failed = eventually(async || {
         let interfaces = json("/interfaces", &viewer).await;
         let all = interfaces["interfaces"].as_array().unwrap();
@@ -3807,7 +3807,7 @@ async fn a_paused_destination_waits_until_resumed() {
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
     let name = format!("pause-test-{nanos}");
     let config = format!(
-        "name: {name}\nsource: {{ mllp: {{ host: 127.0.0.1, port: {mllp} }} }}\ndestinations:\n  lab: {{ mllp: {{ host: 127.0.0.1, port: {receiver}, timeout_ms: 500 }} }}\n  archive: {{ file: {{ dir: out }} }}\n"
+        "name: {name}\nsource: {{ mllp: {{ host: 127.0.0.1, port: {mllp} }} }}\ndestinations:\n  lab: {{ mllp: {{ host: 127.0.0.1, port: {receiver}, timeout: 500ms }} }}\n  archive: {{ file: {{ dir: out }} }}\n"
     );
     let dir = project(&[(format!("interfaces/{name}/interface.yaml").as_str(), config.as_str())]);
     let out_dir = dir.path().join(format!("interfaces/{name}/out"));
@@ -3955,7 +3955,7 @@ async fn messages_are_resent_and_corrected_through_the_api() {
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
     let name = format!("actions-test-{nanos}");
     let config = format!(
-        "name: {name}\nsource: {{ mllp: {{ host: 127.0.0.1, port: {mllp} }} }}\nordering: {{ key: PID-3 }}\ndestinations:\n  lab: {{ mllp: {{ host: 127.0.0.1, port: {receiver}, timeout_ms: 500 }} }}\n  archive: {{ file: {{ dir: out }} }}\n"
+        "name: {name}\nsource: {{ mllp: {{ host: 127.0.0.1, port: {mllp} }} }}\nordering: {{ key: PID-3 }}\ndestinations:\n  lab: {{ mllp: {{ host: 127.0.0.1, port: {receiver}, timeout: 500ms }} }}\n  archive: {{ file: {{ dir: out }} }}\n"
     );
     // An idle neighbour: live updates after the first leave it out (nothing about it changes).
     let quiet = format!("{name}-quiet");
@@ -4416,6 +4416,28 @@ async fn the_ui_is_served_and_a_browser_signs_in_with_a_session() {
     assert_eq!(missing.status(), 404);
     assert!(missing.text().await.unwrap().contains("\"error\""));
     assert_eq!(http.post(format!("{url}/interfaces")).send().await.unwrap().status(), 405);
+    // axum's own refusals answer in JSON too (1.0.1): a method a path doesn't take, a body that
+    // isn't JSON, JSON of the wrong shape.
+    let wrong_method = http.put(format!("{base}/interfaces")).send().await.unwrap();
+    assert_eq!(wrong_method.status(), 405);
+    assert!(wrong_method.headers().contains_key("allow"), "{:?}", wrong_method.headers());
+    let body: serde_json::Value = wrong_method.json().await.unwrap();
+    assert!(body["error"].as_str().unwrap().contains("doesn't take PUT"), "{body}");
+    let session = |body: &'static str, json: bool| {
+        let request = http.post(format!("{base}/session")).header("X-Ductus", "1").body(body);
+        (if json { request.header("content-type", "application/json") } else { request }).send()
+    };
+    for (body, json, status, says) in [
+        ("{not json", true, 400, "Failed to parse"),
+        ("{\"token\": 5}", true, 422, "invalid type"),
+        ("{\"token\": \"x\"}", false, 415, "Content-Type"),
+    ] {
+        let refused = session(body, json).await.unwrap();
+        assert_eq!(refused.status(), status, "{body}");
+        assert!(refused.headers()["content-type"].to_str().unwrap().starts_with("application/json"), "{body}");
+        let answer: serde_json::Value = refused.json().await.unwrap();
+        assert!(answer["error"].as_str().unwrap().contains(says), "{body}: {answer}");
+    }
 
     // Signing in: needs the header, and a live token.
     let sign_in = |token: &str, header: bool| {
@@ -4989,13 +5011,13 @@ async fn listeners_speak_tls_with_the_certificates_resources_yaml_names() {
         (format!("interfaces/{name}-orders/interface.yaml").as_str(), orders.as_str()),
         (
             "resources.yaml",
-            "certificates:\n  engine: { cert_file: tls/engine.pem, key_file: tls/engine.key, owner: Infrastructure }\n",
+            "certificates:\n  engine: { certificate_file: tls/engine.pem, key_file: tls/engine.key, owner: Infrastructure }\n",
         ),
         ("ductus.yaml", "api: { tls: { certificate: engine } }\n"),
     ]);
     let root = dir.path();
     let (ok, out) = ductus(root, &["cert", "self-signed", "tls/engine", "--name", "localhost", "--name", "127.0.0.1"]);
-    assert!(ok && out.contains("cert_file: tls/engine.pem"), "{out}");
+    assert!(ok && out.contains("certificate_file: tls/engine.pem"), "{out}");
     let (ok, out) = ductus(root, &["cert", "self-signed", "tls/engine", "--name", "localhost"]);
     assert!(!ok && out.contains("exists already"), "never overwrites: {out}");
     #[cfg(unix)]
@@ -5088,7 +5110,7 @@ async fn mllp_destinations_send_over_tls_with_a_client_certificate() {
         (format!("interfaces/{name}-relay/interface.yaml").as_str(), receiver.as_str()),
         (
             "resources.yaml",
-            "certificates:\n  engine: { cert_file: tls/engine.pem, key_file: tls/engine.key }\n  engine-ca: { ca_file: tls/engine.pem }\n  client: { cert_file: tls/client.pem, key_file: tls/client.key }\n  client-ca: { ca_file: tls/client.pem }\n",
+            "certificates:\n  engine: { certificate_file: tls/engine.pem, key_file: tls/engine.key }\n  engine-ca: { ca_file: tls/engine.pem }\n  client: { certificate_file: tls/client.pem, key_file: tls/client.key }\n  client-ca: { ca_file: tls/client.pem }\n",
         ),
     ]);
     let root = dir.path();
@@ -5147,15 +5169,15 @@ async fn mllp_destinations_send_over_tls_with_a_client_certificate() {
 fn cert_request_writes_a_key_and_a_request_and_show_judges_what_comes_back() {
     let dir = project(&[(
         "resources.yaml",
-        "certificates:\n  engine: { cert_file: tls/engine.pem, key_file: tls/engine.key }\n  lab-ca: { ca_file: tls/engine.pem }\n",
+        "certificates:\n  engine: { certificate_file: tls/engine.pem, key_file: tls/engine.key }\n  lab-ca: { ca_file: tls/engine.pem }\n",
     )]);
     let root = dir.path();
-    let (ok, out) = ductus(root, &["cert", "request", "tls/mllp", "--dns", "mllp.hospital.org", "--ip", "10.1.2.3"]);
+    let (ok, out) = ductus(root, &["cert", "request", "tls/mllp", "--name", "mllp.hospital.org", "--name", "10.1.2.3"]);
     assert!(ok, "{out}");
     assert!(out.contains("Send tls/mllp.csr to the hospital's CA"), "{out}");
     assert!(out.contains("a certificate for mllp.hospital.org, 10.1.2.3"), "{out}");
     assert!(out.contains("Never send tls/mllp.key"), "{out}");
-    assert!(out.contains("cert_file: tls/mllp.pem\n      key_file: tls/mllp.key"), "{out}");
+    assert!(out.contains("certificate_file: tls/mllp.pem\n      key_file: tls/mllp.key"), "{out}");
     let csr = std::fs::read_to_string(root.join("tls/mllp.csr")).unwrap();
     assert!(csr.starts_with("-----BEGIN CERTIFICATE REQUEST-----"), "{csr}");
     #[cfg(unix)]
@@ -5165,11 +5187,14 @@ fn cert_request_writes_a_key_and_a_request_and_show_judges_what_comes_back() {
         assert_eq!(mode & 0o777, 0o600, "the key is readable by its owner only");
     }
     let key = std::fs::read(root.join("tls/mllp.key")).unwrap();
-    let (ok, out) = ductus(root, &["cert", "request", "tls/mllp", "--dns", "other"]);
+    let (ok, out) = ductus(root, &["cert", "request", "tls/mllp", "--name", "other"]);
     assert!(!ok && out.contains("tls/mllp.key exists already"), "never overwrites: {out}");
     assert_eq!(std::fs::read(root.join("tls/mllp.key")).unwrap(), key, "the key is as it was");
-    let (ok, out) = ductus(root, &["cert", "request", "tls/x", "--dns", "10.0.0.1"]);
-    assert!(!ok && out.contains("--dns 10.0.0.1 is an IP address: give it as --ip 10.0.0.1"), "{out}");
+    // Addresses and names in any order: the first DNS name is still the subject's CN.
+    let (ok, out) = ductus(root, &["cert", "request", "tls/x", "--name", "10.0.0.1", "--name", "x.hospital.org"]);
+    assert!(ok && out.contains("a certificate for x.hospital.org, 10.0.0.1"), "{out}");
+    let (ok, out) = ductus(root, &["cert", "self-signed", "tls/y", "--name", "localhost", "--valid-for", "36h"]);
+    assert!(!ok && out.contains("--valid-for is whole days"), "{out}");
 
     // What comes back, judged: here a self-signed pair stands in for the CA's answer.
     let (ok, out) = ductus(root, &["cert", "self-signed", "tls/engine", "--name", "localhost"]);
@@ -5192,7 +5217,7 @@ fn cert_request_writes_a_key_and_a_request_and_show_judges_what_comes_back() {
 }
 
 /// `ductus sink --tls` takes MLLP over TLS only, asking for a client certificate its CA issued
-/// with an allowed subject; `ductus gen --tls` trusts `--ca` and presents `--cert`. A sender
+/// with an allowed subject; `ductus gen --tls` trusts `--ca` and presents `--certificate`. A sender
 /// without a certificate is told why, and nothing it sends arrives.
 #[tokio::test(flavor = "multi_thread")]
 async fn gen_and_sink_speak_tls_with_client_certificates() {
@@ -5207,7 +5232,7 @@ async fn gen_and_sink_speak_tls_with_client_certificates() {
     let log = root.join("sink.log");
     let file = std::fs::File::create(&log).unwrap();
     let sink = Command::new(env!("CARGO_BIN_EXE_ductus"))
-        .args(["sink", "--port", &port, "--tls", "--cert", "sink.pem", "--key", "sink.key"])
+        .args(["sink", "--port", &port, "--tls", "--certificate", "sink.pem", "--key", "sink.key"])
         .args(["--clients-ca", "sender.pem", "--subject", "CN=sender.hospital.org"])
         .current_dir(root)
         .stdout(file.try_clone().unwrap())
@@ -5229,7 +5254,7 @@ async fn gen_and_sink_speak_tls_with_client_certificates() {
             "4",
             "--ca",
             "sink.pem",
-            "--cert",
+            "--certificate",
             "sender.pem",
             "--key",
             "sender.key",
@@ -5253,10 +5278,10 @@ async fn gen_and_sink_speak_tls_with_client_certificates() {
         String::from_utf8_lossy(&child.wait_with_output().unwrap().stderr).into_owned()
     };
     let out = refused(&["--ca", "sink.pem"]);
-    assert!(out.contains("TLS: the receiver wants a client certificate (name one in --cert)"), "{out}");
+    assert!(out.contains("TLS: the receiver wants a client certificate (name one in --certificate)"), "{out}");
     let out = refused(&["--tls"]);
     assert!(out.contains("isn't from a CA we trust (name its CA in --ca"), "{out}");
-    let out = refused(&["--ca", "sink.pem", "--cert", "stranger.pem", "--key", "stranger.key"]);
+    let out = refused(&["--ca", "sink.pem", "--certificate", "stranger.pem", "--key", "stranger.key"]);
     assert!(out.contains("the receiver refused our client certificate"), "{out}");
     assert!(wait_for_log(&log, "reason=the sender presented no client certificate", 5));
     std::thread::sleep(std::time::Duration::from_millis(5500));
@@ -5456,7 +5481,7 @@ async fn a_directory_that_is_down_never_delays_the_start() {
             ));
             files.push((
                 "resources.yaml".into(),
-                format!("ldap:\n  corp: {{ url: 'ldap://127.0.0.1:{port}', insecure: true, timeout: 8s }}\n"),
+                format!("ldap:\n  corp: {{ url: 'ldap://127.0.0.1:{port}', plaintext: true, timeout: 8s }}\n"),
             ));
         }
         let files: Vec<(&str, &str)> = files.iter().map(|(p, c)| (p.as_str(), c.as_str())).collect();
@@ -5493,7 +5518,7 @@ async fn lanes_nothing_recorded_are_adopted_and_sent_first() {
     let (mllp, receiver) = (free_port(), free_port()); // nothing listens on `receiver` yet: messages wait
     let config = |ordering: &str| {
         format!(
-            "name: {name}\nsource: {{ mllp: {{ host: 127.0.0.1, port: {mllp} }} }}\n{ordering}retry: {{ initial_backoff_ms: 100, max_backoff_ms: 200 }}\ndestinations: {{ receiver: {{ mllp: {{ host: 127.0.0.1, port: {receiver}, timeout_ms: 200 }} }} }}\n"
+            "name: {name}\nsource: {{ mllp: {{ host: 127.0.0.1, port: {mllp} }} }}\n{ordering}retry: {{ initial_backoff: 100ms, max_backoff: 200ms }}\ndestinations: {{ receiver: {{ mllp: {{ host: 127.0.0.1, port: {receiver}, timeout: 200ms }} }} }}\n"
         )
     };
     let file = format!("interfaces/{name}/interface.yaml");
@@ -5790,7 +5815,7 @@ async fn changing_lanes_under_traffic_keeps_every_patient_in_order() {
     let (mllp, receiver) = (free_port(), free_port());
     let config = |ordering: &str| {
         format!(
-            "name: {name}\nsource: {{ mllp: {{ host: 127.0.0.1, port: {mllp} }} }}\n{ordering}isolation: dedicated\nworkers: 4\nretry: {{ initial_backoff_ms: 50, max_backoff_ms: 200 }}\ndestinations: {{ receiver: {{ mllp: {{ host: 127.0.0.1, port: {receiver}, timeout_ms: 500 }} }} }}\n"
+            "name: {name}\nsource: {{ mllp: {{ host: 127.0.0.1, port: {mllp} }} }}\n{ordering}isolation: dedicated\nworkers: 4\nretry: {{ initial_backoff: 50ms, max_backoff: 200ms }}\ndestinations: {{ receiver: {{ mllp: {{ host: 127.0.0.1, port: {receiver}, timeout: 500ms }} }} }}\n"
         )
     };
     let keyed = |lanes: u32| format!("ordering: {{ key: PID-3.1, partitions: {lanes} }}\n");
@@ -6392,18 +6417,36 @@ async fn upgrade_check_reads_the_database_and_the_project() {
     assert!(out.contains("note: engines before 0.6.2 aren't recorded"), "{out}");
     assert!(out.contains("✓ validate: valid") && out.contains("✓ test: 1 passed, 0 failed"), "{out}");
 
+    // A database 0.9 brought to 0040 (its migrations table, as sqlx makes it; the tables are
+    // public's): 0041 is recorded, the rest applied.
     schema
         .run(
-            "CREATE TABLE _sqlx_migrations AS SELECT * FROM public._sqlx_migrations;
-             DELETE FROM _sqlx_migrations WHERE version = (SELECT max(version) FROM _sqlx_migrations)",
+            "CREATE TABLE _sqlx_migrations (version bigint PRIMARY KEY, description text NOT NULL,
+                 installed_on timestamptz NOT NULL DEFAULT now(), success boolean NOT NULL, checksum bytea NOT NULL,
+                 execution_time bigint NOT NULL);
+             INSERT INTO _sqlx_migrations (version, description, success, checksum, execution_time)
+                 SELECT v, 'm' || v, true, '\\x00'::bytea, 0 FROM generate_series(1, 33) v",
+        )
+        .await
+        .unwrap();
+    // Before 0.9's last migration: refused, with the stop to make.
+    let (ok, out) = check(&schema.url(), false);
+    assert!(!ok, "{out}");
+    assert!(out.contains("✗ database: this database was last migrated by a version before 0.9"), "{out}");
+    assert!(out.contains("Install 0.9 and start it once"), "{out}");
+    schema
+        .run(
+            "INSERT INTO _sqlx_migrations (version, description, success, checksum, execution_time)
+                 SELECT v, 'm' || v, true, '\\x00'::bytea, 0 FROM generate_series(34, 40) v",
         )
         .await
         .unwrap();
     let (ok, out) = check(&schema.url(), false);
     assert!(ok, "{out}");
-    assert!(out.contains("✓ migrations: the first start applies 1 "), "{out}");
+    assert!(out.contains("✓ migrations 0001-0040 (0.9's) are all here: the first start records 0041"), "{out}");
+    assert!(out.contains(&format!("✓ migrations: the first start applies {} ", last.version - 41)), "{out}");
     assert!(out.contains(&listed), "{out}");
-    assert!(out.contains("✓ required stops: none") && out.contains("✓ deprecated settings: none used"), "{out}");
+    assert!(out.contains("✓ required stops: 0.9") && out.contains("✓ deprecated settings: none used"), "{out}");
     assert!(out.contains(&format!("ready to upgrade to {}", env!("CARGO_PKG_VERSION"))), "{out}");
 
     // The new version's SDK fails one of the project's tests.
@@ -6427,10 +6470,16 @@ async fn upgrade_check_reads_the_database_and_the_project() {
     std::fs::remove_file(&broken).unwrap();
 
     // An applied migration whose file this build carries differently: the start would refuse.
-    schema.run("UPDATE _sqlx_migrations SET checksum = '\\x00'::bytea WHERE version = 1").await.unwrap();
+    schema
+        .run(
+            "INSERT INTO _sqlx_migrations (version, description, success, checksum, execution_time)
+                 VALUES (41, 'baseline', true, '\\x00'::bytea, 0)",
+        )
+        .await
+        .unwrap();
     let (ok, out) = check(&schema.url(), false);
     assert!(!ok, "{out}");
-    assert!(out.contains("✗ migration 0001 (messages) was applied from a different file"), "{out}");
+    assert!(out.contains("✗ migration 0041 (baseline) was applied from a different file"), "{out}");
     schema.forget().await.unwrap();
     assert!(!root.join(".ductus").exists(), "the check wrote into the project");
 }
@@ -6754,7 +6803,7 @@ fn release_project(port: u16) -> (tempfile::TempDir, String) {
         ),
         (
             format!("interfaces/{name}/lab.test.ts").as_str(),
-            "import { parse, test, expect } from \"@ductus/sdk\";\nimport { transform } from \"./lab.ts\";\n\ntest(\"sends to the lab\", () => {\n  expect(transform(parse(\"MSH|^~\\\\&|A|B|C|D|20260101||ADT^A01|1|P|2.5\\r\")).get(\"MSH-5\")).toBe(\"LAB\");\n});\n",
+            "import { parseHl7, test, expect } from \"@ductus/sdk\";\nimport { transform } from \"./lab.ts\";\n\ntest(\"sends to the lab\", () => {\n  expect(transform(parseHl7(\"MSH|^~\\\\&|A|B|C|D|20260101||ADT^A01|1|P|2.5\\r\")).get(\"MSH-5\")).toBe(\"LAB\");\n});\n",
         ),
         (
             format!("interfaces/{name}/fixtures/a01.hl7").as_str(),
@@ -7121,7 +7170,7 @@ async fn a_deploy_in_place_changes_one_interface_while_another_sends() {
         )
     };
     let tag = "import type { Message } from \"@ductus/sdk\";\nimport { TAG } from \"./value.ts\";\n\nexport function transform(m: Message) {\n  m.set(\"MSH-5\", TAG);\n  return m;\n}\n";
-    let test = "import { parse, test, expect } from \"@ductus/sdk\";\nimport { transform } from \"./tag.ts\";\nimport { TAG } from \"./value.ts\";\n\ntest(\"tags it\", () => {\n  expect(transform(parse(\"MSH|^~\\\\&|A|B|C|D|20260101||ADT^A01|1|P|2.5\\r\")).get(\"MSH-5\")).toBe(TAG);\n});\n";
+    let test = "import { parseHl7, test, expect } from \"@ductus/sdk\";\nimport { transform } from \"./tag.ts\";\nimport { TAG } from \"./value.ts\";\n\ntest(\"tags it\", () => {\n  expect(transform(parseHl7(\"MSH|^~\\\\&|A|B|C|D|20260101||ADT^A01|1|P|2.5\\r\")).get(\"MSH-5\")).toBe(TAG);\n});\n";
     let (a_yaml, b_yaml) = (interface(&a, port_a), interface(&b, port_b));
     let files = |name: &str, file: &str| format!("interfaces/{name}/{file}");
     let dir = project(&[
@@ -8492,7 +8541,7 @@ async fn an_interface_removed_in_place_keeps_what_waits_and_sends_it_when_added_
         work.path().join("out-k").display()
     );
     let f_yaml = format!(
-        "name: {f}\nsource: {{ file: {{ dir: '{}', poll: 200ms }} }}\nretry: {{ initial_backoff_ms: 100, max_backoff_ms: 200 }}\ndestinations: {{ receiver: {{ mllp: {{ host: 127.0.0.1, port: {receiver}, timeout_ms: 200 }} }} }}\n",
+        "name: {f}\nsource: {{ file: {{ dir: '{}', poll: 200ms }} }}\nretry: {{ initial_backoff: 100ms, max_backoff: 200ms }}\ndestinations: {{ receiver: {{ mllp: {{ host: 127.0.0.1, port: {receiver}, timeout: 200ms }} }} }}\n",
         inbox.display()
     );
     let g_yaml = format!(
@@ -9372,7 +9421,7 @@ async fn sighup_reloads_the_engine_in_its_own_process() {
     let dir = project(&[(file.as_str(), config.as_str())]);
     // Its settings in an env file, as the Windows service's are: read again by a reload.
     let env_file = dir.path().join("ductus.env");
-    std::fs::write(&env_file, "DUCTUS_DB_CONNECTIONS=8\n").unwrap();
+    std::fs::write(&env_file, "DUCTUS_DATABASE_CONNECTIONS=8\n").unwrap();
     let log = dir.path().join("engine.log");
     let file_log = std::fs::File::create(&log).unwrap();
     let mut engine = Child(
@@ -9381,7 +9430,7 @@ async fn sighup_reloads_the_engine_in_its_own_process() {
             .arg("--env-file")
             .arg(&env_file)
             .env("DUCTUS_DATABASE_URL", &db)
-            .env_remove("DUCTUS_DB_CONNECTIONS")
+            .env_remove("DUCTUS_DATABASE_CONNECTIONS")
             .env_remove("DUCTUS_CONTROL")
             .stdout(file_log.try_clone().unwrap())
             .stderr(file_log)
@@ -9418,7 +9467,7 @@ async fn sighup_reloads_the_engine_in_its_own_process() {
 
     // The env file changed: only a new engine reads it, so the reload hands over, naming it.
     let handed = read().matches("handed over to a new engine in this process").count();
-    std::fs::write(&env_file, "DUCTUS_DB_CONNECTIONS=9\n").unwrap();
+    std::fs::write(&env_file, "DUCTUS_DATABASE_CONNECTIONS=9\n").unwrap();
     signal("HUP");
     for _ in 0..600 {
         if read().matches("handed over to a new engine in this process").count() > handed {
@@ -9586,9 +9635,9 @@ fn bench_measures_in_a_schema_of_its_own_and_leaves_none_behind() {
         rt.block_on(ductus_store::testing::execute(&db, &format!("CREATE SCHEMA {name}"))).unwrap();
     }
 
-    // With a small pool (`--db-connections`, as `ductus run`'s): its 16-connection scenarios still
+    // With a small pool (`--database-connections`, as `ductus run`'s): its 16-connection scenarios still
     // run, waiting for a connection rather than failing.
-    let out = bench(&db, &["--seconds", "1", "--quick", "--json", "--yes", "--db-connections", "6"]);
+    let out = bench(&db, &["--for", "1s", "--quick", "--json", "--yes", "--database-connections", "6"]);
     let (stdout, stderr) = (String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
     let left = rt.block_on(ductus_store::scratch::left(&db)).unwrap();
     rt.block_on(ductus_store::testing::execute(&db, &format!("DROP SCHEMA IF EXISTS {recent} CASCADE"))).unwrap();
@@ -9675,13 +9724,13 @@ fn bench_measures_in_a_schema_of_its_own_and_leaves_none_behind() {
 fn bench_refuses_a_url_with_options_and_a_live_engine_without_yes() {
     let Ok(db) = std::env::var("DUCTUS_TEST_DATABASE_URL") else { return };
     let join = if db.contains('?') { '&' } else { '?' };
-    let out = bench(&format!("{db}{join}options=-c%20work_mem%3D8MB"), &["--seconds", "1"]);
+    let out = bench(&format!("{db}{join}options=-c%20work_mem%3D8MB"), &["--for", "1s"]);
     let said = String::from_utf8_lossy(&out.stderr);
     assert!(!out.status.success() && said.contains("give the URL without `options=`"), "{said}");
 
     let rt = tokio::runtime::Runtime::new().unwrap();
     let _engine = rt.block_on(ductus_store::testing::connection_named(&db, "ductus engine lock")).unwrap();
-    let out = bench(&db, &["--seconds", "1"]);
+    let out = bench(&db, &["--for", "1s"]);
     let said = String::from_utf8_lossy(&out.stderr);
     assert!(!out.status.success(), "{said}");
     assert!(said.contains("running on this database") && said.contains("give --yes to bench anyway"), "{said}");
@@ -9694,7 +9743,7 @@ fn a_bench_stopped_with_ctrl_c_drops_its_schema() {
     use std::io::{BufRead, BufReader};
     let Ok(db) = std::env::var("DUCTUS_TEST_DATABASE_URL") else { return };
     let mut child = Command::new(env!("CARGO_BIN_EXE_ductus"))
-        .args(["bench", "--seconds", "30", "--yes", "--database-url", &db])
+        .args(["bench", "--for", "30s", "--yes", "--database-url", &db])
         .env_remove("DUCTUS_DATABASE_URL")
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::piped())

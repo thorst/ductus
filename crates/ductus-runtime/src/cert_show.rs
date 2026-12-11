@@ -69,7 +69,7 @@ pub fn show(pem: &[u8], key: Option<Key<'_>>, certificates: &Certificates) -> Sh
         return shown;
     } else if About::read(pem).is_ok() {
         // DER (binary), as Windows CAs often hand out .cer files: readable here, not by the engine.
-        shown.step("file", Outcome::Fail, "DER (binary); cert_file must be PEM text");
+        shown.step("file", Outcome::Fail, "DER (binary); certificate_file must be PEM text");
         shown.advice.push(
             "Convert it to PEM: `openssl x509 -inform der -in FILE -out FILE.pem` (or, on Windows, export it as \"Base-64 encoded X.509\")."
                 .into(),
@@ -101,7 +101,7 @@ pub fn show(pem: &[u8], key: Option<Key<'_>>, certificates: &Certificates) -> Sh
     shown.step("subject", Outcome::Ok, about.subject.clone());
     if about.names.is_empty() {
         shown.step("names", Outcome::Warn, "none: senders that check the name they connect to refuse it");
-        shown.advice.push("Ask the CA for one with the DNS names (and IP addresses) senders connect to (`ductus cert request NAME --dns HOST`).".into());
+        shown.advice.push("Ask the CA for one with the DNS names (and IP addresses) senders connect to (`ductus cert request NAME --name HOST`).".into());
     } else {
         shown.step("names", Outcome::Ok, about.names.join(", "));
     }

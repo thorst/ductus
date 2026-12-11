@@ -1180,7 +1180,7 @@ async fn check_project(
                 let finding = Finding::warning(
                     "DUC116",
                     format!(
-                        "ldap `{name}`: plain ldap:// (`insecure: true`) sends passwords readable; use ldaps:// or `starttls: true` outside a test directory"
+                        "ldap `{name}`: plain ldap:// (`plaintext: true`) sends passwords readable; use ldaps:// or `starttls: true` outside a test directory"
                     ),
                 )
                 .hint("use ldaps:// or `starttls: true` outside a test directory");

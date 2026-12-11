@@ -276,7 +276,7 @@ function DestinationCard({ interfaceName, d }: { interfaceName: string; d: Schem
         </p>
         <dl className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-4">
           <Field label="Waiting">{count(d.pending)}</Field>
-          <Field label="Oldest waiting">{duration(h.oldest_waiting_s)}</Field>
+          <Field label="Oldest waiting">{duration(h.oldest_waiting_seconds)}</Field>
           <Field label="Quarantined">
             {d.quarantined > 0 ? (
               <Link
@@ -290,8 +290,8 @@ function DestinationCard({ interfaceName, d }: { interfaceName: string; d: Schem
               count(d.quarantined)
             )}
           </Field>
-          <Field label="Catching up in">{h.catch_up_s != null ? `~${duration(h.catch_up_s)}` : "–"}</Field>
-          <Field label="Last sent">{ago(h.last_sent)}</Field>
+          <Field label="Catching up in">{h.catch_up_seconds != null ? `~${duration(h.catch_up_seconds)}` : "–"}</Field>
+          <Field label="Last sent">{ago(h.last_sent_at)}</Field>
           {/* Rates come after the engine's first half minute; normal after an hour watched. */}
           {h.recent && (
             <Field label="In / out, last minutes">

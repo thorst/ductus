@@ -375,10 +375,14 @@ API, so anything it does, a script can do. The machine-readable description (Ope
 A token acts with its own role, and a person's token never above that person. Reading a \
 message's payload also needs the `payloads` permission, and is written in the audit log first.
 
-**Errors** come back as JSON, `{{\"error\": \"what went wrong, in words\"}}`, with the HTTP status \
-saying what kind: 400 a request that can't be done as asked, 401 not signed in, 403 not \
-allowed, 404 nothing there, 409 not now (it changed meanwhile), 503 the engine can't do it now \
-(the database is unreachable, or it couldn't write the audit row first).
+**Errors** come back as JSON, `{{\"error\": \"what went wrong, in words\"}}`, every one of them, \
+with the HTTP status saying what kind: 400 a request that can't be done as asked (or a body that \
+isn't JSON), 401 not signed in, 403 not allowed, 404 nothing there, 405 a method the path doesn't \
+take (`Allow` lists those it does), 409 not now (it changed meanwhile), 413 a body over the \
+limit, 415 a body sent without `Content-Type: application/json`, 422 JSON of the wrong shape (the \
+error names the field), 503 the engine can't do it now (the database is unreachable, or it \
+couldn't write the audit row first). Before 1.0.1, the 405, 413, 415 and 422 answers, and a 400 \
+for a body or query that couldn't be read, were plain text.
 
 **Long lists come a page at a time**: interfaces, messages, the quarantine, the audit log, \
 accounts, tokens, sessions, alerts, certificates, owners, documentation, impact, ports, \
@@ -674,7 +678,7 @@ const REFERENCE: &str = r"^\$\{[^}]+\}$";
 
 /// A schema with its `$ref` followed (and `allOf: [one]` unwrapped), and the reference branch
 /// left out; with the definition's name, if it is one.
-fn resolve<'b>(root: &'b Value, node: &'b Value) -> (&'b Value, Option<String>) {
+pub(crate) fn resolve<'b>(root: &'b Value, node: &'b Value) -> (&'b Value, Option<String>) {
     if let Some(r) = node["$ref"].as_str() {
         let target = root.pointer(r.trim_start_matches('#')).unwrap_or(&Value::Null);
         let name = r.trim_start_matches("#/definitions/");
@@ -697,7 +701,7 @@ fn resolve<'b>(root: &'b Value, node: &'b Value) -> (&'b Value, Option<String>) 
 }
 
 /// The branches a value may take, references and `null` left out.
-fn branches(node: &Value) -> Vec<&Value> {
+pub(crate) fn branches(node: &Value) -> Vec<&Value> {
     ["anyOf", "oneOf"]
         .iter()
         .filter_map(|k| node[*k].as_array())

@@ -89,7 +89,7 @@ pub struct ListQuery {
 
 /// An interface's messages, newest first, a page at a time.
 #[utoipa::path(
-    get, path = "/interfaces/{name}/messages", tag = "messages",
+    get, path = "/interfaces/{name}/messages", operation_id = "list_messages", tag = "messages",
     params(("name" = String, Path, description = "Interface name"), ListQuery),
     responses((status = 200, body = MessagePage), (status = 400, body = super::ErrorBody), (status = 404, body = super::ErrorBody))
 )]
@@ -194,7 +194,7 @@ pub struct ActionInfo {
 
 /// One message: what was received, and what each destination did with it.
 #[utoipa::path(
-    get, path = "/messages/{id}", tag = "messages",
+    get, path = "/messages/{id}", operation_id = "get_message", tag = "messages",
     params(("id" = i64, Path, description = "Message id")),
     responses((status = 200, body = MessageDetail), (status = 404, body = super::ErrorBody))
 )]

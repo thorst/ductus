@@ -16,8 +16,8 @@ The audit log, filtered. Needs the `audit` permission.
 | `action` | query | text | An action (`message.dismiss`) or a group of them (`message`, `user`, `session`). |
 | `interface` | query | text |  |
 | `message` | query | number | A message id. |
-| `from` | query | time (RFC 3339) | From this time (inclusive). |
-| `to` | query | time (RFC 3339) | Until this time (exclusive). |
+| `since` | query | time (RFC 3339) | From this time (inclusive). |
+| `until` | query | time (RFC 3339) | Until this time (exclusive). |
 | `before` | query | number | Entries older than this id (the previous page's `next_before`). |
 | `after` | query | number | Entries newer than this id, oldest first (what an export follows). |
 | `format` | query | text | `json` (default: a page, newest first) or `ndjson` (one entry per line, oldest first, up to `limit`, default 10,000, at most 100,000: continue with `after` the last id). An export is itself logged. |

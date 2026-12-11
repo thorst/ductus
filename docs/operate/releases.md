@@ -1391,7 +1391,7 @@ max 19–43 ms):
 | | Working out the plan | Applied in | `ductus deploy` answered in | The other interfaces' send latency, p99 / max | Longest ACK wait |
 |---|---|---|---|---|---|
 | A variable moving 1 interface's port | 24 ms | 109 ms | 0.34 s | 20–22 ms / 25–43 ms | 26 ms |
-| A variable in every interface (each destination's `timeout_ms`): all 1,001 changed | 129 ms | 800 ms | 1.18 s | 448–481 ms / 494–504 ms | 186 ms |
+| A variable in every interface (each destination's `timeout`): all 1,001 changed | 129 ms | 800 ms | 1.18 s | 448–481 ms / 494–504 ms | 186 ms |
 
 **When to act:** a variable that reaches a handful of interfaces costs what a code change costs;
 the plan reads every interface.yaml and code file once a variable changes (24 ms at 1,001,

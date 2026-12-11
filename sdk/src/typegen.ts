@@ -3,11 +3,6 @@
 
 import { DATATYPES, type FieldDef, isComposite, SEGMENT_NAMES, SEGMENTS } from "./schema.ts";
 
-/** Common segments without field definitions yet: typed as generic segments (every field a Field). */
-export const GENERIC_SEGMENTS = [
-  "IN3", "TQ2", "RGS", "IAM", "DB1", "ACC", "UB1", "UB2", "QRD", "QRF", "RXC", "RXD", "RXG", "CTI", "BLG",
-].filter((name) => !(name in SEGMENTS));
-
 function doc(text: string, indent: string): string {
   return `${indent}/** ${text.replace(/\*\//g, "*\\/")} */\n`;
 }
@@ -71,9 +66,6 @@ const BASE = `
     /** Remove every segment with this name. */
     remove(): void;
   };
-
-  /** Parse raw HL7 text. */
-  export function parse(raw: string): Message;
 
   /** Signature of an interface's \`transform\` export, or a destination's own function (may be async). Return null or kill() to drop the message (for that destination). */
   export type Transform = (msg: Message, meta: Meta) => Message | string | null | Kill | Promise<Message | string | null | Kill>;
@@ -246,7 +238,7 @@ const BASE = `
   /** An HTML page. */
   export function html(body: string, status?: number): HttpResponse;
 
-  /** Parse raw HL7 text (same as \`parse\`). */
+  /** Parse raw HL7 text: the message, to read and change (\`msg.PID[3][1]\`). */
   export function parseHl7(raw: string): Message;
   /** A CSV record keyed by column name. */
   export type CsvRecord = Record<string, string>;
@@ -315,7 +307,6 @@ export function generateTypes(): string {
   for (const name of Object.keys(SEGMENTS)) {
     out += doc(`${name}: ${SEGMENT_NAMES[name] ?? name}`, "    ") + `    readonly ${name}: Segments<${name}>;\n`;
   }
-  for (const name of GENERIC_SEGMENTS) out += `    readonly ${name}: Segments;\n`;
   out += `    /** Custom Z-segments. */
     readonly [segment: \`Z\${string}\`]: Segments;
     /**

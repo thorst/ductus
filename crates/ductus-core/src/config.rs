@@ -146,7 +146,7 @@ pub struct InterfaceConfig {
     pub destinations: BTreeMap<String, DestinationConfig>,
     /// How a delivery that fails for a reason that may pass (a receiver down, a timeout, a
     /// database unreachable from the code) is tried again: waits doubling from
-    /// `initial_backoff_ms` to `max_backoff_ms`, and given up only after `max_attempts`, if set.
+    /// `initial_backoff` to `max_backoff`, and given up only after `max_attempts`, if set.
     /// A destination can set its own. Default: retry forever, 1 s doubling to 60 s.
     #[serde(default)]
     pub retry: Retry,
@@ -970,13 +970,14 @@ pub enum Destination {
         host: String,
         /// The receiver's port. Required. Example: `port: 7001`.
         port: u16,
-        /// How long one send may take, in milliseconds: connecting if needed, sending, and
-        /// waiting for the ACK. Past it the connection is dropped and the message tried again
-        /// later (it may have arrived: receivers that dedupe on MSH-10 take care of the repeat).
-        /// Raise it for a receiver that is slow to answer; on Windows keep it above 2000.
-        /// Default: `10000`. Example: `timeout_ms: 30000`.
-        #[serde(default = "defaults::timeout_ms")]
-        timeout_ms: u64,
+        /// How long one send may take: connecting if needed, sending, and waiting for the ACK.
+        /// Past it the connection is dropped and the message tried again later (it may have
+        /// arrived: receivers that dedupe on MSH-10 take care of the repeat). Raise it for a
+        /// receiver that is slow to answer; on Windows keep it above `2s`. Default: `10s`.
+        /// Example: `timeout: 30s`.
+        #[serde(default = "defaults::send_timeout", deserialize_with = "duration")]
+        #[cfg_attr(test, schemars(with = "crate::schema::shapes::Duration"))]
+        timeout: Duration,
         /// - `wait`: wait for the receiver's ACK before the next message; the message counts as
         ///   delivered only on AA.
         /// - `none`: send and carry on without reading an answer, for the rare receiver that
@@ -1063,10 +1064,11 @@ pub enum Destination {
         /// Example: `headers: { X-Facility: north }`.
         #[serde(default)]
         headers: std::collections::BTreeMap<String, String>,
-        /// How long a request may take, in milliseconds, before it's given up and tried again
-        /// later. Default: the API's `timeout`, else `10000`. Example: `timeout_ms: 30000`.
-        #[serde(default)]
-        timeout_ms: Option<u64>,
+        /// How long a request may take before it's given up and tried again later. Default: the
+        /// API's `timeout`, else `10s`. Example: `timeout: 30s`.
+        #[serde(default, deserialize_with = "duration_opt")]
+        #[cfg_attr(test, schemars(with = "Option<crate::schema::shapes::Duration>"))]
+        timeout: Option<Duration>,
         /// With an `https://` `url`: a CA to trust for this server besides the system's (a
         /// `certificates:` entry), when the receiver's certificate comes from a private CA.
         /// With `api`, the API's own `ca` applies instead. Example: `ca: lab-ca`.
@@ -1113,11 +1115,12 @@ pub struct DuctusDestination {
     /// certificate on each side. Required, with `certificate`. Example: `tls: { ca: site-b-ca,
     /// certificate: engine-a }`.
     pub tls: crate::tls::ConnectTls,
-    /// How long connecting (TCP and the TLS handshake) and the receiver's `welcome` may take, in
-    /// milliseconds, before the connection is given up and tried again with the destination's
-    /// back-off. Default: `10000`. Example: `timeout_ms: 30000`.
-    #[serde(default = "defaults::timeout_ms")]
-    pub timeout_ms: u64,
+    /// How long connecting (TCP and the TLS handshake) and the receiver's `welcome` may take
+    /// before the connection is given up and tried again with the destination's back-off.
+    /// Default: `10s`. Example: `timeout: 30s`.
+    #[serde(default = "defaults::send_timeout", deserialize_with = "duration")]
+    #[cfg_attr(test, schemars(with = "crate::schema::shapes::Duration"))]
+    pub timeout: Duration,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Deserialize)]
@@ -1328,24 +1331,21 @@ pub struct Retry {
     /// message must get there once the receiver is back. The code's own temporary errors (a
     /// database down) are always retried. Default: no limit. Example: `max_attempts: 10`.
     pub max_attempts: Option<u32>,
-    /// The first wait after a failure, in milliseconds; each later one doubles, up to
-    /// `max_backoff_ms`. Default: `1000`. Example: `initial_backoff_ms: 5000`.
-    #[serde(default = "defaults::backoff_ms")]
-    pub initial_backoff_ms: u64,
-    /// The longest wait between tries, in milliseconds: how soon after a receiver comes back
-    /// the waiting messages start moving, at worst. Default: `60000`. Example: `max_backoff_ms:
-    /// 300000`.
-    #[serde(default = "defaults::max_backoff_ms")]
-    pub max_backoff_ms: u64,
+    /// The first wait after a failure; each later one doubles, up to `max_backoff`. Default:
+    /// `1s`. Example: `initial_backoff: 5s`.
+    #[serde(default = "defaults::initial_backoff", deserialize_with = "duration")]
+    #[cfg_attr(test, schemars(with = "crate::schema::shapes::Duration"))]
+    pub initial_backoff: Duration,
+    /// The longest wait between tries: how soon after a receiver comes back the waiting
+    /// messages start moving, at worst. Default: `1m`. Example: `max_backoff: 5m`.
+    #[serde(default = "defaults::max_backoff", deserialize_with = "duration")]
+    #[cfg_attr(test, schemars(with = "crate::schema::shapes::Duration"))]
+    pub max_backoff: Duration,
 }
 
 impl Default for Retry {
     fn default() -> Self {
-        Self {
-            max_attempts: None,
-            initial_backoff_ms: defaults::backoff_ms(),
-            max_backoff_ms: defaults::max_backoff_ms(),
-        }
+        Self { max_attempts: None, initial_backoff: defaults::initial_backoff(), max_backoff: defaults::max_backoff() }
     }
 }
 
@@ -1362,17 +1362,17 @@ mod defaults {
     pub fn max_message_mb() -> usize {
         super::DEFAULT_MAX_MESSAGE_MB
     }
-    pub fn timeout_ms() -> u64 {
-        10_000
+    pub fn send_timeout() -> std::time::Duration {
+        std::time::Duration::from_secs(10)
     }
     pub fn partitions() -> u32 {
         64
     }
-    pub fn backoff_ms() -> u64 {
-        1_000
+    pub fn initial_backoff() -> std::time::Duration {
+        std::time::Duration::from_secs(1)
     }
-    pub fn max_backoff_ms() -> u64 {
-        60_000
+    pub fn max_backoff() -> std::time::Duration {
+        std::time::Duration::from_secs(60)
     }
     pub fn dedupe_keys() -> Vec<super::KeyPart> {
         vec!["MSH-10".into()]

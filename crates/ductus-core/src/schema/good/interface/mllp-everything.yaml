@@ -25,14 +25,14 @@ destinations:
     mllp:
       host: ${HOST}
       port: 7001
-      timeout_ms: 30000
+      timeout: 30000ms
       ack: wait
       on_reject: retry
       tls: { ca: hie-ca, certificate: ductus-client }
     script: lab.ts
     transform: toLab
     output: hl7
-    retry: { max_attempts: 10, initial_backoff_ms: 5000, max_backoff_ms: 300000 }
+    retry: { max_attempts: 10, initial_backoff: 5s, max_backoff: 5m }
     rate_limit: { per_minute: 600, mode: average, burst: 20, over_limit: wait }
     save_output: ${STRICT}
     application: Sunquest Lab
@@ -52,7 +52,7 @@ destinations:
       path: /charges
       method: PUT
       headers: { X-Facility: north }
-      timeout_ms: 30000
+      timeout: 30000ms
   partner:
     http:
       url: "https://partner.example.org/adt"

@@ -197,7 +197,7 @@ fn load(text: &[u8], secret: bool, passphrase: Option<&str>) -> Result<Loaded> {
     } else {
         let (key, _) = SignedPublicKey::from_reader_single(text).map_err(|e| {
             if SignedSecretKey::from_reader_single(text).is_ok() {
-                anyhow!("this is a secret key: a partner's public key goes here (keep our secret keys in `key_file`)")
+                anyhow!("this is a secret key: a partner's public key goes here (keep our secret keys in `private_key_file`)")
             } else {
                 anyhow!("not an OpenPGP public key: {e}")
             }
@@ -671,8 +671,11 @@ mod tests {
     }
 
     fn secret_file(name: &str, passphrase: Option<&str>) -> Result<Key> {
-        let entry =
-            PgpKey { key_file: Some(fixture(name)), passphrase: passphrase.map(Into::into), ..Default::default() };
+        let entry = PgpKey {
+            private_key_file: Some(fixture(name)),
+            passphrase: passphrase.map(Into::into),
+            ..Default::default()
+        };
         Key::load("ours", &entry)
     }
 
@@ -681,7 +684,8 @@ mod tests {
     }
 
     fn secret_text(text: &str, passphrase: Option<&str>) -> Key {
-        let entry = PgpKey { key: Some(text.into()), passphrase: passphrase.map(Into::into), ..Default::default() };
+        let entry =
+            PgpKey { private_key: Some(text.into()), passphrase: passphrase.map(Into::into), ..Default::default() };
         Key::load("ours", &entry).unwrap()
     }
 

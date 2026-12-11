@@ -48,7 +48,7 @@ export class LoadTest implements vscode.Disposable {
   }
 
   /**
-   * Run it (`extra`: more of the command's options, as `--seconds 1`), the report shown as it's
+   * Run it (`extra`: more of the command's options, as `--for 1s`), the report shown as it's
    * written. Its lookups are always mocked here: `--real` asks first, which a notification can't.
    */
   async run(root: string, iface: string, extra: string[] = []): Promise<LoadTested> {

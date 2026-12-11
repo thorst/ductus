@@ -10,4 +10,4 @@ destinations:
       port: 7701
       interface: adt-in
       tls: { ca: site-c-ca, certificate: engine-b }
-      timeout_ms: 30000
+      timeout: 30000ms

@@ -584,13 +584,13 @@ pub const CODES: &[Code] = &[
         "DUC214",
         "error",
         "An OpenPGP setting can't work",
-        "A source's or destination's `pgp:` names a partner's public key where our secret key is needed (`decrypt` and `sign` take a `pgp:` entry with `key_file` or `key`), or names no key at all. (A key resources.yaml doesn't define is DUC202.)",
+        "A source's or destination's `pgp:` names a partner's public key where our secret key is needed (`decrypt` and `sign` take a `pgp:` entry with `private_key_file` or `private_key`), or names no key at all. (A key resources.yaml doesn't define is DUC202.)",
     ),
     code(
         "DUC215",
         "error",
         "An OpenPGP key doesn't load",
-        "A `pgp:` entry's key can't be read, is the wrong kind (a public key in `key_file`, a secret one in `public_key_file`), its passphrase is missing or wrong, it was revoked, or it has expired: the engine would refuse to start.",
+        "A `pgp:` entry's key can't be read, is the wrong kind (a public key in `private_key_file`, a secret one in `public_key_file`), its passphrase is missing or wrong, it was revoked, or it has expired: the engine would refuse to start.",
     ),
     code(
         "DUC216",

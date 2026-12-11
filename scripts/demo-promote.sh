@@ -80,6 +80,7 @@ export PATH="$W/bin:$PATH"
 cleanup() {
   for e in "${ENVS[@]}"; do [ -n "${PID[$e]:-}" ] && kill -INT "${PID[$e]}" 2>/dev/null || true; done
   [ -n "${RECEIVER:-}" ] && kill -INT "$RECEIVER" 2>/dev/null || true
+  [ -n "${SENDER:-}" ] && kill "$SENDER" 2>/dev/null || true
   wait 2>/dev/null || true
   for e in "${ENVS[@]}"; do PGTZ=UTC psql "$ADMIN" -qc "DROP DATABASE IF EXISTS ductus_promote_$e WITH (FORCE)" 2>/dev/null || true; done
   rm -rf "$W"
@@ -102,14 +103,14 @@ name: $NAME
 source: { mllp: { host: 127.0.0.1, port: \${MLLP_PORT} } }
 ordering: { key: PID-3.1, partitions: $1 }
 destinations:
-  lab: { mllp: { host: 127.0.0.1, port: \${RECEIVER_PORT}, timeout_ms: 500 }, script: lab.ts }
+  lab: { mllp: { host: 127.0.0.1, port: \${RECEIVER_PORT}, timeout: 500ms }, script: lab.ts }
 ${2:-}
 EOF
 }
 lanes 2
 lab() {
   printf 'import type { Message } from "@ductus/sdk";\n\nexport function transform(m: Message) {\n  m.set("MSH-5", "%s");\n  return m;\n}\n' "$1" >"$P/interfaces/$NAME/lab.ts"
-  printf 'import { parse, test, expect } from "@ductus/sdk";\nimport { transform } from "./lab.ts";\n\ntest("sends to the lab", () => {\n  expect(transform(parse("MSH|^~\\\\&|A|B|C|D|20260101||ADT^A01|1|P|2.5\\r")).get("MSH-5")).toBe("%s");\n});\n' "$1" >"$P/interfaces/$NAME/lab.test.ts"
+  printf 'import { parseHl7, test, expect } from "@ductus/sdk";\nimport { transform } from "./lab.ts";\n\ntest("sends to the lab", () => {\n  expect(transform(parseHl7("MSH|^~\\\\&|A|B|C|D|20260101||ADT^A01|1|P|2.5\\r")).get("MSH-5")).toBe("%s");\n});\n' "$1" >"$P/interfaces/$NAME/lab.test.ts"
 }
 lab LAB
 g init -q -b main && g add . && g commit -qm "the lab feed"
@@ -141,6 +142,9 @@ echo "prod: DUCTUS_DEPLOY_REQUIRES=test DUCTUS_DEPLOY_BRANCHES=main DUCTUS_PROMO
 echo "== 1. release 1 to prod: refused, not deployed to test"
 step r1 'env -u DUCTUS_DATABASE_URL ductus release -m "the lab feed"'
 R1=$(released r1) S1=$(short_id r1)
+# Every later step deploys this release: without it they'd all fail and step 11's sender would retry
+# forever against a port nothing listens on, so stop here with the reason.
+[ -n "$R1" ] || { cat "$W/r1.txt"; echo FAIL; exit 1; }
 [ "$(code r1)" = 0 ] && [ -n "$S1" ] && has r1 "on branch main" || fail+=" r1"
 REL1=.ductus/releases/$(basename "$R1")
 step prod-first 'DUCTUS_API_TOKEN=$PROD_TOKEN ductus deploy '"$REL1"' --to $PROD -m "the lab feed"'
@@ -248,7 +252,11 @@ generations() { q prod "SELECT string_agg(first_lane || '+' || lanes, ' ' ORDER 
 echo "waiting on prod: $(waiting); lanes (first+count): $(generations)" | tee -a "$OUT"
 step rollback-lanes 'DUCTUS_API_TOKEN=$OPS_PROD ductus deploy --rollback --to $PROD -m "8 lanes broke the lab feed"'
 [ "$(code rollback-lanes)" = 0 ] && has rollback-lanes "^rollback to release $S1" && has rollback-lanes "^✓ applied in place" || fail+=" lanes-rollback"
-wait "$SENDER"
+# Bounded: the sender retries forever when nothing listens (dev-guide/scripts-ci-wsl.md).
+for _ in $(seq 1 300); do kill -0 "$SENDER" 2>/dev/null || break; sleep 0.2; done
+kill "$SENDER" 2>/dev/null && fail+=" lanes-sender-hung"
+wait "$SENDER" 2>/dev/null || true
+SENDER=""
 grep -q "rejected 0, refused 0," "$W/gen.log" || { cat "$W/gen.log"; fail+=" lanes-sender"; }
 echo "waiting on prod: $(waiting); lanes (first+count): $(generations)" | tee -a "$OUT"
 # Release 4's 8 lanes (2–9; release 1's 0–1 settled at its start, nothing waited), then release

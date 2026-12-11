@@ -51,7 +51,7 @@ echo "variables: {}" >"$P/environments/dev.yaml"
 cat >"$P/resources.yaml" <<EOF
 pgp:
   ours:
-    key_file: $KEYS/ours.sec.asc
+    private_key_file: $KEYS/ours.sec.asc
     passphrase: \${secret:PGP_PASSPHRASE}
   payer:
     public_key_file: $KEYS/payer.pub.asc

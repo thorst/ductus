@@ -74,11 +74,11 @@ cat >"$P/resources.yaml" <<'EOF'
 apis:
   empi: { url: 'https://localhost:7447/patients', vendor: Example EMPI }
 certificates:
-  certs-demo-mllp: { cert_file: tls/mllp.pem, key_file: tls/mllp.key, owner: infra@hospital.example }
+  certs-demo-mllp: { certificate_file: tls/mllp.pem, key_file: tls/mllp.key, owner: infra@hospital.example }
 EOF
 # Ours: a year now; later replaced by `short` (10 days), then `long` (90 days).
 for c in mllp:365 short:10 long:90; do
-  "$BIN" cert self-signed "$P/tls/${c%%:*}" --name localhost --name 127.0.0.1 --days "${c##*:}" >/dev/null
+  "$BIN" cert self-signed "$P/tls/${c%%:*}" --name localhost --name 127.0.0.1 --valid-for "${c##*:}d" >/dev/null
 done
 cat >"$P/interfaces/certs-demo/interface.yaml" <<'EOF'
 name: certs-demo
@@ -249,7 +249,7 @@ apis:
 databases:
   patients: { postgres: { host: 127.0.0.1, port: $PGPORT, database: ductus, user: ductus, password: ductus, ca: pg-ca } }
 certificates:
-  certs-demo-mllp: { cert_file: tls/mllp.pem, key_file: tls/mllp.key, owner: infra@hospital.example }
+  certs-demo-mllp: { certificate_file: tls/mllp.pem, key_file: tls/mllp.key, owner: infra@hospital.example }
   pg-ca: { ca_file: $PG/ca.pem }
 EOF
 "$BIN" run >"$P/run2.log" 2>&1 &
@@ -319,7 +319,7 @@ databases:
   pharmacy: { sqlserver: { host: localhost, $login, ca: wrong-ca } }
   lab:      { sqlserver: { host: $IP, $login, trust_server_certificate: true } }
 certificates:
-  certs-demo-mllp: { cert_file: tls/mllp.pem, key_file: tls/mllp.key, owner: infra@hospital.example }
+  certs-demo-mllp: { certificate_file: tls/mllp.pem, key_file: tls/mllp.key, owner: infra@hospital.example }
   sql-ca: { ca_file: $SQLDIR/ca.pem }
   wrong-ca: { ca_file: $SQLDIR/other-ca.pem }
 EOF

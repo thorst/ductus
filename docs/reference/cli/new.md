@@ -28,5 +28,5 @@ ductus new interface [OPTIONS] <NAME>
 | `--format <FORMAT>` | Default: hl7 (json for http and schedule). |  |  |
 | `--port <PORT>` | Listen on this port instead of the next free one. |  |  |
 | `--server <SERVER>` | SFTP server from resources.yaml (needed when there are several). |  |  |
-| `--root <ROOT>` | The project folder: the one with `interfaces/` and ductus.yaml. | `.` |  |
+| `--root <ROOT>` | The project folder: the one with `interfaces/` and ductus.yaml. | `.` | `DUCTUS_PROJECT` |
 

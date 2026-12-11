@@ -90,7 +90,7 @@ pub struct OutboundPage {
 /// port, a page at a time: the first half of `ductus ports` (`/ports/outbound` is the other).
 /// `q` searches the port, host, protocol, interface and route.
 #[utoipa::path(
-    get, path = "/ports", tag = "reports", params(super::page::Search),
+    get, path = "/ports", operation_id = "list_ports", tag = "reports", params(super::page::Search),
     responses((status = 200, body = ListeningPage))
 )]
 async fn ports(engine: Eng, _caller: Caller, Query(search): Query<super::page::Search>) -> ApiResult<ListeningPage> {
@@ -148,7 +148,7 @@ async fn ports(engine: Eng, _caller: Caller, Query(search): Query<super::page::S
 /// TLS, by host, a page at a time: the second half of `ductus ports`. `q` searches the host,
 /// port, protocol and what uses it.
 #[utoipa::path(
-    get, path = "/ports/outbound", tag = "reports", operation_id = "outbound_ports", params(super::page::Search),
+    get, path = "/ports/outbound", tag = "reports", operation_id = "list_outbound_ports", params(super::page::Search),
     responses((status = 200, body = OutboundPage))
 )]
 async fn outbound_ports(
@@ -245,7 +245,7 @@ const INCOMPLETE_LISTED: usize = 100;
 /// Exactly one of `vendor`, `application`, `host`; `q` then searches the hits (interface, owner,
 /// role, reason).
 #[utoipa::path(
-    get, path = "/impact", tag = "reports", params(ImpactParams, super::page::Search),
+    get, path = "/impact", operation_id = "get_impact_report", tag = "reports", params(ImpactParams, super::page::Search),
     responses((status = 200, body = ImpactReport), (status = 400, body = super::ErrorBody))
 )]
 async fn impact_report(
@@ -465,7 +465,7 @@ fn reaches_nobody(g: &OwnerGroup) -> bool {
 /// owner, a page at a time; `q` searches the owner, their account's name and email, and what
 /// they own.
 #[utoipa::path(
-    get, path = "/owners", tag = "reports", params(super::page::Search, OwnersParams),
+    get, path = "/owners", operation_id = "list_owners", tag = "reports", params(super::page::Search, OwnersParams),
     responses((status = 200, body = OwnersPage))
 )]
 async fn owners(
@@ -607,7 +607,7 @@ pub struct OwnerPeoplePage {
 /// The accounts that can own things (enabled ones), for choosing a new owner: name and email,
 /// by name, a page at a time; `q` searches username, name and email (the picker asks as you type).
 #[utoipa::path(
-    get, path = "/owners/people", tag = "reports", operation_id = "owner_people", params(super::page::Search),
+    get, path = "/owners/people", tag = "reports", operation_id = "list_owner_people", params(super::page::Search),
     responses((status = 200, body = OwnerPeoplePage))
 )]
 async fn owner_people(
@@ -701,7 +701,7 @@ pub struct ReassignRefused {
 /// interfaces' files are the project's (in git), so the change is made there and deployed. Reads
 /// the files as they are on the engine's server now.
 #[utoipa::path(
-    post, path = "/owners/reassign/preview", tag = "reports", request_body = ReassignRequest,
+    post, path = "/owners/reassign/preview", operation_id = "preview_reassign", tag = "reports", request_body = ReassignRequest,
     responses((status = 200, body = ReassignPreview), (status = 400, body = super::ErrorBody))
 )]
 async fn reassign_preview(
@@ -863,7 +863,7 @@ pub enum DoctorRunMode {
 /// ports aren't checked (the engine holds them). The run is kept (`/doctor/runs`), and the
 /// certificates it saw (`/certificates`). Operator.
 #[utoipa::path(
-    post, path = "/doctor", tag = "reports", request_body(content = DoctorRequest, content_type = "application/json"),
+    post, path = "/doctor", operation_id = "run_doctor", tag = "reports", request_body(content = DoctorRequest, content_type = "application/json"),
     responses((status = 200, body = Report), (status = 400, body = super::ErrorBody), (status = 403, body = super::ErrorBody))
 )]
 async fn doctor_report(engine: Eng, caller: Caller, body: Option<Json<DoctorRequest>>) -> ApiResult<Report> {
@@ -967,7 +967,7 @@ const PROBLEMS_LISTED: usize = 100;
 /// The company-defined documentation fields and every interface's, destination's and resource's
 /// values, a page at a time. Read-only: the project's files are the source of truth.
 #[utoipa::path(
-    get, path = "/docs", tag = "reports", params(super::page::Search, DocsParams),
+    get, path = "/docs", operation_id = "get_docs_report", tag = "reports", params(super::page::Search, DocsParams),
     responses((status = 200, body = DocsReport), (status = 400, body = super::ErrorBody))
 )]
 async fn docs_report(

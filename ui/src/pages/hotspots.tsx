@@ -212,7 +212,7 @@ function Lanes({
                 <Td className="font-mono text-xs">
                   <HiddenKey value={l.head.ordering_key} hidden={keysHidden} />
                 </Td>
-                <Td className="tabular-nums">{duration(l.head.waiting_s)}</Td>
+                <Td className="tabular-nums">{duration(l.head.waiting_seconds)}</Td>
                 <Td className={cn("text-right tabular-nums", l.head.attempts > 0 && "font-semibold text-bad")}>
                   {l.head.attempts}
                 </Td>

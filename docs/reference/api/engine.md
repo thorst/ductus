@@ -354,12 +354,12 @@ An interface's own `console` level for a while.
 | Field | Type | |
 |---|---|---|
 | `behind` (optional) | text or null | Which `behind` limit is past: `messages` or `age`. |
-| `catch_up_s` (optional) | number or null | Seconds to catch up at the last few minutes' rates (only while catching up). |
+| `catch_up_seconds` (optional) | number or null | Seconds to catch up at the last few minutes' rates (only while catching up). |
 | `causes` | list of text | Why a backlog grows: `burst` (more arriving than normal for this hour of the week), `slow_receiver` (each send slower than normal). |
 | `last_error` (optional) | [`LastError`](#lasterror) or null |  |
-| `last_sent` (optional) | time (RFC 3339) or null | When it last delivered (kept across restarts). |
+| `last_sent_at` (optional) | time (RFC 3339) or null | When it last delivered (kept across restarts). |
 | `normal` | [`Rates`](#rates) | Normal for this hour of the week, learned from the hours watched (none until then). |
-| `oldest_waiting_s` (optional) | number or null | Seconds the oldest waiting message has waited. |
+| `oldest_waiting_seconds` (optional) | number or null | Seconds the oldest waiting message has waited. |
 | `recent` (optional) | [`Rates`](#rates) or null |  |
 | `state` | text | `ok`, `behind` (past its `behind` limit), `error` (has quarantined messages), `stalled` (messages wait, nothing finished for a minute) or `paused` (best to worst). |
 | `summary` | text | In operations' words: "behind 1,240 (oldest 12 min), catching up ~6 min; burst: 400/min received (normal 80)". |
@@ -462,7 +462,7 @@ The first message waiting in a lane: the next one its worker handles.
 | `last_error` (optional) | text or null | Its last failure. `hidden (needs the payloads permission)` for callers without it: the text can quote the message. |
 | `ordering_key` (optional) | text or null | Absent for callers without the `payloads` permission (`keys_hidden`). |
 | `received_at` | time (RFC 3339) |  |
-| `waiting_s` | number |  |
+| `waiting_seconds` | number |  |
 
 ### `Health`
 
@@ -644,7 +644,7 @@ One page of destinations with a backlog.
 
 | Field | Type | |
 |---|---|---|
-| `last_received` (optional) | time (RFC 3339) or null | When something last arrived (kept across restarts). |
+| `last_received_at` (optional) | time (RFC 3339) or null | When something last arrived (kept across restarts). |
 | `state` | text | `ok`, `keyless` (its ordering or dedupe keys read empty in most of its latest messages: `empty_keys`), `silent` (nothing within `active_within`), `missed` (nothing by `active_by`) or `stopped` (best to worst). |
 | `summary` | text | In operations' words: "silent: nothing received for 47 min". |
 
@@ -697,7 +697,7 @@ Counts over every interface (what the overview's tiles show).
 | `attention` | number | Needing attention (as `attention=true` lists them). |
 | `interfaces` | number |  |
 | `mine` (optional) | number or null | How many the caller owns (as `mine=true` lists them); none for a token. |
-| `oldest_waiting_s` | number | Seconds the oldest of them has waited (0 when none waits). |
+| `oldest_waiting_seconds` | number | Seconds the oldest of them has waited (0 when none waits). |
 | `quarantined` | number |  |
 | `stopped` | number |  |
 | `waiting` | number | Messages waiting for a destination. |
@@ -935,7 +935,7 @@ A listener's `allow:` list and how it's doing.
 | Field | Type | |
 |---|---|---|
 | `entries` | list of text | The list as written: addresses, subnets and host names. |
-| `last_refused` (optional) | text or null | The last refused connection's address and time. |
+| `last_refused_address` (optional) | text or null | The last refused connection's address and time. |
 | `last_refused_at` (optional) | time (RFC 3339) or null |  |
 | `names` | list of [`AllowedName`](#allowedname) | Each host name in it with what it resolves to now. |
 | `refused` | number | Connections refused since the engine started (0 when this engine doesn't hold the listener). |

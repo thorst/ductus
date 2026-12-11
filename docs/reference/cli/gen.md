@@ -17,9 +17,9 @@ ductus gen [OPTIONS]
 | `--connections <CONNECTIONS>` | Concurrent MLLP connections. Each patient always uses the same connection. | `1` |  |
 | `--hot <HOT>` | Fraction of messages (0..1) for one hot patient, e.g. 0.3. | `0` |  |
 | `--offset <OFFSET>` | Added to every sequence number and patient number, so several generators can feed one sink without their messages looking like duplicates. | `0` |  |
-| `--tls` | Send over TLS (also on with --ca or --cert), checking the receiver's certificate against this system's trusted roots and --ca, as the engine's `tls:` does. |  |  |
+| `--tls` | Send over TLS (also on with --ca or --certificate), checking the receiver's certificate against this system's trusted roots and --ca, as the engine's `tls:` does. |  |  |
 | `--ca <CA>` | A CA (PEM) the receiver's certificate may come from (a self-signed one: that file). |  |  |
-| `--cert <CERT>` | Present this client certificate (PEM, ours first), with --key. |  |  |
+| `--certificate <CERTIFICATE>` | Present this client certificate (PEM, ours first), with --key. |  |  |
 | `--key <KEY>` | The client certificate's private key (PEM). |  |  |
 | `--from <FROM>` | Connect from this address of this machine (127.0.0.2 on Linux, say), to try a receiver's `allow:` list as a sender elsewhere would. |  |  |
 

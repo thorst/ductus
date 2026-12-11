@@ -25,7 +25,7 @@ mkdir -p tls interfaces/allow-mllp interfaces/allow-tls out-mllp out-tls
 "$BIN" cert self-signed tls/listener --name localhost --name 127.0.0.1 >/dev/null
 cat >resources.yaml <<'EOF'
 certificates:
-  listener: { cert_file: tls/listener.pem, key_file: tls/listener.key }
+  listener: { certificate_file: tls/listener.pem, key_file: tls/listener.key }
 EOF
 # `localhost` is a host name: the engine looks it up at start and every 5 minutes.
 cat >ductus.yaml <<'EOF'
@@ -113,8 +113,8 @@ wait_for 5 'grep "not on the allow list.*listener=\"the REST API\" peer=127.0.0.
 
 echo "== GET /ports and the interface page: who may connect, what was refused"
 ports=$(api /ports)
-js "$ports" "'\n'.join(f\"   {l['port']} {l['interface']}: {l['allow']}\" + (f\" (refused {l['allow_detail']['refused']}, last from {l['allow_detail']['last_refused']}; names: {', '.join(n['name'] + ' = ' + ' '.join(n['addresses']) for n in l['allow_detail']['names'])})\" if l['allow_detail'] else '') for l in d['listening'])"
-[ "$(js "$ports" "[l['allow_detail']['refused'] >= 3 and l['allow_detail']['last_refused'] for l in d['listening'] if l['port'] == 6751][0]")" = 127.0.0.2 ] || fail+=" ports-refused($ports)"
+js "$ports" "'\n'.join(f\"   {l['port']} {l['interface']}: {l['allow']}\" + (f\" (refused {l['allow_detail']['refused']}, last from {l['allow_detail']['last_refused_address']}; names: {', '.join(n['name'] + ' = ' + ' '.join(n['addresses']) for n in l['allow_detail']['names'])})\" if l['allow_detail'] else '') for l in d['listening'])"
+[ "$(js "$ports" "[l['allow_detail']['refused'] >= 3 and l['allow_detail']['last_refused_address'] for l in d['listening'] if l['port'] == 6751][0]")" = 127.0.0.2 ] || fail+=" ports-refused($ports)"
 [ "$(js "$ports" "[len(l['allow_detail']['names'][0]['addresses']) > 0 for l in d['listening'] if l['port'] == 6751][0]")" = True ] || fail+=" ports-name-resolved"
 detail=$(api /interfaces/allow-tls)
 [ "$(js "$detail" "d['source_allow']['entries']")" = "['127.0.0.1']" ] || fail+=" detail-allow($detail)"

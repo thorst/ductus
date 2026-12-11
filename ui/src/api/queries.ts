@@ -307,8 +307,8 @@ export interface AuditSearch {
   action?: string;
   interface?: string;
   message?: number;
-  from?: string;
-  to?: string;
+  since?: string;
+  until?: string;
 }
 
 /** The audit log, newest first, a page at a time (needs the `audit` permission). */

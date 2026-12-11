@@ -152,7 +152,7 @@ fn refused(from: &Upstream, answer: &reqwest::Response) -> Result<(), ApiError> 
 /// with whether it's stored here. 404 when this engine pulls from none; 502 when that engine
 /// can't be reached or refuses the token.
 #[utoipa::path(
-    get, path = "/upstream", operation_id = "list_upstream", tag = "releases",
+    get, path = "/upstream", operation_id = "list_upstream_releases", tag = "releases",
     responses(
         (status = 200, body = UpstreamInfo),
         (status = 404, body = super::ErrorBody, description = "This engine pulls from no other"),

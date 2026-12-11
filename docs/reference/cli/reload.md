@@ -13,9 +13,9 @@ ductus reload [OPTIONS]
 | `--control <CONTROL>` | The running engine's control socket (default: `$RUNTIME_DIRECTORY/control`, else /run/ductus/control when it's there; without one, the API is asked). |  | `DUCTUS_CONTROL` |
 | `--api <API>` | The engine's API, asked when there's no control socket. | `http://127.0.0.1:7700` | `DUCTUS_API_URL` |
 | `--token <TOKEN>` | A token with the `deploy` permission, for the API (`ductus token create reload --role operator --permission deploy`). |  | `DUCTUS_API_TOKEN` |
-| `-m, --message <REASON>` | Why: recorded with the deployment, beside who asked. |  |  |
+| `-m, --reason <REASON>` | Why: recorded with the deployment, beside who asked. |  |  |
 | `--in-place-only` | Refuse what only the handover applies, instead of handing over (nothing changes then). |  |  |
 | `--with-environment` | Pass this command's environment along (the unit's reload: ductus.env read again): a `DUCTUS_*` value that differs from the running engine's is applied by the handover. Control socket only. |  |  |
-| `--timeout <TIMEOUT>` | How long a handover's new engine may take to be ready. | `5m` |  |
+| `--timeout <DURATION>` | How long a handover's new engine may take to be ready. | `5m` |  |
 | `--json` | Print the report as JSON (what `POST /engine/reload` answers). |  |  |
 

@@ -49,17 +49,17 @@
 //!     owner: Directory Services
 //! certificates:                                # what we present (`tls:`, `certificate:`), and CAs
 //!   ductus-mllp:
-//!     cert_file: /etc/ductus/tls/mllp.pem       # leaf first, then intermediates; re-read when it changes
+//!     certificate_file: /etc/ductus/tls/mllp.pem       # leaf first, then intermediates; re-read when it changes
 //!     key_file: /etc/ductus/tls/mllp.key
 //!     owner: Infrastructure
 //!   ductus-api:
-//!     cert: ${secret:API_CERT}                  # or PEM text from secrets (read at start)
+//!     certificate_pem: ${secret:API_CERT}       # or PEM text from secrets (read at start)
 //!     key: ${secret:API_KEY}
 //!   hospital-ca:
 //!     ca: ${secret:HOSPITAL_CA}                 # a CA only (or ca_file): clients or servers it issued are trusted
 //! pgp:                                         # OpenPGP keys for files (`pgp:` on file and SFTP connectors)
 //!   ours:
-//!     key_file: /etc/ductus/pgp/ours.asc        # our secret key (or `key:` from a secret)
+//!     private_key_file: /etc/ductus/pgp/ours.asc  # our secret key (or `private_key:` from a secret)
 //!     passphrase: ${secret:PGP_PASSPHRASE}      # if it has one
 //!   payer:
 //!     public_key_file: pgp/payer.asc            # a partner's public key (or `public_key:`)
@@ -121,7 +121,7 @@ pub struct Resources {
     /// `certificate: <name>` on connections it makes), and CAs it trusts or checks clients against
     /// (`ca: <name>`). Each entry is a certificate with its key (from files or secrets) or a CA
     /// alone. Their expiry is watched and alerts at 30, 14 and 7 days. Default: none. Example:
-    /// `certificates: { ductus-mllp: { cert_file: /etc/ductus/tls/mllp.pem, key_file:
+    /// `certificates: { ductus-mllp: { certificate_file: /etc/ductus/tls/mllp.pem, key_file:
     /// /etc/ductus/tls/mllp.key } }`.
     #[serde(default)]
     pub certificates: BTreeMap<String, CertificateEntry>,
@@ -129,7 +129,7 @@ pub struct Resources {
     /// which decrypts what partners send and signs what we send, and partners' public keys, which
     /// encrypt what we send them and check what they send us. Their expiry is watched like the
     /// certificates'. A name can't also be a `certificates:` entry's. Default: none. Example:
-    /// `pgp: { ours: { key_file: /etc/ductus/pgp/ours.asc, passphrase: "${secret:PGP_PASSPHRASE}" },
+    /// `pgp: { ours: { private_key_file: /etc/ductus/pgp/ours.asc, passphrase: "${secret:PGP_PASSPHRASE}" },
     /// payer: { public_key_file: pgp/payer.asc } }`.
     #[serde(default)]
     pub pgp: BTreeMap<String, crate::pgp::PgpKey>,
@@ -182,32 +182,33 @@ pub struct CertificateEntry {
     /// why) and again whenever they change, checked every minute: to renew, replace both files,
     /// with no restart. Senders that don't have the intermediates can't check a certificate
     /// without them, so leave none out. A relative path is read from the project folder; on
-    /// Windows, write the drive. To keep the PEM in a secret instead, use `cert` and `key`.
-    /// Example: `cert_file: /etc/ductus/tls/mllp.pem`.
+    /// Windows, write the drive. To keep the PEM in a secret instead, use `certificate_pem` and
+    /// `key_pem`. Example: `certificate_file: /etc/ductus/tls/mllp.pem`.
     #[serde(default)]
-    pub cert_file: Option<std::path::PathBuf>,
+    pub certificate_file: Option<std::path::PathBuf>,
     /// The PEM file with the certificate's private key, unencrypted, readable by the account the
     /// engine runs as and nobody else (`chmod 600`, or the service's account only on Windows).
-    /// Goes with `cert_file`, renewed with it. `ductus cert request` makes one with its CSR.
+    /// Goes with `certificate_file`, renewed with it. `ductus cert request` makes one with its CSR.
     /// Example: `key_file: /etc/ductus/tls/mllp.key`.
     #[serde(default)]
     pub key_file: Option<std::path::PathBuf>,
     /// The certificate (then its intermediates) as PEM text, usually from a secret
     /// (`${secret:MLLP_CERT}`), for servers where certificates live in a vault rather than in
-    /// files. Goes with `key`. Read at start only: a renewal needs a restart, unlike files.
-    /// Example: `cert: "${secret:MLLP_CERT}"`.
+    /// files. Goes with `key_pem`. Read at start only: a renewal needs a restart, unlike files.
+    /// Example: `certificate_pem: "${secret:MLLP_CERT}"`.
     #[serde(default)]
-    pub cert: Option<String>,
-    /// The private key as PEM text, from a secret (`${secret:MLLP_KEY}`). Goes with `cert`.
-    /// Example: `key: "${secret:MLLP_KEY}"`.
+    pub certificate_pem: Option<String>,
+    /// The private key as PEM text, from a secret (`${secret:MLLP_KEY}`). Goes with
+    /// `certificate_pem`. Example: `key_pem: "${secret:MLLP_KEY}"`.
     #[serde(default)]
-    pub key: Option<String>,
+    pub key_pem: Option<String>,
     /// A CA's certificate (or several) as PEM text, often from a secret. An entry with only this
     /// is a CA: what `ca: <name>` trusts for a server the engine connects to, and what `clients:
-    /// { ca: <name> }` checks senders' certificates against. Example: `ca: "${secret:HOSPITAL_CA}"`.
+    /// { ca: <name> }` checks senders' certificates against. Example: `ca_pem:
+    /// "${secret:HOSPITAL_CA}"`.
     #[serde(default)]
-    pub ca: Option<String>,
-    /// A CA's certificate (or several) in a PEM file; the same as `ca`, read from a file
+    pub ca_pem: Option<String>,
+    /// A CA's certificate (or several) in a PEM file; the same as `ca_pem`, read from a file
     /// (relative to the project folder unless written whole). Example: `ca_file:
     /// /etc/ductus/tls/hospital-ca.pem`.
     #[serde(default)]
@@ -260,7 +261,14 @@ impl CertificateEntry {
 
     /// Where its PEM is; None if the entry mixes or misses fields (`problem` says which).
     pub fn pem(&self) -> Option<Pem<'_>> {
-        match (&self.cert_file, &self.key_file, &self.cert, &self.key, &self.ca, &self.ca_file) {
+        match (
+            &self.certificate_file,
+            &self.key_file,
+            &self.certificate_pem,
+            &self.key_pem,
+            &self.ca_pem,
+            &self.ca_file,
+        ) {
             (Some(cert), Some(key), None, None, None, None) => Some(Pem::Files { cert, key }),
             (None, None, Some(cert), Some(key), None, None) => Some(Pem::Text { cert, key }),
             (None, None, None, None, Some(ca), None) => Some(Pem::CaText(ca)),
@@ -271,7 +279,7 @@ impl CertificateEntry {
 
     fn problem(&self) -> Option<&'static str> {
         self.pem().is_none().then_some(
-            "give `cert_file` and `key_file`, or `cert` and `key` (PEM text, from secrets), or only a CA (`ca` or `ca_file`)",
+            "give `certificate_file` and `key_file`, or `certificate_pem` and `key_pem` (PEM text, from secrets), or only a CA (`ca_pem` or `ca_file`)",
         )
     }
 
@@ -280,7 +288,7 @@ impl CertificateEntry {
     /// returned as (written, read from), for a warning.
     fn resolve(&mut self, root: &Path) -> Vec<(PathBuf, PathBuf)> {
         let mut without_drive = Vec::new();
-        for file in [&mut self.cert_file, &mut self.key_file, &mut self.ca_file].into_iter().flatten() {
+        for file in [&mut self.certificate_file, &mut self.key_file, &mut self.ca_file].into_iter().flatten() {
             if file.is_relative() {
                 let read = root.join(&*file);
                 if file.has_root() {
@@ -297,7 +305,7 @@ impl CertificateEntry {
 impl std::fmt::Debug for CertificateEntry {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("CertificateEntry")
-            .field("cert_file", &self.cert_file)
+            .field("certificate_file", &self.certificate_file)
             .field("key_file", &self.key_file)
             .field("ca_file", &self.ca_file)
             .field("kind", &self.kind())
@@ -323,10 +331,10 @@ pub struct LdapServer {
     pub starttls: bool,
     /// Allow plain `ldap://` with no TLS at all: people's passwords then cross the network
     /// readable to anyone in between. Only for a test directory on this machine; `ductus
-    /// validate` and the engine's start warn about it. Default: `false`. Example: `insecure:
+    /// validate` and the engine's start warn about it. Default: `false`. Example: `plaintext:
     /// true`.
     #[serde(default)]
-    pub insecure: bool,
+    pub plaintext: bool,
     /// The service account the engine binds as to find people and read their groups, as a DN.
     /// Give it read access to people and groups and nothing else. Without it the directory is
     /// searched anonymously, which Active Directory refuses. Default: none. Example: `bind_dn:
@@ -374,7 +382,7 @@ pub enum LdapSecurity {
     Tls,
     /// `ldap://` upgraded with StartTLS.
     StartTls,
-    /// `ldap://` with `insecure: true`.
+    /// `ldap://` with `plaintext: true`.
     Plain,
 }
 
@@ -408,9 +416,9 @@ impl LdapServer {
         match scheme.as_deref() {
             Some("ldaps") if self.starttls => Some("`starttls` is for ldap:// URLs (ldaps:// is TLS already)".into()),
             Some("ldaps") => None,
-            Some("ldap") if self.starttls || self.insecure => None,
+            Some("ldap") if self.starttls || self.plaintext => None,
             Some("ldap") => Some(
-                "plain ldap:// sends passwords readable: use ldaps://, or `starttls: true` (`insecure: true` for a test directory)".into(),
+                "plain ldap:// sends passwords readable: use ldaps://, or `starttls: true` (`plaintext: true` for a test directory)".into(),
             ),
             _ => Some(format!("`url` must be an ldap:// or ldaps:// URL, not `{}`", self.url)),
         }
@@ -427,7 +435,7 @@ impl std::fmt::Debug for LdapServer {
         f.debug_struct("LdapServer")
             .field("url", &self.url)
             .field("starttls", &self.starttls)
-            .field("insecure", &self.insecure)
+            .field("plaintext", &self.plaintext)
             .field("bind_dn", &self.bind_dn)
             .finish_non_exhaustive()
     }
@@ -1139,7 +1147,7 @@ impl Resources {
             .collect()
     }
 
-    /// Directories reached without TLS (`insecure: true`), for warnings.
+    /// Directories reached without TLS (`plaintext: true`), for warnings.
     pub fn insecure_ldap(&self) -> Vec<&str> {
         self.ldap.iter().filter(|(_, l)| l.security() == LdapSecurity::Plain).map(|(n, _)| n.as_str()).collect()
     }
@@ -1615,7 +1623,7 @@ mod tests {
             (r.ldap["dc"].security(), r.ldap["dc"].address()),
             (LdapSecurity::StartTls, Some(("dc1".into(), 3389)))
         );
-        let r = load("ldap:\n  test: { url: 'ldap://127.0.0.1', insecure: true }\n").unwrap();
+        let r = load("ldap:\n  test: { url: 'ldap://127.0.0.1', plaintext: true }\n").unwrap();
         assert_eq!(r.insecure_ldap(), ["test"]);
 
         let err = load("ldap:\n  dc: { url: 'ldap://dc1' }\n").unwrap_err();
@@ -1638,7 +1646,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(
             dir.path().join("resources.yaml"),
-            "certificates:\n  mllp: { cert_file: 'C:\\certs\\mllp.pem', key_file: '\\\\vault\\certs\\mllp.key' }\n  ca: { ca_file: 'D:/pki/ca.pem' }\n",
+            "certificates:\n  mllp: { certificate_file: 'C:\\certs\\mllp.pem', key_file: '\\\\vault\\certs\\mllp.key' }\n  ca: { ca_file: 'D:/pki/ca.pem' }\n",
         )
         .unwrap();
         let r = Resources::load(dir.path(), &Environment::with_variables("dev", &[])).unwrap();
@@ -1660,7 +1668,7 @@ mod tests {
             Resources::load(dir.path(), &env).map_err(|e| format!("{e:#}"))
         };
         let r = load(
-            "certificates:\n  mllp: { cert_file: tls/mllp.pem, key_file: /etc/ductus/mllp.key, owner: Infrastructure }\n  api: { cert: CERT, key: '${KEY}' }\n  ca: { ca: CA }\n  ca2: { ca_file: ca.pem }\n",
+            "certificates:\n  mllp: { certificate_file: tls/mllp.pem, key_file: /etc/ductus/mllp.key, owner: Infrastructure }\n  api: { certificate_pem: CERT, key_pem: '${KEY}' }\n  ca: { ca_pem: CA }\n  ca2: { ca_file: ca.pem }\n",
         )
         .unwrap();
         let mllp = &r.certificates["mllp"];
@@ -1693,11 +1701,17 @@ mod tests {
             "no certificate named `x` in resources.yaml (defined: api, ca, ca2, mllp)"
         );
 
-        for wrong in ["{ cert_file: a.pem }", "{ cert: C, key_file: k }", "{ cert: C, key: K, ca: A }", "{ owner: me }"]
-        {
+        for wrong in [
+            "{ certificate_file: a.pem }",
+            "{ certificate_pem: C, key_file: k }",
+            "{ certificate_pem: C, key_pem: K, ca_pem: A }",
+            "{ owner: me }",
+        ] {
             let err = load(&format!("certificates:\n  x: {wrong}\n")).unwrap_err();
             assert!(
-                err.contains("certificate `x`: give `cert_file` and `key_file`, or `cert` and `key`"),
+                err.contains(
+                    "certificate `x`: give `certificate_file` and `key_file`, or `certificate_pem` and `key_pem`"
+                ),
                 "{wrong}: {err}"
             );
         }

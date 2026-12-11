@@ -34,10 +34,10 @@ fn destination_labels(rows: &[Resent]) -> Vec<String> {
     labels
 }
 
-/// Which action a resend is, for the audit log: a release when it sends only quarantined
+/// Which action a resend is, for the audit log: `message.resend` when it sends only quarantined
 /// deliveries again, else a replay.
 fn resend_action(released: bool) -> &'static str {
-    if released { "message.release" } else { "message.replay" }
+    if released { "message.resend" } else { "message.replay" }
 }
 
 /// Where each of the messages `ids` goes when it is sent again: its key's lane in its interface's

@@ -207,7 +207,7 @@ The JSON bodies the operations above take and return.
 | `email` | list of text |  |
 | `failed` | number |  |
 | `last_error` (optional) | text or null |  |
-| `last_sent` (optional) | time (RFC 3339) or null |  |
+| `last_sent_at` (optional) | time (RFC 3339) or null |  |
 | `name` | text |  |
 | `sent` | number | Notifications in the last 7 days: sent, still to send, given up on. |
 | `waiting` | number |  |

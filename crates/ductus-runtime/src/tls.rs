@@ -186,7 +186,7 @@ pub fn others_can_read(file: &Path) -> Option<u32> {
 #[derive(Debug)]
 pub struct Pair {
     pub name: String,
-    /// `cert_file` and `key_file`, when it comes from files (re-read every minute).
+    /// `certificate_file` and `key_file`, when it comes from files (re-read every minute).
     files: Option<(PathBuf, PathBuf)>,
     current: RwLock<Arc<Loaded>>,
     /// The last renewal that didn't load, and why (so it's logged once, not every minute).
@@ -643,7 +643,7 @@ pub enum KeyType {
 /// never leaves this server; the CSR goes to the CA.
 pub fn request(names: &[String], subject: &str, key: KeyType) -> Result<(String, String)> {
     if names.is_empty() {
-        bail!("give at least one name the certificate is for (--dns, the host senders connect to)");
+        bail!("give at least one name the certificate is for (--name, the host senders connect to)");
     }
     let key = match key {
         KeyType::Rsa => rcgen::KeyPair::generate_for(&rcgen::PKCS_RSA_SHA256),
@@ -1407,12 +1407,12 @@ pub(crate) mod testing {
 
     /// A pair from PEM text.
     pub fn entry(cert: &str, key: &str) -> CertificateEntry {
-        CertificateEntry { cert: Some(cert.into()), key: Some(key.into()), ..Default::default() }
+        CertificateEntry { certificate_pem: Some(cert.into()), key_pem: Some(key.into()), ..Default::default() }
     }
 
     /// A CA from PEM text.
     pub fn ca_entry(ca: &Ca) -> CertificateEntry {
-        CertificateEntry { ca: Some(ca.cert.pem()), ..Default::default() }
+        CertificateEntry { ca_pem: Some(ca.cert.pem()), ..Default::default() }
     }
 
     /// A receiver's certificates: its own (for localhost and 127.0.0.1, from `server_ca`), and
@@ -1644,7 +1644,7 @@ mod tests {
         let (cert, key) = leaf(&server_ca, &[(rcgen::DnType::CommonName, "engine")], &["localhost"], 90);
         let entries = BTreeMap::from([
             ("ours".to_string(), entry(&cert, &key)),
-            ("clients".to_string(), CertificateEntry { ca: Some(client_ca.cert.pem()), ..Default::default() }),
+            ("clients".to_string(), CertificateEntry { ca_pem: Some(client_ca.cert.pem()), ..Default::default() }),
         ]);
         let certificates = Certificates::load(&entries).unwrap();
         let plain = certificates.server(&ListenTls { certificate: "ours".into(), clients: None }, &[]).unwrap();
@@ -1800,12 +1800,12 @@ mod tests {
         assert!(err(entry(&cert, "nothing")).contains("reading the private key"));
         assert!(err(entry(&old, &old_key)).contains("certificate `x` (resources.yaml): it expired on"));
         let missing = CertificateEntry {
-            cert_file: Some("/nonexistent/x.pem".into()),
+            certificate_file: Some("/nonexistent/x.pem".into()),
             key_file: Some("/nonexistent/x.key".into()),
             ..Default::default()
         };
         assert!(err(missing).contains("reading /nonexistent/x.pem"));
-        let ca = CertificateEntry { ca: Some("nothing".into()), ..Default::default() };
+        let ca = CertificateEntry { ca_pem: Some("nothing".into()), ..Default::default() };
         assert!(err(ca).contains("no certificate in it"));
     }
 
@@ -1838,7 +1838,7 @@ mod tests {
         let entries = BTreeMap::from([(
             "ours".to_string(),
             CertificateEntry {
-                cert_file: Some(cert_file.clone()),
+                certificate_file: Some(cert_file.clone()),
                 key_file: Some(key_file.clone()),
                 ..Default::default()
             },

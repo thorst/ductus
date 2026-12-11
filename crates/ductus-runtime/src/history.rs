@@ -560,7 +560,7 @@ fn audit_touches(r: &AuditEntry) -> Touches {
                 touches.destinations.push(d.to_string());
             }
         }
-        "message.release" | "message.replay" | "message.edit" | "message.dismiss" => match r.acted_on.is_empty() {
+        "message.resend" | "message.replay" | "message.edit" | "message.dismiss" => match r.acted_on.is_empty() {
             true => touches.unsure = true,
             false => touches.destinations = r.acted_on.clone(),
         },
@@ -593,7 +593,7 @@ fn audit_entry(entry: AuditEntry) -> Entry {
             None => format!("set {subject}'s console level"),
         },
         "interface.console_end" => format!("ended {subject}'s own console level"),
-        "message.release" => format!("resent the quarantined deliveries of {message}"),
+        "message.resend" => format!("resent the quarantined deliveries of {message}"),
         "message.replay" => format!("sent {message} again"),
         "message.edit" => format!("corrected {message} and sent the copy"),
         "message.dismiss" => format!("dismissed {message}'s quarantine"),

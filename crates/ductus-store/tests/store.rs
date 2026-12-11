@@ -1158,10 +1158,10 @@ async fn resend_and_edit_write_their_audit_row_with_the_change() {
     assert_eq!(
         kinds,
         [
-            ("message.release", Some(a.id)),
+            ("message.resend", Some(a.id)),
             ("message.replay", Some(a.id)),
             ("message.edit", Some(a.id)),
-            ("message.release", Some(b.id))
+            ("message.resend", Some(b.id))
         ]
     );
     assert_eq!(rows[0].2["destinations"], serde_json::json!([format!("{}/lab", t.name)]));
@@ -1932,6 +1932,8 @@ async fn the_schema_doc_describes_every_table_and_column() {
         for line in std::fs::read_to_string(entry.unwrap().path()).unwrap().lines() {
             if let Some(rest) = line.strip_prefix("CREATE TABLE ")
                 && let Some((name, _)) = rest.split_once(" (")
+                // The tier partitions (`messages_t7`) are described with their parent.
+                && !name.rsplit_once("_t").is_some_and(|(_, n)| n.parse::<u32>().is_ok())
             {
                 tables.push(name.trim().to_string());
             }

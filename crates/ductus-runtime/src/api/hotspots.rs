@@ -103,7 +103,7 @@ pub struct HeadInfo {
     /// Absent for callers without the `payloads` permission (`keys_hidden`).
     ordering_key: Option<String>,
     received_at: DateTime<Utc>,
-    waiting_s: u64,
+    waiting_seconds: u64,
     /// Failed attempts: above zero, its worker is retrying it and its lanes wait.
     attempts: i32,
     /// Its last failure. `hidden (needs the payloads
@@ -145,7 +145,7 @@ pub struct HotspotPage {
 /// one listed reads its lanes from the database; those not on the page aren't read). `q`
 /// searches the interface and destination names.
 #[utoipa::path(
-    get, path = "/hotspots", tag = "engine", params(HotspotQuery, super::page::Search),
+    get, path = "/hotspots", operation_id = "get_hotspots", tag = "engine", params(HotspotQuery, super::page::Search),
     responses((status = 200, body = HotspotPage), (status = 404, body = super::ErrorBody))
 )]
 async fn hotspots(
@@ -252,7 +252,7 @@ async fn hotspots(
                         id: l.head.id,
                         ordering_key: l.head.key.clone(),
                         received_at: l.head.received_at,
-                        waiting_s: (now - l.head.received_at).num_seconds().max(0) as u64,
+                        waiting_seconds: (now - l.head.received_at).num_seconds().max(0) as u64,
                         attempts: l.head.attempts,
                         last_error: l.head.last_error.clone(),
                         last_attempt_at: l.head.last_attempt,

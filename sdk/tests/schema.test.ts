@@ -1,9 +1,9 @@
 // SDK tests: run inside the real engine by `cargo test -p ductus-script`.
 // The HL7 v2.5 definitions (sdk/src/schema.ts): every type they name exists, each segment has
 // v2.5's field count, and sample feeds of each kind read by name at the positions HL7 puts them.
-import { __generateTypes, __schema, expect, type Message, parse, test } from "@ductus/sdk";
+import { __generateTypes, __schema, expect, type Message, parseHl7, test } from "@ductus/sdk";
 
-const { DATATYPES, GENERIC_SEGMENTS, PRIMITIVES, SEGMENT_NAMES, SEGMENTS } = __schema;
+const { DATATYPES, PRIMITIVES, SEGMENT_NAMES, SEGMENTS } = __schema;
 
 /** Field number of `label` in `segment`'s definition, so a test reads by the standard's name. */
 function at(segment: string, label: string): number {
@@ -75,7 +75,7 @@ const SAMPLES: Record<string, string> = {
     "MFE|MAD|MFN-1|20261122|7788^WELBY^MARCUS|CWE\r",
 };
 
-const sample = (type: string): Message => parse(SAMPLES[type]);
+const sample = (type: string): Message => parseHl7(SAMPLES[type]);
 
 test("every type a definition names is a data type or a primitive", () => {
   const known = (type: string) => type === "varies" || PRIMITIVES.includes(type) || type in DATATYPES;
@@ -88,10 +88,47 @@ test("every type a definition names is a data type or a primitive", () => {
   expect(unknown).toEqual([]);
 });
 
-test("every defined segment has a title, and none is also typed generic", () => {
+test("every defined segment has a title", () => {
   expect(Object.keys(SEGMENTS).filter((s) => !SEGMENT_NAMES[s])).toEqual([]);
   expect(Object.keys(SEGMENT_NAMES).filter((s) => !SEGMENTS[s])).toEqual([]);
-  expect(GENERIC_SEGMENTS.filter((s) => s in SEGMENTS)).toEqual([]);
+});
+
+// Since 1.0 every segment of the standard is defined, so none turns its simple fields from Field
+// into string in a minor release (docs/nuances/transforms.md). Only Z-segments stay generic.
+test("every HL7 v2.5 segment is defined, and nothing else", () => {
+  const V25 = (
+    "ABS ACC ADD AFF AIG AIL AIP AIS AL1 APR ARQ AUT BHS BLC BLG BPO BPX BTS BTX CDM CER CM0 CM1 CM2 CNS " +
+    "CON CSP CSR CSS CTD CTI DB1 DG1 DRG DSC DSP ECD ECR EDU EQL EQP EQU ERQ ERR EVN FAC FHS FT1 FTS GOL " +
+    "GP1 GP2 GT1 IAM IIM IN1 IN2 IN3 INV IPC ISD LAN LCC LCH LDP LOC LRL MFA MFE MFI MRG MSA MSH NCK NDS " +
+    "NK1 NPU NSC NST NTE OBR OBX ODS ODT OM1 OM2 OM3 OM4 OM5 OM6 OM7 ORC ORG OVR PCR PD1 PDA PDC PEO PES " +
+    "PID PR1 PRA PRB PRC PRD PSH PTH PV1 PV2 QAK QID QPD QRD QRF QRI RCP RDF RDT RF1 RGS RMI ROL RQ1 RQD " +
+    "RXA RXC RXD RXE RXG RXO RXR SAC SCH SFT SID SPM SPR STF TCC TCD TQ1 TQ2 TXA UB1 UB2 URD URS VAR VTQ"
+  ).split(" ");
+  expect(V25.length).toBe(150);
+  expect(V25.filter((s) => !SEGMENTS[s])).toEqual([]);
+  expect(Object.keys(SEGMENTS).filter((s) => !V25.includes(s))).toEqual([]);
+});
+
+test("generated segments read by name: a query response, software, an accident", () => {
+  const msg = parseHl7(
+    MSH("RSP^K22^RSP_K21") +
+      "MSA|AA|CTRL-1\r" +
+      "QAK|Q-42|OK|Q22^Find Candidates^HL7|3|3|0\r" +
+      "QPD|Q22^Find Candidates^HL7|Q-42|@PID.5.1^DOE\r" +
+      "SFT|Acme Labs^L^^^^ACME|4.2|LabWorks|LW-420\r" +
+      "ACC|20261120073000|MV^Motor vehicle|HWY 30\r" +
+      "DB1|1|PT|445566^^^HOSP^MR|Y\r",
+  );
+  expect(msg.QAK[at("QAK", "Query Tag")]).toBe("Q-42");
+  expect(msg.QAK[at("QAK", "Query Response Status")]).toBe("OK");
+  expect(msg.QAK[at("QAK", "Hit Count")]).toBe("3");
+  expect(msg.QPD[at("QPD", "Message Query Name")][2]).toBe("Find Candidates");
+  expect(msg.SFT[at("SFT", "Software Vendor Organization")][1]).toBe("Acme Labs");
+  expect(msg.SFT[at("SFT", "Software Product Name")]).toBe("LabWorks");
+  expect(msg.ACC[at("ACC", "Accident Date/Time")]).toBe("20261120073000");
+  expect(msg.ACC[at("ACC", "Accident Code")][1]).toBe("MV");
+  expect(msg.ACC[at("ACC", "Accident Location")]).toBe("HWY 30");
+  expect(msg.DB1[at("DB1", "Disabled Person Identifier")][1]).toBe("445566");
 });
 
 test("each segment has HL7 v2.5's field count", () => {
@@ -177,8 +214,8 @@ test("scheduling reads by name", () => {
   expect(msg.AIL[at("AIL", "Location Resource ID")][2]).toBe("EXAM1");
   expect(msg.AIP[at("AIP", "Personnel Resource ID")][2]).toBe("WELBY");
   expect(msg.AIP[at("AIP", "Resource Type")][1]).toBe("D");
-  // RGS has no definition yet: a generic segment, every field a Field.
-  expect(msg.RGS[2].value).toBe("A");
+  // RGS is one of the generated definitions (1.0): its simple fields read as strings too.
+  expect(msg.RGS[at("RGS", "Segment Action Code")]).toBe("A");
 });
 
 test("pharmacy, immunization and specimens read by name", () => {
@@ -226,5 +263,6 @@ test("the editor's typings name the new segments' fields", () => {
   expect(types).toContain("readonly RXA: Segments<RXA>;");
   expect(types).toContain("/** LA2 data type */");
   expect(types).not.toContain("readonly PV2: Segments;");
-  expect(types).toContain("readonly RGS: Segments;");
+  expect(types).toContain("readonly RGS: Segments<RGS>;");
+  expect(types).toContain("/** QAK-4 Hit Count (NM) */");
 });

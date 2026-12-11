@@ -57,7 +57,7 @@ pub struct HistoryQuery {
 /// changes. Each entry says which parts it touches (`touches`); `source=true` or
 /// `destination=NAME` returns only one part's.
 #[utoipa::path(
-    get, path = "/interfaces/{name}/history", tag = "engine", operation_id = "interface_history",
+    get, path = "/interfaces/{name}/history", tag = "engine", operation_id = "get_interface_history",
     params(("name" = String, Path, description = "Interface name"), HistoryQuery),
     responses(
         (status = 200, body = crate::history::Page),
@@ -119,7 +119,7 @@ pub struct Health {
 }
 
 /// Is the engine up? Needs no token (for load balancers and monitoring).
-#[utoipa::path(get, path = "/health", tag = "engine", security(()), responses((status = 200, body = Health)))]
+#[utoipa::path(get, path = "/health", operation_id = "get_health", tag = "engine", security(()), responses((status = 200, body = Health)))]
 async fn health(engine: Eng) -> Json<Health> {
     Json(Health { status: "ok", drain: drain_label(engine.drain_state()) })
 }
@@ -484,7 +484,7 @@ impl HeapNumbers {
 }
 
 /// The engine: version, environment, uptime, drain state.
-#[utoipa::path(get, path = "/engine", tag = "engine", responses((status = 200, body = EngineInfo)))]
+#[utoipa::path(get, path = "/engine", operation_id = "get_engine", tag = "engine", responses((status = 200, body = EngineInfo)))]
 async fn engine(engine: Eng, _caller: Caller) -> ApiResult<EngineInfo> {
     let interfaces = engine.interfaces();
     let snapshot = engine.snapshot().await?;
@@ -587,7 +587,7 @@ pub struct InterfaceHealth {
     /// In operations' words: "silent: nothing received for 47 min".
     summary: String,
     /// When something last arrived (kept across restarts).
-    last_received: Option<DateTime<Utc>>,
+    last_received_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -601,14 +601,14 @@ pub struct DestinationHealth {
     /// Which `behind` limit is past: `messages` or `age`.
     behind: Option<&'static str>,
     /// Seconds the oldest waiting message has waited.
-    oldest_waiting_s: Option<u64>,
+    oldest_waiting_seconds: Option<u64>,
     /// Seconds to catch up at the last few minutes' rates (only while catching up).
-    catch_up_s: Option<u64>,
+    catch_up_seconds: Option<u64>,
     /// Why a backlog grows: `burst` (more arriving than normal for this hour of the week),
     /// `slow_receiver` (each send slower than normal).
     causes: Vec<&'static str>,
     /// When it last delivered (kept across restarts).
-    last_sent: Option<DateTime<Utc>>,
+    last_sent_at: Option<DateTime<Utc>>,
     /// The last failure (a retry or a quarantine; kept across restarts).
     last_error: Option<LastError>,
     /// The last few minutes (none in the engine's first half minute).
@@ -653,8 +653,8 @@ fn destination_health(engine: &Engine, i: &Running, n: usize, snapshot: &Snapsho
             Tripped::Messages(_) => "messages",
             Tripped::Age(_) => "age",
         }),
-        oldest_waiting_s: snapshot.oldest_age(id).map(|a| a.as_secs()),
-        catch_up_s: match d.trend {
+        oldest_waiting_seconds: snapshot.oldest_age(id).map(|a| a.as_secs()),
+        catch_up_seconds: match d.trend {
             Some(Trend::CatchingUp { eta }) => Some(eta.as_secs()),
             _ => None,
         },
@@ -666,7 +666,7 @@ fn destination_health(engine: &Engine, i: &Running, n: usize, snapshot: &Snapsho
                 Cause::SlowReceiver { .. } => "slow_receiver",
             })
             .collect(),
-        last_sent: stats.last_sent.get(),
+        last_sent_at: stats.last_sent.get(),
         last_error: stats.last_error().map(|(at, error)| LastError { at, error }),
         recent: recent.map(|r| Rates {
             received_per_min: Some(round1(r.received as f64 / r.minutes)),
@@ -911,7 +911,7 @@ pub struct SourceAllow {
     /// Connections refused since the engine started (0 when this engine doesn't hold the listener).
     refused: u64,
     /// The last refused connection's address and time.
-    last_refused: Option<String>,
+    last_refused_address: Option<String>,
     last_refused_at: Option<DateTime<Utc>>,
 }
 
@@ -956,7 +956,7 @@ impl SourceAllow {
             entries: allow.0.iter().map(|e| e.trim().to_string()).collect(),
             names,
             refused,
-            last_refused: last.map(|(ip, _)| ip.to_string()),
+            last_refused_address: last.map(|(ip, _)| ip.to_string()),
             last_refused_at: last.map(|(_, at)| at),
         }
     }
@@ -1117,7 +1117,7 @@ fn interface_status(
     let stopped = i.health.stopped();
     let health = {
         let (state, summary) = engine.interface_state(i, Utc::now());
-        InterfaceHealth { state: state.label(), summary, last_received: i.stats.last_received.get() }
+        InterfaceHealth { state: state.label(), summary, last_received_at: i.stats.last_received.get() }
     };
     let destinations: Vec<DestinationStatus> = c
         .destinations()
@@ -1242,7 +1242,7 @@ pub struct InterfaceTotals {
     /// Messages waiting for a destination.
     waiting: i64,
     /// Seconds the oldest of them has waited (0 when none waits).
-    oldest_waiting_s: u64,
+    oldest_waiting_seconds: u64,
     quarantined: i64,
     /// How many the caller owns (as `mine=true` lists them); none for a token.
     mine: Option<usize>,
@@ -1251,7 +1251,7 @@ pub struct InterfaceTotals {
 /// The engine's interfaces with their state and each destination's queue, a page at a time:
 /// worst first (or by name), searched and filtered here, with counts over all of them.
 #[utoipa::path(
-    get, path = "/interfaces", tag = "engine", params(InterfacesQuery),
+    get, path = "/interfaces", operation_id = "list_interfaces", tag = "engine", params(InterfacesQuery),
     responses((status = 200, body = InterfacePage), (status = 400, body = super::ErrorBody))
 )]
 async fn interfaces(
@@ -1295,7 +1295,7 @@ async fn interfaces(
         stopped: all.iter().filter(|(i, _)| i.state == "stopped").count(),
         attention: all.iter().filter(|(i, _)| needs_attention(i)).count(),
         waiting: destinations().map(|d| d.pending).sum(),
-        oldest_waiting_s: destinations().filter_map(|d| d.health.oldest_waiting_s).max().unwrap_or(0),
+        oldest_waiting_seconds: destinations().filter_map(|d| d.health.oldest_waiting_seconds).max().unwrap_or(0),
         quarantined: destinations().map(|d| d.quarantined).sum(),
         mine: mine.as_ref().map(|m| all.iter().filter(|(i, _)| m.contains(&i.name)).count()),
     };
@@ -1327,7 +1327,7 @@ async fn interfaces(
 
 /// One interface: its state, queues and what it connects.
 #[utoipa::path(
-    get, path = "/interfaces/{name}", tag = "engine",
+    get, path = "/interfaces/{name}", operation_id = "get_interface", tag = "engine",
     params(("name" = String, Path, description = "Interface name")),
     responses((status = 200, body = InterfaceDetail), (status = 404, body = super::ErrorBody))
 )]
@@ -1358,7 +1358,7 @@ async fn interface(engine: Eng, _caller: Caller, Path(name): Path<String>) -> Ap
 }
 
 /// Drain mode: accepting, draining or drained, and what's still pending.
-#[utoipa::path(get, path = "/drain", tag = "drain", responses((status = 200, body = DrainStatus)))]
+#[utoipa::path(get, path = "/drain", operation_id = "get_drain", tag = "drain", responses((status = 200, body = DrainStatus)))]
 async fn drain_status(engine: Eng, _caller: Caller) -> ApiResult<DrainStatus> {
     let snapshot = engine.snapshot().await?;
     Ok(Json(drain_report(&engine, &snapshot)))
@@ -1374,7 +1374,7 @@ pub struct DrainRequest {
 /// Start draining: stop taking new messages (MLLP listeners close, queued HTTP answers 503,
 /// file pickup and schedules pause) and keep delivering what's stored. Operator.
 #[utoipa::path(
-    post, path = "/drain", tag = "drain", request_body(content = DrainRequest, content_type = "application/json"),
+    post, path = "/drain", operation_id = "start_drain", tag = "drain", request_body(content = DrainRequest, content_type = "application/json"),
     responses((status = 200, body = DrainStatus), (status = 403, body = super::ErrorBody))
 )]
 async fn drain(engine: Eng, caller: Caller, body: Option<Json<DrainRequest>>) -> ApiResult<DrainStatus> {
@@ -1390,7 +1390,7 @@ async fn drain(engine: Eng, caller: Caller, body: Option<Json<DrainRequest>>) ->
 
 /// Stop draining: take messages again. Operator.
 #[utoipa::path(
-    delete, path = "/drain", tag = "drain",
+    delete, path = "/drain", operation_id = "end_drain", tag = "drain",
     responses((status = 200, body = DrainStatus), (status = 403, body = super::ErrorBody))
 )]
 async fn resume(engine: Eng, caller: Caller) -> ApiResult<DrainStatus> {
@@ -1423,7 +1423,7 @@ pub struct PauseStatus {
 /// finishes). Messages keep queueing. No reason needed; send one now or later (pausing again
 /// with a reason adds it). Survives restarts. Operator.
 #[utoipa::path(
-    post, path = "/interfaces/{name}/destinations/{destination}/pause", tag = "engine",
+    post, path = "/interfaces/{name}/destinations/{destination}/pause", operation_id = "pause_destination", tag = "engine",
     params(("name" = String, Path, description = "Interface name"), ("destination" = String, Path, description = "Destination name (its name under `destinations:`)")),
     request_body(content = PauseRequest, content_type = "application/json"),
     responses((status = 200, body = PauseStatus), (status = 403, body = super::ErrorBody), (status = 404, body = super::ErrorBody))
@@ -1455,7 +1455,7 @@ async fn pause(
 
 /// Resume a paused destination: it sends its backlog in order. Operator.
 #[utoipa::path(
-    delete, path = "/interfaces/{name}/destinations/{destination}/pause", tag = "engine",
+    delete, path = "/interfaces/{name}/destinations/{destination}/pause", operation_id = "resume_destination", tag = "engine",
     params(("name" = String, Path, description = "Interface name"), ("destination" = String, Path, description = "Destination name")),
     responses((status = 200, body = PauseStatus), (status = 403, body = super::ErrorBody), (status = 404, body = super::ErrorBody))
 )]
@@ -1749,7 +1749,7 @@ fn snapshot_interfaces(engine: &Engine, snapshot: &Snapshot) -> Vec<LiveInterfac
 /// previous update. A client that reconnects gets everything again in its first update. The
 /// stream ends when the engine stops (a browser reconnects, to the engine that took over).
 #[utoipa::path(
-    get, path = "/events", tag = "engine",
+    get, path = "/events", operation_id = "stream_events", tag = "engine",
     responses((status = 200, description = "`text/event-stream` of `update` events", body = LiveUpdate, content_type = "text/event-stream"))
 )]
 async fn events(engine: Eng, _caller: Caller) -> Sse<impl futures_util::Stream<Item = Result<Event, Infallible>>> {

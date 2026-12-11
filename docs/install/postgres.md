@@ -79,7 +79,7 @@ there already as `local all all peer`). It's also the fastest connection.
 
 ## Connections
 
-The engine opens up to **32 connections** to its database (`DUCTUS_DB_CONNECTIONS`), as it needs
+The engine opens up to **32 connections** to its database (`DUCTUS_DATABASE_CONNECTIONS`), as it needs
 them, **plus one** it holds for its lock. Budget for:
 
 - each engine on the database: 33;

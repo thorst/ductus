@@ -45,13 +45,13 @@ sign() { # name days
 }
 
 echo "== our certificates: a key and a request each (cert request), signed by the CA"
-"$BIN" cert request tls/engine-tls --dns localhost --ip 127.0.0.1 --subject "O=Demo Hospital, OU=Interfaces" >request.txt
+"$BIN" cert request tls/engine-tls --name localhost --name 127.0.0.1 --subject "O=Demo Hospital, OU=Interfaces" >request.txt
 grep "Send tls/engine-tls.csr to the hospital's CA" request.txt >/dev/null || fail+=" request-words"
 [ "$(stat -c %a tls/engine-tls.key)" = 600 ] || fail+=" key-mode"
-"$BIN" cert request tls/engine-tls --dns localhost >/dev/null 2>&1 && fail+=" overwrote-a-key"
-"$BIN" cert request tls/engine-client --dns ductus.demo.org >/dev/null
-"$BIN" cert request tls/sender --dns sender.demo.org --key ecdsa >/dev/null
-"$BIN" cert request tls/sink --ip 127.0.0.1 >/dev/null
+"$BIN" cert request tls/engine-tls --name localhost >/dev/null 2>&1 && fail+=" overwrote-a-key"
+"$BIN" cert request tls/engine-client --name ductus.demo.org >/dev/null
+"$BIN" cert request tls/sender --name sender.demo.org --key ecdsa >/dev/null
+"$BIN" cert request tls/sink --name 127.0.0.1 >/dev/null
 # The listener's first certificate ends in 20 days (an alert); the others last a year.
 sign engine-tls 20
 for c in engine-client sender sink; do sign "$c" 365 && cat ca/issuing.pem >>"tls/$c.pem"; done
@@ -67,8 +67,8 @@ cat ca/issuing.pem >>tls/engine-tls.pem
 
 cat >resources.yaml <<'EOF'
 certificates:
-  engine-tls: { cert_file: tls/engine-tls.pem, key_file: tls/engine-tls.key, owner: infra@hospital.example }
-  engine-client: { cert_file: tls/engine-client.pem, key_file: tls/engine-client.key, owner: infra@hospital.example }
+  engine-tls: { certificate_file: tls/engine-tls.pem, key_file: tls/engine-tls.key, owner: infra@hospital.example }
+  engine-client: { certificate_file: tls/engine-client.pem, key_file: tls/engine-client.key, owner: infra@hospital.example }
   hospital-ca: { ca_file: ca/root.pem }
 EOF
 show=$("$BIN" cert show engine-tls) || fail+=" show-by-name"
@@ -117,7 +117,7 @@ wait_for() { # seconds condition
 mails() { grep -c "^mail " mail.log || true; }
 "$BIN" sink --smtp 2529 >mail.log 2>&1 &
 MAIL=$!
-"$BIN" sink --port 6742 --tls --cert tls/sink.pem --key tls/sink.key --clients-ca ca/root.pem --subject CN=ductus.demo.org >sink.log 2>&1 &
+"$BIN" sink --port 6742 --tls --certificate tls/sink.pem --key tls/sink.key --clients-ca ca/root.pem --subject CN=ductus.demo.org >sink.log 2>&1 &
 SINK=$!
 # This run's messages (earlier runs' stay in the database, under the same interface name).
 SINCE=$(q "SELECT now()")
@@ -145,10 +145,10 @@ grep "to infra@hospital.example: \[Ductus dev\] WARNING Our certificate engine-t
 
 echo "== traffic over TLS, with the listener's certificate renewed in the middle"
 "$BIN" gen --to 127.0.0.1:6741 --count 600 --rate 40 --connections 2 --patients 20 \
-  --ca ca/root.pem --cert tls/sender.pem --key tls/sender.key >gen-a.log 2>&1 &
+  --ca ca/root.pem --certificate tls/sender.pem --key tls/sender.key >gen-a.log 2>&1 &
 GEN_A=$!
 sleep 5
-"$BIN" cert request tls/engine-tls-next --dns localhost --ip 127.0.0.1 --subject "O=Demo Hospital, OU=Interfaces" >/dev/null
+"$BIN" cert request tls/engine-tls-next --name localhost --name 127.0.0.1 --subject "O=Demo Hospital, OU=Interfaces" >/dev/null
 sign engine-tls-next 397
 cat ca/issuing.pem >>tls/engine-tls-next.pem
 "$BIN" cert show tls/engine-tls-next.pem --root . >/dev/null || fail+=" renewal-show"
@@ -157,7 +157,7 @@ echo "   renewed: a new key and a certificate for 397 days copied over the files
 api POST /doctor '{"mode": "certificates"}' >/dev/null
 grep "certificate renewed: new connections use it" run.log >/dev/null || fail+=" not-reloaded"
 "$BIN" gen --to 127.0.0.1:6741 --count 200 --connections 2 --patients 20 --offset 100000 \
-  --ca ca/root.pem --cert tls/sender.pem --key tls/sender.key >gen-b.log 2>&1 &
+  --ca ca/root.pem --certificate tls/sender.pem --key tls/sender.key >gen-b.log 2>&1 &
 GEN_B=$!
 wait $GEN_A || fail+=" gen-a"
 wait $GEN_B || fail+=" gen-b"

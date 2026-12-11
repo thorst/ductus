@@ -243,7 +243,7 @@ The JSON bodies the operations above take and return.
 | `resource` | text | `empi` (resources.yaml), `alerts.smtp`, `alerts.<channel>`, `alerts.heartbeat`, or `<interface>/<destination>`; ours: the `certificates:` entry. |
 | `side` | text | `remote` (a server the engine connects to, as its last check saw it) or `ours` (a pair the engine presents, as it loaded it). |
 | `stage` (optional) | number or null | The step of the countdown it is within (a warn day; 0 once expired). |
-| `state` | text | `ok`, `expiring` (within the first of `alerts.certificates.warn_days`), `expired`, or `unknown` (never read: not checked yet, or never reachable). An OpenPGP key that never expires is `ok`, with no `days_left`. |
+| `state` | text | `ok`, `expiring` (within the first of `alerts.certificates.warn_before`), `expired`, or `unknown` (never read: not checked yet, or never reachable). An OpenPGP key that never expires is `ok`, with no `days_left`. |
 | `subject` (optional) | text or null |  |
 | `trusted` (optional) | true or false or null | This server trusts it (none for ours: whether senders do isn't known here). |
 
@@ -263,7 +263,7 @@ The JSON bodies the operations above take and return.
 | `schedule_seconds` (optional) | number or null | How often the engine checks by itself, in seconds; none when `doctor.schedule: off`. |
 | `total` | number | Every certificate and key listed here, whatever the filters. |
 | `unknown` | number |  |
-| `warn_days` | list of number | The steps of the countdown (`alerts.certificates.warn_days`). |
+| `warn_before` | list of text | The steps of the countdown, as `alerts.certificates.warn_before` takes them (`30d`). |
 
 ### `Check`
 
@@ -595,7 +595,7 @@ A listener's `allow:` list and how it's doing.
 | Field | Type | |
 |---|---|---|
 | `entries` | list of text | The list as written: addresses, subnets and host names. |
-| `last_refused` (optional) | text or null | The last refused connection's address and time. |
+| `last_refused_address` (optional) | text or null | The last refused connection's address and time. |
 | `last_refused_at` (optional) | time (RFC 3339) or null |  |
 | `names` | list of [`AllowedName`](#allowedname) | Each host name in it with what it resolves to now. |
 | `refused` | number | Connections refused since the engine started (0 when this engine doesn't hold the listener). |

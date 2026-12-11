@@ -1,0 +1,469 @@
+# The public surface frozen at 1.0: one name per line (see surface/README.md).
+# Written by the test `the_public_surface_only_grows`; a line may be added, never removed in 1.x.
+ductus
+ductus --env-file <FILE>
+ductus --env-file from DUCTUS_ENV_FILE
+ductus alerts
+ductus alerts --api <API>
+ductus alerts --api from DUCTUS_API_URL
+ductus alerts --token <TOKEN>
+ductus alerts --token from DUCTUS_API_TOKEN
+ductus alerts test
+ductus alerts test --env <ENV>
+ductus alerts test --env from DUCTUS_ENV
+ductus alerts test --root <ROOT>
+ductus alerts test --root from DUCTUS_PROJECT
+ductus alerts test <CHANNEL>
+ductus api-spec
+ductus audit
+ductus audit export
+ductus audit export --action <ACTION>
+ductus audit export --actor <ACTOR>
+ductus audit export --interface <INTERFACE>
+ductus audit export --message <MESSAGE>
+ductus audit export --since <SINCE>
+ductus audit export --until <UNTIL>
+ductus bench
+ductus bench --budget
+ductus bench --database-connections <DATABASE_CONNECTIONS>
+ductus bench --database-connections from DUCTUS_DATABASE_CONNECTIONS
+ductus bench --database-url <DATABASE_URL>
+ductus bench --database-url from DUCTUS_DATABASE_URL
+ductus bench --for <DURATION>
+ductus bench --json
+ductus bench --quick
+ductus bench --yes
+ductus bench compare
+ductus bench compare <FILE>
+ductus bench interface
+ductus bench interface --count <COUNT>
+ductus bench interface --env <ENV>
+ductus bench interface --env from DUCTUS_ENV
+ductus bench interface --file <FILE>
+ductus bench interface --for <DURATION>
+ductus bench interface --json
+ductus bench interface --mock <KIND|NAME=LATENCY>
+ductus bench interface --peak <PER_SECOND>
+ductus bench interface --real
+ductus bench interface --root <ROOT>
+ductus bench interface --root from DUCTUS_PROJECT
+ductus bench interface --rows <NAME=FILE>
+ductus bench interface --threads <THREADS>
+ductus bench interface --yes
+ductus bench interface <INTERFACE>
+ductus cert
+ductus cert request
+ductus cert request --key <KEY>
+ductus cert request --key = ecdsa
+ductus cert request --key = rsa
+ductus cert request --name <NAMES>
+ductus cert request --subject <SUBJECT>
+ductus cert request <OUT>
+ductus cert self-signed
+ductus cert self-signed --name <NAMES>
+ductus cert self-signed --valid-for <DURATION>
+ductus cert self-signed <OUT>
+ductus cert show
+ductus cert show --env <ENV>
+ductus cert show --env from DUCTUS_ENV
+ductus cert show --key <KEY>
+ductus cert show --root <ROOT>
+ductus cert show --root from DUCTUS_PROJECT
+ductus cert show <TARGET>
+ductus console
+ductus console --api <API>
+ductus console --api from DUCTUS_API_URL
+ductus console --end
+ductus console --for <DURATION>
+ductus console --reason <REASON>
+ductus console --token <TOKEN>
+ductus console --token from DUCTUS_API_TOKEN
+ductus console <INTERFACE>
+ductus console <LEVEL>
+ductus console <LEVEL> = debug
+ductus console <LEVEL> = info
+ductus console <LEVEL> = off
+ductus console <LEVEL> = warn
+ductus deploy
+ductus deploy --all-tests
+ductus deploy --force
+ductus deploy --from <URL>
+ductus deploy --from-token <FROM_TOKEN>
+ductus deploy --from-token from DUCTUS_FROM_TOKEN
+ductus deploy --in-place-only
+ductus deploy --interface <NAME>
+ductus deploy --json
+ductus deploy --reason <REASON>
+ductus deploy --rollback
+ductus deploy --timeout <DURATION>
+ductus deploy --to <TO>
+ductus deploy --to from DUCTUS_API_URL
+ductus deploy --token <TOKEN>
+ductus deploy --token from DUCTUS_API_TOKEN
+ductus deploy -m = --reason
+ductus deploy <RELEASE>
+ductus dev
+ductus dev --api-listen <API_LISTEN>
+ductus dev --api-listen from DUCTUS_API_LISTEN
+ductus dev --database-only
+ductus dev --env <ENV>
+ductus dev --env from DUCTUS_ENV
+ductus dev --inspect <INTERFACE>
+ductus dev --inspect-address <ADDRESS>
+ductus dev --port <PORT>
+ductus dev --reset
+ductus dev --root <ROOT>
+ductus dev --root from DUCTUS_PROJECT
+ductus dev --stop-timeout <DURATION>
+ductus dev --stop-timeout from DUCTUS_STOP_TIMEOUT
+ductus dev --threads <THREADS>
+ductus dev --threads from DUCTUS_THREADS
+ductus dev --yes
+ductus docs
+ductus docs --env <ENV>
+ductus docs --env from DUCTUS_ENV
+ductus docs --json
+ductus docs --limit <N>
+ductus docs --missing
+ductus docs --root <ROOT>
+ductus docs --root from DUCTUS_PROJECT
+ductus doctor
+ductus doctor --database-url <DATABASE_URL>
+ductus doctor --database-url from DUCTUS_DATABASE_URL
+ductus doctor --env <ENV>
+ductus doctor --env from DUCTUS_ENV
+ductus doctor --interface <INTERFACE>
+ductus doctor --report <REPORT>
+ductus doctor --root <ROOT>
+ductus doctor --root from DUCTUS_PROJECT
+ductus doctor --timeout <DURATION>
+ductus drain
+ductus drain --api <API>
+ductus drain --api from DUCTUS_API_URL
+ductus drain --stop
+ductus drain --token <TOKEN>
+ductus drain --token from DUCTUS_API_TOKEN
+ductus drain --wait
+ductus gen
+ductus gen --ca <CA>
+ductus gen --certificate <CERTIFICATE>
+ductus gen --connections <CONNECTIONS>
+ductus gen --count <COUNT>
+ductus gen --from <FROM>
+ductus gen --hot <HOT>
+ductus gen --key <KEY>
+ductus gen --offset <OFFSET>
+ductus gen --patients <PATIENTS>
+ductus gen --rate <RATE>
+ductus gen --tls
+ductus gen --to <TO>
+ductus handover
+ductus handover --control <CONTROL>
+ductus handover --control from DUCTUS_CONTROL
+ductus handover --reason <REASON>
+ductus handover --timeout <DURATION>
+ductus handover --with-environment
+ductus handover -m = --reason
+ductus history
+ductus history --all
+ductus history --before <BEFORE>
+ductus history --database-url <DATABASE_URL>
+ductus history --database-url from DUCTUS_DATABASE_URL
+ductus history --destination <NAME>
+ductus history --env <ENV>
+ductus history --env from DUCTUS_ENV
+ductus history --json
+ductus history --limit <LIMIT>
+ductus history --root <ROOT>
+ductus history --root from DUCTUS_PROJECT
+ductus history --source
+ductus history <INTERFACE>
+ductus hotspots
+ductus hotspots --api <API>
+ductus hotspots --api from DUCTUS_API_URL
+ductus hotspots --lanes <LANES>
+ductus hotspots --token <TOKEN>
+ductus hotspots --token from DUCTUS_API_TOKEN
+ductus hotspots <INTERFACE>
+ductus impact
+ductus impact --application <APPLICATION>
+ductus impact --env <ENV>
+ductus impact --env from DUCTUS_ENV
+ductus impact --host <HOST>
+ductus impact --limit <N>
+ductus impact --resolve
+ductus impact --root <ROOT>
+ductus impact --root from DUCTUS_PROJECT
+ductus impact --vendor <VENDOR>
+ductus init
+ductus init <DIR>
+ductus new
+ductus new interface
+ductus new interface --format <FORMAT>
+ductus new interface --format = csv
+ductus new interface --format = fixed
+ductus new interface --format = hl7
+ductus new interface --format = json
+ductus new interface --format = text
+ductus new interface --format = xml
+ductus new interface --port <PORT>
+ductus new interface --root <ROOT>
+ductus new interface --root from DUCTUS_PROJECT
+ductus new interface --server <SERVER>
+ductus new interface --source <SOURCE>
+ductus new interface --source = file
+ductus new interface --source = http
+ductus new interface --source = internal
+ductus new interface --source = mllp
+ductus new interface --source = schedule
+ductus new interface --source = sftp
+ductus new interface <NAME>
+ductus owners
+ductus owners --check
+ductus owners --database-url <DATABASE_URL>
+ductus owners --database-url from DUCTUS_DATABASE_URL
+ductus owners --env <ENV>
+ductus owners --env from DUCTUS_ENV
+ductus owners --limit <N>
+ductus owners --root <ROOT>
+ductus owners --root from DUCTUS_PROJECT
+ductus owners reassign
+ductus owners reassign --dry-run
+ductus owners reassign --env <ENV>
+ductus owners reassign --env from DUCTUS_ENV
+ductus owners reassign --from <FROM>
+ductus owners reassign --interface <INTERFACE>
+ductus owners reassign --resource <RESOURCE>
+ductus owners reassign --root <ROOT>
+ductus owners reassign --root from DUCTUS_PROJECT
+ductus owners reassign --to <TO>
+ductus pause
+ductus pause --api <API>
+ductus pause --api from DUCTUS_API_URL
+ductus pause --link
+ductus pause --reason <REASON>
+ductus pause --token <TOKEN>
+ductus pause --token from DUCTUS_API_TOKEN
+ductus pause --until <UNTIL>
+ductus pause <DESTINATION>
+ductus pause <INTERFACE>
+ductus ports
+ductus ports --env <ENV>
+ductus ports --env from DUCTUS_ENV
+ductus ports --root <ROOT>
+ductus ports --root from DUCTUS_PROJECT
+ductus release
+ductus release --branch <NAME>
+ductus release --env <ENV>
+ductus release --env from DUCTUS_ENV
+ductus release --json
+ductus release --no-tests
+ductus release --out <PATH>
+ductus release --over <RELEASE>
+ductus release --reason <REASON>
+ductus release --root <ROOT>
+ductus release --root from DUCTUS_PROJECT
+ductus release --uncommitted
+ductus release -m = --reason
+ductus release check
+ductus release check --all-tests
+ductus release check --database-url <DATABASE_URL>
+ductus release check --database-url from DUCTUS_DATABASE_URL
+ductus release check --env <ENV>
+ductus release check --env from DUCTUS_ENV
+ductus release check --json
+ductus release check <BUNDLE>
+ductus reload
+ductus reload --api <API>
+ductus reload --api from DUCTUS_API_URL
+ductus reload --control <CONTROL>
+ductus reload --control from DUCTUS_CONTROL
+ductus reload --in-place-only
+ductus reload --json
+ductus reload --reason <REASON>
+ductus reload --timeout <DURATION>
+ductus reload --token <TOKEN>
+ductus reload --token from DUCTUS_API_TOKEN
+ductus reload --with-environment
+ductus reload -m = --reason
+ductus replay
+ductus replay --against <AGAINST>
+ductus replay --baseline <BASELINE>
+ductus replay --database-url <DATABASE_URL>
+ductus replay --database-url from DUCTUS_DATABASE_URL
+ductus replay --env <ENV>
+ductus replay --env from DUCTUS_ENV
+ductus replay --hide-values
+ductus replay --interface <INTERFACE>
+ductus replay --json
+ductus replay --limit <LIMIT>
+ductus replay --report <REPORT>
+ductus replay --root <ROOT>
+ductus replay --root from DUCTUS_PROJECT
+ductus replay --since <SINCE>
+ductus replay --until <UNTIL>
+ductus resume
+ductus resume --api <API>
+ductus resume --api from DUCTUS_API_URL
+ductus resume --link
+ductus resume --token <TOKEN>
+ductus resume --token from DUCTUS_API_TOKEN
+ductus resume <DESTINATION>
+ductus resume <INTERFACE>
+ductus retention
+ductus retention --api <API>
+ductus retention --api from DUCTUS_API_URL
+ductus retention --token <TOKEN>
+ductus retention --token from DUCTUS_API_TOKEN
+ductus retention confirm
+ductus retention confirm <INTERFACE>
+ductus run
+ductus run --api-listen <API_LISTEN>
+ductus run --api-listen from DUCTUS_API_LISTEN
+ductus run --database-connections <DATABASE_CONNECTIONS>
+ductus run --database-connections from DUCTUS_DATABASE_CONNECTIONS
+ductus run --database-url <DATABASE_URL>
+ductus run --database-url from DUCTUS_DATABASE_URL
+ductus run --deploy-branches <BRANCHES>
+ductus run --deploy-branches from DUCTUS_DEPLOY_BRANCHES
+ductus run --deploy-requires <ENVIRONMENTS>
+ductus run --deploy-requires from DUCTUS_DEPLOY_REQUIRES
+ductus run --deploy-reuse-check <DURATION>
+ductus run --deploy-reuse-check from DUCTUS_DEPLOY_REUSE_CHECK
+ductus run --env <ENV>
+ductus run --env from DUCTUS_ENV
+ductus run --promote-from <URL>
+ductus run --promote-from from DUCTUS_PROMOTE_FROM
+ductus run --promote-from-token <TOKEN>
+ductus run --promote-from-token from DUCTUS_PROMOTE_FROM_TOKEN
+ductus run --release-project <NAME>
+ductus run --release-project from DUCTUS_RELEASE_PROJECT
+ductus run --releases <FOLDER>
+ductus run --releases from DUCTUS_RELEASES
+ductus run --root <ROOT>
+ductus run --root from DUCTUS_PROJECT
+ductus run --service
+ductus run --stop-timeout <DURATION>
+ductus run --stop-timeout from DUCTUS_STOP_TIMEOUT
+ductus run --threads <THREADS>
+ductus run --threads from DUCTUS_THREADS
+ductus secret
+ductus secret init
+ductus secret list
+ductus secret list --env <ENV>
+ductus secret list --env from DUCTUS_ENV
+ductus secret list --root <ROOT>
+ductus secret list --root from DUCTUS_PROJECT
+ductus secret set
+ductus secret set --env <ENV>
+ductus secret set --env from DUCTUS_ENV
+ductus secret set --root <ROOT>
+ductus secret set --root from DUCTUS_PROJECT
+ductus secret set <NAME>
+ductus secret set <VALUE>
+ductus service
+ductus service account
+ductus service account --password-stdin
+ductus service account --start
+ductus service account <NAME>
+ductus sink
+ductus sink --certificate <CERTIFICATE>
+ductus sink --clients-ca <CLIENTS_CA>
+ductus sink --delay <DURATION>
+ductus sink --dir <DIR>
+ductus sink --http <HTTP>
+ductus sink --key <KEY>
+ductus sink --port <PORT>
+ductus sink --reject <REJECT>
+ductus sink --smtp <SMTP>
+ductus sink --subject <SUBJECTS>
+ductus sink --tls
+ductus status
+ductus status --api <API>
+ductus status --api from DUCTUS_API_URL
+ductus status --database-url <DATABASE_URL>
+ductus status --database-url from DUCTUS_DATABASE_URL
+ductus status --token <TOKEN>
+ductus status --token from DUCTUS_API_TOKEN
+ductus test
+ductus test --env <ENV>
+ductus test --env from DUCTUS_ENV
+ductus test --filter <FILTER>
+ductus test --inspect <ADDRESS>
+ductus test --interface <INTERFACE>
+ductus test --json
+ductus test --list
+ductus test --root <ROOT>
+ductus test --root from DUCTUS_PROJECT
+ductus test --test <NAME>
+ductus test --timeout <DURATION>
+ductus token
+ductus token create
+ductus token create --permission <PERMISSIONS>
+ductus token create --role <ROLE>
+ductus token create <NAME>
+ductus token list
+ductus token list --revoked
+ductus token revoke
+ductus token revoke <NAME>
+ductus try
+ductus try --database-url <DATABASE_URL>
+ductus try --database-url from DUCTUS_DATABASE_URL
+ductus try --destination <DESTINATION>
+ductus try --env <ENV>
+ductus try --env from DUCTUS_ENV
+ductus try --fixture <FIXTURE>
+ductus try --from <FROM>
+ductus try --inspect <ADDRESS>
+ductus try --json
+ductus try --message <MESSAGE>
+ductus try --root <ROOT>
+ductus try --root from DUCTUS_PROJECT
+ductus try --token <TOKEN>
+ductus try --token from DUCTUS_API_TOKEN
+ductus try <FILE>
+ductus try <INTERFACE>
+ductus types
+ductus types --root <ROOT>
+ductus types --root from DUCTUS_PROJECT
+ductus upgrade
+ductus upgrade --check
+ductus upgrade --database-url <DATABASE_URL>
+ductus upgrade --database-url from DUCTUS_DATABASE_URL
+ductus upgrade --env <ENV>
+ductus upgrade --env from DUCTUS_ENV
+ductus upgrade --json
+ductus upgrade --replay <DURATION>
+ductus upgrade --root <ROOT>
+ductus upgrade --root from DUCTUS_PROJECT
+ductus user
+ductus user create
+ductus user create --display-name <DISPLAY_NAME>
+ductus user create --email <EMAIL>
+ductus user create --must-change
+ductus user create --password-stdin
+ductus user create --permission <PERMISSIONS>
+ductus user create --role <ROLE>
+ductus user create <USERNAME>
+ductus user disable
+ductus user disable <USERNAME>
+ductus user enable
+ductus user enable <USERNAME>
+ductus user list
+ductus user password
+ductus user password --password-stdin
+ductus user password <USERNAME>
+ductus user set
+ductus user set --permission <PERMISSIONS>
+ductus user set --role <ROLE>
+ductus user set <USERNAME>
+ductus user unlock
+ductus user unlock <USERNAME>
+ductus validate
+ductus validate --database-url <DATABASE_URL>
+ductus validate --database-url from DUCTUS_DATABASE_URL
+ductus validate --env <ENV>
+ductus validate --env from DUCTUS_ENV
+ductus validate --json
+ductus validate --root <ROOT>
+ductus validate --root from DUCTUS_PROJECT

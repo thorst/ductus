@@ -69,7 +69,7 @@ How to read the first line ([nuance](../nuances/monitoring.md#finding-the-messag
   ([nuance](../nuances/ordering.md#a-handover-that-fails-after-storing-messages-in-new-lanes-leaves-them-for-the-next-start-level-5)).
 
 After a receiver comes back, the first message is tried at its next retry: the wait between tries
-doubles up to `retry.max_backoff_ms` (60 s by default), so a destination can show *stalled* for up
+doubles up to `retry.max_backoff` (60 s by default), so a destination can show *stalled* for up
 to a minute after the receiver is back, then drains in order
 ([nuance](../nuances/monitoring.md#a-receiver-thats-back-can-stay-stalled-for-up-to-a-minute-level-2)).
 
@@ -186,7 +186,7 @@ groups:
 
 `ductus_destination_state` is 0 ok, 1 behind, 2 error, 3 stalled, 4 paused;
 `ductus_interface_state` is 0 ok, 1 silent, 2 missed, 3 stopped, 4 keyless (the numbers aren't an
-order: keyless is the mildest; `ductus_keys_empty_total` counts the empty keys). **Watch the engine itself
+order: keyless is the mildest; `ductus_empty_keys_total` counts the empty keys). **Watch the engine itself
 too**: an engine that's down reports nothing, so `up == 0` (or the engine's
 [heartbeat](alerts.md#an-engine-thats-down-tells-nobody-the-heartbeat)) is the alert that covers
 it. And `ductus_alert_send_failures_total` going up means the engine's own alerts aren't
@@ -292,7 +292,7 @@ adt-in → lab          ▏█████████████████�
 
   ```console
   $ curl -s -H "Authorization: Bearer $DUCTUS_API_TOKEN" "$DUCTUS_API_URL/api/v1/interfaces?limit=0"
-  {"interfaces":[],"next_before":null,"matched":1001,"totals":{"interfaces":1001,"stopped":0,"attention":0,"waiting":1000,"oldest_waiting_s":9,"quarantined":0,"mine":null}}
+  {"interfaces":[],"next_before":null,"matched":1001,"totals":{"interfaces":1001,"stopped":0,"attention":0,"waiting":1000,"oldest_waiting_seconds":9,"quarantined":0,"mine":null}}
   ```
 
   That engine ran 1,001 interfaces with ten destinations paused, 100 messages waiting behind

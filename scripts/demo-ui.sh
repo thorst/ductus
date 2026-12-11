@@ -65,9 +65,9 @@ EOF
 # Certificates: five servers (cert-server below) and one nobody listens on.
 cat >"$P/resources.yaml" <<'EOF'
 certificates:
-  orders-tls: { cert_file: tls/orders.pem, key_file: tls/orders.key, owner: Orders team, custom: { baa_signed: n/a } }
+  orders-tls: { certificate_file: tls/orders.pem, key_file: tls/orders.key, owner: Orders team, custom: { baa_signed: n/a } }
   senders-ca: { ca_file: tls/sender.pem, custom: { baa_signed: n/a } }
-  link-tls: { cert_file: tls/link.pem, key_file: tls/link.key, custom: { baa_signed: n/a } }
+  link-tls: { certificate_file: tls/link.pem, key_file: tls/link.key, custom: { baa_signed: n/a } }
 apis:
   empi: { url: "http://127.0.0.1:7794/api/v1", application: EMPI, custom: { baa_signed: "yes" } }
   pharmacy: { url: "https://localhost:7461/", custom: { baa_signed: n/a } }
@@ -82,7 +82,7 @@ apis:
 ldap:
   corp-directory:
     url: ldap://127.0.0.1:3392
-    insecure: true
+    plaintext: true
     bind_dn: cn=ductus-svc,ou=service,dc=example,dc=org
     bind_password: svc-password
     owner: Directory Services
@@ -139,7 +139,7 @@ custom:
   downstream: [Sunquest Lab, Archive]
   runbook: https://wiki.example.org/adt
 destinations:
-  lab: { mllp: { host: 127.0.0.1, port: 6799, timeout_ms: 300 }, custom: { runbook: "https://wiki.example.org/adt-lab" } }
+  lab: { mllp: { host: 127.0.0.1, port: 6799, timeout: 300ms }, custom: { runbook: "https://wiki.example.org/adt-lab" } }
   # Owned by the directory operator (test-user-olaf, "Olaf Night"): adt is one of their interfaces.
   archive: { file: { dir: out/archive }, owner: Olaf Night }
 EOF
@@ -276,7 +276,7 @@ echo "== traffic"
 "$BIN" pause billing --reason "invoice system upgrade tonight" | sed 's/^/   /'
 "$BIN" gen --to 127.0.0.1:6721 --count 30 --patients 5 | tail -1 | sed 's/^/   adt: /'
 # Orders only takes TLS with a client certificate senders-ca issued.
-"$BIN" gen --to 127.0.0.1:6722 --count 20 --patients 5 --ca "$P/tls/orders.pem" --cert "$P/tls/sender.pem" --key "$P/tls/sender.key" \
+"$BIN" gen --to 127.0.0.1:6722 --count 20 --patients 5 --ca "$P/tls/orders.pem" --certificate "$P/tls/sender.pem" --key "$P/tls/sender.key" \
   | tail -1 | sed 's/^/   orders (over TLS, with a client certificate): /'
 "$BIN" gen --to 127.0.0.1:6723 --count 10 --patients 5 | tail -1 | sed 's/^/   billing: /'
 # The engine calls a destination stalled after a minute without progress; until then, the lab

@@ -150,6 +150,14 @@ w(`\`ductus dev\` (the engine with its own database, for a developer's machine) 
 w("once per user: zonky's binaries from Maven Central (about 30 MB), under the PostgreSQL License. Servers never");
 w("download it: production uses your own PostgreSQL.");
 w();
+w("## Data taken from other projects");
+w();
+w("The SDK's definitions of the HL7 v2.5 segments it doesn't define by hand (114 of the 150: their fields, and the");
+w("data types they use) are generated from **hl7apy 1.3.5**'s v2.5 tables (CRS4, MIT License,");
+w("<https://github.com/crs4/hl7apy>) by `scripts/dev/hl7-segments.py` into `sdk/src/segments-v25.ts`. Only the data");
+w("is taken; no hl7apy code is in Ductus. Its copyright notice: \"Copyright (c) 2012-2018, CRS4\", with the MIT");
+w("License's permission notice, which `sdk/src/segments-v25.ts` carries too.");
+w();
 w("## Licenses");
 w();
 w("How many libraries use each license expression (`A OR B`: the library may be used under either).");

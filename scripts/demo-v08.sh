@@ -115,7 +115,7 @@ if [ -z "$fail" ]; then
 fi
 
 echo "== 3. ductus bench interface: what limits adt-to-lab, and what a peak of 500/s takes"
-step lab 'ductus bench interface adt-to-lab --seconds 3 --rows provider_db=providers.json --peak 500'
+step lab 'ductus bench interface adt-to-lab --for 3s --rows provider_db=providers.json --peak 500'
 [ "$(code lab)" = 0 ] || { fail+=" lab"; cat "$W/lab.err"; }
 has lab "100% sent" || fail+=" lab-not-sent"
 has lab "→ The lookups are the limit: .*, most on database \`provider_db\`" || fail+=" lab-limit"
@@ -124,11 +124,11 @@ threads=$(sed -n 's/.*At your peak of 500\/s it needs about \([0-9]*\) threads .
 
 echo "== 4. with the threads it said, it does the peak; with no wait, the code is the limit"
 if [ -n "$threads" ]; then
-  step lab-threads "ductus bench interface adt-to-lab --seconds 3 --rows provider_db=providers.json --peak 500 --threads $threads"
+  step lab-threads "ductus bench interface adt-to-lab --for 3s --rows provider_db=providers.json --peak 500 --threads $threads"
   [ "$(code lab-threads)" = 0 ] || fail+=" lab-threads"
   has lab-threads "→ At your peak of 500/s it uses [0-9.]*% of what it does here" || fail+=" lab-threads-not-enough"
 fi
-step lab-code 'ductus bench interface adt-to-lab --seconds 3 --rows provider_db=providers.json --mock provider_db=0ms'
+step lab-code 'ductus bench interface adt-to-lab --for 3s --rows provider_db=providers.json --mock provider_db=0ms'
 [ "$(code lab-code)" = 0 ] || fail+=" lab-code"
 has lab-code "→ The code is the limit: " || fail+=" lab-code-limit"
 

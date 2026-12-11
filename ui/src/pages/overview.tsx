@@ -177,7 +177,7 @@ function ExpiringCertificates() {
 const ATTENTION_ROWS = 100;
 
 function Totals({ totals }: { totals: Schemas["InterfaceTotals"] }) {
-  const { waiting, oldest_waiting_s: oldest, quarantined, attention, stopped } = totals;
+  const { waiting, oldest_waiting_seconds: oldest, quarantined, attention, stopped } = totals;
   return (
     <dl className="grid grid-cols-2 gap-4 lg:grid-cols-4">
       <Tile

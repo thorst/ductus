@@ -130,7 +130,7 @@ fn by_message(resent: Vec<Resent>) -> Vec<ResentMessage> {
 /// (whatever they ended as: a replay). Each goes back to pending in place and is sent next in
 /// its lane. Pending deliveries are left alone. Operator.
 #[utoipa::path(
-    post, path = "/messages/{id}/resend", tag = "messages",
+    post, path = "/messages/{id}/resend", operation_id = "resend_message", tag = "messages",
     params(("id" = i64, Path, description = "Message id")),
     request_body(content = ResendRequest, content_type = "application/json"),
     responses(
@@ -216,7 +216,7 @@ pub struct BulkResendResult {
 /// Send many messages again at once (the quarantine screen's "resend selected"): as
 /// `POST /messages/{id}/resend` for each, in one transaction. Operator.
 #[utoipa::path(
-    post, path = "/messages/resend", tag = "messages",
+    post, path = "/messages/resend", operation_id = "resend_messages", tag = "messages",
     request_body(content = BulkResendRequest, content_type = "application/json"),
     responses((status = 200, body = BulkResendResult), (status = 400, body = super::ErrorBody), (status = 403, body = super::ErrorBody))
 )]
@@ -293,7 +293,7 @@ pub struct EditResult {
 /// id, so a new `meta.id`), never deduplicated, with the original's `origin`. Refused for a
 /// destination where the original is still pending (it may be being sent right now). Operator.
 #[utoipa::path(
-    post, path = "/messages/{id}/edit", tag = "messages",
+    post, path = "/messages/{id}/edit", operation_id = "edit_message", tag = "messages",
     params(("id" = i64, Path, description = "The message to correct")),
     request_body(content = EditRequest, content_type = "application/json"),
     responses(
@@ -397,7 +397,7 @@ fn require_reason(reason: &str) -> Result<&str, ApiError> {
 /// the message and what happened to it stay, and the dismissal is in the audit log with the reason.
 /// Works the same in the held area. Operator.
 #[utoipa::path(
-    post, path = "/messages/{id}/dismiss", tag = "messages",
+    post, path = "/messages/{id}/dismiss", operation_id = "dismiss_message", tag = "messages",
     params(("id" = i64, Path, description = "Message id")),
     request_body(content = DismissRequest, content_type = "application/json"),
     responses(
@@ -442,7 +442,7 @@ pub struct BulkDismissRequest {
 /// Dismiss many messages' quarantined deliveries at once (the quarantine screen's "dismiss
 /// selected"), in one transaction, with one reason. Operator.
 #[utoipa::path(
-    post, path = "/messages/dismiss", tag = "messages",
+    post, path = "/messages/dismiss", operation_id = "dismiss_messages", tag = "messages",
     request_body(content = BulkDismissRequest, content_type = "application/json"),
     responses((status = 200, body = DismissResult), (status = 400, body = super::ErrorBody), (status = 403, body = super::ErrorBody))
 )]
@@ -529,7 +529,7 @@ pub struct QuarantinePage {
 /// Quarantined deliveries across this engine's interfaces (or one interface or destination),
 /// newest message first: what needs a person. Counts per destination are in `GET /interfaces`.
 #[utoipa::path(
-    get, path = "/quarantine", tag = "messages",
+    get, path = "/quarantine", operation_id = "list_quarantine", tag = "messages",
     params(QuarantineQuery),
     responses((status = 200, body = QuarantinePage), (status = 400, body = super::ErrorBody), (status = 404, body = super::ErrorBody))
 )]

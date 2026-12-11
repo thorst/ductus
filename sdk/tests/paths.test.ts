@@ -1,7 +1,7 @@
 // SDK tests: run inside the real engine by `cargo test -p ductus-script`.
 // The shared table (key-paths.json) is run by the engine's key reader too
 // (crates/ductus-core/src/document.rs): a path reads the same in interface.yaml and in code.
-import { expect, fixture, getPath, parse, parseXml, test, XmlElement } from "@ductus/sdk";
+import { expect, fixture, getPath, parseHl7, parseXml, test, XmlElement } from "@ductus/sdk";
 
 interface Case {
   format: "hl7" | "json" | "xml";
@@ -22,7 +22,7 @@ function decoded(table: Table, c: Case): unknown {
   const text = typeof message === "string" ? message : JSON.stringify(message);
   switch (c.format) {
     case "hl7":
-      return parse(text);
+      return parseHl7(text);
     case "xml":
       return parseXml(text, { names: c.names });
     case "json":
@@ -37,7 +37,7 @@ test("every case of the shared table reads as the engine reads it", () => {
   for (const c of table.cases) {
     if (c.refused) {
       // A message of the format, so a refusal is the path's, not the message's.
-      const sample = c.format === "hl7" ? parse("MSH|^~\\&|A\r") : c.format === "xml" ? parseXml("<a/>") : {};
+      const sample = c.format === "hl7" ? parseHl7("MSH|^~\\&|A\r") : c.format === "xml" ? parseXml("<a/>") : {};
       let threw = false;
       try {
         getPath(sample, c.path);
@@ -54,13 +54,13 @@ test("every case of the shared table reads as the engine reads it", () => {
 });
 
 test("a refused path says why", () => {
-  expect(() => parse("MSH|^~\\&|A\r").get("PID-3[.5]")).toThrow("a filter is `.component=value`");
+  expect(() => parseHl7("MSH|^~\\&|A\r").get("PID-3[.5]")).toThrow("a filter is `.component=value`");
   expect(() => getPath({}, "a[x]")).toThrow("a filter is `name=value`");
   expect(() => parseXml("<a/>").get("id[0]")).toThrow("XML positions count from 1");
 });
 
 test("msg.set takes a field or a component, and says how to reach a repetition", () => {
-  const msg = parse("MSH|^~\\&|A\rPID|1||1^^^A^MR~2^^^B^PI\r");
+  const msg = parseHl7("MSH|^~\\&|A\rPID|1||1^^^A^MR~2^^^B^PI\r");
   expect(() => msg.set("PID-3[.5=MR].1", "X")).toThrow("msg.PID[3].rep(2)[1] = value");
   msg.PID[3].rep(2)[1] = "22";
   expect(msg.get("PID-3[.5=PI].1")).toBe("22");
@@ -93,7 +93,7 @@ test("XML filters find an element; set takes names and positions only", () => {
 });
 
 test("getPath reads any decoded message", () => {
-  expect(getPath(parse("MSH|^~\\&|A\rPID|1||9\r"), "PID-3.1")).toBe("9");
+  expect(getPath(parseHl7("MSH|^~\\&|A\rPID|1||9\r"), "PID-3.1")).toBe("9");
   expect(getPath(parseXml("<a><b>2</b></a>"), "b")).toBe("2");
   expect(getPath({ a: [{ b: 1 }, { b: 2, c: { d: "x" } }] }, "a[b=2].c")).toBe('{"d":"x"}');
   expect(getPath([{ id: "x" }], "[0].id")).toBe("x");

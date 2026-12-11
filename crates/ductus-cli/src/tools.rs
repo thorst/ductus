@@ -29,7 +29,7 @@ pub fn database_url(given: Option<String>) -> Result<String> {
 #[derive(Default)]
 pub struct TlsFiles {
     pub ca: Option<PathBuf>,
-    pub cert: Option<PathBuf>,
+    pub certificate: Option<PathBuf>,
     pub key: Option<PathBuf>,
 }
 
@@ -41,9 +41,12 @@ impl TlsFiles {
         if let Some(ca) = &self.ca {
             entries.insert("ca".to_string(), CertificateEntry { ca_file: Some(ca.clone()), ..Default::default() });
         }
-        if let (Some(cert), Some(key)) = (&self.cert, &self.key) {
-            let pair =
-                CertificateEntry { cert_file: Some(cert.clone()), key_file: Some(key.clone()), ..Default::default() };
+        if let (Some(cert), Some(key)) = (&self.certificate, &self.key) {
+            let pair = CertificateEntry {
+                certificate_file: Some(cert.clone()),
+                key_file: Some(key.clone()),
+                ..Default::default()
+            };
             entries.insert("pair".to_string(), pair);
         }
         Certificates::load(&entries)
@@ -51,7 +54,10 @@ impl TlsFiles {
 
     /// As the engine's `tls: { ca, certificate }` on a destination.
     fn connecting(&self) -> ConnectTls {
-        ConnectTls { ca: self.ca.as_ref().map(|_| "ca".into()), certificate: self.cert.as_ref().map(|_| "pair".into()) }
+        ConnectTls {
+            ca: self.ca.as_ref().map(|_| "ca".into()),
+            certificate: self.certificate.as_ref().map(|_| "pair".into()),
+        }
     }
 }
 

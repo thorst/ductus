@@ -227,7 +227,7 @@ openssl req -x509 -newkey rsa:2048 -nodes -keyout lab-ca/ca.key -out lab-ca/ca.p
 this machine, and a request (CSR) to send to the CA. It says what to send and what comes back:
 
 ```text
-$ ductus cert request tls/mllp --dns localhost --ip 127.0.0.1
+$ ductus cert request tls/mllp --name localhost --name 127.0.0.1
 wrote tls/mllp.key (the new RSA 2048 private key: it stays on this server; only you can read it) and tls/mllp.csr (the request)
 
 Send tls/mllp.csr to the hospital's CA (its PKI or security team). It asks for a certificate for localhost, 127.0.0.1, for a TLS server and client (one certificate can serve listeners and be the engine's client certificate). Never send tls/mllp.key.
@@ -239,7 +239,7 @@ asks their CA, or yours, for theirs):
 
 ```sh
 openssl x509 -req -in tls/mllp.csr -CA lab-ca/ca.pem -CAkey lab-ca/ca.key -CAcreateserial -out tls/mllp.pem -days 90 -copy_extensions copy
-ductus cert request tls/sender --dns sender.test
+ductus cert request tls/sender --name sender.test
 openssl x509 -req -in tls/sender.csr -CA lab-ca/ca.pem -CAkey lab-ca/ca.key -CAcreateserial -out tls/sender.pem -days 90 -copy_extensions copy
 ```
 
@@ -248,7 +248,7 @@ openssl x509 -req -in tls/sender.csr -CA lab-ca/ca.pem -CAkey lab-ca/ca.key -CAc
 ```yaml
 # resources.yaml
 certificates:
-  ductus-mllp: { cert_file: tls/mllp.pem, key_file: tls/mllp.key }
+  ductus-mllp: { certificate_file: tls/mllp.pem, key_file: tls/mllp.key }
   test-ca: { ca_file: lab-ca/ca.pem }
 ```
 
@@ -271,7 +271,7 @@ $ ductus cert show ductus-mllp
 (Shown the file alone, `ductus cert show tls/mllp.pem` warns that the chain is incomplete: it
 can't know Test Hospital CA is a root until resources.yaml names it. With a real CA, append its
 intermediate certificates to `mllp.pem` after yours:
-[why](nuances/tls-listening.md#give-the-whole-chain-in-cert_file-level-3).)
+[why](nuances/tls-listening.md#give-the-whole-chain-in-certificate_file-level-3).)
 
 **Turn TLS on** for the listener, and ask senders for a certificate from `test-ca` naming
 `sender.test`:
@@ -307,7 +307,7 @@ $ ductus ports
 lab CA for the engine's:
 
 ```text
-$ ductus gen --count 10 --to localhost:6661 --ca lab-ca/ca.pem --cert tls/sender.pem --key tls/sender.key
+$ ductus gen --count 10 --to localhost:6661 --ca lab-ca/ca.pem --certificate tls/sender.pem --key tls/sender.key
 sent 10 messages over 1 connection(s) in 0.1s (79/s), retries 0, rejected 0, refused 0, dropped 0, longest wait 110 ms
 ```
 
@@ -325,8 +325,8 @@ while the engine's log says why, once a minute per sender address
 WARN ductus_runtime::tls: TLS handshake refused (logged once a minute per sender) listener="interface `adt-in` (MLLP)" peer=127.0.0.1 reason=the sender isn't speaking TLS (a plain MLLP or HTTP sender on a TLS port?)
 ```
 
-One with TLS but no certificate of its own (`--ca lab-ca/ca.pem` without `--cert`) is told
-`TLS: the receiver wants a client certificate (name one in --cert)`.
+One with TLS but no certificate of its own (`--ca lab-ca/ca.pem` without `--certificate`) is told
+`TLS: the receiver wants a client certificate (name one in --certificate)`.
 
 The certificate is watched from now on: the engine alerts 30, 14 and 7 days before it expires,
 and a renewal is two files replaced, with no restart
@@ -345,7 +345,7 @@ git add -A && git commit -m "adt-in: ADT from Epic to the lab archive"
 1. [Install](install/index.md) the engine there, and give it a [database](install/postgres.md).
 2. Clone the project as the service's user, and set `DUCTUS_PROJECT` and `DUCTUS_ENV=prod`.
 3. **Certificates on the server**: run `ductus cert request` there, so the key never leaves it,
-   with the name senders connect to (`--dns mllp.hospital.org`), and send the CSR to the
+   with the name senders connect to (`--name mllp.hospital.org`), and send the CSR to the
    hospital's CA. Paths that differ per server belong in the environment
    ([environments](configure/environments.md)), and the CA is the hospital's, not `lab-ca`.
 4. `ductus doctor` on the server, then start the service.
@@ -405,7 +405,7 @@ $ sudo -u ductus ductus init project
 created interfaces/adt-in/ (MLLP on port 6661)
 …
 $ cd /var/lib/ductus/project
-$ sudo -u ductus ductus cert request tls/mllp --dns mllp.hospital.org
+$ sudo -u ductus ductus cert request tls/mllp --name mllp.hospital.org
 wrote tls/mllp.key (the new RSA 2048 private key: it stays on this server; only you can read it) and tls/mllp.csr (the request)
 
 Send tls/mllp.csr to the hospital's CA (its PKI or security team). It asks for a certificate for mllp.hospital.org, for a TLS server and client (one certificate can serve listeners and be the engine's client certificate). Never send tls/mllp.key.
@@ -430,7 +430,7 @@ code `ductus init` wrote (`archive.ts`; a file's name needn't match its destinat
 ```yaml
 # resources.yaml
 certificates:
-  ductus-mllp: { cert_file: tls/mllp.pem, key_file: tls/mllp.key }
+  ductus-mllp: { certificate_file: tls/mllp.pem, key_file: tls/mllp.key }
   hospital-ca: { ca_file: tls/hospital-ca.pem }
 ```
 
@@ -529,12 +529,12 @@ for it), and sends:
 
 <!-- scripts/demo-v06.sh -->
 ```text
-$ ductus cert request /root/epic/sender --dns epic.hospital.org
+$ ductus cert request /root/epic/sender --name epic.hospital.org
 …
 $ openssl x509 -req -in /root/epic/sender.csr -CA /root/hospital-ca/ca.pem -CAkey /root/hospital-ca/ca.key -CAcreateserial -out /root/epic/sender.pem -days 90 -copy_extensions copy
 Certificate request self-signature ok
 subject=CN = epic.hospital.org
-$ ductus gen --to mllp.hospital.org:6661 --ca /root/hospital-ca/ca.pem --cert /root/epic/sender.pem --key /root/epic/sender.key --count 100
+$ ductus gen --to mllp.hospital.org:6661 --ca /root/hospital-ca/ca.pem --certificate /root/epic/sender.pem --key /root/epic/sender.key --count 100
 sent 100 messages over 1 connection(s) in 0.3s (338/s), retries 0, rejected 0, refused 0, dropped 0, longest wait 106 ms
 ```
 
@@ -545,7 +545,7 @@ why, once a minute per sender:
 <!-- scripts/demo-v06.sh -->
 ```text
 $ timeout 5 ductus gen --to mllp.hospital.org:6661 --ca /root/hospital-ca/ca.pem --count 1
-sending failed, retrying: TLS: the receiver wants a client certificate (name one in --cert)
+sending failed, retrying: TLS: the receiver wants a client certificate (name one in --certificate)
 $ journalctl -u ductus -o cat --no-pager | grep "TLS handshake refused" | tail -1
 2026-12-08T18:16:28.482893Z  WARN ductus_runtime::tls: TLS handshake refused (logged once a minute per sender) listener="interface `adt-in` (MLLP)" peer=127.0.0.1 reason=the sender presented no client certificate
 ```

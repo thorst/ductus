@@ -93,8 +93,8 @@ impl Sender {
                 extension: file_extension(output, &seal),
                 seal,
             },
-            Destination::Mllp { host, port, timeout_ms, ack, on_reject, tls: _ } => {
-                let timeout = Duration::from_millis(*timeout_ms);
+            Destination::Mllp { host, port, timeout, ack, on_reject, tls: _ } => {
+                let timeout = *timeout;
                 let client = match tls {
                     Some(tls) => crate::tls::mllp_client(host, *port, timeout, tls),
                     None => ductus_mllp::Client::new(format!("{host}:{port}"), timeout),
@@ -104,7 +104,7 @@ impl Sender {
             Destination::File { dir, .. } => {
                 Sender::File { dir: config.dir.join(dir), extension: file_extension(output, &seal), seal }
             }
-            Destination::Http { url, api: _, path, method, headers, timeout_ms, .. } => {
+            Destination::Http { url, api: _, path, method, headers, timeout, .. } => {
                 let mut map = reqwest::header::HeaderMap::new();
                 map.insert(
                     reqwest::header::CONTENT_TYPE,
@@ -117,10 +117,7 @@ impl Sender {
                     (None, Some(u)) => u.clone(),
                     (None, None) => unreachable!("validated: an HTTP destination has `url` or `api`"),
                 };
-                let timeout = timeout_ms
-                    .map(Duration::from_millis)
-                    .or(api.as_ref().and_then(|a| a.timeout))
-                    .unwrap_or(Duration::from_secs(10));
+                let timeout = timeout.or(api.as_ref().and_then(|a| a.timeout)).unwrap_or(Duration::from_secs(10));
                 for (k, v) in api_headers.chain(headers) {
                     match (k.parse::<reqwest::header::HeaderName>(), v.parse::<reqwest::header::HeaderValue>()) {
                         (Ok(k), Ok(v)) => {
@@ -333,7 +330,7 @@ mod tests {
         ack: &str,
     ) -> Result<(), String> {
         let config: InterfaceConfig = serde_yaml_ng::from_str(&format!(
-            "name: x\nsource: {{ mllp: {{ port: 1 }} }}\ndestinations: {{ receiver: {{ mllp: {{ host: localhost, port: {port}, timeout_ms: 2000, ack: {ack} }} }} }}\n"
+            "name: x\nsource: {{ mllp: {{ port: 1 }} }}\ndestinations: {{ receiver: {{ mllp: {{ host: localhost, port: {port}, timeout: 2s, ack: {ack} }} }} }}\n"
         ))
         .unwrap();
         let d = config.destinations.values().next().cloned().unwrap();
@@ -388,7 +385,8 @@ mod tests {
         let mut params = rcgen::CertificateParams::new(vec!["localhost".to_string()]).unwrap();
         as_ca(&mut params);
         let issued = params.signed_by(&issued_key, &issuer.issuer).unwrap();
-        let ca_entry = |pem: String| ductus_core::resources::CertificateEntry { ca: Some(pem), ..Default::default() };
+        let ca_entry =
+            |pem: String| ductus_core::resources::CertificateEntry { ca_pem: Some(pem), ..Default::default() };
         let entries = std::collections::BTreeMap::from([
             ("lab".to_string(), crate::tls::testing::entry(&lab.pem(), &key.serialize_pem())),
             ("lab-itself".to_string(), ca_entry(lab.pem())),

@@ -875,9 +875,9 @@
       "type": "object",
       "properties": {
         "ca": {
-          "description": "The CA that issues senders' certificates: a `certificates:` entry holding the CA's certificate (`ca` or `ca_file`). Only certificates it issued are taken. Required. Example: `ca: hospital-ca`.",
+          "description": "The CA that issues senders' certificates: a `certificates:` entry holding the CA's certificate (`ca_pem` or `ca_file`). Only certificates it issued are taken. Required. Example: `ca: hospital-ca`.",
           "type": "string",
-          "markdownDescription": "The CA that issues senders' certificates: a `certificates:` entry holding the CA's certificate (`ca` or `ca_file`). Only certificates it issued are taken. Required. Example: `ca: hospital-ca`."
+          "markdownDescription": "The CA that issues senders' certificates: a `certificates:` entry holding the CA's certificate (`ca_pem` or `ca_file`). Only certificates it issued are taken. Required. Example: `ca: hospital-ca`."
         },
         "subjects": {
           "description": "Which of that CA's certificates are taken: a certificate matching any one pattern. A pattern is `ATTR=value` parts separated by commas, all of which must match, with `*` and `?` wildcards and case ignored: `CN`, `O`, `OU`, `C`, `L`, `ST`, `DC`, or `DNS` for the certificate's DNS names. Needed when the CA issues certificates to more than your senders (a hospital-wide CA). Default: any certificate the CA issued. Example: `subjects: [\"CN=bridges*.hospital.org\", \"O=Quest, OU=Lab\"]`.",
@@ -1899,18 +1899,18 @@
       ]
     },
     "CertificateSettings": {
-      "description": "`alerts.certificates`: the days before expiry at which a `certificate` alert fires (the first) and escalates (each later one); an expired certificate is always critical.",
+      "description": "`alerts.certificates`: how long before expiry a `certificate` alert fires (the first step) and escalates (each later one); an expired certificate is always critical.",
       "type": "object",
       "properties": {
-        "warn_days": {
-          "description": "The days before a certificate expires at which its alert is told: it fires at the first (with the rule's severity) and is told again at each later one, then as critical once expired. No reminders between steps: the steps are the reminders. Counted in whole days, from the earliest expiry in the certificate's chain. Pick the first step to leave time for your slowest renewal (a vendor's CA, a change board). Default: `[30, 14, 7]`. Example: `warn_days: [45, 14, 3]`.",
+        "warn_before": {
+          "description": "How long before a certificate expires its alert is told, in whole days: it fires at the first step (with the rule's severity) and is told again at each later one, then as critical once expired. No reminders between steps: the steps are the reminders. Counted from the earliest expiry in the certificate's chain. Pick the first step to leave time for your slowest renewal (a vendor's CA, a change board). Default: `[30d, 14d, 7d]`. Example: `warn_before: [45d, 14d, 3d]`.",
           "type": "array",
           "items": {
+            "x-type": "duration",
             "anyOf": [
               {
-                "type": "integer",
-                "format": "uint32",
-                "minimum": 0
+                "type": "string",
+                "pattern": "^\\s*[0-9]+\\s*(ms|s|m|h|d)\\s*$"
               },
               {
                 "type": "string",
@@ -1919,15 +1919,24 @@
             ]
           },
           "default": [
-            30,
-            14,
-            7
+            {
+              "secs": 2592000,
+              "nanos": 0
+            },
+            {
+              "secs": 1209600,
+              "nanos": 0
+            },
+            {
+              "secs": 604800,
+              "nanos": 0
+            }
           ],
-          "markdownDescription": "The days before a certificate expires at which its alert is told: it fires at the first (with the rule's severity) and is told again at each later one, then as critical once expired. No reminders between steps: the steps are the reminders. Counted in whole days, from the earliest expiry in the certificate's chain. Pick the first step to leave time for your slowest renewal (a vendor's CA, a change board). Default: `[30, 14, 7]`. Example: `warn_days: [45, 14, 3]`."
+          "markdownDescription": "How long before a certificate expires its alert is told, in whole days: it fires at the first step (with the rule's severity) and is told again at each later one, then as critical once expired. No reminders between steps: the steps are the reminders. Counted from the earliest expiry in the certificate's chain. Pick the first step to leave time for your slowest renewal (a vendor's CA, a change board). Default: `[30d, 14d, 7d]`. Example: `warn_before: [45d, 14d, 3d]`."
         }
       },
       "additionalProperties": false,
-      "markdownDescription": "`alerts.certificates`: the days before expiry at which a `certificate` alert fires (the first) and escalates (each later one); an expired certificate is always critical."
+      "markdownDescription": "`alerts.certificates`: how long before expiry a `certificate` alert fires (the first step) and escalates (each later one); an expired certificate is always critical."
     },
     "OwnerContact": {
       "description": "An owner that isn't a user (`owners:` in ductus.yaml): a team's mailing list.",

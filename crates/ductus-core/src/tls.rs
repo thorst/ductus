@@ -162,7 +162,7 @@ pub fn check_outbound(connections: &[(String, ConnectTls)], resources: &Resource
             match resources.certificates.get(ca).map(|c| c.kind()) {
                 None => problems.push(format!("{place}: ca: {}", missing(resources, ca))),
                 Some(CertificateKind::Pair) => problems.push(format!(
-                    "{place}: ca: `{ca}` is a certificate with its key; name an entry with `ca` or `ca_file` (the CA that issued the server's certificate)"
+                    "{place}: ca: `{ca}` is a certificate with its key; name an entry with `ca_pem` or `ca_file` (the CA that issued the server's certificate)"
                 )),
                 Some(CertificateKind::Ca) => {}
             }
@@ -171,7 +171,7 @@ pub fn check_outbound(connections: &[(String, ConnectTls)], resources: &Resource
             match resources.certificates.get(certificate).map(|c| c.kind()) {
                 None => problems.push(format!("{place}: certificate: {}", missing(resources, certificate))),
                 Some(CertificateKind::Ca) => problems.push(format!(
-                    "{place}: certificate: `{certificate}` is a CA; a client certificate needs its key (`cert_file` and `key_file`, or `cert` and `key`)"
+                    "{place}: certificate: `{certificate}` is a CA; a client certificate needs its key (`certificate_file` and `key_file`, or `certificate_pem` and `key_pem`)"
                 )),
                 Some(CertificateKind::Pair) => {}
             }
@@ -217,7 +217,7 @@ impl ListenTls {
 #[serde(deny_unknown_fields)]
 pub struct Clients {
     /// The CA that issues senders' certificates: a `certificates:` entry holding the CA's
-    /// certificate (`ca` or `ca_file`). Only certificates it issued are taken. Required. Example:
+    /// certificate (`ca_pem` or `ca_file`). Only certificates it issued are taken. Required. Example:
     /// `ca: hospital-ca`.
     pub ca: String,
     /// Which of that CA's certificates are taken: a certificate matching any one pattern. A
@@ -410,7 +410,7 @@ pub fn check(listeners: &[(String, ListenTls)], resources: &Resources) -> Vec<St
         match resources.certificates.get(&tls.certificate).map(|c| c.kind()) {
             None => problems.push(format!("{place}: tls.certificate: {}", missing(resources, &tls.certificate))),
             Some(CertificateKind::Ca) => problems.push(format!(
-                "{place}: tls.certificate: `{}` is a CA; a listener needs a certificate with its key (`cert_file` and `key_file`, or `cert` and `key`)",
+                "{place}: tls.certificate: `{}` is a CA; a listener needs a certificate with its key (`certificate_file` and `key_file`, or `certificate_pem` and `key_pem`)",
                 tls.certificate
             )),
             Some(CertificateKind::Pair) => {}
@@ -419,7 +419,7 @@ pub fn check(listeners: &[(String, ListenTls)], resources: &Resources) -> Vec<St
         match resources.certificates.get(&clients.ca).map(|c| c.kind()) {
             None => problems.push(format!("{place}: tls.clients.ca: {}", missing(resources, &clients.ca))),
             Some(CertificateKind::Pair) => problems.push(format!(
-                "{place}: tls.clients.ca: `{}` is a certificate with its key; name an entry with `ca` or `ca_file`",
+                "{place}: tls.clients.ca: `{}` is a certificate with its key; name an entry with `ca_pem` or `ca_file`",
                 clients.ca
             )),
             Some(CertificateKind::Ca) => {}
@@ -481,7 +481,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(
             dir.path().join("resources.yaml"),
-            "certificates:\n  mllp: { cert: CERT, key: KEY }\n  hospital-ca: { ca: CA }\n",
+            "certificates:\n  mllp: { certificate_pem: CERT, key_pem: KEY }\n  hospital-ca: { ca_pem: CA }\n",
         )
         .unwrap();
         let resources = Resources::load(dir.path(), &crate::Environment::with_variables("dev", &[])).unwrap();
@@ -499,8 +499,8 @@ mod tests {
         assert_eq!(
             problems,
             [
-                "interface `b`: tls.certificate: `hospital-ca` is a CA; a listener needs a certificate with its key (`cert_file` and `key_file`, or `cert` and `key`)",
-                "interface `b`: tls.clients.ca: `mllp` is a certificate with its key; name an entry with `ca` or `ca_file`",
+                "interface `b`: tls.certificate: `hospital-ca` is a CA; a listener needs a certificate with its key (`certificate_file` and `key_file`, or `certificate_pem` and `key_pem`)",
+                "interface `b`: tls.clients.ca: `mllp` is a certificate with its key; name an entry with `ca_pem` or `ca_file`",
                 "interface `b`: tls.clients.subjects: subject `nonsense`: write each part as ATTR=value, like CN=bridges*.hospital.org",
                 "api (ductus.yaml): tls.certificate: no certificate named `nope` in resources.yaml (defined: hospital-ca, mllp)",
                 "api (ductus.yaml): tls.clients.ca: no certificate named `nope-ca` in resources.yaml (defined: hospital-ca, mllp)",
@@ -538,7 +538,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(
             dir.path().join("resources.yaml"),
-            "certificates:\n  ours: { cert: CERT, key: KEY }\n  hie-ca: { ca: CA }\napis:\n  empi: { url: 'https://empi', ca: ours }\nldap:\n  corp: { url: 'ldaps://dc1', ca: hie-ca }\n",
+            "certificates:\n  ours: { certificate_pem: CERT, key_pem: KEY }\n  hie-ca: { ca_pem: CA }\napis:\n  empi: { url: 'https://empi', ca: ours }\nldap:\n  corp: { url: 'ldaps://dc1', ca: hie-ca }\n",
         )
         .unwrap();
         let resources = Resources::load(dir.path(), &crate::Environment::with_variables("dev", &[])).unwrap();
@@ -569,9 +569,9 @@ mod tests {
         assert_eq!(
             check_outbound(&connections, &resources),
             [
-                "interface `adt` destination `hie`: certificate: `hie-ca` is a CA; a client certificate needs its key (`cert_file` and `key_file`, or `cert` and `key`)",
+                "interface `adt` destination `hie`: certificate: `hie-ca` is a CA; a client certificate needs its key (`certificate_file` and `key_file`, or `certificate_pem` and `key_pem`)",
                 "interface `adt` destination `lab`: certificate: no certificate named `nope` in resources.yaml (defined: hie-ca, ours)",
-                "api `empi` (resources.yaml): ca: `ours` is a certificate with its key; name an entry with `ca` or `ca_file` (the CA that issued the server's certificate)",
+                "api `empi` (resources.yaml): ca: `ours` is a certificate with its key; name an entry with `ca_pem` or `ca_file` (the CA that issued the server's certificate)",
                 "telemetry.otlp: certificate: no certificate named `gone` in resources.yaml (defined: hie-ca, ours)",
             ]
         );
@@ -582,7 +582,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(
             dir.path().join("resources.yaml"),
-            "certificates:\n  mllp: { cert: C, key: K }\n  client: { cert: C, key: K }\n  ca: { ca: CA }\napis:\n  empi: { url: 'https://empi/x', certificate: client }\n  plain: { url: 'https://p/x' }\n",
+            "certificates:\n  mllp: { certificate_pem: C, key_pem: K }\n  client: { certificate_pem: C, key_pem: K }\n  ca: { ca_pem: CA }\napis:\n  empi: { url: 'https://empi/x', certificate: client }\n  plain: { url: 'https://p/x' }\n",
         )
         .unwrap();
         let resources = Resources::load(dir.path(), &crate::Environment::with_variables("dev", &[])).unwrap();

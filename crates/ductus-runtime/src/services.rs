@@ -642,7 +642,11 @@ mod tests {
             ("other-ca".to_string(), ca("other-ca.pem")),
             (
                 "pg-client".to_string(),
-                CertificateEntry { cert_file: Some(cert.clone()), key_file: Some(key.clone()), ..Default::default() },
+                CertificateEntry {
+                    certificate_file: Some(cert.clone()),
+                    key_file: Some(key.clone()),
+                    ..Default::default()
+                },
             ),
         ]);
         let certificates = crate::tls::Certificates::load(&entries).unwrap();

@@ -465,7 +465,7 @@ async fn run_engine(root: &Path, database_url: &str, mut options: EngineOptions)
     for name in resources.insecure_ldap() {
         tracing::warn!(
             directory = name,
-            "plain ldap:// (`insecure: true`): passwords cross the network readable; use ldaps:// or starttls"
+            "plain ldap:// (`plaintext: true`): passwords cross the network readable; use ldaps:// or starttls"
         );
     }
     for (name, mode) in resources.unverified_postgres() {

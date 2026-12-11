@@ -7,7 +7,7 @@
 #   3. the listener's certificate: `cert request`, signed by the hospital's CA (openssl plays it),
 #      `cert show`
 #   4. MLLP over TLS with client certificates, the service started, `ductus doctor` passes
-#   5. messages from a sender with its certificate (`gen` with --ca, --cert, --key)
+#   5. messages from a sender with its certificate (`gen` with --ca, --certificate, --key)
 #   6. `upgrade --check --replay 1d` from the next version's portable archive
 #   7. the upgrade under traffic, a handover: none refused, every message once and in order
 #   8. a downgrade under traffic, on a database the newer version migrated
@@ -108,7 +108,7 @@ check init '[ "$RC" = 0 ] && on "test -f /var/lib/ductus/project/interfaces/adt-
 run 'cd /var/lib/ductus/project'
 
 echo "== 3. the listener's certificate"
-run 'sudo -u ductus ductus cert request tls/mllp --dns mllp.hospital.org'
+run 'sudo -u ductus ductus cert request tls/mllp --name mllp.hospital.org'
 check request 'grep "Send tls/mllp.csr to the hospital.s CA" <<<"$OUT" >/dev/null && [ "$(on "stat -c %U:%a /var/lib/ductus/project/tls/mllp.key")" = ductus:600 ]'
 # The PKI team signs it (here on the same machine) and sends back the certificate and their CA's.
 run 'openssl x509 -req -in tls/mllp.csr -CA /root/hospital-ca/ca.pem -CAkey /root/hospital-ca/ca.key -CAcreateserial -out tls/mllp.pem -days 90 -copy_extensions copy'
@@ -116,7 +116,7 @@ run 'cp /root/hospital-ca/ca.pem tls/hospital-ca.pem'
 cat >"$WORK/resources.yaml" <<'EOF'
 # resources.yaml
 certificates:
-  ductus-mllp: { cert_file: tls/mllp.pem, key_file: tls/mllp.key }
+  ductus-mllp: { certificate_file: tls/mllp.pem, key_file: tls/mllp.key }
   hospital-ca: { ca_file: tls/hospital-ca.pem }
 EOF
 cat >"$WORK/interface.yaml" <<'EOF'
@@ -154,9 +154,9 @@ check doctor '[ "$RC" = 0 ] && grep ", 0 failed$" <<<"$OUT" >/dev/null'
 check doctor-tls 'grep -i "tls" <<<"$OUT" >/dev/null'
 
 echo "== 5. the sending system, with its certificate"
-run 'ductus cert request /root/epic/sender --dns epic.hospital.org'
+run 'ductus cert request /root/epic/sender --name epic.hospital.org'
 run 'openssl x509 -req -in /root/epic/sender.csr -CA /root/hospital-ca/ca.pem -CAkey /root/hospital-ca/ca.key -CAcreateserial -out /root/epic/sender.pem -days 90 -copy_extensions copy'
-run 'ductus gen --to mllp.hospital.org:6661 --ca /root/hospital-ca/ca.pem --cert /root/epic/sender.pem --key /root/epic/sender.key --count 100'
+run 'ductus gen --to mllp.hospital.org:6661 --ca /root/hospital-ca/ca.pem --certificate /root/epic/sender.pem --key /root/epic/sender.key --count 100'
 check sent-tls '[ "$RC" = 0 ] && grep "sent 100 messages" <<<"$OUT" >/dev/null && grep "refused 0," <<<"$OUT" >/dev/null'
 wait_delivered
 on "pkill -INT -f 'ductus sink'"
@@ -173,7 +173,7 @@ check upgrade-check '[ "$RC" = 0 ] && grep "^ready to upgrade" <<<"$OUT" >/dev/n
 check upgrade-check-replay 'grep -E "^✓ replay .*100 message\(s\)" <<<"$OUT" >/dev/null'
 
 # Senders with their certificates, through the upgrade and the downgrade.
-GAP_GEN="--to mllp.hospital.org:6661 --ca /root/hospital-ca/ca.pem --cert /root/epic/sender.pem --key /root/epic/sender.key"
+GAP_GEN="--to mllp.hospital.org:6661 --ca /root/hospital-ca/ca.pem --certificate /root/epic/sender.pem --key /root/epic/sender.key"
 GAP_RUN=run
 gap_ok() { # gap_ok <name>: none refused, every message once and in order
   check "$1-none-refused" '[ "$(refused "$sent")" = 0 ]'

@@ -174,7 +174,7 @@ pub struct RetentionParams {
 /// Every interface's retention, by name, a page at a time; expired partitions that had to stay,
 /// and the held area.
 #[utoipa::path(
-    get, path = "/retention", tag = "retention", params(super::page::Search, RetentionParams),
+    get, path = "/retention", operation_id = "get_retention", tag = "retention", params(super::page::Search, RetentionParams),
     responses((status = 200, body = RetentionReport))
 )]
 async fn retention(
@@ -228,7 +228,7 @@ async fn retention(
 /// Confirm an interface's shorter retention, which deletes its messages past it. It's applied
 /// at once (or when the running change finishes). Operator.
 #[utoipa::path(
-    post, path = "/retention/{name}/confirm", tag = "retention",
+    post, path = "/retention/{name}/confirm", operation_id = "confirm_retention", tag = "retention",
     params(("name" = String, Path, description = "Interface name")),
     responses((status = 200, body = InterfaceRetention), (status = 404, body = super::ErrorBody), (status = 409, body = super::ErrorBody))
 )]

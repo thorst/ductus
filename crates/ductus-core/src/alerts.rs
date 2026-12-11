@@ -23,7 +23,7 @@
 //!   quiet: { between: "22:00-06:00", severities: [warning] }   # wait until morning
 //!   heartbeat: { url: "${secret:HEARTBEAT_URL}", every: 5m }   # a dead-man's switch
 //!   keep: 1y            # alert history
-//!   certificates: { warn_days: [30, 14, 7] }   # a `certificate` alert's steps (and expired)
+//!   certificates: { warn_before: [30d, 14d, 7d] }   # a `certificate` alert's steps (and expired)
 //! owners:               # owners that aren't users (a team's mailing list)
 //!   "Lab Systems": { email: lab-systems@hospital.org }
 //! ```
@@ -113,30 +113,45 @@ pub struct AlertSettings {
     pub zone: crate::zone::Zone,
 }
 
-/// `alerts.certificates`: the days before expiry at which a `certificate` alert fires (the first)
+/// `alerts.certificates`: how long before expiry a `certificate` alert fires (the first step)
 /// and escalates (each later one); an expired certificate is always critical.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct CertificateSettings {
-    /// The days before a certificate expires at which its alert is told: it fires at the first
-    /// (with the rule's severity) and is told again at each later one, then as critical once
-    /// expired. No reminders between steps: the steps are the reminders. Counted in whole days,
+    /// How long before a certificate expires its alert is told, in whole days: it fires at the
+    /// first step (with the rule's severity) and is told again at each later one, then as
+    /// critical once expired. No reminders between steps: the steps are the reminders. Counted
     /// from the earliest expiry in the certificate's chain. Pick the first step to leave time for
-    /// your slowest renewal (a vendor's CA, a change board). Default: `[30, 14, 7]`. Example:
-    /// `warn_days: [45, 14, 3]`.
-    #[serde(default = "default_warn_days")]
-    pub warn_days: Vec<u32>,
+    /// your slowest renewal (a vendor's CA, a change board). Default: `[30d, 14d, 7d]`. Example:
+    /// `warn_before: [45d, 14d, 3d]`.
+    #[serde(default = "default_warn_before", deserialize_with = "durations")]
+    #[cfg_attr(test, schemars(with = "Vec<crate::schema::shapes::Duration>"))]
+    pub warn_before: Vec<Duration>,
+}
+
+impl CertificateSettings {
+    /// The steps as whole days, longest first (validated: each a whole number of days).
+    pub fn warn_days(&self) -> Vec<u32> {
+        self.warn_before.iter().map(|d| (d.as_secs() / 86_400) as u32).collect()
+    }
 }
 
 impl Default for CertificateSettings {
     fn default() -> Self {
-        Self { warn_days: default_warn_days() }
+        Self { warn_before: default_warn_before() }
     }
 }
 
-fn default_warn_days() -> Vec<u32> {
-    vec![30, 14, 7]
+fn default_warn_before() -> Vec<Duration> {
+    [30, 14, 7].map(|d| Duration::from_secs(d * 86_400)).to_vec()
+}
+
+fn durations<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Vec<Duration>, D::Error> {
+    Vec::<String>::deserialize(d)?
+        .iter()
+        .map(|t| crate::config::parse_duration(t).map_err(serde::de::Error::custom))
+        .collect()
 }
 
 fn default_repeat() -> Duration {
@@ -620,10 +635,17 @@ impl AlertSettings {
         if self.keep < Duration::from_secs(30 * 86_400) {
             problems.push("keep must be at least 30d".into());
         }
-        let days = &self.certificates.warn_days;
-        if days.is_empty() || days.iter().any(|d| !(1..=365).contains(d)) || days.windows(2).any(|w| w[0] <= w[1]) {
+        let steps = &self.certificates.warn_before;
+        let whole = steps.iter().all(|d| d.as_secs() % 86_400 == 0 && d.subsec_nanos() == 0);
+        let days = self.certificates.warn_days();
+        if !whole
+            || days.is_empty()
+            || days.iter().any(|d| !(1..=365).contains(d))
+            || days.windows(2).any(|w| w[0] <= w[1])
+        {
             problems.push(
-                "certificates.warn_days must list 1 to 365 days, longest first, each once (e.g. [30, 14, 7])".into(),
+                "certificates.warn_before must list whole days from 1d to 365d, longest first, each once (e.g. [30d, 14d, 7d])"
+                    .into(),
             );
         }
         if !problems.is_empty() {
@@ -769,7 +791,7 @@ pub fn certificate_key(resource: &str, host: &str, port: u16) -> String {
 }
 
 /// Where a certificate is in its countdown, as a `certificate` alert's step: the smallest of
-/// `warn_days` it is within (whole days, UTC dates), `0` once it has expired, `None` while it is
+/// `warn_before` step (in days) it is within (whole days, UTC dates), `0` once it has expired, `None` while it is
 /// further out than the first.
 pub fn certificate_stage(not_after: DateTime<Utc>, now: DateTime<Utc>, warn_days: &[u32]) -> Option<i32> {
     if not_after <= now {
@@ -1078,9 +1100,9 @@ impl Notice<'_> {
             } else if key {
                 "Replace it before then: extend it (`gpg --quick-set-expire`) or make a new one and give the partner its public key; then replace its file (read within a minute, no restart), or its secret and restart. A partner's key: ask them for their new one."
             } else if ours && self.summary.contains(" expired") {
-                "Senders that check it refuse to connect until it is renewed: replace its files (cert_file and key_file; the engine picks them up within a minute), or its secrets and restart."
+                "Senders that check it refuse to connect until it is renewed: replace its files (certificate_file and key_file; the engine picks them up within a minute), or its secrets and restart."
             } else if ours {
-                "Renew it before then: replace its files (cert_file and key_file; the engine picks them up within a minute, no restart), or its secrets and restart. Senders refuse it once it expires."
+                "Renew it before then: replace its files (certificate_file and key_file; the engine picks them up within a minute, no restart), or its secrets and restart. Senders refuse it once it expires."
             } else if self.summary.contains(" expired") {
                 "Connections that check it fail until the server's owner renews it."
             } else {
@@ -1192,7 +1214,7 @@ rules:
                 "alerts: no rule names stalled, behind, stopped, silent, missed, certificate, keyless: those states won't alert"
             ]
         );
-        assert_eq!(s.certificates.warn_days, [30, 14, 7]);
+        assert_eq!(s.certificates.warn_days(), [30, 14, 7]);
     }
 
     #[test]
@@ -1213,9 +1235,10 @@ rules:
             ("repeat: 10s", "repeat must be at least 1m"),
             ("heartbeat: { url: 'http://x.org', every: 5s }", "at least 30s"),
             ("smtp: { host: h, from: me }", "isn't an email address"),
-            ("certificates: { warn_days: [7, 14] }", "longest first"),
-            ("certificates: { warn_days: [] }", "certificates.warn_days"),
-            ("certificates: { warn_days: [400] }", "1 to 365 days"),
+            ("certificates: { warn_before: [7d, 14d] }", "longest first"),
+            ("certificates: { warn_before: [36h] }", "whole days"),
+            ("certificates: { warn_before: [] }", "certificates.warn_before"),
+            ("certificates: { warn_before: [400d] }", "1d to 365d"),
         ] {
             let s: AlertSettings = serde_yaml_ng::from_str(yaml).unwrap();
             let err = s.check().unwrap_err().to_string();

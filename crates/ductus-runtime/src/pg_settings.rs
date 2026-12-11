@@ -54,7 +54,7 @@ pub fn support_ends(major: u32) -> Option<chrono::NaiveDate> {
     chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d").ok()
 }
 
-/// The engine's pooled connections when `--db-connections` (`DUCTUS_DB_CONNECTIONS`) isn't set.
+/// The engine's pooled connections when `--database-connections` (`DUCTUS_DATABASE_CONNECTIONS`) isn't set.
 pub const DEFAULT_DB_CONNECTIONS: u32 = 32;
 
 /// Postgres's own default `shared_buffers` (128 MB) and `effective_cache_size` (4 GB).
@@ -112,7 +112,7 @@ pub const CODES: &[Code] = &[
         "DOC006",
         "warning",
         "Too few connections for a handover",
-        "`max_connections`, less the ones reserved for superusers (`superuser_reserved_connections`, `reserved_connections`), is below what two engines open: each opens up to its `--db-connections` (32 by default) and one for its lock, and a handover runs the old and the new engine for a moment. An engine that can't get a connection waits, then fails. Raise `max_connections` (a restart applies it), or lower `--db-connections`.",
+        "`max_connections`, less the ones reserved for superusers (`superuser_reserved_connections`, `reserved_connections`), is below what two engines open: each opens up to its `--database-connections` (32 by default) and one for its lock, and a handover runs the old and the new engine for a moment. An engine that can't get a connection waits, then fails. Raise `max_connections` (a restart applies it), or lower `--database-connections`.",
     ),
     code(
         "DOC007",
@@ -226,9 +226,9 @@ fn runs_windows(version: &str) -> bool {
     ["windows", "visual c++", "msvc", "mingw"].iter().any(|w| v.contains(w))
 }
 
-/// What one engine opens: `DUCTUS_DB_CONNECTIONS` (or its default) and the lock's.
+/// What one engine opens: `DUCTUS_DATABASE_CONNECTIONS` (or its default) and the lock's.
 fn per_engine() -> u32 {
-    let pooled = std::env::var("DUCTUS_DB_CONNECTIONS").ok().and_then(|v| v.trim().parse().ok());
+    let pooled = std::env::var("DUCTUS_DATABASE_CONNECTIONS").ok().and_then(|v| v.trim().parse().ok());
     pooled.unwrap_or(DEFAULT_DB_CONNECTIONS) + 1
 }
 
@@ -357,7 +357,7 @@ pub fn judge(r: &Read) -> Vec<Finding> {
                 "DOC006",
                 true,
                 format!(
-                    "max_connections leaves {open} for logins like the engine's, and a handover runs two engines for a moment, each opening up to {per_engine} ({} pooled, `--db-connections`, and its lock's): {} in all. Raise max_connections, or lower `--db-connections`.",
+                    "max_connections leaves {open} for logins like the engine's, and a handover runs two engines for a moment, each opening up to {per_engine} ({} pooled, `--database-connections`, and its lock's): {} in all. Raise max_connections, or lower `--database-connections`.",
                     per_engine - 1,
                     per_engine * 2
                 ),

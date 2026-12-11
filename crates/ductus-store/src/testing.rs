@@ -71,6 +71,11 @@ impl TestSchema {
         Ok(Self { url: url.to_string(), name, pool })
     }
 
+    /// The schema's name.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
     /// The database URL with this schema first in the search path.
     pub fn url(&self) -> String {
         self.searching(&format!("{}%2Cpublic", self.name))

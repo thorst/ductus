@@ -70,7 +70,7 @@ apis:
 ldap:
   corp-directory:
     url: ldap://127.0.0.1:3394
-    insecure: true
+    plaintext: true
     bind_dn: cn=ductus-svc,ou=service,dc=example,dc=org
     bind_password: svc-password
 EOF
@@ -84,7 +84,7 @@ about:
   from: { application: Epic, vendor: Epic Systems }
   to: { application: Sunquest Lab, vendor: Sunquest }
 destinations:
-  lab: { mllp: { host: 127.0.0.1, port: 6752, timeout_ms: 300 } }
+  lab: { mllp: { host: 127.0.0.1, port: 6752, timeout: 300ms } }
 EOF
 
 L=$(mktemp -d /tmp/ductus-ldap.XXXX)
@@ -155,7 +155,7 @@ grep -A6 "CRITICAL adt-lab → lab is stalled" "$P/mail.log" | grep "Connection 
 echo "== the audit log, this run (psql)"
 actions=$(q "SELECT string_agg(DISTINCT action, ',' ORDER BY action) FROM audit_log WHERE at >= '$STARTED' AND actor_name = 'test-user-olaf'")
 echo "   test-user-olaf: $actions"
-for a in session.sign_in destination.pause destination.resume message.payload.read message.release message.edit message.dismiss; do
+for a in session.sign_in destination.pause destination.resume message.payload.read message.resend message.edit message.dismiss; do
   grep -w "$a" <<<"${actions//,/ }" >/dev/null || fail+=" audit($a)"
 done
 made=$(q "SELECT count(*) FROM audit_log WHERE at >= '$STARTED' AND action = 'user.create' AND subject IN ('test-user-olaf', 'test-user-ada')")

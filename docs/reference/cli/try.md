@@ -23,7 +23,7 @@ ductus try [OPTIONS] <INTERFACE> [FILE]
 | `--destination <DESTINATION>` | Only this destination's code (by its name in interface.yaml), when the others don't matter or aren't ready: the rest aren't run. |  |  |
 | `--token <TOKEN>` | The token for `--from`. |  | `DUCTUS_API_TOKEN` |
 | `--database-url <DATABASE_URL>` | With `--message` and no `--from`: the database. |  | `DUCTUS_DATABASE_URL` |
-| `--root <ROOT>` | The project folder: the one with `interfaces/` and ductus.yaml. | `.` |  |
+| `--root <ROOT>` | The project folder: the one with `interfaces/` and ductus.yaml. | `.` | `DUCTUS_PROJECT` |
 | `--env <ENV>` | The environment whose values and resources the code uses (lookups go to its databases). | `dev` | `DUCTUS_ENV` |
 | `--inspect <ADDRESS>` | Under a debugger, as `ductus test --inspect`: listen on 127.0.0.1:9229 (or the address given, on this machine only) and wait for one before the code loads. |  |  |
 | `--json` | One JSON document: each destination's decision, output, console lines and what it recorded then. |  |  |

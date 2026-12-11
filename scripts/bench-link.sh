@@ -138,7 +138,7 @@ setup() { # shape case
   for side in a b; do
     cat >"$P/$side/resources.yaml" <<EOF
 certificates:
-  engine-$side: { cert_file: $WORK/ca/$side.pem, key_file: $WORK/ca/$side.key }
+  engine-$side: { certificate_file: $WORK/ca/$side.pem, key_file: $WORK/ca/$side.key }
   bench-ca: { ca_file: $WORK/ca/root.pem }
 EOF
   done
@@ -159,7 +159,7 @@ name: $OUT
 source: { mllp: { host: 127.0.0.1, port: $PORT_IN } }
 ordering: { key: PID-3.1 }
 $iso
-retry: { initial_backoff_ms: 200, max_backoff_ms: 1000 }
+retry: { initial_backoff: 200ms, max_backoff: 1s }
 destinations: { site-b: $dest }
 EOF
   if [[ $1 == link* ]]; then

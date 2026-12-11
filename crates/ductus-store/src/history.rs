@@ -257,7 +257,7 @@ impl Store {
             Some(Part::Destination(name)) => (
                 "AND ((action IN ('destination.pause', 'destination.resume') AND subject = interface || '/' || $4)
                       OR (action LIKE 'alert.%' AND subject = 'dest:' || interface || '/' || $4)
-                      OR (action IN ('message.release', 'message.replay', 'message.edit', 'message.dismiss')
+                      OR (action IN ('message.resend', 'message.replay', 'message.edit', 'message.dismiss')
                           AND (EXISTS (SELECT 1 FROM message_actions m JOIN destinations x ON x.id = m.destination_id
                                        WHERE m.audit_id = audit_log.id AND x.name = $4)
                                OR NOT EXISTS (SELECT 1 FROM message_actions m WHERE m.audit_id = audit_log.id))))",

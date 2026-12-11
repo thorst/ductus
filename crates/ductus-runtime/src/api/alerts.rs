@@ -260,7 +260,7 @@ fn configured(engine: &Shared) -> Result<&std::sync::Arc<crate::alerts::Alerts>,
 /// Acknowledge an open alert: someone is on it. No reminders until it gets worse or recovers.
 /// Operator.
 #[utoipa::path(
-    post, path = "/alerts/{id}/ack", tag = "alerts",
+    post, path = "/alerts/{id}/ack", operation_id = "acknowledge_alert", tag = "alerts",
     params(("id" = i32, Path, description = "Alert id")),
     responses((status = 200, body = AlertInfo), (status = 403, body = super::ErrorBody), (status = 404, body = super::ErrorBody), (status = 409, body = super::ErrorBody))
 )]
@@ -294,7 +294,7 @@ pub struct SilenceRequest {
 /// is up. It still shows. Works before anything fires (planned work). A silence is not a pause:
 /// messages still wait. Operator.
 #[utoipa::path(
-    post, path = "/alerts/{id}/silence", tag = "alerts",
+    post, path = "/alerts/{id}/silence", operation_id = "silence_alert", tag = "alerts",
     params(("id" = i32, Path, description = "Alert id")),
     request_body(content = SilenceRequest, content_type = "application/json"),
     responses((status = 200, body = AlertInfo), (status = 400, body = super::ErrorBody), (status = 403, body = super::ErrorBody), (status = 404, body = super::ErrorBody))
@@ -326,7 +326,7 @@ async fn silence(
 
 /// End a silence early. Operator.
 #[utoipa::path(
-    delete, path = "/alerts/{id}/silence", tag = "alerts",
+    delete, path = "/alerts/{id}/silence", operation_id = "unsilence_alert", tag = "alerts",
     params(("id" = i32, Path, description = "Alert id")),
     responses((status = 200, body = AlertInfo), (status = 403, body = super::ErrorBody), (status = 404, body = super::ErrorBody))
 )]
@@ -364,7 +364,7 @@ pub struct ChannelInfo {
     pub sent: i64,
     pub waiting: i64,
     pub failed: i64,
-    pub last_sent: Option<DateTime<Utc>>,
+    pub last_sent_at: Option<DateTime<Utc>>,
     pub last_error: Option<String>,
 }
 
@@ -403,7 +403,7 @@ pub struct ChannelCounts {
 
 /// Where alerts go, and how sending has gone lately. Secrets are never shown. Operator.
 #[utoipa::path(
-    get, path = "/alerts/channels", tag = "alerts", operation_id = "alert_channels",
+    get, path = "/alerts/channels", tag = "alerts", operation_id = "list_alert_channels",
     responses((status = 200, body = ChannelsOverview), (status = 403, body = super::ErrorBody))
 )]
 async fn channels(engine: Eng, caller: Caller) -> ApiResult<ChannelsOverview> {
@@ -449,7 +449,7 @@ async fn channels(engine: Eng, caller: Caller) -> ApiResult<ChannelsOverview> {
                 sent,
                 waiting,
                 failed,
-                last_sent,
+                last_sent_at: last_sent,
                 last_error,
             }
         })
@@ -512,7 +512,7 @@ pub struct TestResult {
 /// Send a test notification to a channel now (it says it is a test). Answers 502 with the reason
 /// when it can't be sent. Operator; logged.
 #[utoipa::path(
-    post, path = "/alerts/channels/{name}/test", tag = "alerts",
+    post, path = "/alerts/channels/{name}/test", operation_id = "test_alert_channel", tag = "alerts",
     params(("name" = String, Path, description = "Channel name")),
     responses((status = 200, body = TestResult), (status = 403, body = super::ErrorBody), (status = 404, body = super::ErrorBody), (status = 502, body = super::ErrorBody))
 )]

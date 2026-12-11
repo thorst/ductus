@@ -267,5 +267,5 @@ them, said as such; a run without `--real` measures it.
 
 `--json` gives the same as one document (the machine, the mocks, every number, and the verdict's
 sentences), to keep beside a change or compare in CI. `--count N` runs exactly N messages instead
-of `--seconds`; `--file F` runs a file instead of the fixtures, split into records as its source
+of `--for`; `--file F` runs a file instead of the fixtures, split into records as its source
 would (`split: records`), to measure on a day's real file.

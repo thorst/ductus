@@ -21,7 +21,7 @@ server between the two of you.
 # resources.yaml
 pgp:
   ours:                                     # our key: decrypts what partners send, signs what we send
-    key_file: /etc/ductus/pgp/hospital.asc # our secret key, armored or binary
+    private_key_file: /etc/ductus/pgp/hospital.asc  # our secret key, armored or binary
     passphrase: ${secret:PGP_PASSPHRASE}    # if it has one (GnuPG asks for one by default)
     owner: edi-team@hospital.org            # who replaces it: expiry alerts reach them
   payer:                                    # a partner's public key
@@ -29,7 +29,7 @@ pgp:
     vendor: Availity
 ```
 
-- **Ours** is a secret key (`key_file`, or `key` as text from a secret). Make it once with GnuPG
+- **Ours** is a secret key (`private_key_file`, or `private_key` as text from a secret). Make it once with GnuPG
   (`gpg --quick-gen-key "Hospital EDI <edi@hospital.org>"`, then `gpg --export-secret-keys
   --armor edi@hospital.org > hospital.asc`) and give each partner its public half (`gpg --export
   --armor edi@hospital.org`). Keep the file readable by the engine's account only (`chmod 600`),
@@ -40,7 +40,7 @@ pgp:
 - **A partner's** is their public key (`public_key_file`, or `public_key` as text), as they sent
   it, armored or binary.
 - **Checked before anything runs**: every key loads at start, before the database: one that
-  can't be read, is in the wrong slot (a public key in `key_file`), has a wrong or missing
+  can't be read, is in the wrong slot (a public key in `private_key_file`), has a wrong or missing
   passphrase, was revoked or has expired stops the start, saying which and why. `ductus validate`
   checks the same, with each key's user id, fingerprint and expiry.
 - **Replaced without a restart**: key files are read again every minute, like certificate files.
@@ -106,6 +106,6 @@ destinations:
 
 ## What `validate` checks
 
-`decrypt:` and `sign:` need our secret key (a `pgp:` entry with `key_file` or `key`): naming a
+`decrypt:` and `sign:` need our secret key (a `pgp:` entry with `private_key_file` or `private_key`): naming a
 partner's public key there is DUC214. A key resources.yaml doesn't have is DUC202; one that
 doesn't load DUC215; one expiring within 30 days DUC216 (a warning).

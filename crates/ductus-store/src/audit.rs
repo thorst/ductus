@@ -54,7 +54,7 @@ pub const ACTIONS: &[(&str, &str)] = &[
         "message.payload.read",
         "Someone read a message's payload (what it contains), written before it was shown; one row per person and message per `audit.payload_read_window`.",
     ),
-    ("message.release", "Someone resent a message's quarantined deliveries."),
+    ("message.resend", "Someone resent a message's quarantined deliveries."),
     ("message.replay", "Someone sent a message again to a destination that had already had it (sent or filtered)."),
     ("message.edit", "Someone corrected a message and sent the corrected copy in its place."),
     ("message.dismiss", "Someone closed a quarantined delivery without sending it, with a reason."),

@@ -35,8 +35,8 @@ export function AuditPage() {
   const query = useInfiniteQuery({
     ...audit({
       ...search,
-      from: search.from ? dayStart(search.from) : undefined,
-      to: search.to ? dayAfter(search.to) : undefined,
+      since: search.since ? dayStart(search.since) : undefined,
+      until: search.until ? dayAfter(search.until) : undefined,
     }),
     enabled: allowed,
   });
@@ -46,8 +46,8 @@ export function AuditPage() {
     action: search.action ?? "",
     interface: search.interface ?? "",
     message: search.message ? String(search.message) : "",
-    from: search.from ?? "",
-    to: search.to ?? "",
+    since: search.since ?? "",
+    until: search.until ?? "",
   });
   const set = (key: keyof typeof form) => (value: string) => setForm({ ...form, [key]: value });
   const apply = (e: FormEvent) => {
@@ -59,8 +59,8 @@ export function AuditPage() {
         action: form.action || undefined,
         interface: form.interface.trim() || undefined,
         message: form.message && Number.isInteger(message) && message > 0 ? message : undefined,
-        from: form.from || undefined,
-        to: form.to || undefined,
+        since: form.since || undefined,
+        until: form.until || undefined,
       },
     });
   };
@@ -80,8 +80,8 @@ export function AuditPage() {
   if (search.action) exportParams.set("action", search.action);
   if (search.interface) exportParams.set("interface", search.interface);
   if (search.message) exportParams.set("message", String(search.message));
-  if (search.from) exportParams.set("from", dayStart(search.from));
-  if (search.to) exportParams.set("to", dayAfter(search.to));
+  if (search.since) exportParams.set("since", dayStart(search.since));
+  if (search.until) exportParams.set("until", dayAfter(search.until));
   return (
     <>
       <PageHeader
@@ -140,11 +140,11 @@ export function AuditPage() {
         </label>
         <label className="text-sm">
           <span className="block text-xs text-muted">From</span>
-          <Input type="date" value={form.from} onChange={(e) => set("from")(e.target.value)} className="mt-1" />
+          <Input type="date" value={form.since} onChange={(e) => set("since")(e.target.value)} className="mt-1" />
         </label>
         <label className="text-sm">
           <span className="block text-xs text-muted">Until (including)</span>
-          <Input type="date" value={form.to} onChange={(e) => set("to")(e.target.value)} className="mt-1" />
+          <Input type="date" value={form.until} onChange={(e) => set("until")(e.target.value)} className="mt-1" />
         </label>
         <Button type="submit">Filter</Button>
       </form>

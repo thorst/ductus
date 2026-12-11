@@ -178,7 +178,7 @@ pub fn outbound<'a>(configs: impl IntoIterator<Item = &'a InterfaceConfig>, reso
                     }
                     Kind::Api => connect_tls(None),
                     Kind::Ldap => match resources.ldap.get(name) {
-                        Some(l) if l.security() == LdapSecurity::Plain => "none (insecure: true)".into(),
+                        Some(l) if l.security() == LdapSecurity::Plain => "none (plaintext: true)".into(),
                         Some(l) => {
                             let how = if l.security() == LdapSecurity::StartTls { "StartTLS" } else { "TLS" };
                             match &l.ca {

@@ -98,7 +98,7 @@
           "alerts"
         ],
         "summary": "Where alerts go, and how sending has gone lately. Secrets are never shown. Operator.",
-        "operationId": "alert_channels",
+        "operationId": "list_alert_channels",
         "responses": {
           "200": {
             "content": {
@@ -127,7 +127,7 @@
           "alerts"
         ],
         "summary": "Send a test notification to a channel now (it says it is a test). Answers 502 with the reason\nwhen it can't be sent. Operator; logged.",
-        "operationId": "test_channel",
+        "operationId": "test_alert_channel",
         "parameters": [
           {
             "name": "name",
@@ -226,7 +226,7 @@
           "alerts"
         ],
         "summary": "Acknowledge an open alert: someone is on it. No reminders until it gets worse or recovers.\nOperator.",
-        "operationId": "acknowledge",
+        "operationId": "acknowledge_alert",
         "parameters": [
           {
             "name": "id",
@@ -285,7 +285,7 @@
           "alerts"
         ],
         "summary": "Silence an alert: nothing is sent about it (fired, worse, reminders, recovery) until the time\nis up. It still shows. Works before anything fires (planned work). A silence is not a pause:\nmessages still wait. Operator.",
-        "operationId": "silence",
+        "operationId": "silence_alert",
         "parameters": [
           {
             "name": "id",
@@ -352,7 +352,7 @@
           "alerts"
         ],
         "summary": "End a silence early. Operator.",
-        "operationId": "unsilence",
+        "operationId": "unsilence_alert",
         "parameters": [
           {
             "name": "id",
@@ -441,7 +441,7 @@
             }
           },
           {
-            "name": "from",
+            "name": "since",
             "in": "query",
             "description": "From this time (inclusive).",
             "required": false,
@@ -451,7 +451,7 @@
             }
           },
           {
-            "name": "to",
+            "name": "until",
             "in": "query",
             "description": "Until this time (exclusive).",
             "required": false,
@@ -734,7 +734,7 @@
           "reports"
         ],
         "summary": "The company-defined documentation fields and every interface's, destination's and resource's\nvalues, a page at a time. Read-only: the project's files are the source of truth.",
-        "operationId": "docs_report",
+        "operationId": "get_docs_report",
         "parameters": [
           {
             "name": "q",
@@ -837,7 +837,7 @@
           "reports"
         ],
         "summary": "Check every connection the engine needs, from its server: DNS, TCP (with the address a\nfirewall request needs), TLS (certificate, expiry), then each system's own login; also the\nalerts' mail server, webhooks and heartbeat. Never sends anything to a destination. Listening\nports aren't checked (the engine holds them). The run is kept (`/doctor/runs`), and the\ncertificates it saw (`/certificates`). Operator.",
-        "operationId": "doctor_report",
+        "operationId": "run_doctor",
         "requestBody": {
           "content": {
             "application/json": {
@@ -985,7 +985,7 @@
           "drain"
         ],
         "summary": "Drain mode: accepting, draining or drained, and what's still pending.",
-        "operationId": "drain_status",
+        "operationId": "get_drain",
         "responses": {
           "200": {
             "content": {
@@ -1003,7 +1003,7 @@
           "drain"
         ],
         "summary": "Start draining: stop taking new messages (MLLP listeners close, queued HTTP answers 503,\nfile pickup and schedules pause) and keep delivering what's stored. Operator.",
-        "operationId": "drain",
+        "operationId": "start_drain",
         "requestBody": {
           "content": {
             "application/json": {
@@ -1040,7 +1040,7 @@
           "drain"
         ],
         "summary": "Stop draining: take messages again. Operator.",
-        "operationId": "resume",
+        "operationId": "end_drain",
         "responses": {
           "200": {
             "content": {
@@ -1069,7 +1069,7 @@
           "engine"
         ],
         "summary": "The engine: version, environment, uptime, drain state.",
-        "operationId": "engine",
+        "operationId": "get_engine",
         "responses": {
           "200": {
             "content": {
@@ -1149,7 +1149,7 @@
           "engine"
         ],
         "summary": "Live updates (Server-Sent Events): an `update` event with every interface's queues, health and\nthe drain state, sent at once (`complete`), then whenever a count or a health state changes or\na delivery finishes (checked every 2 s) with only the interfaces that changed since the\nprevious update. A client that reconnects gets everything again in its first update. The\nstream ends when the engine stops (a browser reconnects, to the engine that took over).",
-        "operationId": "events",
+        "operationId": "stream_events",
         "responses": {
           "200": {
             "description": "`text/event-stream` of `update` events",
@@ -1170,7 +1170,7 @@
           "engine"
         ],
         "summary": "Is the engine up? Needs no token (for load balancers and monitoring).",
-        "operationId": "health",
+        "operationId": "get_health",
         "responses": {
           "200": {
             "content": {
@@ -1193,7 +1193,7 @@
           "engine"
         ],
         "summary": "Where each destination's backlog sits: the lanes messages wait in (the ordering key's\nhash), the first message of each, and which worker a failing message holds up. Only\ndestinations with messages waiting are listed, most waiting first, a page at a time (each\none listed reads its lanes from the database; those not on the page aren't read). `q`\nsearches the interface and destination names.",
-        "operationId": "hotspots",
+        "operationId": "get_hotspots",
         "parameters": [
           {
             "name": "interface",
@@ -1271,7 +1271,7 @@
           "reports"
         ],
         "summary": "Which interfaces a vendor, application or host touches, how, and who owns them (for a\nvendor breach or a VPN/IP change), a page of hits at a time with counts over all of them.\nExactly one of `vendor`, `application`, `host`; `q` then searches the hits (interface, owner,\nrole, reason).",
-        "operationId": "impact_report",
+        "operationId": "get_impact_report",
         "parameters": [
           {
             "name": "vendor",
@@ -1366,7 +1366,7 @@
           "engine"
         ],
         "summary": "The engine's interfaces with their state and each destination's queue, a page at a time:\nworst first (or by name), searched and filtered here, with counts over all of them.",
-        "operationId": "interfaces",
+        "operationId": "list_interfaces",
         "parameters": [
           {
             "name": "q",
@@ -1479,7 +1479,7 @@
           "engine"
         ],
         "summary": "One interface: its state, queues and what it connects.",
-        "operationId": "interface",
+        "operationId": "get_interface",
         "parameters": [
           {
             "name": "name",
@@ -1634,7 +1634,7 @@
           "engine"
         ],
         "summary": "Pause a destination at once: nothing is sent or retried until it's resumed (a send under way\nfinishes). Messages keep queueing. No reason needed; send one now or later (pausing again\nwith a reason adds it). Survives restarts. Operator.",
-        "operationId": "pause",
+        "operationId": "pause_destination",
         "parameters": [
           {
             "name": "name",
@@ -1700,7 +1700,7 @@
           "engine"
         ],
         "summary": "Resume a paused destination: it sends its backlog in order. Operator.",
-        "operationId": "unpause",
+        "operationId": "resume_destination",
         "parameters": [
           {
             "name": "name",
@@ -1758,7 +1758,7 @@
           "engine"
         ],
         "summary": "One timeline of who changed what and why for an interface, newest first: the git commits that\nchanged its files (its interface.yaml, its code and the shared files it imports), the\ndeployments that changed its code, the audit log's entries naming it and its documentation's\nchanges. Each entry says which parts it touches (`touches`); `source=true` or\n`destination=NAME` returns only one part's.",
-        "operationId": "interface_history",
+        "operationId": "get_interface_history",
         "parameters": [
           {
             "name": "name",
@@ -1977,7 +1977,7 @@
           "messages"
         ],
         "summary": "An interface's messages, newest first, a page at a time.",
-        "operationId": "list",
+        "operationId": "list_messages",
         "parameters": [
           {
             "name": "name",
@@ -2121,7 +2121,7 @@
           "me"
         ],
         "summary": "What you did yourself (and what your tokens did): the same entries, only yours. Anyone signed\nin with a username and password.",
-        "operationId": "my_activity",
+        "operationId": "list_my_activity",
         "parameters": [
           {
             "name": "before",
@@ -2212,7 +2212,7 @@
           "me"
         ],
         "summary": "Your signed-in browsers: this one first, then the newest, a page at a time.",
-        "operationId": "my_sessions",
+        "operationId": "list_my_sessions",
         "parameters": [
           {
             "name": "before",
@@ -2398,7 +2398,7 @@
           "me"
         ],
         "summary": "Your own tokens (live ones), by name, a page at a time.",
-        "operationId": "my_tokens",
+        "operationId": "list_my_tokens",
         "parameters": [
           {
             "name": "q",
@@ -2455,7 +2455,7 @@
           "me"
         ],
         "summary": "Make a token of your own, for scripts. It acts as you at most: never above your role or\npermissions, and it stops working if you are disabled. Its secret is in this answer only.",
-        "operationId": "make_my_token",
+        "operationId": "create_my_token",
         "requestBody": {
           "content": {
             "application/json": {
@@ -2544,7 +2544,7 @@
           "messages"
         ],
         "summary": "Dismiss many messages' quarantined deliveries at once (the quarantine screen's \"dismiss\nselected\"), in one transaction, with one reason. Operator.",
-        "operationId": "dismiss_many",
+        "operationId": "dismiss_messages",
         "requestBody": {
           "content": {
             "application/json": {
@@ -2592,7 +2592,7 @@
           "messages"
         ],
         "summary": "Send many messages again at once (the quarantine screen's \"resend selected\"): as\n`POST /messages/{id}/resend` for each, in one transaction. Operator.",
-        "operationId": "resend_many",
+        "operationId": "resend_messages",
         "requestBody": {
           "content": {
             "application/json": {
@@ -2640,7 +2640,7 @@
           "messages"
         ],
         "summary": "One message: what was received, and what each destination did with it.",
-        "operationId": "message",
+        "operationId": "get_message",
         "parameters": [
           {
             "name": "id",
@@ -2681,7 +2681,7 @@
           "messages"
         ],
         "summary": "Dismiss a message's quarantined deliveries: nobody will fix or resend them, so they leave the\nquarantine (the delivery becomes `filtered`, \"dismissed by NAME: reason\"). Nothing is deleted:\nthe message and what happened to it stay, and the dismissal is in the audit log with the reason.\nWorks the same in the held area. Operator.",
-        "operationId": "dismiss",
+        "operationId": "dismiss_message",
         "parameters": [
           {
             "name": "id",
@@ -2760,7 +2760,7 @@
           "messages"
         ],
         "summary": "Queue a corrected copy of a message. The original stays as it was received; its quarantined\ndeliveries to the copy's destinations are marked replaced. The copy is a new message (new\nid, so a new `meta.id`), never deduplicated, with the original's `origin`. Refused for a\ndestination where the original is still pending (it may be being sent right now). Operator.",
-        "operationId": "edit",
+        "operationId": "edit_message",
         "parameters": [
           {
             "name": "id",
@@ -2839,7 +2839,7 @@
           "messages"
         ],
         "summary": "Send a message again: its quarantined deliveries, or those to the destinations named\n(whatever they ended as: a replay). Each goes back to pending in place and is sent next in\nits lane. Pending deliveries are left alone. Operator.",
-        "operationId": "resend",
+        "operationId": "resend_message",
         "parameters": [
           {
             "name": "id",
@@ -2918,7 +2918,7 @@
           "engine"
         ],
         "summary": "Metrics in Prometheus's text format: messages received and delivered, retries, timings\n(receipt to sent, sends, transforms, respond-mode requests, database and API calls), queue\nsizes, stopped interfaces, drain state.",
-        "operationId": "metrics",
+        "operationId": "get_metrics",
         "responses": {
           "200": {
             "description": "Prometheus text format (0.0.4)",
@@ -2939,7 +2939,7 @@
           "reports"
         ],
         "summary": "Who owns which interface (`about.owner`), destination (`owner` on one someone else owns) and\nresources.yaml entry, and whether each owner is an account (username, email or display name,\nignoring case, or one it had before), a team in `owners:`, or nobody the engine knows. By\nowner, a page at a time; `q` searches the owner, their account's name and email, and what\nthey own.",
-        "operationId": "owners",
+        "operationId": "list_owners",
         "parameters": [
           {
             "name": "q",
@@ -3016,7 +3016,7 @@
           "reports"
         ],
         "summary": "The accounts that can own things (enabled ones), for choosing a new owner: name and email,\nby name, a page at a time; `q` searches username, name and email (the picker asks as you type).",
-        "operationId": "owner_people",
+        "operationId": "list_owner_people",
         "parameters": [
           {
             "name": "q",
@@ -3066,7 +3066,7 @@
           "reports"
         ],
         "summary": "What moving ownership from one owner to another would change, as `ductus owners reassign\n--dry-run` shows it, plus a patch to apply in the project's repository. Writes nothing: the\ninterfaces' files are the project's (in git), so the change is made there and deployed. Reads\nthe files as they are on the engine's server now.",
-        "operationId": "reassign_preview",
+        "operationId": "preview_reassign",
         "requestBody": {
           "content": {
             "application/json": {
@@ -3105,7 +3105,7 @@
           "reports"
         ],
         "summary": "What the engine listens on (its interfaces and the API), with TLS and who may connect, by\nport, a page at a time: the first half of `ductus ports` (`/ports/outbound` is the other).\n`q` searches the port, host, protocol, interface and route.",
-        "operationId": "ports",
+        "operationId": "list_ports",
         "parameters": [
           {
             "name": "q",
@@ -3155,7 +3155,7 @@
           "reports"
         ],
         "summary": "What the engine connects to (destinations and resources.yaml, its own database first), with\nTLS, by host, a page at a time: the second half of `ductus ports`. `q` searches the host,\nport, protocol and what uses it.",
-        "operationId": "outbound_ports",
+        "operationId": "list_outbound_ports",
         "parameters": [
           {
             "name": "q",
@@ -3205,7 +3205,7 @@
           "messages"
         ],
         "summary": "Quarantined deliveries across this engine's interfaces (or one interface or destination),\nnewest message first: what needs a person. Counts per destination are in `GET /interfaces`.",
-        "operationId": "quarantine",
+        "operationId": "list_quarantine",
         "parameters": [
           {
             "name": "interface",
@@ -3613,7 +3613,7 @@
           "retention"
         ],
         "summary": "Every interface's retention, by name, a page at a time; expired partitions that had to stay,\nand the held area.",
-        "operationId": "retention",
+        "operationId": "get_retention",
         "parameters": [
           {
             "name": "q",
@@ -3672,7 +3672,7 @@
           "retention"
         ],
         "summary": "Confirm an interface's shorter retention, which deletes its messages past it. It's applied\nat once (or when the running change finishes). Operator.",
-        "operationId": "confirm",
+        "operationId": "confirm_retention",
         "parameters": [
           {
             "name": "name",
@@ -3721,7 +3721,7 @@
           "session"
         ],
         "summary": "Who is calling, and as what. Works while a password change is still required.",
-        "operationId": "whoami",
+        "operationId": "get_session",
         "responses": {
           "200": {
             "content": {
@@ -3969,7 +3969,7 @@
           "releases"
         ],
         "summary": "The engine this one pulls from (`DUCTUS_PROMOTE_FROM`) and its releases of this project, each\nwith whether it's stored here. 404 when this engine pulls from none; 502 when that engine\ncan't be reached or refuses the token.",
-        "operationId": "list_upstream",
+        "operationId": "list_upstream_releases",
         "responses": {
           "200": {
             "content": {
@@ -5129,7 +5129,7 @@
           },
           "state": {
             "type": "string",
-            "description": "`ok`, `expiring` (within the first of `alerts.certificates.warn_days`), `expired`, or\n`unknown` (never read: not checked yet, or never reachable). An OpenPGP key that never\nexpires is `ok`, with no `days_left`."
+            "description": "`ok`, `expiring` (within the first of `alerts.certificates.warn_before`), `expired`, or\n`unknown` (never read: not checked yet, or never reachable). An OpenPGP key that never\nexpires is `ok`, with no `days_left`."
           },
           "subject": {
             "type": [
@@ -5155,7 +5155,7 @@
           "expired",
           "expiring",
           "unknown",
-          "warn_days",
+          "warn_before",
           "mode",
           "alerting"
         ],
@@ -5236,14 +5236,12 @@
             "type": "integer",
             "minimum": 0
           },
-          "warn_days": {
+          "warn_before": {
             "type": "array",
             "items": {
-              "type": "integer",
-              "format": "int32",
-              "minimum": 0
+              "type": "string"
             },
-            "description": "The steps of the countdown (`alerts.certificates.warn_days`)."
+            "description": "The steps of the countdown, as `alerts.certificates.warn_before` takes them (`30d`)."
           }
         }
       },
@@ -5331,7 +5329,7 @@
               "null"
             ]
           },
-          "last_sent": {
+          "last_sent_at": {
             "type": [
               "string",
               "null"
@@ -6230,7 +6228,7 @@
             ],
             "description": "Which `behind` limit is past: `messages` or `age`."
           },
-          "catch_up_s": {
+          "catch_up_seconds": {
             "type": [
               "integer",
               "null"
@@ -6257,7 +6255,7 @@
               }
             ]
           },
-          "last_sent": {
+          "last_sent_at": {
             "type": [
               "string",
               "null"
@@ -6269,7 +6267,7 @@
             "$ref": "#/components/schemas/Rates",
             "description": "Normal for this hour of the week, learned from the hours watched (none until then)."
           },
-          "oldest_waiting_s": {
+          "oldest_waiting_seconds": {
             "type": [
               "integer",
               "null"
@@ -7080,7 +7078,7 @@
         "required": [
           "id",
           "received_at",
-          "waiting_s",
+          "waiting_seconds",
           "attempts"
         ],
         "properties": {
@@ -7119,7 +7117,7 @@
             "type": "string",
             "format": "date-time"
           },
-          "waiting_s": {
+          "waiting_seconds": {
             "type": "integer",
             "format": "int64",
             "minimum": 0
@@ -8134,7 +8132,7 @@
           "summary"
         ],
         "properties": {
-          "last_received": {
+          "last_received_at": {
             "type": [
               "string",
               "null"
@@ -8406,7 +8404,7 @@
           "stopped",
           "attention",
           "waiting",
-          "oldest_waiting_s",
+          "oldest_waiting_seconds",
           "quarantined"
         ],
         "properties": {
@@ -8427,7 +8425,7 @@
             "description": "How many the caller owns (as `mine=true` lists them); none for a token.",
             "minimum": 0
           },
-          "oldest_waiting_s": {
+          "oldest_waiting_seconds": {
             "type": "integer",
             "format": "int64",
             "description": "Seconds the oldest of them has waited (0 when none waits).",
@@ -11015,7 +11013,7 @@
             },
             "description": "The list as written: addresses, subnets and host names."
           },
-          "last_refused": {
+          "last_refused_address": {
             "type": [
               "string",
               "null"

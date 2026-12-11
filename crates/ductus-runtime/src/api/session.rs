@@ -380,7 +380,7 @@ async fn directory_sign_in(
 }
 
 /// Who is calling, and as what. Works while a password change is still required.
-#[utoipa::path(get, path = "/session", tag = "session", responses((status = 200, body = Session), (status = 401, body = super::ErrorBody)))]
+#[utoipa::path(get, path = "/session", operation_id = "get_session", tag = "session", responses((status = 200, body = Session), (status = 401, body = super::ErrorBody)))]
 async fn whoami(MustChange(caller): MustChange) -> ApiResult<Session> {
     Ok(Json(describe(&caller.who, caller.session)))
 }

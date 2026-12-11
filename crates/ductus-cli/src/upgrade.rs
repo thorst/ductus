@@ -115,7 +115,11 @@ pub async fn check(options: Options) -> Result<bool> {
     project(&options, &mut report);
 
     report.section("versions", "Between versions");
-    report.add(Level::Ok, "required stops: none (versions before 1.0 upgrade to any later one)", Vec::new());
+    report.add(
+        Level::Ok,
+        "required stops: 0.9 (a version before 0.9 upgrades to 0.9 first; from 0.9 on, to any later 1.x)",
+        Vec::new(),
+    );
     match ductus_core::deprecated::find(ductus_core::deprecated::DEPRECATED, &options.root) {
         Err(e) => {
             report.add(Level::Warning, format!("deprecated settings: couldn't read the project: {e:#}"), Vec::new())
@@ -180,6 +184,18 @@ async fn database(store: &Store, report: &mut Report) {
     };
     let plan = migrations::plan(embedded, applied);
     let mut pending = Vec::new();
+    match plan.squashed {
+        Some(migrations::Squashed::Before(last)) => {
+            report.add(Level::Problem, format!("database: {}", migrations::too_old(last)), Vec::new());
+            return report.detail("migrations", migrations_json(&plan, pending));
+        }
+        Some(migrations::Squashed::AtLast) => report.add(
+            Level::Ok,
+            "migrations 0001-0040 (0.9's) are all here: the first start records 0041, the baseline that replaced them, without running it",
+            Vec::new(),
+        ),
+        _ => {}
+    }
     if plan.new_database {
         report.add(
             Level::Ok,
@@ -256,8 +272,16 @@ fn migrations_json(plan: &Plan, pending: Vec<Value>) -> Value {
     let list = |applied: &[migrations::Applied]| -> Vec<Value> {
         applied.iter().map(|a| json!({ "version": a.version, "description": a.description })).collect()
     };
+    let (baseline, before_0_9) = match plan.squashed {
+        Some(migrations::Squashed::AtLast) => ("recorded", None),
+        Some(migrations::Squashed::Before(last)) => ("refused", Some(last)),
+        Some(migrations::Squashed::New) | None => ("run", None),
+        Some(migrations::Squashed::Past) => ("applied", None),
+    };
     json!({
         "new_database": plan.new_database,
+        "baseline": baseline,
+        "before_0_9": before_0_9,
         "pending": pending,
         "newer": list(&plan.newer),
         "edited": list(&plan.edited),

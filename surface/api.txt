@@ -1,0 +1,1404 @@
+# The public surface frozen at 1.0: one name per line (see surface/README.md).
+# Written by the test `the_public_surface_only_grows`; a line may be added, never removed in 1.x.
+ActionInfo.action: text
+ActionInfo.at: text
+ActionInfo.by: text
+ActionInfo.copy: integer
+ActionInfo.destination: text
+ActionInfo.previous_attempts: integer
+ActionInfo.previous_code_version: text
+ActionInfo.previous_error: text
+ActionInfo.previous_status: text
+ActionInfo.reason: text
+AlertDetail.alert: AlertInfo
+AlertDetail.events: list of AlertEvent
+AlertEvent.alert: integer
+AlertEvent.at: text
+AlertEvent.by: text
+AlertEvent.failed: integer
+AlertEvent.id: integer
+AlertEvent.key: text
+AlertEvent.kind: text
+AlertEvent.sent: integer
+AlertEvent.severity: text
+AlertEvent.state: text
+AlertEvent.summary: text
+AlertEvent.waiting: integer
+AlertInfo.acknowledged_at: text
+AlertInfo.acknowledged_by: text
+AlertInfo.destination: text
+AlertInfo.id: integer
+AlertInfo.interface: text
+AlertInfo.key: text
+AlertInfo.last_notified_at: text
+AlertInfo.muted: boolean
+AlertInfo.notifications: integer
+AlertInfo.recovering_since: text
+AlertInfo.severity: text
+AlertInfo.silence_reason: text
+AlertInfo.silenced_by: text
+AlertInfo.silenced_until: text
+AlertInfo.since: text
+AlertInfo.state: text
+AlertInfo.summary: text
+AlertsOverview.alerts: list of AlertInfo
+AlertsOverview.configured: boolean
+AlertsOverview.critical: integer
+AlertsOverview.matched: integer
+AlertsOverview.next_before: text
+AlertsOverview.open: integer
+AlertsOverview.recent: list of AlertEvent
+AlertsOverview.total: integer
+AllowedName.addresses: list of text
+AllowedName.checked_at: text
+AllowedName.error: text
+AllowedName.name: text
+Appearance.colors: object
+Appearance.saved: boolean
+Appearance.theme: text
+AuditEntry.action: text
+AuditEntry.actor: text
+AuditEntry.actor_kind: text
+AuditEntry.at: text
+AuditEntry.detail: object
+AuditEntry.id: integer
+AuditEntry.interface: text
+AuditEntry.ip: text
+AuditEntry.message: integer
+AuditEntry.outcome: text
+AuditEntry.subject: text
+AuditEntry.via: text
+AuditPage.entries: list of AuditEntry
+AuditPage.next_before: integer
+BulkDismissRequest.destination: text
+BulkDismissRequest.ids: list of integer
+BulkDismissRequest.reason: text
+BulkResendRequest.destination: text
+BulkResendRequest.ids: list of integer
+BulkResendRequest.quarantined_only: boolean
+BulkResendRequest.reason: text
+BulkResendResult.resent: list of ResentMessage
+BulkResendResult.skipped: list of integer
+CertificateInfo.alert: integer
+CertificateInfo.chain_earliest: text
+CertificateInfo.chain_not_after: text
+CertificateInfo.checked_at: text
+CertificateInfo.days_left: integer
+CertificateInfo.error: text
+CertificateInfo.fingerprint: text
+CertificateInfo.host: text
+CertificateInfo.issuer: text
+CertificateInfo.not_after: text
+CertificateInfo.not_before: text
+CertificateInfo.pgp: boolean
+CertificateInfo.port: integer
+CertificateInfo.presented: list of text
+CertificateInfo.read_at: text
+CertificateInfo.resource: text
+CertificateInfo.side: text
+CertificateInfo.stage: integer
+CertificateInfo.state: text
+CertificateInfo.subject: text
+CertificateInfo.trusted: boolean
+CertificatesOverview.alerting: boolean
+CertificatesOverview.certificates: list of CertificateInfo
+CertificatesOverview.expired: integer
+CertificatesOverview.expiring: integer
+CertificatesOverview.last_run: DoctorRun
+CertificatesOverview.last_scheduled: DoctorRun
+CertificatesOverview.matched: integer
+CertificatesOverview.mode: text
+CertificatesOverview.next_before: text
+CertificatesOverview.schedule_seconds: integer
+CertificatesOverview.total: integer
+CertificatesOverview.unknown: integer
+CertificatesOverview.warn_before: list of text
+Change.from: integer
+Change.rows_left: integer
+Change.started_at: text
+Change.to: integer
+ChannelCounts.failed: integer
+ChannelCounts.last_error: text
+ChannelCounts.sent: integer
+ChannelCounts.waiting: integer
+ChannelInfo.email: list of text
+ChannelInfo.failed: integer
+ChannelInfo.last_error: text
+ChannelInfo.last_sent_at: text
+ChannelInfo.name: text
+ChannelInfo.sent: integer
+ChannelInfo.waiting: integer
+ChannelInfo.webhook: text
+ChannelInfo.webhook_format: text
+ChannelsOverview.channels: list of ChannelInfo
+ChannelsOverview.configured: boolean
+ChannelsOverview.heartbeat: text
+ChannelsOverview.owner_notifications: ChannelCounts
+ChannelsOverview.owners: list of OwnerReach
+ChannelsOverview.quiet: text
+ChannelsOverview.repeat: text
+ChannelsOverview.smtp: SmtpInfo
+Check.advice: list of text
+Check.certificate: SeenCertificate
+Check.endpoint: text
+Check.outcome: Outcome
+Check.steps: list of Step
+Check.used_by: list of text
+Check.what: text
+CheckInfo.at: text
+CheckInfo.by: text
+CheckInfo.environment: text
+CheckInfo.host: text
+CheckInfo.id: integer
+CheckInfo.instance: text
+CheckInfo.ok: boolean
+CheckInfo.problems: integer
+CheckInfo.report: object
+CheckInfo.seconds: number
+CodeInfo.hash: text
+CodeInfo.since: DeploymentRef
+CodeInfo.version: text
+ComposedInfo.from: text
+ComposedInfo.from_short: text
+ComposedInfo.interfaces: map of text
+ComposedInfo.is_from: boolean
+ComposedInfo.over_short: text
+ComposedInfo.project_differs: list of text
+ComposedInfo.stored: boolean
+ConsoleInfo.at: text
+ConsoleInfo.by: text
+ConsoleInfo.level: text
+ConsoleInfo.reason: text
+ConsoleInfo.until: text
+ConsoleRequest.level: text
+ConsoleRequest.minutes: integer
+ConsoleRequest.reason: text
+ConsoleStatus.console: ConsoleInfo
+ConsoleStatus.environment: text
+ConsoleStatus.interface: text
+CreatedToken.secret: text
+CreatedToken.token: TokenInfo
+DELETE /alerts/{id}/silence unsilence_alert
+DELETE /drain end_drain
+DELETE /interfaces/{name}/console end_console
+DELETE /interfaces/{name}/destinations/{destination}/pause resume_destination
+DELETE /interfaces/{name}/link/pause resume_link
+DELETE /me/sessions end_other_sessions
+DELETE /me/sessions/{id} end_my_session
+DELETE /me/tokens/{name} revoke_my_token
+DELETE /session sign_out
+DELETE /tokens/{name} revoke_token
+DELETE /users/{id}/sessions end_user_sessions
+DecidedBy.deployed: Deployed
+DecidedBy.hash: text
+DecidedBy.version: text
+DeliveryInfo.attempts: integer
+DeliveryInfo.decided_by: DecidedBy
+DeliveryInfo.destination: text
+DeliveryInfo.last_error: text
+DeliveryInfo.output: text
+DeliveryInfo.status: text
+DeployChange.from: text
+DeployChange.interface: text
+DeployChange.to: text
+DeployChange.warning: text
+DeployGate.check: CheckInfo
+DeployGate.reused: boolean
+DeployGate.why_not_reused: text
+DeployReport.applied: text
+DeployReport.branches: list of text
+DeployReport.changes: list of DeployChange
+DeployReport.composed: ComposedInfo
+DeployReport.deployment: integer
+DeployReport.environment: text
+DeployReport.forced: boolean
+DeployReport.gate: DeployGate
+DeployReport.ok: boolean
+DeployReport.outcome: text
+DeployReport.place: PlaceInfo
+DeployReport.plan: PlanInfo
+DeployReport.project: text
+DeployReport.release: text
+DeployReport.replaces: map of text
+DeployReport.rollback: boolean
+DeployReport.rules: list of text
+DeployReport.short: text
+DeployReport.steps: list of text
+DeployReport.waited_ms: integer
+DeployRequest.all_tests: boolean
+DeployRequest.force: boolean
+DeployRequest.in_place_only: boolean
+DeployRequest.interfaces: list of text
+DeployRequest.reason: text
+DeployRequest.release: text
+DeployRequest.rollback: boolean
+Deployed.at: text
+Deployed.by: text
+Deployed.reason: text
+DeploymentInfo.at: text
+DeploymentInfo.by: text
+DeploymentInfo.changed: integer
+DeploymentInfo.git_commit: text
+DeploymentInfo.how: text
+DeploymentInfo.id: integer
+DeploymentInfo.reason: text
+DeploymentInfo.release: text
+DeploymentInfo.uncommitted: list of text
+DeploymentRef.at: text
+DeploymentRef.by: text
+DeploymentRef.deployment: integer
+DeploymentRef.git_commit: text
+DeploymentRef.reason: text
+DestinationCounts.filtered: integer
+DestinationCounts.latency: Timing
+DestinationCounts.quarantined: integer
+DestinationCounts.retries: integer
+DestinationCounts.send: Timing
+DestinationCounts.sent: integer
+DestinationCounts.transform: Timing
+DestinationHealth.behind: text
+DestinationHealth.catch_up_seconds: integer
+DestinationHealth.causes: list of text
+DestinationHealth.last_error: LastError
+DestinationHealth.last_sent_at: text
+DestinationHealth.normal: Rates
+DestinationHealth.oldest_waiting_seconds: integer
+DestinationHealth.recent: Rates
+DestinationHealth.state: text
+DestinationHealth.summary: text
+DestinationHotspots.destination: text
+DestinationHotspots.findings: list of FindingInfo
+DestinationHotspots.interface: text
+DestinationHotspots.lanes: list of LaneInfo
+DestinationHotspots.lanes_total: integer
+DestinationHotspots.lanes_waiting: integer
+DestinationHotspots.paused: boolean
+DestinationHotspots.summary: text
+DestinationHotspots.waiting: integer
+DestinationHotspots.workers: list of WorkerInfo
+DestinationHotspots.workers_total: integer
+DestinationStatus.connector: text
+DestinationStatus.health: DestinationHealth
+DestinationStatus.name: text
+DestinationStatus.owner: text
+DestinationStatus.paused: PauseInfo
+DestinationStatus.pending: integer
+DestinationStatus.quarantined: integer
+DestinationStatus.since_start: DestinationCounts
+DismissRequest.destinations: list of text
+DismissRequest.reason: text
+DismissResult.dismissed: list of ResentMessage
+DismissResult.skipped: list of integer
+DocsEntry.custom: map of any
+DocsEntry.interface: text
+DocsEntry.level: text
+DocsEntry.missing: list of text
+DocsEntry.name: text
+DocsField.applies_to: list of text
+DocsField.help: text
+DocsField.key: text
+DocsField.missing: integer
+DocsField.of: integer
+DocsField.offered: list of text
+DocsField.required: boolean
+DocsField.title: text
+DocsField.type: text
+DocsField.values: list of text
+DocsReport.entries: list of DocsEntry
+DocsReport.fields: list of DocsField
+DocsReport.matched: integer
+DocsReport.next_before: text
+DocsReport.problem_count: integer
+DocsReport.problems: list of text
+DocsReport.total: integer
+DoctorRequest.interfaces: list of text
+DoctorRequest.mode: DoctorRunMode
+DoctorRequest.timeout_ms: integer
+DoctorRun.at: text
+DoctorRun.checks: integer
+DoctorRun.failed: integer
+DoctorRun.id: integer
+DoctorRun.mode: text
+DoctorRun.seconds: number
+DoctorRun.started_by: text
+DoctorRunMode = certificates
+DoctorRunMode = full
+DoctorRunPage.next_before: text
+DoctorRunPage.runs: list of DoctorRun
+DoctorRunPage.total: integer
+DrainRequest.stop: boolean
+DrainStatus.paused: list of text
+DrainStatus.pending: integer
+DrainStatus.since: text
+DrainStatus.state: text
+DrainStatus.stop_when_drained: boolean
+DrainStatus.waiting_for: list of text
+EditRequest.destinations: list of text
+EditRequest.payload: text
+EditRequest.reason: text
+EditResult.destinations: list of text
+EditResult.id: integer
+EditResult.interface: text
+EditResult.original: integer
+EditResult.replaced: list of text
+EndedSessions.ended: integer
+EngineInfo.deployment: DeploymentInfo
+EngineInfo.drain: DrainStatus
+EngineInfo.environment: text
+EngineInfo.handover: Handover
+EngineInfo.holds_interfaces: boolean
+EngineInfo.host: text
+EngineInfo.interfaces: integer
+EngineInfo.isolates: list of IsolateInfo
+EngineInfo.others: list of OtherEngine
+EngineInfo.releases: ReleaseMode
+EngineInfo.resources: list of ResourceCalls
+EngineInfo.started_at: text
+EngineInfo.stopped: integer
+EngineInfo.uptime_seconds: integer
+EngineInfo.version: text
+ErrorBody.error: text
+FindingInfo.kind: text
+FindingInfo.lane: integer
+FindingInfo.share: number
+FindingInfo.text: text
+FindingInfo.worker: integer
+GET /alerts list_alerts
+GET /alerts/channels list_alert_channels
+GET /alerts/{id} get_alert
+GET /audit list_audit
+GET /certificates list_certificates
+GET /deployments list_deployments
+GET /docs get_docs_report
+GET /doctor/runs list_doctor_runs
+GET /doctor/runs/{id} get_doctor_run
+GET /drain get_drain
+GET /engine get_engine
+GET /events stream_events
+GET /health get_health
+GET /hotspots get_hotspots
+GET /impact get_impact_report
+GET /interfaces list_interfaces
+GET /interfaces/{name} get_interface
+GET /interfaces/{name}/history get_interface_history
+GET /interfaces/{name}/messages list_messages
+GET /me get_me
+GET /me/activity list_my_activity
+GET /me/sessions list_my_sessions
+GET /me/settings get_my_settings
+GET /me/tokens list_my_tokens
+GET /messages/{id} get_message
+GET /metrics get_metrics
+GET /owners list_owners
+GET /owners/people list_owner_people
+GET /ports list_ports
+GET /ports/outbound list_outbound_ports
+GET /quarantine list_quarantine
+GET /releases list_releases
+GET /releases/{id} get_release
+GET /releases/{id}/checks/{check} get_release_check
+GET /releases/{id}/file download_release
+GET /retention get_retention
+GET /session get_session
+GET /tokens list_tokens
+GET /upstream list_upstream_releases
+GET /users list_users
+Handover.at: text
+Handover.from_pid: integer
+Handover.from_version: text
+Handover.in_process: boolean
+Handover.sending_paused_ms: integer
+HeadInfo.attempts: integer
+HeadInfo.id: integer
+HeadInfo.last_attempt_at: text
+HeadInfo.last_error: text
+HeadInfo.ordering_key: text
+HeadInfo.received_at: text
+HeadInfo.waiting_seconds: integer
+Health.drain: text
+Health.status: text
+HeapNumbers.allocated_bytes: integer
+HeapNumbers.heap_limit_bytes: integer
+HeapNumbers.heap_total_bytes: integer
+HeapNumbers.heap_used_bytes: integer
+HeapNumbers.major_collections: integer
+HeapNumbers.major_pause_ms: number
+HeapNumbers.minor_collections: integer
+HeapNumbers.minor_pause_ms: number
+HeapNumbers.old_live_bytes: integer
+HeapRise.from_bytes: integer
+HeapRise.hours: integer
+HeapRise.to_bytes: integer
+Held.bytes: integer
+Held.interfaces: list of HeldInterface
+Held.messages: integer
+Held.months: list of HeldMonth
+Held.pending: integer
+Held.quarantined: integer
+HeldInterface.name: text
+HeldInterface.pending: integer
+HeldInterface.quarantined: integer
+HeldMonth.bytes: integer
+HeldMonth.messages: integer
+HeldMonth.month: text
+HeldMonth.partition: text
+HeldMonth.pending: integer
+HeldMonth.quarantined: integer
+Here.changes: list of HereChange
+Here.environment: text
+Here.plan: PlanInfo
+Here.project_files_change: boolean
+Here.ran_before: boolean
+Here.running: boolean
+Here.unchanged: integer
+HereChange.change: text
+HereChange.from: text
+HereChange.interface: text
+HereChange.to: text
+HistoryAudit.action: text
+HistoryAudit.detail: object
+HistoryAudit.id: integer
+HistoryAudit.message: integer
+HistoryAudit.outcome: text
+HistoryAudit.subject: text
+HistoryCommit.email: text
+HistoryCommit.files: list of HistoryFile
+HistoryCommit.id: text
+HistoryCommit.summary: text
+HistoryDeployment.changed: boolean
+HistoryDeployment.environment: text
+HistoryDeployment.from: text
+HistoryDeployment.git_commit: text
+HistoryDeployment.host: text
+HistoryDeployment.how: text
+HistoryDeployment.id: integer
+HistoryDeployment.reason: text
+HistoryDeployment.to: text
+HistoryDeployment.uncommitted: list of text
+HistoryDeployment.variables: list of HistoryVariable
+HistoryDeployment.variables_changed: list of text
+HistoryDeployment.version: text
+HistoryDeployment.warning: text
+HistoryDocumentation.deployment: integer
+HistoryDocumentation.fields: list of HistoryField
+HistoryDocumentation.removed: boolean
+HistoryEntry.at: text
+HistoryEntry.audit: HistoryAudit
+HistoryEntry.by: text
+HistoryEntry.commit: HistoryCommit
+HistoryEntry.deployment: HistoryDeployment
+HistoryEntry.documentation: HistoryDocumentation
+HistoryEntry.key: text
+HistoryEntry.kind: HistoryKind
+HistoryEntry.touches: HistoryTouches
+HistoryEntry.what: text
+HistoryField.after: object
+HistoryField.before: object
+HistoryField.field: text
+HistoryFile.change: text
+HistoryFile.path: text
+HistoryKind = audit
+HistoryKind = commit
+HistoryKind = deployment
+HistoryKind = documentation
+HistoryPage.destinations: list of text
+HistoryPage.entries: list of HistoryEntry
+HistoryPage.interface: text
+HistoryPage.next_before: text
+HistoryPage.notes: list of text
+HistoryTouches.destinations: list of text
+HistoryTouches.everything: boolean
+HistoryTouches.source: boolean
+HistoryTouches.unsure: boolean
+HistoryVariable.after: text
+HistoryVariable.before: text
+HistoryVariable.name: text
+HotspotPage.destinations: list of DestinationHotspots
+HotspotPage.keys_hidden: boolean
+HotspotPage.matched: integer
+HotspotPage.next_before: text
+ImpactHit.endpoints: list of text
+ImpactHit.interface: text
+ImpactHit.owner: text
+ImpactHit.reason: text
+ImpactHit.role: text
+ImpactReport.affected: integer
+ImpactReport.hits: list of ImpactHit
+ImpactReport.incomplete: list of text
+ImpactReport.incomplete_count: integer
+ImpactReport.interfaces: integer
+ImpactReport.known: list of text
+ImpactReport.matched: integer
+ImpactReport.next_before: text
+ImpactReport.query: text
+ImpactReport.total: integer
+InterfaceCounts.duplicates: integer
+InterfaceCounts.received: integer
+InterfaceCounts.request_errors: integer
+InterfaceCounts.requests: Timing
+InterfaceCounts.store_failures: integer
+InterfaceDetail.code: CodeInfo
+InterfaceDetail.folder: text
+InterfaceDetail.format: text
+InterfaceDetail.from: SystemInfo
+InterfaceDetail.from_hosts: list of text
+InterfaceDetail.isolates: list of InterfaceIsolate
+InterfaceDetail.lanes: LanesInfo
+InterfaceDetail.source_allow: SourceAllow
+InterfaceDetail.source_tls: SourceTls
+InterfaceDetail.timeout_ms: integer
+InterfaceDetail.to: SystemInfo
+InterfaceHealth.last_received_at: text
+InterfaceHealth.state: text
+InterfaceHealth.summary: text
+InterfaceIsolate.rising: HeapRise
+InterfaceIsolate.shared_with: integer
+InterfaceIsolate.thread: text
+InterfacePage.interfaces: list of InterfaceStatus
+InterfacePage.matched: integer
+InterfacePage.next_before: text
+InterfacePage.totals: InterfaceTotals
+InterfaceRetention.change: Change
+InterfaceRetention.configured: integer
+InterfaceRetention.days: integer
+InterfaceRetention.name: text
+InterfaceRetention.needs_confirmation: boolean
+InterfaceRetention.waiting: integer
+InterfaceRetention.would_delete: integer
+InterfaceStatus.accepting: boolean
+InterfaceStatus.console: ConsoleInfo
+InterfaceStatus.description: text
+InterfaceStatus.destinations: list of DestinationStatus
+InterfaceStatus.health: InterfaceHealth
+InterfaceStatus.isolation: text
+InterfaceStatus.link_paused: LinkPauseInfo
+InterfaceStatus.memory: text
+InterfaceStatus.name: text
+InterfaceStatus.owner: text
+InterfaceStatus.retention_days: integer
+InterfaceStatus.since_start: InterfaceCounts
+InterfaceStatus.source: text
+InterfaceStatus.source_kind: text
+InterfaceStatus.state: text
+InterfaceStatus.stopped_reason: text
+InterfaceStatus.workers: integer
+InterfaceStatus.worst: text
+InterfaceTotals.attention: integer
+InterfaceTotals.interfaces: integer
+InterfaceTotals.mine: integer
+InterfaceTotals.oldest_waiting_seconds: integer
+InterfaceTotals.quarantined: integer
+InterfaceTotals.stopped: integer
+InterfaceTotals.waiting: integer
+IsolateInfo.interface: text
+IsolateInfo.rising: HeapRise
+IsolateInfo.runs: list of text
+IsolateInfo.thread: text
+KeptPartition.kept_for: list of text
+KeptPartition.partition: text
+KeptPartition.pending: integer
+KeptPartition.quarantined: integer
+KeptPartition.tier: integer
+LaneInfo.head: HeadInfo
+LaneInfo.held: text
+LaneInfo.held_by: list of integer
+LaneInfo.lane: integer
+LaneInfo.name: text
+LaneInfo.old: boolean
+LaneInfo.waiting: integer
+LaneInfo.worker: integer
+LanesInfo.changing: text
+LanesInfo.held: integer
+LanesInfo.lanes: integer
+LanesInfo.old: list of OldLanes
+LastError.at: text
+LastError.error: text
+LinkPauseInfo.at: text
+LinkPauseInfo.by: text
+LinkPauseInfo.reason: text
+LinkPauseInfo.until: text
+LinkPauseRequest.reason: text
+LinkPauseRequest.until: text
+LinkPauseStatus.interface: text
+LinkPauseStatus.paused: LinkPauseInfo
+ListeningPage.listening: list of ListeningPort
+ListeningPage.matched: integer
+ListeningPage.next_before: text
+ListeningPage.total: integer
+ListeningPort.allow: text
+ListeningPort.allow_detail: SourceAllow
+ListeningPort.host: text
+ListeningPort.interface: text
+ListeningPort.port: integer
+ListeningPort.protocol: text
+ListeningPort.route: text
+ListeningPort.tls: text
+LiveDestination.health: LiveHealth
+LiveDestination.name: text
+LiveDestination.paused: boolean
+LiveDestination.pending: integer
+LiveDestination.quarantined: integer
+LiveHealth.state: text
+LiveHealth.summary: text
+LiveInterface.accepting: boolean
+LiveInterface.destinations: list of LiveDestination
+LiveInterface.health: LiveHealth
+LiveInterface.name: text
+LiveInterface.state: text
+LiveUpdate.at: text
+LiveUpdate.complete: boolean
+LiveUpdate.drain: DrainStatus
+LiveUpdate.interfaces: list of LiveInterface
+LiveUpdate.removed: list of text
+MessageDetail.actions: list of ActionInfo
+MessageDetail.copy_of: integer
+MessageDetail.deliveries: list of DeliveryInfo
+MessageDetail.payload: text
+MessageDetail.payload_hidden: boolean
+MessagePage.keys_hidden: boolean
+MessagePage.messages: list of MessageSummary
+MessagePage.next_before: integer
+MessageSummary.control_id: text
+MessageSummary.id: integer
+MessageSummary.interface: text
+MessageSummary.last_error: text
+MessageSummary.ordering_key: text
+MessageSummary.origin: integer
+MessageSummary.received_at: text
+MessageSummary.size: integer
+MessageSummary.status: text
+MessageSummary.updated_at: text
+NewMyToken.name: text
+NewMyToken.permissions: list of text
+NewMyToken.role: text
+NewToken.name: text
+NewToken.permissions: list of text
+NewToken.role: text
+NewUserRequest.display_name: text
+NewUserRequest.email: text
+NewUserRequest.password: text
+NewUserRequest.permissions: list of text
+NewUserRequest.role: text
+NewUserRequest.username: text
+OldLanes.key: text
+OldLanes.lanes: integer
+OtherEngine.environment: text
+OtherEngine.host: text
+OtherEngine.interfaces: list of text
+OtherEngine.pid: integer
+OtherEngine.started_at: text
+OtherEngine.version: text
+OutboundPage.connects_to: list of OutboundPort
+OutboundPage.matched: integer
+OutboundPage.next_before: text
+OutboundPage.total: integer
+OutboundPort.host: text
+OutboundPort.port: integer
+OutboundPort.protocol: text
+OutboundPort.tls: text
+OutboundPort.used_by: text
+Outcome = fail
+Outcome = ok
+Outcome = warn
+Owned.destination: text
+Owned.interface: text
+OwnedResource.kind: text
+OwnedResource.name: text
+OwnerGroup.advice: text
+OwnerGroup.owner: text
+OwnerGroup.owns: list of Owned
+OwnerGroup.person: OwnerPerson
+OwnerGroup.reach: text
+OwnerGroup.resources: list of OwnedResource
+OwnerGroup.suggest: text
+OwnerGroup.was: OwnerWas
+OwnerGroup.you: boolean
+OwnerPeoplePage.matched: integer
+OwnerPeoplePage.next_before: text
+OwnerPeoplePage.people: list of OwnerPerson
+OwnerPeoplePage.total: integer
+OwnerPerson.disabled: boolean
+OwnerPerson.display_name: text
+OwnerPerson.email: text
+OwnerPerson.username: text
+OwnerReach.addresses: list of text
+OwnerReach.owner: text
+OwnerWas.kind: text
+OwnerWas.until: text
+OwnerWas.value: text
+OwnerWas.whose: text
+OwnersPage.groups: list of OwnerGroup
+OwnersPage.matched: integer
+OwnersPage.next_before: text
+OwnersPage.total: integer
+OwnersPage.unreachable: integer
+PATCH /me update_me
+PATCH /users/{id} update_user
+POST /alerts/channels/{name}/test test_alert_channel
+POST /alerts/{id}/ack acknowledge_alert
+POST /alerts/{id}/silence silence_alert
+POST /deployments deploy_release
+POST /doctor run_doctor
+POST /drain start_drain
+POST /engine/reload reload_engine
+POST /interfaces/{name}/console set_console
+POST /interfaces/{name}/destinations/{destination}/pause pause_destination
+POST /interfaces/{name}/link/pause pause_link
+POST /me/password change_password
+POST /me/tokens create_my_token
+POST /messages/dismiss dismiss_messages
+POST /messages/resend resend_messages
+POST /messages/{id}/dismiss dismiss_message
+POST /messages/{id}/edit edit_message
+POST /messages/{id}/resend resend_message
+POST /owners/reassign/preview preview_reassign
+POST /releases store_release
+POST /releases/{id}/check check_release
+POST /retention/{name}/confirm confirm_retention
+POST /session sign_in
+POST /tokens create_token
+POST /upstream/releases/{id} pull_release
+POST /users create_user
+POST /users/{id}/password reset_password
+POST /users/{id}/unlock unlock_user
+PUT /me/settings save_my_settings
+PasswordChange.current: text
+PasswordChange.new: text
+PasswordReset.password: text
+PauseInfo.at: text
+PauseInfo.by: text
+PauseInfo.reason: text
+PauseInfo.reason_at: text
+PauseInfo.reason_by: text
+PauseRequest.reason: text
+PauseStatus.destination: text
+PauseStatus.interface: text
+PauseStatus.paused: PauseInfo
+PauseStatus.pending: integer
+PlaceInfo.at: text
+PlaceInfo.by: text
+PlaceInfo.deployment: integer
+PlaceInfo.ductus: text
+PlaceInfo.environment: text
+PlaceInfo.here: boolean
+PlaceInfo.host: text
+PlaceInfo.interfaces: list of text
+PlanInfo.changes: list of PlannedChange
+PlanInfo.handover_because: list of text
+PlanInfo.project: list of text
+PlannedChange.interface: text
+PlannedChange.restarts: text
+PlannedChange.variables: list of HistoryVariable
+PlannedChange.what: list of text
+ProfileUpdate.display_name: text
+ProfileUpdate.email: text
+Pulled.environment: text
+Pulled.from: text
+QuarantinePage.deliveries: list of QuarantinedDelivery
+QuarantinePage.keys_hidden: boolean
+QuarantinePage.next_before: text
+QuarantinedDelivery.attempts: integer
+QuarantinedDelivery.control_id: text
+QuarantinedDelivery.destination: text
+QuarantinedDelivery.id: integer
+QuarantinedDelivery.interface: text
+QuarantinedDelivery.last_error: text
+QuarantinedDelivery.ordering_key: text
+QuarantinedDelivery.quarantined_at: text
+QuarantinedDelivery.received_at: text
+QuarantinedDelivery.size: integer
+Rates.done_per_min: number
+Rates.received_per_min: number
+Rates.send_ms: number
+ReassignFile.interface: text
+ReassignFile.lines: list of ReassignLine
+ReassignFile.path: text
+ReassignFile.resources: list of text
+ReassignLine.after: text
+ReassignLine.before: text
+ReassignLine.line: integer
+ReassignPreview.changed: integer
+ReassignPreview.command: text
+ReassignPreview.files: list of ReassignFile
+ReassignPreview.known: list of text
+ReassignPreview.patch: text
+ReassignPreview.refused: list of ReassignRefused
+ReassignPreview.to_person: OwnerPerson
+ReassignPreview.to_reach: text
+ReassignPreview.warning: text
+ReassignRefused.error: text
+ReassignRefused.interface: text
+ReassignRefused.path: text
+ReassignRequest.from: text
+ReassignRequest.interfaces: list of text
+ReassignRequest.resources: list of text
+ReassignRequest.to: text
+ReleaseDetail.deployed: list of PlaceInfo
+ReleaseDetail.here: Here
+ReleaseDetail.manifest: object
+ReleaseInfo.branches: list of text
+ReleaseInfo.bytes: integer
+ReleaseInfo.checks: list of CheckInfo
+ReleaseInfo.commit: text
+ReleaseInfo.composed_from: text
+ReleaseInfo.composed_interfaces: list of text
+ReleaseInfo.environments: list of text
+ReleaseInfo.files: integer
+ReleaseInfo.id: text
+ReleaseInfo.interfaces: integer
+ReleaseInfo.made_at: text
+ReleaseInfo.made_by: text
+ReleaseInfo.project: text
+ReleaseInfo.reason: text
+ReleaseInfo.running: boolean
+ReleaseInfo.short: text
+ReleaseInfo.stored_at: text
+ReleaseInfo.stored_by: text
+ReleaseMode.branches: list of text
+ReleaseMode.project: text
+ReleaseMode.promote_from: text
+ReleaseMode.requires: list of text
+ReleaseMode.reuse_check_seconds: integer
+ReleaseMode.running: text
+ReloadChange.from: text
+ReloadChange.interface: text
+ReloadChange.to: text
+ReloadReport.applied: text
+ReloadReport.changes: list of ReloadChange
+ReloadReport.deployment: integer
+ReloadReport.ok: boolean
+ReloadReport.outcome: text
+ReloadReport.plan: PlanInfo
+ReloadReport.steps: list of text
+ReloadReport.took_ms: integer
+ReloadReport.warnings: map of text
+ReloadRequest.in_place_only: boolean
+ReloadRequest.reason: text
+Report.checks: list of Check
+Report.environment: text
+Report.generated_at: text
+Report.host: text
+Report.notes: list of text
+Report.seconds: number
+Report.version: text
+ResendRequest.destinations: list of text
+ResendRequest.reason: text
+ResentDelivery.destination: text
+ResentDelivery.previous_attempts: integer
+ResentDelivery.previous_error: text
+ResentDelivery.previous_status: text
+ResentMessage.destinations: list of ResentDelivery
+ResentMessage.id: integer
+ResentMessage.interface: text
+ResourceCalls.calls: Timing
+ResourceCalls.errors: integer
+ResourceCalls.kind: text
+ResourceCalls.name: text
+RetentionReport.changing: integer
+RetentionReport.held: Held
+RetentionReport.interfaces: list of InterfaceRetention
+RetentionReport.kept: list of KeptPartition
+RetentionReport.last_drop_at: text
+RetentionReport.matched: integer
+RetentionReport.needs_confirmation: integer
+RetentionReport.next_before: text
+RetentionReport.total: integer
+RunInfo.at: text
+RunInfo.by: text
+RunInfo.deployment: integer
+RunInfo.reason: text
+RunInfo.release: text
+RunInfo.rollback: boolean
+RunInfo.rollback_target: boolean
+RunInfo.running: boolean
+RunInfo.short: text
+RunPage.next_before: text
+RunPage.runs: list of RunInfo
+RunPage.total: integer
+SeenCertificate.chain_earliest: text
+SeenCertificate.chain_not_after: text
+SeenCertificate.error: text
+SeenCertificate.fingerprint: text
+SeenCertificate.host: text
+SeenCertificate.issuer: text
+SeenCertificate.not_after: text
+SeenCertificate.not_before: text
+SeenCertificate.port: integer
+SeenCertificate.resource: text
+SeenCertificate.subject: text
+SeenCertificate.trusted: boolean
+Session.ends_at: text
+Session.kind: text
+Session.must_change_password: boolean
+Session.name: text
+Session.permissions: list of text
+Session.role: text
+SessionInfo.created_at: text
+SessionInfo.current: boolean
+SessionInfo.expires_at: text
+SessionInfo.id: integer
+SessionInfo.last_seen_at: text
+SessionPage.next_before: text
+SessionPage.sessions: list of SessionInfo
+SessionPage.total: integer
+SignIn.password: text
+SignIn.token: text
+SignIn.username: text
+SilenceRequest.for: text
+SilenceRequest.reason: text
+SmtpInfo.from: text
+SmtpInfo.host: text
+SmtpInfo.port: integer
+SmtpInfo.tls: text
+SmtpInfo.username: text
+SourceAllow.entries: list of text
+SourceAllow.last_refused_address: text
+SourceAllow.last_refused_at: text
+SourceAllow.names: list of AllowedName
+SourceAllow.refused: integer
+SourceTls.address: text
+SourceTls.certificate: text
+SourceTls.clients_ca: text
+SourceTls.protocol: text
+SourceTls.subjects: list of text
+Step.detail: text
+Step.name: text
+Step.outcome: Outcome
+Stored.new: boolean
+Stored.new_files: integer
+Stored.new_folders: integer
+Stored.new_places: integer
+SystemInfo.application: text
+SystemInfo.vendor: text
+TestResult.channel: text
+TestResult.sent: boolean
+Timing.count: integer
+Timing.mean_ms: number
+Timing.p50_ms: number
+Timing.p95_ms: number
+TokenInfo.created_at: text
+TokenInfo.last_used_at: text
+TokenInfo.name: text
+TokenInfo.owner: text
+TokenInfo.permissions: list of text
+TokenInfo.role: text
+TokenPage.matched: integer
+TokenPage.next_before: text
+TokenPage.tokens: list of TokenInfo
+TokenPage.total: integer
+UpstreamCheck.at: text
+UpstreamCheck.environment: text
+UpstreamCheck.ok: boolean
+UpstreamInfo.environment: text
+UpstreamInfo.releases: list of UpstreamRelease
+UpstreamInfo.url: text
+UpstreamInfo.version: text
+UpstreamRelease.branches: list of text
+UpstreamRelease.checks: list of UpstreamCheck
+UpstreamRelease.commit: text
+UpstreamRelease.environments: list of text
+UpstreamRelease.id: text
+UpstreamRelease.interfaces: integer
+UpstreamRelease.made_at: text
+UpstreamRelease.made_by: text
+UpstreamRelease.project: text
+UpstreamRelease.reason: text
+UpstreamRelease.short: text
+UpstreamRelease.stored_at: text
+UpstreamRelease.stored_here: boolean
+UserInfo.created_at: text
+UserInfo.directory_checked_at: text
+UserInfo.directory_refused: boolean
+UserInfo.disabled: boolean
+UserInfo.display_name: text
+UserInfo.email: text
+UserInfo.id: integer
+UserInfo.last_sign_in_at: text
+UserInfo.locked_until: text
+UserInfo.made_for_owner: boolean
+UserInfo.must_change_password: boolean
+UserInfo.permissions: list of text
+UserInfo.role: text
+UserInfo.source: text
+UserInfo.username: text
+UserPage.matched: integer
+UserPage.next_before: text
+UserPage.total: integer
+UserPage.users: list of UserInfo
+UserUpdate.disabled: boolean
+UserUpdate.display_name: text
+UserUpdate.email: text
+UserUpdate.permissions: list of text
+UserUpdate.role: text
+WorkerInfo.blocked_by: integer
+WorkerInfo.lanes_waiting: integer
+WorkerInfo.waiting: integer
+WorkerInfo.worker: integer
+acknowledge_alert answers 200 application/json: AlertInfo
+acknowledge_alert answers 403 application/json: ErrorBody
+acknowledge_alert answers 404 application/json: ErrorBody
+acknowledge_alert answers 409 application/json: ErrorBody
+acknowledge_alert path id: integer
+change_password answers 400 application/json: ErrorBody
+change_password answers 403 application/json: ErrorBody
+change_password takes application/json: PasswordChange
+check_release answers 200 application/json: CheckInfo
+check_release answers 403 application/json: ErrorBody
+check_release answers 404 application/json: ErrorBody
+check_release answers 409 application/json: ErrorBody
+check_release path id: text
+check_release query all_tests: boolean
+confirm_retention answers 200 application/json: InterfaceRetention
+confirm_retention answers 404 application/json: ErrorBody
+confirm_retention answers 409 application/json: ErrorBody
+confirm_retention path name: text
+create_my_token answers 200 application/json: CreatedToken
+create_my_token answers 400 application/json: ErrorBody
+create_my_token answers 403 application/json: ErrorBody
+create_my_token takes application/json: NewMyToken
+create_token answers 200 application/json: CreatedToken
+create_token answers 400 application/json: ErrorBody
+create_token answers 403 application/json: ErrorBody
+create_token takes application/json: NewToken
+create_user answers 200 application/json: UserInfo
+create_user answers 400 application/json: ErrorBody
+create_user answers 403 application/json: ErrorBody
+create_user takes application/json: NewUserRequest
+deploy_release answers 200 application/json: DeployReport
+deploy_release answers 400 application/json: ErrorBody
+deploy_release answers 403 application/json: ErrorBody
+deploy_release answers 409 application/json: DeployReport
+deploy_release answers 422 application/json: DeployReport
+deploy_release answers 500 application/json: DeployReport
+deploy_release takes application/json: DeployRequest
+dismiss_message answers 200 application/json: DismissResult
+dismiss_message answers 400 application/json: ErrorBody
+dismiss_message answers 403 application/json: ErrorBody
+dismiss_message answers 404 application/json: ErrorBody
+dismiss_message answers 409 application/json: ErrorBody
+dismiss_message path id: integer
+dismiss_message takes application/json: DismissRequest
+dismiss_messages answers 200 application/json: DismissResult
+dismiss_messages answers 400 application/json: ErrorBody
+dismiss_messages answers 403 application/json: ErrorBody
+dismiss_messages takes application/json: BulkDismissRequest
+download_release answers 200 application/gzip: ReleaseArchive
+download_release answers 403 application/json: ErrorBody
+download_release answers 404 application/json: ErrorBody
+download_release path id: text
+edit_message answers 201 application/json: EditResult
+edit_message answers 400 application/json: ErrorBody
+edit_message answers 403 application/json: ErrorBody
+edit_message answers 404 application/json: ErrorBody
+edit_message answers 409 application/json: ErrorBody
+edit_message path id: integer
+edit_message takes application/json: EditRequest
+end_console answers 200 application/json: ConsoleStatus
+end_console answers 403 application/json: ErrorBody
+end_console answers 404 application/json: ErrorBody
+end_console path name: text
+end_drain answers 200 application/json: DrainStatus
+end_drain answers 403 application/json: ErrorBody
+end_my_session answers 403 application/json: ErrorBody
+end_my_session answers 404 application/json: ErrorBody
+end_my_session path id: integer
+end_other_sessions answers 403 application/json: ErrorBody
+end_user_sessions answers 200 application/json: EndedSessions
+end_user_sessions answers 403 application/json: ErrorBody
+end_user_sessions answers 404 application/json: ErrorBody
+end_user_sessions path id: integer
+get_alert answers 200 application/json: AlertDetail
+get_alert answers 404 application/json: ErrorBody
+get_alert path id: integer
+get_docs_report answers 200 application/json: DocsReport
+get_docs_report answers 400 application/json: ErrorBody
+get_docs_report query before: text
+get_docs_report query field: text
+get_docs_report query interface: text
+get_docs_report query level: text
+get_docs_report query limit: integer
+get_docs_report query missing: boolean
+get_docs_report query q: text
+get_docs_report query value: text
+get_doctor_run answers 200 application/json: Report
+get_doctor_run answers 403 application/json: ErrorBody
+get_doctor_run answers 404 application/json: ErrorBody
+get_doctor_run path id: integer
+get_drain answers 200 application/json: DrainStatus
+get_engine answers 200 application/json: EngineInfo
+get_health answers 200 application/json: Health
+get_hotspots answers 200 application/json: HotspotPage
+get_hotspots answers 404 application/json: ErrorBody
+get_hotspots query before: text
+get_hotspots query interface: text
+get_hotspots query lanes: integer
+get_hotspots query limit: integer
+get_hotspots query q: text
+get_impact_report answers 200 application/json: ImpactReport
+get_impact_report answers 400 application/json: ErrorBody
+get_impact_report query application: text
+get_impact_report query before: text
+get_impact_report query host: text
+get_impact_report query limit: integer
+get_impact_report query q: text
+get_impact_report query resolve: boolean
+get_impact_report query vendor: text
+get_interface answers 200 application/json: InterfaceDetail
+get_interface answers 404 application/json: ErrorBody
+get_interface path name: text
+get_interface_history answers 200 application/json: HistoryPage
+get_interface_history answers 400 application/json: ErrorBody
+get_interface_history answers 404 application/json: ErrorBody
+get_interface_history path name: text
+get_interface_history query all: boolean
+get_interface_history query before: text
+get_interface_history query destination: text
+get_interface_history query limit: integer
+get_interface_history query source: boolean
+get_me answers 200 application/json: UserInfo
+get_me answers 403 application/json: ErrorBody
+get_message answers 200 application/json: MessageDetail
+get_message answers 404 application/json: ErrorBody
+get_message path id: integer
+get_metrics answers 200 text/plain: text
+get_my_settings answers 200 application/json: Appearance
+get_my_settings answers 403 application/json: ErrorBody
+get_release answers 200 application/json: ReleaseDetail
+get_release answers 400 application/json: ErrorBody
+get_release answers 404 application/json: ErrorBody
+get_release path id: text
+get_release query manifest: boolean
+get_release_check answers 200 application/json: CheckInfo
+get_release_check answers 404 application/json: ErrorBody
+get_release_check path check: integer
+get_release_check path id: text
+get_retention answers 200 application/json: RetentionReport
+get_retention query before: text
+get_retention query busy: boolean
+get_retention query limit: integer
+get_retention query q: text
+get_session answers 200 application/json: Session
+get_session answers 401 application/json: ErrorBody
+list_alert_channels answers 200 application/json: ChannelsOverview
+list_alert_channels answers 403 application/json: ErrorBody
+list_alerts answers 200 application/json: AlertsOverview
+list_alerts query before: text
+list_alerts query interface: text
+list_alerts query limit: integer
+list_alerts query open: boolean
+list_alerts query q: text
+list_alerts query silenced: boolean
+list_audit answers 200 application/json: AuditPage
+list_audit answers 400 application/json: ErrorBody
+list_audit answers 403 application/json: ErrorBody
+list_audit query action: text
+list_audit query actor: text
+list_audit query after: integer
+list_audit query before: integer
+list_audit query format: text
+list_audit query interface: text
+list_audit query limit: integer
+list_audit query message: integer
+list_audit query since: text
+list_audit query until: text
+list_certificates answers 200 application/json: CertificatesOverview
+list_certificates answers 400 application/json: ErrorBody
+list_certificates query before: text
+list_certificates query limit: integer
+list_certificates query q: text
+list_certificates query renew: boolean
+list_certificates query side: text
+list_deployments answers 200 application/json: RunPage
+list_deployments query before: text
+list_deployments query limit: integer
+list_doctor_runs answers 200 application/json: DoctorRunPage
+list_doctor_runs answers 403 application/json: ErrorBody
+list_doctor_runs query before: text
+list_doctor_runs query limit: integer
+list_interfaces answers 200 application/json: InterfacePage
+list_interfaces answers 400 application/json: ErrorBody
+list_interfaces query attention: boolean
+list_interfaces query before: text
+list_interfaces query field: text
+list_interfaces query limit: integer
+list_interfaces query mine: boolean
+list_interfaces query q: text
+list_interfaces query quarantined: boolean
+list_interfaces query sort: text
+list_interfaces query value: text
+list_messages answers 200 application/json: MessagePage
+list_messages answers 400 application/json: ErrorBody
+list_messages answers 404 application/json: ErrorBody
+list_messages path name: text
+list_messages query before: integer
+list_messages query limit: integer
+list_messages query status: text
+list_my_activity answers 200 application/json: AuditPage
+list_my_activity answers 403 application/json: ErrorBody
+list_my_activity query before: integer
+list_my_activity query limit: integer
+list_my_sessions answers 200 application/json: SessionPage
+list_my_sessions answers 403 application/json: ErrorBody
+list_my_sessions query before: text
+list_my_sessions query limit: integer
+list_my_tokens answers 200 application/json: TokenPage
+list_my_tokens answers 403 application/json: ErrorBody
+list_my_tokens query before: text
+list_my_tokens query limit: integer
+list_my_tokens query q: text
+list_outbound_ports answers 200 application/json: OutboundPage
+list_outbound_ports query before: text
+list_outbound_ports query limit: integer
+list_outbound_ports query q: text
+list_owner_people answers 200 application/json: OwnerPeoplePage
+list_owner_people query before: text
+list_owner_people query limit: integer
+list_owner_people query q: text
+list_owners answers 200 application/json: OwnersPage
+list_owners query before: text
+list_owners query interface: text
+list_owners query limit: integer
+list_owners query owner: text
+list_owners query q: text
+list_owners query unreachable: boolean
+list_ports answers 200 application/json: ListeningPage
+list_ports query before: text
+list_ports query limit: integer
+list_ports query q: text
+list_quarantine answers 200 application/json: QuarantinePage
+list_quarantine answers 400 application/json: ErrorBody
+list_quarantine answers 404 application/json: ErrorBody
+list_quarantine query before: text
+list_quarantine query destination: text
+list_quarantine query interface: text
+list_quarantine query limit: integer
+list_releases answers 200 application/json: list of ReleaseInfo
+list_releases query before: text
+list_releases query limit: integer
+list_tokens answers 200 application/json: TokenPage
+list_tokens answers 403 application/json: ErrorBody
+list_tokens query before: text
+list_tokens query limit: integer
+list_tokens query q: text
+list_upstream_releases answers 200 application/json: UpstreamInfo
+list_upstream_releases answers 404 application/json: ErrorBody
+list_upstream_releases answers 502 application/json: ErrorBody
+list_users answers 200 application/json: UserPage
+list_users answers 403 application/json: ErrorBody
+list_users query before: text
+list_users query limit: integer
+list_users query q: text
+pause_destination answers 200 application/json: PauseStatus
+pause_destination answers 403 application/json: ErrorBody
+pause_destination answers 404 application/json: ErrorBody
+pause_destination path destination: text
+pause_destination path name: text
+pause_destination takes application/json: PauseRequest
+pause_link answers 200 application/json: LinkPauseStatus
+pause_link answers 400 application/json: ErrorBody
+pause_link answers 403 application/json: ErrorBody
+pause_link answers 404 application/json: ErrorBody
+pause_link path name: text
+pause_link takes application/json: LinkPauseRequest
+preview_reassign answers 200 application/json: ReassignPreview
+preview_reassign answers 400 application/json: ErrorBody
+preview_reassign takes application/json: ReassignRequest
+pull_release answers 200 application/json: Pulled
+pull_release answers 201 application/json: Pulled
+pull_release answers 400 application/json: ErrorBody
+pull_release answers 403 application/json: ErrorBody
+pull_release answers 404 application/json: ErrorBody
+pull_release answers 502 application/json: ErrorBody
+pull_release path id: text
+reload_engine answers 200 application/json: ReloadReport
+reload_engine answers 403 application/json: ErrorBody
+reload_engine answers 409 application/json: ReloadReport
+reload_engine answers 500 application/json: ReloadReport
+reload_engine takes application/json: ReloadRequest
+resend_message answers 200 application/json: ResentMessage
+resend_message answers 400 application/json: ErrorBody
+resend_message answers 403 application/json: ErrorBody
+resend_message answers 404 application/json: ErrorBody
+resend_message answers 409 application/json: ErrorBody
+resend_message path id: integer
+resend_message takes application/json: ResendRequest
+resend_messages answers 200 application/json: BulkResendResult
+resend_messages answers 400 application/json: ErrorBody
+resend_messages answers 403 application/json: ErrorBody
+resend_messages takes application/json: BulkResendRequest
+reset_password answers 400 application/json: ErrorBody
+reset_password answers 403 application/json: ErrorBody
+reset_password answers 404 application/json: ErrorBody
+reset_password path id: integer
+reset_password takes application/json: PasswordReset
+resume_destination answers 200 application/json: PauseStatus
+resume_destination answers 403 application/json: ErrorBody
+resume_destination answers 404 application/json: ErrorBody
+resume_destination path destination: text
+resume_destination path name: text
+resume_link answers 200 application/json: LinkPauseStatus
+resume_link answers 400 application/json: ErrorBody
+resume_link answers 403 application/json: ErrorBody
+resume_link answers 404 application/json: ErrorBody
+resume_link path name: text
+revoke_my_token answers 403 application/json: ErrorBody
+revoke_my_token answers 404 application/json: ErrorBody
+revoke_my_token path name: text
+revoke_token answers 403 application/json: ErrorBody
+revoke_token answers 404 application/json: ErrorBody
+revoke_token path name: text
+run_doctor answers 200 application/json: Report
+run_doctor answers 400 application/json: ErrorBody
+run_doctor answers 403 application/json: ErrorBody
+run_doctor takes application/json: DoctorRequest
+save_my_settings answers 200 application/json: Appearance
+save_my_settings answers 400 application/json: ErrorBody
+save_my_settings answers 403 application/json: ErrorBody
+save_my_settings takes application/json: Appearance
+set_console answers 200 application/json: ConsoleStatus
+set_console answers 400 application/json: ErrorBody
+set_console answers 403 application/json: ErrorBody
+set_console answers 404 application/json: ErrorBody
+set_console path name: text
+set_console takes application/json: ConsoleRequest
+sign_in answers 200 application/json: Session
+sign_in answers 401 application/json: ErrorBody
+sign_in answers 403 application/json: ErrorBody
+sign_in answers 429 application/json: ErrorBody
+sign_in takes application/json: SignIn
+silence_alert answers 200 application/json: AlertInfo
+silence_alert answers 400 application/json: ErrorBody
+silence_alert answers 403 application/json: ErrorBody
+silence_alert answers 404 application/json: ErrorBody
+silence_alert path id: integer
+silence_alert takes application/json: SilenceRequest
+start_drain answers 200 application/json: DrainStatus
+start_drain answers 403 application/json: ErrorBody
+start_drain takes application/json: DrainRequest
+store_release answers 200 application/json: Stored
+store_release answers 201 application/json: Stored
+store_release answers 400 application/json: ErrorBody
+store_release answers 403 application/json: ErrorBody
+store_release takes application/gzip: ReleaseArchive
+stream_events answers 200 text/event-stream: LiveUpdate
+test_alert_channel answers 200 application/json: TestResult
+test_alert_channel answers 403 application/json: ErrorBody
+test_alert_channel answers 404 application/json: ErrorBody
+test_alert_channel answers 502 application/json: ErrorBody
+test_alert_channel path name: text
+unlock_user answers 403 application/json: ErrorBody
+unlock_user answers 404 application/json: ErrorBody
+unlock_user path id: integer
+unsilence_alert answers 200 application/json: AlertInfo
+unsilence_alert answers 403 application/json: ErrorBody
+unsilence_alert answers 404 application/json: ErrorBody
+unsilence_alert path id: integer
+update_me answers 200 application/json: UserInfo
+update_me answers 403 application/json: ErrorBody
+update_me takes application/json: ProfileUpdate
+update_user answers 200 application/json: UserInfo
+update_user answers 400 application/json: ErrorBody
+update_user answers 403 application/json: ErrorBody
+update_user answers 404 application/json: ErrorBody
+update_user path id: integer
+update_user takes application/json: UserUpdate

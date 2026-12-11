@@ -6,7 +6,7 @@
 //!
 //! Connections are TLS (ldaps:// or StartTLS) verified like every other outgoing connection (the
 //! system's trusted certificates through the platform verifier, `tls::Trust`), plus the CA the
-//! entry's `ca` names (a `certificates:` entry); plain `ldap://` only with `insecure: true`. One connection per sign-in, and one per refresh round:
+//! entry's `ca` names (a `certificates:` entry); plain `ldap://` only with `plaintext: true`. One connection per sign-in, and one per refresh round:
 //! directories handle far more than people sign in.
 
 use crate::control::Engine;
@@ -284,7 +284,7 @@ pub async fn check_service_account(server: &LdapServer, trust: &Trust) -> Result
 }
 
 impl Conn {
-    /// Connect (TLS as configured: ldaps://, StartTLS, or plain with `insecure`).
+    /// Connect (TLS as configured: ldaps://, StartTLS, or plain with `plaintext`).
     async fn open(server: &LdapServer, trust: &Trust) -> Result<Conn> {
         let timeout = server.timeout();
         let mut settings = LdapConnSettings::new().set_conn_timeout(timeout);
@@ -745,7 +745,7 @@ mod tests {
         let cert = rcgen::generate_simple_self_signed(vec!["localhost".into()]).unwrap().cert.pem();
         let pem = format!("{cert}{cert}").replace('\n', "\n      ");
         let resources: Resources = serde_yaml_ng::from_str(&format!(
-            "certificates:\n  corp-ca:\n    ca: |\n      {pem}\nldap:\n  d: {{ url: 'ldaps://127.0.0.1:1', ca: corp-ca }}\n  e: {{ url: 'ldaps://127.0.0.1:1', ca: nope }}\n"
+            "certificates:\n  corp-ca:\n    ca_pem: |\n      {pem}\nldap:\n  d: {{ url: 'ldaps://127.0.0.1:1', ca: corp-ca }}\n  e: {{ url: 'ldaps://127.0.0.1:1', ca: nope }}\n"
         ))
         .unwrap();
         let certificates = Certificates::load(&resources.certificates).unwrap();
@@ -760,7 +760,7 @@ mod tests {
     fn an_empty_password_never_reaches_the_directory() {
         // Nothing listens on port 1: if the check tried to connect, it would fail instead.
         let resources: Resources =
-            serde_yaml_ng::from_str("ldap:\n  d: { url: 'ldap://127.0.0.1:1', insecure: true }\n").unwrap();
+            serde_yaml_ng::from_str("ldap:\n  d: { url: 'ldap://127.0.0.1:1', plaintext: true }\n").unwrap();
         let auth: LdapAuth =
             serde_yaml_ng::from_str("resource: d\nuser_base: dc=x\ngroups: { viewer: 'cn=v,dc=x' }\n").unwrap();
         let none = Certificates::default();

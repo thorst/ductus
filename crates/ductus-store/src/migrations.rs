@@ -2,7 +2,7 @@
 //! --check`: which ones a start would apply, which tables they work through and how big those are
 //! now, and what the database says it has already (newer ones, edited ones, one that failed).
 //!
-//! **Every migration file starts with its header** (from 0025 on):
+//! **Every migration file starts with its header**:
 //!
 //! ```sql
 //! -- Upgrade: adds `x` to every delivery (one line: what changes for the people running it).
@@ -12,13 +12,22 @@
 //! `Heavy:` names each existing table the migration works through row by row (an index built, a
 //! column filled, rows copied) with what that does while it runs, one per line (`-- Heavy:
 //! deliveries: builds an index; storing waits until it's built`), or says `none`. A test fails a
-//! file without one. Applied migrations can't be given a header: sqlx checksums each file's whole
-//! text and refuses a start when an applied one changed, so 0001-0024 are described in `EARLIER`,
-//! which never grows.
+//! file without one.
+//!
+//! **1.0 squashed 0001-0040 into `0041_baseline`** (1.0.1). A new database is made by it; on a
+//! database 0.9 brought to 0040 it's recorded, not run (`record_baseline`), since that database has
+//! it all already; an older one is refused before anything changes: 1.0 upgrades from 0.9 only.
+//! The files 0001-0040 are kept in `tests/before-1.0`, for the test that builds a database both
+//! ways and compares them.
 
 use super::Store;
 use anyhow::{Context, Result, bail};
 use std::collections::BTreeMap;
+
+/// The last migration of 0.9: a database there has everything `BASELINE` makes.
+pub const SQUASHED: i64 = 40;
+/// 0.9's whole schema in one migration (`0041_baseline.sql`).
+pub const BASELINE: i64 = 41;
 
 /// The migrator the engine runs at start.
 pub(crate) fn migrator() -> sqlx::migrate::Migrator {
@@ -28,6 +37,7 @@ pub(crate) fn migrator() -> sqlx::migrate::Migrator {
 /// Apply `migrator`'s migrations (`Store::connect`): one that waited too long for a lock says what
 /// to do (`refusal`); other failures as sqlx words them.
 pub(crate) async fn run(pool: &sqlx::PgPool, migrator: &sqlx::migrate::Migrator) -> Result<()> {
+    record_baseline(pool, migrator).await?;
     match migrator.run(pool).await {
         Ok(()) => Ok(()),
         Err(e) => match refusal(&e) {
@@ -35,6 +45,76 @@ pub(crate) async fn run(pool: &sqlx::PgPool, migrator: &sqlx::migrate::Migrator)
             None => Err(e).context("running migrations"),
         },
     }
+}
+
+/// Before the migrations run: on a database at 0040 (0.9's last), record `BASELINE` as applied
+/// without running it (the database has all it makes); refuse one older than that, before
+/// anything changes. A new database, and one past the baseline already, are left to the migrator.
+/// Two engines starting at once both try to record it: one row is kept.
+async fn record_baseline(pool: &sqlx::PgPool, migrator: &sqlx::migrate::Migrator) -> Result<()> {
+    let Some(baseline) = migrator.iter().find(|m| m.version == BASELINE) else { return Ok(()) };
+    let has_table: bool = sqlx::query_scalar("SELECT to_regclass('_sqlx_migrations') IS NOT NULL")
+        .fetch_one(pool)
+        .await
+        .context("reading the migrations applied")?;
+    if !has_table {
+        return Ok(());
+    }
+    let applied: Vec<i64> = sqlx::query_scalar("SELECT version FROM _sqlx_migrations WHERE success ORDER BY version")
+        .fetch_all(pool)
+        .await
+        .context("reading the migrations applied")?;
+    match squashed_state(&applied) {
+        Squashed::New | Squashed::Past => Ok(()),
+        Squashed::AtLast => {
+            sqlx::query(
+                "INSERT INTO _sqlx_migrations (version, description, success, checksum, execution_time)
+                 VALUES ($1, $2, true, $3, 0) ON CONFLICT (version) DO NOTHING",
+            )
+            .bind(baseline.version)
+            .bind(baseline.description.as_ref())
+            .bind(baseline.checksum.as_ref())
+            .execute(pool)
+            .await
+            .context("recording the baseline (0041) on a database 0.9 made")?;
+            tracing::info!(
+                "migration 0041 (the baseline) recorded: this database has its schema from 0.9's migrations"
+            );
+            Ok(())
+        }
+        Squashed::Before(last) => bail!("{}", too_old(last)),
+    }
+}
+
+/// Where a database stands against the squash, from the versions it has applied.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Squashed {
+    /// Nothing applied: the baseline makes it.
+    New,
+    /// At 0040, without the baseline: it's recorded, not run.
+    AtLast,
+    /// The baseline is applied (made by it, or recorded).
+    Past,
+    /// Older than 0.9's last migration (the one it's at): refused.
+    Before(i64),
+}
+
+pub fn squashed_state(applied: &[i64]) -> Squashed {
+    match applied.iter().max() {
+        None => Squashed::New,
+        Some(_) if applied.contains(&BASELINE) => Squashed::Past,
+        Some(_) if applied.contains(&SQUASHED) => Squashed::AtLast,
+        Some(&last) => Squashed::Before(last),
+    }
+}
+
+/// What a start says to a database older than 0.9's last migration.
+pub fn too_old(last: i64) -> String {
+    format!(
+        "this database was last migrated by a version before 0.9 (its last migration is {last:04}; 0.9's is \
+         {SQUASHED:04}), and 1.0 upgrades from 0.9 only. Nothing was changed. Install 0.9 and start it once (it \
+         brings the database to {SQUASHED:04}), then install this version (docs/upgrade.md, \"Required stops\")"
+    )
 }
 
 /// A migration that gave up waiting for a table's lock (`lock_timeout`, 0027 on), or that a
@@ -54,58 +134,6 @@ pub(crate) fn refusal(e: &sqlx::migrate::MigrateError) -> Option<String> {
          then start again"
     ))
 }
-
-/// The last migration written before headers: later ones must carry theirs.
-const LAST_WITHOUT_HEADER: i64 = 24;
-
-/// A migration's version, what it does, and the tables it works through with how (`Heavy`).
-type Described = (i64, &'static str, &'static [(&'static str, &'static str)]);
-
-/// What 0001-0024 do, written after the fact (their files can't change).
-const EARLIER: [Described; LAST_WITHOUT_HEADER as usize] = [
-    (1, "messages, partitioned by day", &[]),
-    (2, "two engines can create the same partition at once", &[]),
-    (3, "keys for duplicate detection", &[]),
-    (4, "what file, SFTP and schedule sources remember between runs", &[]),
-    (5, "a status per destination (deliveries)", &[]),
-    (6, "partition maintenance in two steps (no deadlock with settling)", &[]),
-    (7, "partition maintenance skips days dropped while it runs", &[]),
-    (
-        8,
-        "API tokens; indexes for browsing messages and quarantines",
-        &[
-            ("messages", "builds two indexes; storing waits until they're built"),
-            ("deliveries", "builds an index; storing and sending wait until it's built"),
-        ],
-    ),
-    (9, "routed messages remember the message they came from (a column, nothing rewritten)", &[]),
-    (
-        10,
-        "retention tiers: messages and deliveries partitioned again",
-        &[
-            ("messages", "every row copied into the new tables; receiving waits until it's done"),
-            ("deliveries", "every row copied into the new tables; sending waits until it's done"),
-        ],
-    ),
-    (
-        11,
-        "each destination's queue in message order (an index)",
-        &[("deliveries", "builds an index; storing and sending wait until it's built")],
-    ),
-    (12, "last activity and pauses, kept across restarts", &[]),
-    (13, "what's normal per hour of the week, per destination", &[]),
-    (14, "the held area for messages kept past their retention", &[]),
-    (15, "web UI sessions", &[]),
-    (16, "what people did to messages (resend, edit)", &[]),
-    (17, "the project's documentation fields, for SQL reports", &[]),
-    (18, "people: accounts, roles, sessions; every existing API token is revoked (make new ones)", &[]),
-    (19, "the audit log", &[]),
-    (20, "alerts: state, events, the outbox", &[]),
-    (21, "certificates the engine watches, and its connection checks", &[]),
-    (22, "directory (LDAP) accounts", &[]),
-    (23, "one engine per interface, and the lanes each interface last ran with", &[]),
-    (24, "the engine's own certificates watched like the ones it connects to", &[]),
-];
 
 /// A table a migration works through row by row, and what that does while it runs.
 #[derive(Debug, Clone, PartialEq)]
@@ -150,6 +178,9 @@ pub struct Plan {
     pub failed: Vec<Applied>,
     /// The database has no migrations table yet: a new database.
     pub new_database: bool,
+    /// Where it stands against the squash: at 0040, the baseline is recorded rather than run
+    /// (and isn't in `pending`); before it, a start refuses.
+    pub squashed: Option<Squashed>,
 }
 
 /// Every migration this binary carries, oldest first, with what it does.
@@ -157,8 +188,8 @@ pub fn embedded() -> Result<Vec<Migration>> {
     migrator()
         .iter()
         .map(|m| {
-            let (what, heavy) = describe(m.version, m.sql.as_str())
-                .with_context(|| format!("migration {:04}_{}", m.version, m.description))?;
+            let (what, heavy) =
+                header(m.sql.as_str()).with_context(|| format!("migration {:04}_{}", m.version, m.description))?;
             Ok(Migration {
                 version: m.version,
                 description: m.description.to_string(),
@@ -168,18 +199,6 @@ pub fn embedded() -> Result<Vec<Migration>> {
             })
         })
         .collect()
-}
-
-/// What a migration does: its header, or `EARLIER` for those written before headers.
-fn describe(version: i64, sql: &str) -> Result<(String, Vec<Heavy>)> {
-    if version <= LAST_WITHOUT_HEADER {
-        let Some((_, what, heavy)) = EARLIER.iter().find(|(v, ..)| *v == version) else {
-            bail!("not described in EARLIER");
-        };
-        let heavy = heavy.iter().map(|(t, h)| Heavy { table: t.to_string(), how: h.to_string() }).collect();
-        return Ok((what.to_string(), heavy));
-    }
-    header(sql)
 }
 
 /// A migration file's header: `-- Upgrade: ...` on the first line, then one or more `-- Heavy:`.
@@ -222,16 +241,31 @@ pub fn plan(embedded: Vec<Migration>, applied: Option<Vec<Applied>>) -> Plan {
     };
     let ours: BTreeMap<i64, &Migration> = embedded.iter().map(|m| (m.version, m)).collect();
     let mut plan = Plan::default();
+    let mut done: std::collections::BTreeSet<i64> = applied.iter().map(|a| a.version).collect();
+    // 0001-0040 are the baseline's now: neither newer nor pending.
+    let squash = ours.contains_key(&BASELINE);
+    if squash {
+        let succeeded: Vec<i64> = applied.iter().filter(|a| a.success).map(|a| a.version).collect();
+        let state = squashed_state(&succeeded);
+        if state == Squashed::AtLast {
+            done.insert(BASELINE);
+        }
+        plan.squashed = Some(state);
+    }
     for a in &applied {
         match ours.get(&a.version) {
+            None if squash && a.version <= SQUASHED => {}
             None => plan.newer.push(a.clone()),
             Some(_) if !a.success => plan.failed.push(a.clone()),
             Some(m) if m.checksum != a.checksum => plan.edited.push(a.clone()),
             Some(_) => {}
         }
     }
-    let done: std::collections::BTreeSet<i64> = applied.iter().map(|a| a.version).collect();
-    plan.pending = embedded.into_iter().filter(|m| !done.contains(&m.version)).collect();
+    plan.pending = match plan.squashed {
+        // A start refuses: nothing would be applied.
+        Some(Squashed::Before(_)) => Vec::new(),
+        _ => embedded.into_iter().filter(|m| !done.contains(&m.version)).collect(),
+    };
     plan
 }
 
@@ -272,14 +306,35 @@ mod tests {
     fn every_migration_says_what_it_does() {
         // A new migration file without its header fails here, naming the file and what to write.
         let all = embedded().unwrap();
-        assert!(all.len() as i64 >= LAST_WITHOUT_HEADER);
         for m in &all {
             assert!(!m.what.is_empty(), "{}", m.version);
         }
-        // EARLIER describes exactly the files written before headers, in order, and never grows.
-        let versions: Vec<i64> = EARLIER.iter().map(|(v, ..)| *v).collect();
-        assert_eq!(versions, (1..=LAST_WITHOUT_HEADER).collect::<Vec<_>>());
-        assert_eq!(all.iter().filter(|m| m.version <= LAST_WITHOUT_HEADER).count(), EARLIER.len());
+        // The baseline comes first: every database is made by it, or has its schema from 0.9's.
+        assert_eq!(all.first().map(|m| m.version), Some(BASELINE));
+    }
+
+    #[test]
+    fn where_a_database_stands_against_the_squash() {
+        assert_eq!(squashed_state(&[]), Squashed::New);
+        assert_eq!(squashed_state(&(1..=40).collect::<Vec<_>>()), Squashed::AtLast);
+        assert_eq!(squashed_state(&[41]), Squashed::Past);
+        assert_eq!(squashed_state(&[1, 2, 40, 41, 42]), Squashed::Past);
+        assert_eq!(squashed_state(&(1..=33).collect::<Vec<_>>()), Squashed::Before(33));
+        let says = too_old(33);
+        assert!(says.contains("0033") && says.contains("Install 0.9 and start it once"), "{says}");
+
+        // upgrade --check: 0001-0040 are the baseline's, recorded rather than run at 0040.
+        let ours = || vec![migration(41, 41), migration(42, 42)];
+        let at_40: Vec<Applied> = (1..=40).map(|v| applied(v, 0, true)).collect();
+        let p = plan(ours(), Some(at_40));
+        assert_eq!(p.squashed, Some(Squashed::AtLast));
+        assert_eq!(p.pending.iter().map(|m| m.version).collect::<Vec<_>>(), [42]);
+        assert!(p.newer.is_empty(), "{:?}", p.newer);
+        let p = plan(ours(), Some((1..=30).map(|v| applied(v, 0, true)).collect()));
+        assert_eq!(p.squashed, Some(Squashed::Before(30)));
+        assert!(p.pending.is_empty());
+        let p = plan(ours(), None);
+        assert!(p.new_database && p.pending.len() == 2);
     }
 
     #[test]
@@ -310,11 +365,13 @@ mod tests {
         }
     }
 
-    /// 0027 behind a query holding `deliveries` gives up after its 2 s (`SET LOCAL lock_timeout` in
-    /// the file, inside sqlx's transaction), changes nothing and says what to do; once the query
-    /// ends it applies. In a schema of its own, so the shared test database is left alone.
+    /// A migration behind a query holding `deliveries` gives up after its 2 s (`SET LOCAL
+    /// lock_timeout`, as 0027 did, inside sqlx's transaction), changes nothing and says what to do;
+    /// once the query ends it applies. In a schema of its own, so the shared test database is left
+    /// alone.
     #[tokio::test]
     async fn a_migration_behind_a_long_query_gives_up_after_2_s_and_says_why() {
+        use sqlx::SqlSafeStr;
         let Ok(url) = std::env::var("DUCTUS_TEST_DATABASE_URL") else { return };
         let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
         let schema = format!("test_migrate_{}_{nanos}", std::process::id());
@@ -323,30 +380,43 @@ mod tests {
         let options: sqlx::postgres::PgConnectOptions = url.parse().unwrap();
         let options = options.options([("search_path", schema.as_str())]);
         let pool = sqlx::postgres::PgPoolOptions::new().max_connections(2).connect_with(options).await.unwrap();
+        let adding = sqlx::migrate::Migration::new(
+            43,
+            "test_column".into(),
+            sqlx::migrate::MigrationType::Simple,
+            "SET LOCAL lock_timeout = '2s'; ALTER TABLE deliveries ADD COLUMN test_column text;".into_sql_str(),
+            false,
+        );
         // Without the advisory lock: it would hold up every other test's start for those seconds.
-        let only = |up_to: i64| sqlx::migrate::Migrator {
-            migrations: migrator().migrations.iter().filter(|m| m.version <= up_to).cloned().collect(),
+        let with = |more: bool| sqlx::migrate::Migrator {
+            migrations: migrator()
+                .migrations
+                .iter()
+                .filter(|m| m.version == BASELINE)
+                .cloned()
+                .chain(more.then(|| adding.clone()))
+                .collect(),
             locking: false,
             ..migrator()
         };
-        run(&pool, &only(26)).await.unwrap();
+        run(&pool, &with(false)).await.unwrap();
 
         let mut reader = pool.begin().await.unwrap();
         sqlx::query("SELECT count(*) FROM deliveries").execute(&mut *reader).await.unwrap();
         let started = std::time::Instant::now();
-        let e = format!("{:#}", run(&pool, &only(27)).await.unwrap_err());
+        let e = format!("{:#}", run(&pool, &with(true)).await.unwrap_err());
         let waited = started.elapsed();
-        assert!(e.contains("migration 0027 waited 2 s for a table's lock and gave up"), "{e}");
+        assert!(e.contains("migration 0043 waited 2 s for a table's lock and gave up"), "{e}");
         assert!(e.contains("pg_stat_activity") && e.contains("Nothing was changed"), "{e}");
         assert!(waited >= std::time::Duration::from_millis(1900), "{waited:?}");
         assert!(waited < std::time::Duration::from_secs(4), "{waited:?}");
         let column = "SELECT count(*) FROM information_schema.columns
-                      WHERE table_schema = $1 AND table_name = 'deliveries' AND column_name = 'code_version'";
+                      WHERE table_schema = $1 AND table_name = 'deliveries' AND column_name = 'test_column'";
         let count: i64 = sqlx::query_scalar(column).bind(&schema).fetch_one(&admin).await.unwrap();
         assert_eq!(count, 0, "nothing changed");
 
         reader.rollback().await.unwrap();
-        run(&pool, &only(27)).await.unwrap();
+        run(&pool, &with(true)).await.unwrap();
         let count: i64 = sqlx::query_scalar(column).bind(&schema).fetch_one(&admin).await.unwrap();
         assert_eq!(count, 1);
         pool.close().await;

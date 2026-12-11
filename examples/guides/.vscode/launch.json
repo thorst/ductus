@@ -1,0 +1,54 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "type": "node",
+      "request": "launch",
+      "name": "Ductus: debug these tests",
+      "runtimeExecutable": "ductus",
+      "runtimeArgs": [
+        "test",
+        "--inspect",
+        "--interface",
+        "${fileDirname}"
+      ],
+      "attachSimplePort": 9229,
+      "console": "internalConsole",
+      "outputCapture": "std"
+    },
+    {
+      "type": "node",
+      "request": "launch",
+      "name": "Ductus: debug this message",
+      "runtimeExecutable": "ductus",
+      "runtimeArgs": [
+        "try",
+        "${file}",
+        "${file}",
+        "--inspect"
+      ],
+      "attachSimplePort": 9229,
+      "console": "internalConsole",
+      "outputCapture": "std"
+    },
+    {
+      "type": "node",
+      "request": "launch",
+      "name": "Ductus: debug this interface",
+      "runtimeExecutable": "ductus",
+      "runtimeArgs": [
+        "dev",
+        "--inspect",
+        "${fileDirname}"
+      ],
+      "attachSimplePort": 9229,
+      "console": "internalConsole",
+      "outputCapture": "std",
+      "timeout": 120000,
+      "killBehavior": "polite",
+      "windows": {
+        "killBehavior": "forceful"
+      }
+    }
+  ]
+}

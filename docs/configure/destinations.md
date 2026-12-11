@@ -80,7 +80,7 @@ destinations:
     mllp:
       host: ${LAB_HOST}
       port: ${LAB_PORT}
-      timeout_ms: 10000       # the default: connect, send and wait for the ACK
+      timeout: 10s            # the default: connect, send and wait for the ACK
       on_reject: quarantine   # the default: an AR is for a person to look at
       tls: true               # TLS, trusting this server's CAs
 ```
@@ -88,9 +88,9 @@ destinations:
 The engine sends a message and waits for the ACK before the next one, on one connection it keeps
 open. **AA** is delivered; **AE** is tried again; **AR** follows `on_reject`: `quarantine` (the
 default) or `retry`, for receivers that answer AR when they're busy. A send that takes longer
-than `timeout_ms` is dropped and tried again; the receiver may have it already, so receivers that
+than `timeout` is dropped and tried again; the receiver may have it already, so receivers that
 dedupe on MSH-10 take care of the repeat ([twice](../nuances/delivery.md#a-message-can-be-delivered-twice-level-3)).
-On Windows keep `timeout_ms` above 2000
+On Windows keep `timeout` above `2s`
 ([why](../nuances/windows.md#a-refused-connection-takes-about-a-second-on-windows-and-localhost-may-be-1-first-level-3)).
 
 `tls: true` sends over TLS, trusting the certificates this server trusts; `tls: { ca, certificate }`

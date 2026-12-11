@@ -29,9 +29,9 @@ What could surprise you here, why it is so, and what to do. Each entry has a lev
 - **What to do:** read the notes with the DBA when the database gets a server of its own; to see what a change does there, run `ductus bench` before and after and `ductus bench compare` the two. Act on every warning before going live.
 
 ## The connections check counts two engines, for a handover (level 3)
-- **What:** `DOC006` warns when `max_connections` (less the superusers' reserved ones) is below twice what one engine opens: its `--db-connections` (32 by default) plus one for its lock, so 66. It warns although one engine alone fits.
+- **What:** `DOC006` warns when `max_connections` (less the superusers' reserved ones) is below twice what one engine opens: its `--database-connections` (32 by default) plus one for its lock, so 66. It warns although one engine alone fits.
 - **Why:** an upgrade or a `systemctl reload` that changes the project's own files runs the old and the new engine at once for a moment ([handover](../operate/high-availability.md#deploying-and-upgrading-without-a-gap)), and a new engine that can't get its connections waits, then fails: the upgrade fails at the worst time, not the install. `DOC007` is the same count against what's free right now (other applications' connections count too).
-- **What to do:** raise `max_connections` (a restart of Postgres applies it), or lower `--db-connections` (`DUCTUS_DB_CONNECTIONS`) when the database is shared with others and can't grow.
+- **What to do:** raise `max_connections` (a restart of Postgres applies it), or lower `--database-connections` (`DUCTUS_DATABASE_CONNECTIONS`) when the database is shared with others and can't grow.
 
 ## Doctor knows when your Postgres stops getting fixes, from dates it carries (level 2)
 - **What:** the `settings` line starts with the database's version and the day the PostgreSQL project stops supporting that major version (`Postgres 18.6 (supported until 2030-11-14)`). Within a year of that day doctor adds a note (`DOC013`); after it, a warning (`DOC012`): no more fixes, security fixes included. A distribution or a cloud provider may support a major version for longer (Red Hat, for example, follows its own life cycle for the Postgres in RHEL); doctor knows only the PostgreSQL project's dates.

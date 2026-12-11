@@ -469,7 +469,7 @@ mod tests {
         ];
         let configs: Vec<&InterfaceConfig> = configs.iter().collect();
         let resources: ductus_core::Resources = serde_yaml_ng::from_str(
-            "certificates:\n  web: { cert: C, key: K, owner: Infrastructure }\n  client: { cert: C, key: K }\n  unused: { cert: C, key: K }\n",
+            "certificates:\n  web: { certificate_pem: C, key_pem: K, owner: Infrastructure }\n  client: { certificate_pem: C, key_pem: K }\n  unused: { certificate_pem: C, key_pem: K }\n",
         )
         .unwrap();
         let api = ApiListener {
@@ -516,7 +516,7 @@ mod tests {
         ];
         let configs: Vec<&InterfaceConfig> = configs.iter().collect();
         let resources: ductus_core::Resources = serde_yaml_ng::from_str(
-            "pgp:\n  ours: { key: K, owner: EDI }\n  payer: { public_key: K }\n  unused: { public_key: K }\n",
+            "pgp:\n  ours: { private_key: K, owner: EDI }\n  payer: { public_key: K }\n  unused: { public_key: K }\n",
         )
         .unwrap();
         let ours = ours(&configs, &resources, None, None, "engine-1");
@@ -556,7 +556,7 @@ mod tests {
     #[test]
     fn a_destination_added_in_place_is_a_new_certificate_to_check() {
         let resources: ductus_core::Resources =
-            serde_yaml_ng::from_str("certificates:\n  web: { cert: C, key: K }\n").unwrap();
+            serde_yaml_ng::from_str("certificates:\n  web: { certificate_pem: C, key_pem: K }\n").unwrap();
         let before = config(
             "name: adt\nabout: { owner: ADT Team }\nsource: { mllp: { port: 6661, tls: { certificate: web } } }\ndestinations: { files: { file: { dir: o } } }\n",
         );
@@ -595,7 +595,7 @@ mod tests {
         std::fs::write(&cert_file, format!("{leaf_pem}{}", middle.cert.pem())).unwrap();
         std::fs::write(&key_file, &key).unwrap();
         let entry = ductus_core::resources::CertificateEntry {
-            cert_file: Some(cert_file.clone()),
+            certificate_file: Some(cert_file.clone()),
             key_file: Some(key_file),
             ..Default::default()
         };

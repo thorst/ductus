@@ -37,20 +37,20 @@
       "markdownDescription": "Directories (Active Directory, OpenLDAP) people sign in to the web UI with: `auth.ldap` in ductus.yaml names the one to use and how its groups map to roles. Default: none. Example: `ldap: { corp-ad: { url: \"ldaps://dc1.hospital.org\", bind_dn: \"CN=svc-ductus,OU=Service,DC=hospital,DC=org\", bind_password: \"${secret:LDAP_BIND_PASSWORD}\" } }`."
     },
     "certificates": {
-      "description": "Certificates the engine presents (`tls: { certificate: <name> }` on listeners and the API, `certificate: <name>` on connections it makes), and CAs it trusts or checks clients against (`ca: <name>`). Each entry is a certificate with its key (from files or secrets) or a CA alone. Their expiry is watched and alerts at 30, 14 and 7 days. Default: none. Example: `certificates: { ductus-mllp: { cert_file: /etc/ductus/tls/mllp.pem, key_file: /etc/ductus/tls/mllp.key } }`.",
+      "description": "Certificates the engine presents (`tls: { certificate: <name> }` on listeners and the API, `certificate: <name>` on connections it makes), and CAs it trusts or checks clients against (`ca: <name>`). Each entry is a certificate with its key (from files or secrets) or a CA alone. Their expiry is watched and alerts at 30, 14 and 7 days. Default: none. Example: `certificates: { ductus-mllp: { certificate_file: /etc/ductus/tls/mllp.pem, key_file: /etc/ductus/tls/mllp.key } }`.",
       "type": "object",
       "additionalProperties": {
         "$ref": "#/definitions/CertificateEntry"
       },
-      "markdownDescription": "Certificates the engine presents (`tls: { certificate: <name> }` on listeners and the API, `certificate: <name>` on connections it makes), and CAs it trusts or checks clients against (`ca: <name>`). Each entry is a certificate with its key (from files or secrets) or a CA alone. Their expiry is watched and alerts at 30, 14 and 7 days. Default: none. Example: `certificates: { ductus-mllp: { cert_file: /etc/ductus/tls/mllp.pem, key_file: /etc/ductus/tls/mllp.key } }`."
+      "markdownDescription": "Certificates the engine presents (`tls: { certificate: <name> }` on listeners and the API, `certificate: <name>` on connections it makes), and CAs it trusts or checks clients against (`ca: <name>`). Each entry is a certificate with its key (from files or secrets) or a CA alone. Their expiry is watched and alerts at 30, 14 and 7 days. Default: none. Example: `certificates: { ductus-mllp: { certificate_file: /etc/ductus/tls/mllp.pem, key_file: /etc/ductus/tls/mllp.key } }`."
     },
     "pgp": {
-      "description": "OpenPGP keys for files (`pgp:` on file and SFTP sources and destinations): our secret key, which decrypts what partners send and signs what we send, and partners' public keys, which encrypt what we send them and check what they send us. Their expiry is watched like the certificates'. A name can't also be a `certificates:` entry's. Default: none. Example: `pgp: { ours: { key_file: /etc/ductus/pgp/ours.asc, passphrase: \"${secret:PGP_PASSPHRASE}\" }, payer: { public_key_file: pgp/payer.asc } }`.",
+      "description": "OpenPGP keys for files (`pgp:` on file and SFTP sources and destinations): our secret key, which decrypts what partners send and signs what we send, and partners' public keys, which encrypt what we send them and check what they send us. Their expiry is watched like the certificates'. A name can't also be a `certificates:` entry's. Default: none. Example: `pgp: { ours: { private_key_file: /etc/ductus/pgp/ours.asc, passphrase: \"${secret:PGP_PASSPHRASE}\" }, payer: { public_key_file: pgp/payer.asc } }`.",
       "type": "object",
       "additionalProperties": {
         "$ref": "#/definitions/PgpKey"
       },
-      "markdownDescription": "OpenPGP keys for files (`pgp:` on file and SFTP sources and destinations): our secret key, which decrypts what partners send and signs what we send, and partners' public keys, which encrypt what we send them and check what they send us. Their expiry is watched like the certificates'. A name can't also be a `certificates:` entry's. Default: none. Example: `pgp: { ours: { key_file: /etc/ductus/pgp/ours.asc, passphrase: \"${secret:PGP_PASSPHRASE}\" }, payer: { public_key_file: pgp/payer.asc } }`."
+      "markdownDescription": "OpenPGP keys for files (`pgp:` on file and SFTP sources and destinations): our secret key, which decrypts what partners send and signs what we send, and partners' public keys, which encrypt what we send them and check what they send us. Their expiry is watched like the certificates'. A name can't also be a `certificates:` entry's. Default: none. Example: `pgp: { ours: { private_key_file: /etc/ductus/pgp/ours.asc, passphrase: \"${secret:PGP_PASSPHRASE}\" }, payer: { public_key_file: pgp/payer.asc } }`."
     }
   },
   "additionalProperties": false,
@@ -671,8 +671,8 @@
           ],
           "markdownDescription": "With an `ldap://` URL: turn the connection into TLS (StartTLS) before anything else is sent, for directories that don't offer ldaps://. Refused if the server can't. Default: `false`. Example: `starttls: true`."
         },
-        "insecure": {
-          "description": "Allow plain `ldap://` with no TLS at all: people's passwords then cross the network readable to anyone in between. Only for a test directory on this machine; `ductus validate` and the engine's start warn about it. Default: `false`. Example: `insecure: true`.",
+        "plaintext": {
+          "description": "Allow plain `ldap://` with no TLS at all: people's passwords then cross the network readable to anyone in between. Only for a test directory on this machine; `ductus validate` and the engine's start warn about it. Default: `false`. Example: `plaintext: true`.",
           "default": false,
           "anyOf": [
             {
@@ -683,7 +683,7 @@
               "pattern": "^\\$\\{[^}]+\\}$"
             }
           ],
-          "markdownDescription": "Allow plain `ldap://` with no TLS at all: people's passwords then cross the network readable to anyone in between. Only for a test directory on this machine; `ductus validate` and the engine's start warn about it. Default: `false`. Example: `insecure: true`."
+          "markdownDescription": "Allow plain `ldap://` with no TLS at all: people's passwords then cross the network readable to anyone in between. Only for a test directory on this machine; `ductus validate` and the engine's start warn about it. Default: `false`. Example: `plaintext: true`."
         },
         "bind_dn": {
           "description": "The service account the engine binds as to find people and read their groups, as a DN. Give it read access to people and groups and nothing else. Without it the directory is searched anonymously, which Active Directory refuses. Default: none. Example: `bind_dn: \"CN=svc-ductus,OU=Service Accounts,DC=hospital,DC=org\"`.",
@@ -769,53 +769,53 @@
       "description": "A `certificates:` entry: a certificate with its private key (from files, which are re-read when they change, or PEM text from secrets), or a CA alone.",
       "type": "object",
       "properties": {
-        "cert_file": {
-          "description": "A PEM file with the certificate to present, followed by the intermediate certificates that issued it (not the root): the \"full chain\" a CA sends. Goes with `key_file`.\n\nThe engine reads both files at start (a certificate it can't use stops the start, saying why) and again whenever they change, checked every minute: to renew, replace both files, with no restart. Senders that don't have the intermediates can't check a certificate without them, so leave none out. A relative path is read from the project folder; on Windows, write the drive. To keep the PEM in a secret instead, use `cert` and `key`. Example: `cert_file: /etc/ductus/tls/mllp.pem`.",
+        "certificate_file": {
+          "description": "A PEM file with the certificate to present, followed by the intermediate certificates that issued it (not the root): the \"full chain\" a CA sends. Goes with `key_file`.\n\nThe engine reads both files at start (a certificate it can't use stops the start, saying why) and again whenever they change, checked every minute: to renew, replace both files, with no restart. Senders that don't have the intermediates can't check a certificate without them, so leave none out. A relative path is read from the project folder; on Windows, write the drive. To keep the PEM in a secret instead, use `certificate_pem` and `key_pem`. Example: `certificate_file: /etc/ductus/tls/mllp.pem`.",
           "type": [
             "string",
             "null"
           ],
-          "markdownDescription": "A PEM file with the certificate to present, followed by the intermediate certificates that issued it (not the root): the \"full chain\" a CA sends. Goes with `key_file`.\n\nThe engine reads both files at start (a certificate it can't use stops the start, saying why) and again whenever they change, checked every minute: to renew, replace both files, with no restart. Senders that don't have the intermediates can't check a certificate without them, so leave none out. A relative path is read from the project folder; on Windows, write the drive. To keep the PEM in a secret instead, use `cert` and `key`. Example: `cert_file: /etc/ductus/tls/mllp.pem`."
+          "markdownDescription": "A PEM file with the certificate to present, followed by the intermediate certificates that issued it (not the root): the \"full chain\" a CA sends. Goes with `key_file`.\n\nThe engine reads both files at start (a certificate it can't use stops the start, saying why) and again whenever they change, checked every minute: to renew, replace both files, with no restart. Senders that don't have the intermediates can't check a certificate without them, so leave none out. A relative path is read from the project folder; on Windows, write the drive. To keep the PEM in a secret instead, use `certificate_pem` and `key_pem`. Example: `certificate_file: /etc/ductus/tls/mllp.pem`."
         },
         "key_file": {
-          "description": "The PEM file with the certificate's private key, unencrypted, readable by the account the engine runs as and nobody else (`chmod 600`, or the service's account only on Windows). Goes with `cert_file`, renewed with it. `ductus cert request` makes one with its CSR. Example: `key_file: /etc/ductus/tls/mllp.key`.",
+          "description": "The PEM file with the certificate's private key, unencrypted, readable by the account the engine runs as and nobody else (`chmod 600`, or the service's account only on Windows). Goes with `certificate_file`, renewed with it. `ductus cert request` makes one with its CSR. Example: `key_file: /etc/ductus/tls/mllp.key`.",
           "type": [
             "string",
             "null"
           ],
-          "markdownDescription": "The PEM file with the certificate's private key, unencrypted, readable by the account the engine runs as and nobody else (`chmod 600`, or the service's account only on Windows). Goes with `cert_file`, renewed with it. `ductus cert request` makes one with its CSR. Example: `key_file: /etc/ductus/tls/mllp.key`."
+          "markdownDescription": "The PEM file with the certificate's private key, unencrypted, readable by the account the engine runs as and nobody else (`chmod 600`, or the service's account only on Windows). Goes with `certificate_file`, renewed with it. `ductus cert request` makes one with its CSR. Example: `key_file: /etc/ductus/tls/mllp.key`."
         },
-        "cert": {
-          "description": "The certificate (then its intermediates) as PEM text, usually from a secret (`${secret:MLLP_CERT}`), for servers where certificates live in a vault rather than in files. Goes with `key`. Read at start only: a renewal needs a restart, unlike files. Example: `cert: \"${secret:MLLP_CERT}\"`.",
+        "certificate_pem": {
+          "description": "The certificate (then its intermediates) as PEM text, usually from a secret (`${secret:MLLP_CERT}`), for servers where certificates live in a vault rather than in files. Goes with `key_pem`. Read at start only: a renewal needs a restart, unlike files. Example: `certificate_pem: \"${secret:MLLP_CERT}\"`.",
           "type": [
             "string",
             "null"
           ],
-          "markdownDescription": "The certificate (then its intermediates) as PEM text, usually from a secret (`${secret:MLLP_CERT}`), for servers where certificates live in a vault rather than in files. Goes with `key`. Read at start only: a renewal needs a restart, unlike files. Example: `cert: \"${secret:MLLP_CERT}\"`."
+          "markdownDescription": "The certificate (then its intermediates) as PEM text, usually from a secret (`${secret:MLLP_CERT}`), for servers where certificates live in a vault rather than in files. Goes with `key_pem`. Read at start only: a renewal needs a restart, unlike files. Example: `certificate_pem: \"${secret:MLLP_CERT}\"`."
         },
-        "key": {
-          "description": "The private key as PEM text, from a secret (`${secret:MLLP_KEY}`). Goes with `cert`. Example: `key: \"${secret:MLLP_KEY}\"`.",
+        "key_pem": {
+          "description": "The private key as PEM text, from a secret (`${secret:MLLP_KEY}`). Goes with `certificate_pem`. Example: `key_pem: \"${secret:MLLP_KEY}\"`.",
           "type": [
             "string",
             "null"
           ],
-          "markdownDescription": "The private key as PEM text, from a secret (`${secret:MLLP_KEY}`). Goes with `cert`. Example: `key: \"${secret:MLLP_KEY}\"`."
+          "markdownDescription": "The private key as PEM text, from a secret (`${secret:MLLP_KEY}`). Goes with `certificate_pem`. Example: `key_pem: \"${secret:MLLP_KEY}\"`."
         },
-        "ca": {
-          "description": "A CA's certificate (or several) as PEM text, often from a secret. An entry with only this is a CA: what `ca: <name>` trusts for a server the engine connects to, and what `clients: { ca: <name> }` checks senders' certificates against. Example: `ca: \"${secret:HOSPITAL_CA}\"`.",
+        "ca_pem": {
+          "description": "A CA's certificate (or several) as PEM text, often from a secret. An entry with only this is a CA: what `ca: <name>` trusts for a server the engine connects to, and what `clients: { ca: <name> }` checks senders' certificates against. Example: `ca_pem: \"${secret:HOSPITAL_CA}\"`.",
           "type": [
             "string",
             "null"
           ],
-          "markdownDescription": "A CA's certificate (or several) as PEM text, often from a secret. An entry with only this is a CA: what `ca: <name>` trusts for a server the engine connects to, and what `clients: { ca: <name> }` checks senders' certificates against. Example: `ca: \"${secret:HOSPITAL_CA}\"`."
+          "markdownDescription": "A CA's certificate (or several) as PEM text, often from a secret. An entry with only this is a CA: what `ca: <name>` trusts for a server the engine connects to, and what `clients: { ca: <name> }` checks senders' certificates against. Example: `ca_pem: \"${secret:HOSPITAL_CA}\"`."
         },
         "ca_file": {
-          "description": "A CA's certificate (or several) in a PEM file; the same as `ca`, read from a file (relative to the project folder unless written whole). Example: `ca_file: /etc/ductus/tls/hospital-ca.pem`.",
+          "description": "A CA's certificate (or several) in a PEM file; the same as `ca_pem`, read from a file (relative to the project folder unless written whole). Example: `ca_file: /etc/ductus/tls/hospital-ca.pem`.",
           "type": [
             "string",
             "null"
           ],
-          "markdownDescription": "A CA's certificate (or several) in a PEM file; the same as `ca`, read from a file (relative to the project folder unless written whole). Example: `ca_file: /etc/ductus/tls/hospital-ca.pem`."
+          "markdownDescription": "A CA's certificate (or several) in a PEM file; the same as `ca_pem`, read from a file (relative to the project folder unless written whole). Example: `ca_file: /etc/ductus/tls/hospital-ca.pem`."
         },
         "application": {
           "description": "The application the certificate belongs to, for `ductus impact`. Default: none. Example: `application: Ductus MLLP listener`.",
@@ -853,24 +853,24 @@
       "markdownDescription": "A `certificates:` entry: a certificate with its private key (from files, which are re-read when they change, or PEM text from secrets), or a CA alone."
     },
     "PgpKey": {
-      "description": "A `pgp:` entry in resources.yaml: our secret key (`key_file` or `key`), or a partner's public key (`public_key_file` or `public_key`).",
+      "description": "A `pgp:` entry in resources.yaml: our secret key (`private_key_file` or `private_key`), or a partner's public key (`public_key_file` or `public_key`).",
       "type": "object",
       "properties": {
-        "key_file": {
-          "description": "A file with our secret key, armored (`-----BEGIN PGP PRIVATE KEY BLOCK-----`, what `gpg --export-secret-keys --armor` writes) or binary. It decrypts files partners encrypted to us (`decrypt:`) and signs the files we send (`sign:`). Re-read when it changes, checked every minute: replace the file to change keys, with no restart. Readable by the account the engine runs as and nobody else. A relative path is read from the project folder. Example: `key_file: /etc/ductus/pgp/ours.asc`.",
+        "private_key_file": {
+          "description": "A file with our secret key, armored (`-----BEGIN PGP PRIVATE KEY BLOCK-----`, what `gpg --export-secret-keys --armor` writes) or binary. It decrypts files partners encrypted to us (`decrypt:`) and signs the files we send (`sign:`). Re-read when it changes, checked every minute: replace the file to change keys, with no restart. Readable by the account the engine runs as and nobody else. A relative path is read from the project folder. Example: `private_key_file: /etc/ductus/pgp/ours.asc`.",
           "type": [
             "string",
             "null"
           ],
-          "markdownDescription": "A file with our secret key, armored (`-----BEGIN PGP PRIVATE KEY BLOCK-----`, what `gpg --export-secret-keys --armor` writes) or binary. It decrypts files partners encrypted to us (`decrypt:`) and signs the files we send (`sign:`). Re-read when it changes, checked every minute: replace the file to change keys, with no restart. Readable by the account the engine runs as and nobody else. A relative path is read from the project folder. Example: `key_file: /etc/ductus/pgp/ours.asc`."
+          "markdownDescription": "A file with our secret key, armored (`-----BEGIN PGP PRIVATE KEY BLOCK-----`, what `gpg --export-secret-keys --armor` writes) or binary. It decrypts files partners encrypted to us (`decrypt:`) and signs the files we send (`sign:`). Re-read when it changes, checked every minute: replace the file to change keys, with no restart. Readable by the account the engine runs as and nobody else. A relative path is read from the project folder. Example: `private_key_file: /etc/ductus/pgp/ours.asc`."
         },
-        "key": {
-          "description": "Our secret key as text (armored), usually from a secret (`${secret:PGP_KEY}`), for servers where keys live in a vault rather than in files. Read at start only. Example: `key: \"${secret:PGP_KEY}\"`.",
+        "private_key": {
+          "description": "Our secret key as text (armored), usually from a secret (`${secret:PGP_KEY}`), for servers where keys live in a vault rather than in files. Read at start only. Example: `private_key: \"${secret:PGP_KEY}\"`.",
           "type": [
             "string",
             "null"
           ],
-          "markdownDescription": "Our secret key as text (armored), usually from a secret (`${secret:PGP_KEY}`), for servers where keys live in a vault rather than in files. Read at start only. Example: `key: \"${secret:PGP_KEY}\"`."
+          "markdownDescription": "Our secret key as text (armored), usually from a secret (`${secret:PGP_KEY}`), for servers where keys live in a vault rather than in files. Read at start only. Example: `private_key: \"${secret:PGP_KEY}\"`."
         },
         "passphrase": {
           "description": "The passphrase that unlocks the secret key, from a secret, when it has one (GnuPG asks for one by default). It's used once, as the key is read: a wrong one stops the start saying so. Default: none. Example: `passphrase: \"${secret:PGP_PASSPHRASE}\"`.",
@@ -929,7 +929,7 @@
         }
       },
       "additionalProperties": false,
-      "markdownDescription": "A `pgp:` entry in resources.yaml: our secret key (`key_file` or `key`), or a partner's public key (`public_key_file` or `public_key`)."
+      "markdownDescription": "A `pgp:` entry in resources.yaml: our secret key (`private_key_file` or `private_key`), or a partner's public key (`public_key_file` or `public_key`)."
     }
   },
   "markdownDescription": "`resources.yaml`: what many interfaces share, each defined once by a name: databases, SFTP servers, HTTP APIs, directories for signing in, certificates and OpenPGP keys.\n\nInterfaces and their code refer to them by name (`db(\"patient_db\")`, `api(\"empi\")`, `server: lab_server`), so no address or credential is ever written in an interface or its code, and each environment fills in its own with `${NAME}` and `${secret:NAME}`. `ductus doctor` checks every entry from the server, and `ductus impact` finds the interfaces behind each one."

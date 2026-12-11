@@ -323,7 +323,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [Finding the message or patient that holds a queue up](monitoring.md#finding-the-message-or-patient-that-holds-a-queue-up-level-3) (Monitoring)
 - [Notifications are sent at least once, and a failing channel only shows in the UI](alerts.md#notifications-are-sent-at-least-once-and-a-failing-channel-only-shows-in-the-ui-level-3) (Alerts)
 - [A restart doesn't alert on what it hasn't watched yet](alerts.md#a-restart-doesnt-alert-on-what-it-hasnt-watched-yet-level-3) (Alerts)
-- [Give the whole chain in `cert_file`](tls-listening.md#give-the-whole-chain-in-cert_file-level-3) (TLS on what the engine listens on)
+- [Give the whole chain in `certificate_file`](tls-listening.md#give-the-whole-chain-in-certificate_file-level-3) (TLS on what the engine listens on)
 - [Senders on TLS 1.0 or 1.1 can't connect](tls-listening.md#senders-on-tls-10-or-11-cant-connect-level-3) (TLS on what the engine listens on)
 - [A client certificate says which system sent, not who](tls-listening.md#a-client-certificate-says-which-system-sent-not-who-level-3) (TLS on what the engine listens on)
 - [A refused handshake is logged once a minute per sender](tls-listening.md#a-refused-handshake-is-logged-once-a-minute-per-sender-level-3) (TLS on what the engine listens on)

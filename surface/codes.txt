@@ -1,0 +1,239 @@
+# The public surface frozen at 1.0: one name per line (see surface/README.md).
+# Written by the test `the_public_surface_only_grows`; a line may be added, never removed in 1.x.
+audit alert.ack
+audit alert.silence
+audit alert.test
+audit alert.unsilence
+audit audit.export
+audit destination.pause
+audit destination.resume
+audit doctor.run
+audit engine.drain
+audit engine.handover
+audit engine.refused
+audit engine.reload
+audit engine.resume
+audit engine.start
+audit engine.stop
+audit interface.console
+audit interface.console_end
+audit interface.lanes_changed
+audit interface.lanes_settled
+audit interface.link_pause
+audit interface.link_resume
+audit interface.partitions_raised
+audit interface.stopped
+audit message.dismiss
+audit message.edit
+audit message.payload.read
+audit message.replay
+audit message.resend
+audit password.change
+audit password.reset
+audit release.check
+audit release.deploy
+audit release.download
+audit release.force
+audit release.pull
+audit release.rollback
+audit release.store
+audit retention.change
+audit retention.confirm
+audit session.failed
+audit session.sign_in
+audit session.sign_out
+audit token.create
+audit token.revoke
+audit user.create
+audit user.directory_change
+audit user.directory_refused
+audit user.disable
+audit user.sign_out
+audit user.unlock
+audit user.update
+doctor DOC001
+doctor DOC002
+doctor DOC003
+doctor DOC004
+doctor DOC005
+doctor DOC006
+doctor DOC007
+doctor DOC008
+doctor DOC009
+doctor DOC010
+doctor DOC011
+doctor DOC012
+doctor DOC013
+doctor DOC014
+event log 1000: Information
+event log 1001: Information
+event log 1002: Warning
+event log 1003: Error
+event log 1004: Warning
+event log 1005: Warning
+event log 1006: Error
+event log 1007: Information
+event log 1010: Error
+event log 1020: Error
+event log 1100: Error
+metric ductus_alert_send_failures_total label channel
+metric ductus_alert_send_failures_total: counter
+metric ductus_alerts_open label severity
+metric ductus_alerts_open: gauge
+metric ductus_certificate_expiry_seconds label host
+metric ductus_certificate_expiry_seconds label port
+metric ductus_certificate_expiry_seconds label resource
+metric ductus_certificate_expiry_seconds label side
+metric ductus_certificate_expiry_seconds: gauge
+metric ductus_deliveries_total label destination
+metric ductus_deliveries_total label interface
+metric ductus_deliveries_total label outcome
+metric ductus_deliveries_total: counter
+metric ductus_delivery_latency_seconds label destination
+metric ductus_delivery_latency_seconds label interface
+metric ductus_delivery_latency_seconds: histogram
+metric ductus_delivery_retries_total label destination
+metric ductus_delivery_retries_total label interface
+metric ductus_delivery_retries_total: counter
+metric ductus_destination_paused label destination
+metric ductus_destination_paused label interface
+metric ductus_destination_paused: gauge
+metric ductus_destination_state label destination
+metric ductus_destination_state label interface
+metric ductus_destination_state: gauge
+metric ductus_draining: gauge
+metric ductus_empty_keys_total label interface
+metric ductus_empty_keys_total label key
+metric ductus_empty_keys_total: counter
+metric ductus_gc_collections_total label interface
+metric ductus_gc_collections_total label kind
+metric ductus_gc_collections_total label thread
+metric ductus_gc_collections_total: counter
+metric ductus_gc_pause_seconds_total label interface
+metric ductus_gc_pause_seconds_total label kind
+metric ductus_gc_pause_seconds_total label thread
+metric ductus_gc_pause_seconds_total: counter
+metric ductus_heap_allocated_bytes_total label interface
+metric ductus_heap_allocated_bytes_total label thread
+metric ductus_heap_allocated_bytes_total: counter
+metric ductus_heap_limit_bytes label interface
+metric ductus_heap_limit_bytes label thread
+metric ductus_heap_limit_bytes: gauge
+metric ductus_heap_old_live_bytes label interface
+metric ductus_heap_old_live_bytes label thread
+metric ductus_heap_old_live_bytes: gauge
+metric ductus_heap_used_bytes label interface
+metric ductus_heap_used_bytes label thread
+metric ductus_heap_used_bytes: gauge
+metric ductus_held_bytes: gauge
+metric ductus_held_messages label interface
+metric ductus_held_messages label status
+metric ductus_held_messages: gauge
+metric ductus_http_request_errors_total label interface
+metric ductus_http_request_errors_total: counter
+metric ductus_http_request_seconds label interface
+metric ductus_http_request_seconds: histogram
+metric ductus_interface_state label interface
+metric ductus_interface_state: gauge
+metric ductus_interface_stopped label interface
+metric ductus_interface_stopped: gauge
+metric ductus_messages_duplicate_total label interface
+metric ductus_messages_duplicate_total: counter
+metric ductus_messages_received_total label interface
+metric ductus_messages_received_total: counter
+metric ductus_messages_store_failures_total label interface
+metric ductus_messages_store_failures_total: counter
+metric ductus_otlp_push_failures_total: counter
+metric ductus_queue_oldest_seconds label destination
+metric ductus_queue_oldest_seconds label interface
+metric ductus_queue_oldest_seconds: gauge
+metric ductus_queue_pending label destination
+metric ductus_queue_pending label interface
+metric ductus_queue_pending: gauge
+metric ductus_queue_quarantined label destination
+metric ductus_queue_quarantined label interface
+metric ductus_queue_quarantined: gauge
+metric ductus_resource_call_errors_total label kind
+metric ductus_resource_call_errors_total label resource
+metric ductus_resource_call_errors_total: counter
+metric ductus_resource_call_seconds label kind
+metric ductus_resource_call_seconds label resource
+metric ductus_resource_call_seconds: histogram
+metric ductus_send_seconds label destination
+metric ductus_send_seconds label interface
+metric ductus_send_seconds: histogram
+metric ductus_start_time_seconds: gauge
+metric ductus_trace_spans_total label outcome
+metric ductus_trace_spans_total: counter
+metric ductus_transform_seconds label destination
+metric ductus_transform_seconds label interface
+metric ductus_transform_seconds: histogram
+validate DUC100
+validate DUC102
+validate DUC104
+validate DUC110
+validate DUC111
+validate DUC112
+validate DUC113
+validate DUC114
+validate DUC115
+validate DUC116
+validate DUC117
+validate DUC118
+validate DUC119
+validate DUC120
+validate DUC121
+validate DUC122
+validate DUC123
+validate DUC124
+validate DUC125
+validate DUC126
+validate DUC127
+validate DUC130
+validate DUC131
+validate DUC132
+validate DUC133
+validate DUC134
+validate DUC150
+validate DUC200
+validate DUC201
+validate DUC202
+validate DUC203
+validate DUC204
+validate DUC205
+validate DUC206
+validate DUC207
+validate DUC208
+validate DUC209
+validate DUC210
+validate DUC211
+validate DUC212
+validate DUC213
+validate DUC214
+validate DUC215
+validate DUC216
+validate DUC220
+validate DUC221
+validate DUC222
+validate DUC223
+validate DUC230
+validate DUC231
+validate DUC240
+validate DUC241
+validate DUC242
+validate DUC243
+validate DUC244
+validate DUC250
+validate DUC251
+validate DUC300
+validate DUC301
+validate DUC302
+validate DUC304
+validate DUC306
+validate DUC307
+validate DUC308
+validate DUC309
+validate DUC310
+validate DUC311
+validate DUC390
+validate DUC391

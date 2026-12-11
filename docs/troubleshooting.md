@@ -76,7 +76,7 @@ WARN ductus_runtime::worker: delivery failed; retrying in 8s interface=adt-in de
 | Nothing waiting, but nothing arrives | The sender isn't sending | See [A sender says "connection refused"](operate/logs.md#when-a-sender-says-connection-refused); `monitor: { active_within: 30m }` makes the silence an alert next time |
 
 **Once the receiver is back**, the destination waits out its current retry (doubling up to
-`retry.max_backoff_ms`, 60 s by default), then sends everything, in order. In the lab, the 100
+`retry.max_backoff`, 60 s by default), then sends everything, in order. In the lab, the 100
 waiting were sent 8 s after the receiver came back
 ([up to a minute](nuances/monitoring.md#a-receiver-thats-back-can-stay-stalled-for-up-to-a-minute-level-2)).
 Temporary failures are retried forever unless you say otherwise

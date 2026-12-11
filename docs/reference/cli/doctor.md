@@ -11,9 +11,9 @@ ductus doctor [OPTIONS]
 | | What it does | Default | Environment |
 |---|---|---|---|
 | `--interface <INTERFACE>` | Only what these interfaces use (repeat for several); the engine's database always. |  |  |
-| `--timeout <TIMEOUT>` | Longest wait per step, e.g. 5s or 500ms. | `5s` |  |
+| `--timeout <DURATION>` | Longest wait per step, e.g. 5s or 500ms. | `5s` |  |
 | `--report <REPORT>` | Also save the report (for a network team or vendor): JSON if the name ends in .json. |  |  |
-| `--root <ROOT>` | The project folder: the one with `interfaces/` and ductus.yaml. | `.` |  |
+| `--root <ROOT>` | The project folder: the one with `interfaces/` and ductus.yaml. | `.` | `DUCTUS_PROJECT` |
 | `--env <ENV>` | The environment: `${NAME}` values come from environments/<env>.yaml, `${secret:NAME}` from secrets/<env>.json. | `dev` | `DUCTUS_ENV` |
 | `--database-url <DATABASE_URL>` | The engine's database, as a PostgreSQL URL: `postgres://ductus@db1/ductus?sslmode=verify-full`. |  | `DUCTUS_DATABASE_URL` |
 

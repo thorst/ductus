@@ -34,17 +34,12 @@ fn none_exist(files: &[&PathBuf]) -> Result<()> {
     Ok(())
 }
 
-/// `ductus cert request OUT --dns host [--ip addr]`: a new key (OUT.key, private) and a request
-/// for the hospital's CA (OUT.csr), and what to do with each.
-pub fn request(out: &Path, dns: &[String], ips: &[String], subject: &str, key: KeyType) -> Result<()> {
-    for ip in ips {
-        ip.parse::<std::net::IpAddr>()
-            .map_err(|_| anyhow::anyhow!("--ip {ip}: not an IP address (names go in --dns)"))?;
-    }
-    if let Some(ip) = dns.iter().find(|d| d.parse::<std::net::IpAddr>().is_ok()) {
-        bail!("--dns {ip} is an IP address: give it as --ip {ip}");
-    }
-    let names: Vec<String> = dns.iter().chain(ips).cloned().collect();
+/// `ductus cert request OUT --name host [--name addr]`: a new key (OUT.key, private) and a
+/// request for the hospital's CA (OUT.csr), and what to do with each.
+pub fn request(out: &Path, given: &[String], subject: &str, key: KeyType) -> Result<()> {
+    // DNS names first (the first is the CN), then IP addresses, each in the order given.
+    let is_ip = |n: &&String| n.parse::<std::net::IpAddr>().is_ok();
+    let names: Vec<String> = given.iter().filter(|n| !is_ip(n)).chain(given.iter().filter(is_ip)).cloned().collect();
     let (csr_file, key_file, cert_file) = (with(out, ".csr"), with(out, ".key"), with(out, ".pem"));
     none_exist(&[&key_file, &csr_file])?;
     let (csr, key_pem) = ductus_runtime::tls::request(&names, subject, key)?;
@@ -62,7 +57,7 @@ pub fn request(out: &Path, dns: &[String], ips: &[String], subject: &str, key: K
          What comes back: the certificate, and usually the CA's own certificates (intermediates). Put them in {pem} \
          as PEM text (-----BEGIN CERTIFICATE-----), ours first, then the intermediates, and check it:\n\n  \
          ductus cert show {pem}\n\n\
-         In resources.yaml:\n\n  certificates:\n    {name}:\n      cert_file: {pem}\n      key_file: {key}\n\n\
+         In resources.yaml:\n\n  certificates:\n    {name}:\n      certificate_file: {pem}\n      key_file: {key}\n\n\
          To renew later: a new request under another name, then copy its .pem and .key over these two: the engine \
          uses them for new connections within a minute, no restart.",
         key = key_file.display(),
@@ -129,7 +124,11 @@ fn read(file: &Path) -> Result<Vec<u8>> {
 }
 
 /// `ductus cert self-signed OUT --name host`: OUT.pem and OUT.key, and the entry to paste.
-pub fn self_signed(out: &Path, names: &[String], days: u32) -> Result<()> {
+pub fn self_signed(out: &Path, names: &[String], valid_for: std::time::Duration) -> Result<()> {
+    if !valid_for.as_secs().is_multiple_of(86_400) || valid_for.is_zero() {
+        bail!("--valid-for is whole days, at least one (`365d`, `90d`)");
+    }
+    let days = (valid_for.as_secs() / 86_400) as u32;
     let (cert_file, key_file) = (with(out, ".pem"), with(out, ".key"));
     none_exist(&[&cert_file, &key_file])?;
     let (cert, key) = ductus_runtime::tls::self_signed(names, days)?;
@@ -138,7 +137,7 @@ pub fn self_signed(out: &Path, names: &[String], days: u32) -> Result<()> {
     let name = entry_name(out);
     println!(
         "wrote {} (the certificate, for {}) and {} (its key: keep it private), valid {days} days\n\n\
-         In resources.yaml:\n\n  certificates:\n    {name}:\n      cert_file: {}\n      key_file: {}\n\n\
+         In resources.yaml:\n\n  certificates:\n    {name}:\n      certificate_file: {}\n      key_file: {}\n\n\
          It is its own CA: senders must be given {} to trust it.",
         cert_file.display(),
         names.join(", "),

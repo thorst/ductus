@@ -5,7 +5,7 @@
 //! # resources.yaml
 //! pgp:
 //!   ours:                                   # our key: decrypts what partners send, signs what we send
-//!     key_file: /etc/ductus/pgp/ours.asc    #   a secret key, armored or binary (or `key:` from a secret)
+//!     private_key_file: /etc/ductus/pgp/ours.asc  # a secret key, armored or binary (or `private_key:` from a secret)
 //!     passphrase: ${secret:PGP_PASSPHRASE}  #   if it has one
 //!   payer:                                  # a partner's public key: encrypts to them, checks their signature
 //!     public_key_file: pgp/payer.asc
@@ -28,7 +28,7 @@ use crate::yaml::Problem;
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
 
-/// A `pgp:` entry in resources.yaml: our secret key (`key_file` or `key`), or a partner's public
+/// A `pgp:` entry in resources.yaml: our secret key (`private_key_file` or `private_key`), or a partner's public
 /// key (`public_key_file` or `public_key`).
 #[derive(Clone, Default, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
@@ -39,14 +39,14 @@ pub struct PgpKey {
     /// us (`decrypt:`) and signs the files we send (`sign:`). Re-read when it changes, checked
     /// every minute: replace the file to change keys, with no restart. Readable by the account
     /// the engine runs as and nobody else. A relative path is read from the project folder.
-    /// Example: `key_file: /etc/ductus/pgp/ours.asc`.
+    /// Example: `private_key_file: /etc/ductus/pgp/ours.asc`.
     #[serde(default)]
-    pub key_file: Option<PathBuf>,
+    pub private_key_file: Option<PathBuf>,
     /// Our secret key as text (armored), usually from a secret (`${secret:PGP_KEY}`), for
     /// servers where keys live in a vault rather than in files. Read at start only. Example:
-    /// `key: "${secret:PGP_KEY}"`.
+    /// `private_key: "${secret:PGP_KEY}"`.
     #[serde(default)]
-    pub key: Option<String>,
+    pub private_key: Option<String>,
     /// The passphrase that unlocks the secret key, from a secret, when it has one (GnuPG asks
     /// for one by default). It's used once, as the key is read: a wrong one stops the start
     /// saying so. Default: none. Example: `passphrase: "${secret:PGP_PASSPHRASE}"`.
@@ -101,7 +101,7 @@ impl KeyText<'_> {
 impl PgpKey {
     /// Where its key is; None if the entry gives none, or more than one (`problem` says so).
     pub fn text(&self) -> Option<KeyText<'_>> {
-        match (&self.key_file, &self.key, &self.public_key_file, &self.public_key) {
+        match (&self.private_key_file, &self.private_key, &self.public_key_file, &self.public_key) {
             (Some(f), None, None, None) => Some(KeyText::SecretFile(f)),
             (None, Some(k), None, None) => Some(KeyText::Secret(k)),
             (None, None, Some(f), None) => Some(KeyText::PublicFile(f)),
@@ -110,7 +110,7 @@ impl PgpKey {
         }
     }
 
-    /// Our secret key (`key_file` or `key`).
+    /// Our secret key (`private_key_file` or `private_key`).
     pub fn is_secret(&self) -> bool {
         self.text().is_some_and(KeyText::is_secret)
     }
@@ -126,18 +126,20 @@ impl PgpKey {
     pub(crate) fn problem(&self) -> Option<&'static str> {
         if self.text().is_none() {
             return Some(
-                "give one of `key_file` or `key` (our secret key), or `public_key_file` or `public_key` (a partner's)",
+                "give one of `private_key_file` or `private_key` (our secret key), or `public_key_file` or `public_key` (a partner's)",
             );
         }
         if self.passphrase.is_some() && !self.is_secret() {
-            return Some("`passphrase` unlocks a secret key (`key_file` or `key`); a public key has none");
+            return Some(
+                "`passphrase` unlocks a secret key (`private_key_file` or `private_key`); a public key has none",
+            );
         }
         None
     }
 
     /// Relative file names are read from the project folder.
     pub(crate) fn resolve(&mut self, root: &Path) {
-        for file in [&mut self.key_file, &mut self.public_key_file].into_iter().flatten() {
+        for file in [&mut self.private_key_file, &mut self.public_key_file].into_iter().flatten() {
             if file.is_relative() {
                 *file = root.join(&*file);
             }
@@ -149,7 +151,7 @@ impl PgpKey {
 impl std::fmt::Debug for PgpKey {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("PgpKey")
-            .field("key_file", &self.key_file)
+            .field("private_key_file", &self.private_key_file)
             .field("public_key_file", &self.public_key_file)
             .field("secret", &self.is_secret())
             .finish_non_exhaustive()
@@ -161,7 +163,7 @@ impl std::fmt::Debug for PgpKey {
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Receive {
-    /// Decrypt each file with this key of ours (a `pgp:` entry with `key_file` or `key`). A file
+    /// Decrypt each file with this key of ours (a `pgp:` entry with `private_key_file` or `private_key`). A file
     /// that isn't encrypted, or isn't encrypted to this key, is stored quarantined with why, and
     /// the next file is read. Armored and binary files both work. Default: files aren't
     /// decrypted. Example: `decrypt: ours`.
@@ -185,7 +187,7 @@ pub struct Send {
     /// `encrypt: payer`.
     #[serde(default)]
     pub encrypt: Option<String>,
-    /// Sign each file with this key of ours (a `pgp:` entry with `key_file` or `key`), so the
+    /// Sign each file with this key of ours (a `pgp:` entry with `private_key_file` or `private_key`), so the
     /// partner can tell it came from us. Default: not signed. Example: `sign: ours`.
     #[serde(default)]
     pub sign: Option<String>,
@@ -333,7 +335,7 @@ pub fn check<'a>(configs: impl IntoIterator<Item = &'a InterfaceConfig>, resourc
             && !k.is_secret()
         {
             let text = format!(
-                "interface `{}`: {} pgp.{}: `{}` is a partner's public key; to {} takes our secret key (a `pgp:` entry with `key_file` or `key`)",
+                "interface `{}`: {} pgp.{}: `{}` is a partner's public key; to {} takes our secret key (a `pgp:` entry with `private_key_file` or `private_key`)",
                 u.interface,
                 u.place,
                 u.what.setting(),
@@ -374,12 +376,12 @@ mod tests {
     #[test]
     fn a_pgp_entry_is_one_key_by_a_name_of_its_own() {
         let r = resources(
-            "pgp:\n  ours: { key_file: /k/ours.asc, passphrase: '${secret:PW}', owner: EDI }\n  payer: { public_key_file: pgp/payer.asc }\n",
+            "pgp:\n  ours: { private_key_file: /k/ours.asc, passphrase: '${secret:PW}', owner: EDI }\n  payer: { public_key_file: pgp/payer.asc }\n",
         );
         let Err(e) = &r else { unreachable!("no secrets set up: refused") };
         assert!(e.contains("PW"), "{e}");
         let r = resources(
-            "pgp:\n  ours: { key_file: /k/ours.asc, passphrase: '${PW}', owner: EDI }\n  payer: { public_key_file: pgp/payer.asc }\n",
+            "pgp:\n  ours: { private_key_file: /k/ours.asc, passphrase: '${PW}', owner: EDI }\n  payer: { public_key_file: pgp/payer.asc }\n",
         )
         .unwrap();
         assert!(r.pgp["ours"].is_secret() && !r.pgp["payer"].is_secret());
@@ -388,10 +390,10 @@ mod tests {
         assert!(!format!("{:?}", r.pgp).contains("secret-passphrase"), "passphrases stay out of logs");
 
         let refused = |text: &str| resources(text).unwrap_err();
-        assert!(refused("pgp:\n  x: {}\n").contains("pgp key `x`: give one of `key_file` or `key`"));
-        assert!(refused("pgp:\n  x: { key_file: a, public_key_file: b }\n").contains("give one of"));
+        assert!(refused("pgp:\n  x: {}\n").contains("pgp key `x`: give one of `private_key_file` or `private_key`"));
+        assert!(refused("pgp:\n  x: { private_key_file: a, public_key_file: b }\n").contains("give one of"));
         assert!(refused("pgp:\n  x: { public_key: K, passphrase: p }\n").contains("a public key has none"));
-        let clash = refused("certificates:\n  x: { ca: CA }\npgp:\n  x: { public_key: K }\n");
+        let clash = refused("certificates:\n  x: { ca_pem: CA }\npgp:\n  x: { public_key: K }\n");
         assert!(clash.contains("`x` is both a `certificates:` and a `pgp:` entry"), "{clash}");
     }
 
@@ -399,7 +401,7 @@ mod tests {
     /// with, a `pgp:` naming no key. A missing key is a missing reference, like any resource.
     #[test]
     fn decrypt_and_sign_need_our_secret_key() {
-        let r = resources("pgp:\n  ours: { key: K }\n  payer: { public_key: K }\n").unwrap();
+        let r = resources("pgp:\n  ours: { private_key: K }\n  payer: { public_key: K }\n").unwrap();
         let good = config(
             "name: claims\nsource: { file: { dir: in, pgp: { decrypt: ours, verify: payer } } }\ndestinations:\n  out: { sftp: { server: s, dir: up, pgp: { encrypt: payer, sign: ours } } }\n",
         );

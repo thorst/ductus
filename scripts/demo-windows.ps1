@@ -168,13 +168,13 @@ try {
     & $exe cert self-signed "$data\project\tls\mllp" --name 127.0.0.1 --name localhost | Out-Null
     & $exe cert self-signed "$work\sender" --name sender.test | Out-Null
     Copy-Item "$work\sender.pem" "$data\project\tls\sender-ca.pem"
-    Set-Content "$data\project\resources.yaml" "certificates:`n  ductus-mllp: { cert_file: tls/mllp.pem, key_file: tls/mllp.key }`n  senders: { ca_file: tls/sender-ca.pem }`n" -Encoding utf8
+    Set-Content "$data\project\resources.yaml" "certificates:`n  ductus-mllp: { certificate_file: tls/mllp.pem, key_file: tls/mllp.key }`n  senders: { ca_file: tls/sender-ca.pem }`n" -Encoding utf8
     (Get-Content $yaml -Raw) -replace 'source: \{ mllp: \{ port: 6661 \} \}', 'source: { mllp: { port: 6661, tls: { certificate: ductus-mllp, clients: { ca: senders, subjects: ["CN=sender.test"] } } } }' | Set-Content $yaml -Encoding utf8
     $ports = (Native { & $exe ports --root "$data\project" }).Out
     Check "ductus ports: the listener is MLLP over TLS" ($ports -match "MLLP over TLS") $ports
     Restart-Service Ductus
     Check "running again, TLS on the listener" (Wait-Until { Health })
-    $script:tls = @("--to", "127.0.0.1:6661", "--ca", "$data\project\tls\mllp.pem", "--cert", "$work\sender.pem", "--key", "$work\sender.key")
+    $script:tls = @("--to", "127.0.0.1:6661", "--ca", "$data\project\tls\mllp.pem", "--certificate", "$work\sender.pem", "--key", "$work\sender.key")
     $sent = (Native { & $tools gen @tls --count 100 --offset 500 }).Out
     Write-Host "   $($sent.Trim())"
     $script:expected += 100

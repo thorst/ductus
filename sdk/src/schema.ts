@@ -1,16 +1,51 @@
-// HL7 v2.5 definitions for the common segments and their data types, from the standard's
-// chapters (2: data types, 3: ADT, 4: orders and pharmacy, 6: financial, 7: observations,
-// 8: master files, 9: documents, 10: scheduling, 15: personnel), checked against sample messages
-// in sdk/tests/schema.test.ts.
+// HL7 v2.5 definitions for every segment of the standard and the data types they use.
+// The common ones are written here by hand, from the standard's chapters (2: data types, 3: ADT,
+// 4: orders and pharmacy, 6: financial, 7: observations, 8: master files, 9: documents,
+// 10: scheduling, 15: personnel); the rest are generated from hl7apy's tables into
+// segments-v25.ts (scripts/dev/hl7-segments.py), and these win over them. All are checked
+// against sample messages in sdk/tests/schema.test.ts.
 // Used at runtime (composite vs. primitive fields) and to generate editor typings.
-// Segments not listed here (including Z-segments) still work, as generic segments: every field
-// reads as a Field. Giving a segment definitions turns its simple fields into strings, so a new
-// one here is a change users can notice (docs/nuances/transforms.md says so).
+// Z-segments, the site's own, read as generic segments: every field is a Field. Since 1.0 the
+// standard's segments are all defined, so a segment's fields don't change type in a minor
+// release (docs/nuances/transforms.md).
+
+import { MORE_DATATYPES, MORE_SEGMENT_NAMES, MORE_SEGMENTS } from "./segments-v25.ts";
 
 /** [field name, data type], index 0 = field 1. */
 export type FieldDef = readonly [name: string, type: string];
 
+/** The hand-written table with the generated one under it (the hand entries win). A generated
+ *  entry is a string, `name^TYPE|name^TYPE`, split the first time it's read and then kept as a
+ *  plain property: every isolate loads this file, and the 114 generated segments built up front
+ *  as arrays cost each one about 270 KB of heap (now ~100 KB, with loader.rs's `DATA_ONLY`),
+ *  while most feeds carry a dozen kinds of segment.
+ *  `Object.keys`/`entries` still list them all (typegen reads every one). Key order is as
+ *  `{ ...more, ...hand }` would give. */
+function lazily(
+  more: Record<string, string>,
+  hand: Record<string, readonly FieldDef[]>,
+): Record<string, readonly FieldDef[]> {
+  const table: Record<string, readonly FieldDef[]> = {};
+  for (const [name, packed] of Object.entries(more)) {
+    if (Object.hasOwn(hand, name)) {
+      table[name] = hand[name];
+      continue;
+    }
+    Object.defineProperty(table, name, {
+      enumerable: true,
+      configurable: true,
+      get() {
+        const def = packed.split("|").map((f) => f.split("^") as unknown as FieldDef);
+        Object.defineProperty(table, name, { value: def, enumerable: true, configurable: true, writable: true });
+        return def;
+      },
+    });
+  }
+  return Object.assign(table, hand);
+}
+
 export const SEGMENT_NAMES: Record<string, string> = {
+  ...MORE_SEGMENT_NAMES,
   MSH: "Message Header",
   EVN: "Event Type",
   PID: "Patient Identification",
@@ -49,7 +84,7 @@ export const SEGMENT_NAMES: Record<string, string> = {
   MFE: "Master File Entry",
 };
 
-export const SEGMENTS: Record<string, readonly FieldDef[]> = {
+export const SEGMENTS: Record<string, readonly FieldDef[]> = lazily(MORE_SEGMENTS, {
   MSH: [
     ["Field Separator", "ST"], ["Encoding Characters", "ST"], ["Sending Application", "HD"],
     ["Sending Facility", "HD"], ["Receiving Application", "HD"], ["Receiving Facility", "HD"],
@@ -427,10 +462,10 @@ export const SEGMENTS: Record<string, readonly FieldDef[]> = {
     ["Record-Level Event Code", "ID"], ["MFN Control ID", "ST"], ["Effective Date/Time", "TS"],
     ["Primary Key Value - MFE", "varies"], ["Primary Key Value Type", "ID"],
   ],
-};
+});
 
 /** Composite data types and their components. TS (timestamp) is treated as primitive for convenience. */
-export const DATATYPES: Record<string, readonly FieldDef[]> = {
+export const DATATYPES: Record<string, readonly FieldDef[]> = lazily(MORE_DATATYPES, {
   CE: [["Identifier", "ST"], ["Text", "ST"], ["Name of Coding System", "ID"], ["Alternate Identifier", "ST"], ["Alternate Text", "ST"], ["Name of Alternate Coding System", "ID"]],
   CWE: [["Identifier", "ST"], ["Text", "ST"], ["Name of Coding System", "ID"], ["Alternate Identifier", "ST"], ["Alternate Text", "ST"], ["Name of Alternate Coding System", "ID"], ["Coding System Version ID", "ST"], ["Alternate Coding System Version ID", "ST"], ["Original Text", "ST"]],
   CNE: [["Identifier", "ST"], ["Text", "ST"], ["Name of Coding System", "ID"], ["Alternate Identifier", "ST"], ["Alternate Text", "ST"], ["Name of Alternate Coding System", "ID"], ["Coding System Version ID", "ST"], ["Alternate Coding System Version ID", "ST"], ["Original Text", "ST"]],
@@ -477,7 +512,7 @@ export const DATATYPES: Record<string, readonly FieldDef[]> = {
   PPN: [["ID Number", "ST"], ["Family Name", "FN"], ["Given Name", "ST"], ["Second and Further Given Names or Initials Thereof", "ST"], ["Suffix", "ST"], ["Prefix", "ST"], ["Degree", "IS"], ["Source Table", "IS"], ["Assigning Authority", "HD"], ["Name Type Code", "ID"], ["Identifier Check Digit", "ST"], ["Check Digit Scheme", "ID"], ["Identifier Type Code", "ID"], ["Assigning Facility", "HD"], ["Date/Time Action Performed", "TS"], ["Name Representation Code", "ID"], ["Name Context", "CE"], ["Name Validity Range", "DR"], ["Name Assembly Order", "ID"], ["Effective Date", "TS"], ["Expiration Date", "TS"], ["Professional Suffix", "ST"], ["Assigning Jurisdiction", "CWE"], ["Assigning Agency or Department", "CWE"]],
   LA1: [["Point of Care", "IS"], ["Room", "IS"], ["Bed", "IS"], ["Facility", "HD"], ["Location Status", "IS"], ["Patient Location Type", "IS"], ["Building", "IS"], ["Floor", "IS"], ["Address", "AD"]],
   LA2: [["Point of Care", "IS"], ["Room", "IS"], ["Bed", "IS"], ["Facility", "HD"], ["Location Status", "IS"], ["Patient Location Type", "IS"], ["Building", "IS"], ["Floor", "IS"], ["Street Address", "ST"], ["Other Designation", "ST"], ["City", "ST"], ["State or Province", "ST"], ["Zip or Postal Code", "ST"], ["Country", "ID"], ["Address Type", "ID"], ["Other Geographic Designation", "ST"]],
-};
+});
 
 /** Simple (primitive) data types: a field of one of these reads as a string. TS is HL7's
  *  composite timestamp, read as one string for convenience (its second component, degree of

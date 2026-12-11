@@ -195,7 +195,7 @@ jobs:
           DUCTUS_TEST_PGTLS: required
           # The engines tests start take 8 database connections each, not 32 (check.sh: dozens
           # at once outgrew Postgres's default 100).
-          DUCTUS_DB_CONNECTIONS: 8
+          DUCTUS_DATABASE_CONNECTIONS: 8
         run: cargo test --release --locked
 
       - name: Example interface tests
@@ -461,7 +461,7 @@ jobs:
           DUCTUS_TEST_PGTLS: required
           # The engines tests start take 8 database connections each, not 32 (check.sh: dozens
           # at once outgrew Postgres's default 100).
-          DUCTUS_DB_CONNECTIONS: 8
+          DUCTUS_DATABASE_CONNECTIONS: 8
         run: cargo test --release --locked
 
       - name: Example interface tests
@@ -611,7 +611,7 @@ jobs:
       - name: Unit and integration tests
         env:
           # As on Linux: the engines tests start take 8 database connections each, not 32.
-          DUCTUS_DB_CONNECTIONS: 8
+          DUCTUS_DATABASE_CONNECTIONS: 8
         run: cargo test --release --locked
 
       # --workspace, not -p ductus-runtime: one package alone resolves its features differently and

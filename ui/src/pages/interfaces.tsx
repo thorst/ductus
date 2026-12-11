@@ -152,7 +152,7 @@ function InterfaceTable({ rows }: { rows: Row[] }) {
               <Td className={cn("text-right tabular-nums", i.quarantined > 0 && "font-semibold text-bad")}>
                 {count(i.quarantined)}
               </Td>
-              <Td className="whitespace-nowrap">{ago(i.health.last_received)}</Td>
+              <Td className="whitespace-nowrap">{ago(i.health.last_received_at)}</Td>
               <Td>{i.owner ?? <span className="text-muted">–</span>}</Td>
             </tr>
           ))}

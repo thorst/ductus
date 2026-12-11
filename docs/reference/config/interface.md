@@ -60,7 +60,7 @@ Ask senders for a certificate of their own, and refuse any connection without on
 
 **Type:** text · **Required**
 
-The CA that issues senders' certificates: a `certificates:` entry holding the CA's certificate (`ca` or `ca_file`). Only certificates it issued are taken. Required. Example: `ca: hospital-ca`.
+The CA that issues senders' certificates: a `certificates:` entry holding the CA's certificate (`ca_pem` or `ca_file`). Only certificates it issued are taken. Required. Example: `ca: hospital-ca`.
 
 ### `source.mllp.tls.clients.subjects`
 
@@ -206,7 +206,7 @@ OpenPGP: decrypt each file with our key (`decrypt:`), and take only files signed
 
 **Type:** text
 
-Decrypt each file with this key of ours (a `pgp:` entry with `key_file` or `key`). A file that isn't encrypted, or isn't encrypted to this key, is stored quarantined with why, and the next file is read. Armored and binary files both work. Default: files aren't decrypted. Example: `decrypt: ours`.
+Decrypt each file with this key of ours (a `pgp:` entry with `private_key_file` or `private_key`). A file that isn't encrypted, or isn't encrypted to this key, is stored quarantined with why, and the next file is read. Armored and binary files both work. Default: files aren't decrypted. Example: `decrypt: ours`.
 
 ### `source.file.pgp.verify`
 
@@ -497,17 +497,17 @@ Its settings are those of [`format.fixed`](#formatfixed).
 
 Give up after this many failed delivery attempts and quarantine the message ("gave up after N attempts: …"). While a message is being retried it holds up its lane, so set this where a person looking at it beats waiting for the receiver (a receiver that refuses some messages for good with errors that look temporary). Leave it unset where every message must get there once the receiver is back. The code's own temporary errors (a database down) are always retried. Default: no limit. Example: `max_attempts: 10`.
 
-### `destinations.<name>.retry.initial_backoff_ms`
+### `destinations.<name>.retry.initial_backoff`
 
-**Type:** number
+**Type:** duration
 
-The first wait after a failure, in milliseconds; each later one doubles, up to `max_backoff_ms`. Default: `1000`. Example: `initial_backoff_ms: 5000`.
+The first wait after a failure; each later one doubles, up to `max_backoff`. Default: `1s`. Example: `initial_backoff: 5s`.
 
-### `destinations.<name>.retry.max_backoff_ms`
+### `destinations.<name>.retry.max_backoff`
 
-**Type:** number
+**Type:** duration
 
-The longest wait between tries, in milliseconds: how soon after a receiver comes back the waiting messages start moving, at worst. Default: `60000`. Example: `max_backoff_ms: 300000`.
+The longest wait between tries: how soon after a receiver comes back the waiting messages start moving, at worst. Default: `1m`. Example: `max_backoff: 5m`.
 
 ### `destinations.<name>.rate_limit`
 
@@ -610,11 +610,11 @@ The receiver's host name or address. With `tls`, its certificate must be for thi
 
 The receiver's port. Required. Example: `port: 7001`.
 
-### `destinations.<name>.mllp.timeout_ms`
+### `destinations.<name>.mllp.timeout`
 
-**Type:** number
+**Type:** duration
 
-How long one send may take, in milliseconds: connecting if needed, sending, and waiting for the ACK. Past it the connection is dropped and the message tried again later (it may have arrived: receivers that dedupe on MSH-10 take care of the repeat). Raise it for a receiver that is slow to answer; on Windows keep it above 2000. Default: `10000`. Example: `timeout_ms: 30000`.
+How long one send may take: connecting if needed, sending, and waiting for the ACK. Past it the connection is dropped and the message tried again later (it may have arrived: receivers that dedupe on MSH-10 take care of the repeat). Raise it for a receiver that is slow to answer; on Windows keep it above `2s`. Default: `10s`. Example: `timeout: 30s`.
 
 ### `destinations.<name>.mllp.ack`
 
@@ -677,7 +677,7 @@ Encrypt each file to this partner's key (a `pgp:` entry): only they can read it.
 
 **Type:** text
 
-Sign each file with this key of ours (a `pgp:` entry with `key_file` or `key`), so the partner can tell it came from us. Default: not signed. Example: `sign: ours`.
+Sign each file with this key of ours (a `pgp:` entry with `private_key_file` or `private_key`), so the partner can tell it came from us. Default: not signed. Example: `sign: ours`.
 
 ### `destinations.<name>.file.pgp.armor`
 
@@ -747,11 +747,11 @@ The HTTP method: `POST`, `PUT`, `PATCH`, or any other the receiver expects. Defa
 
 Headers sent with every request, added to the API's (and replacing an API header of the same name). Put tokens in secrets. Default: none (the API's, with `api`). Example: `headers: { X-Facility: north }`.
 
-### `destinations.<name>.http.timeout_ms`
+### `destinations.<name>.http.timeout`
 
-**Type:** number
+**Type:** duration
 
-How long a request may take, in milliseconds, before it's given up and tried again later. Default: the API's `timeout`, else `10000`. Example: `timeout_ms: 30000`.
+How long a request may take before it's given up and tried again later. Default: the API's `timeout`, else `10s`. Example: `timeout: 30s`.
 
 ### `destinations.<name>.http.ca`
 
@@ -813,17 +813,17 @@ A CA to trust for this receiver besides the ones this server trusts: a `certific
 
 The client certificate to present, for receivers that ask for one (mutual TLS): a `certificates:` entry with its key. Renewing its files takes effect without a restart. Default: none. Example: `certificate: ductus-client`.
 
-### `destinations.<name>.ductus.timeout_ms`
+### `destinations.<name>.ductus.timeout`
 
-**Type:** number
+**Type:** duration
 
-How long connecting (TCP and the TLS handshake) and the receiver's `welcome` may take, in milliseconds, before the connection is given up and tried again with the destination's back-off. Default: `10000`. Example: `timeout_ms: 30000`.
+How long connecting (TCP and the TLS handshake) and the receiver's `welcome` may take before the connection is given up and tried again with the destination's back-off. Default: `10s`. Example: `timeout: 30s`.
 
 ### `retry`
 
 **Type:** settings, below
 
-How a delivery that fails for a reason that may pass (a receiver down, a timeout, a database unreachable from the code) is tried again: waits doubling from `initial_backoff_ms` to `max_backoff_ms`, and given up only after `max_attempts`, if set. A destination can set its own. Default: retry forever, 1 s doubling to 60 s.
+How a delivery that fails for a reason that may pass (a receiver down, a timeout, a database unreachable from the code) is tried again: waits doubling from `initial_backoff` to `max_backoff`, and given up only after `max_attempts`, if set. A destination can set its own. Default: retry forever, 1 s doubling to 60 s.
 
 ### `retry.max_attempts`
 
@@ -831,17 +831,17 @@ How a delivery that fails for a reason that may pass (a receiver down, a timeout
 
 Give up after this many failed delivery attempts and quarantine the message ("gave up after N attempts: …"). While a message is being retried it holds up its lane, so set this where a person looking at it beats waiting for the receiver (a receiver that refuses some messages for good with errors that look temporary). Leave it unset where every message must get there once the receiver is back. The code's own temporary errors (a database down) are always retried. Default: no limit. Example: `max_attempts: 10`.
 
-### `retry.initial_backoff_ms`
+### `retry.initial_backoff`
 
-**Type:** number
+**Type:** duration
 
-The first wait after a failure, in milliseconds; each later one doubles, up to `max_backoff_ms`. Default: `1000`. Example: `initial_backoff_ms: 5000`.
+The first wait after a failure; each later one doubles, up to `max_backoff`. Default: `1s`. Example: `initial_backoff: 5s`.
 
-### `retry.max_backoff_ms`
+### `retry.max_backoff`
 
-**Type:** number
+**Type:** duration
 
-The longest wait between tries, in milliseconds: how soon after a receiver comes back the waiting messages start moving, at worst. Default: `60000`. Example: `max_backoff_ms: 300000`.
+The longest wait between tries: how soon after a receiver comes back the waiting messages start moving, at worst. Default: `1m`. Example: `max_backoff: 5m`.
 
 ### `dedupe`
 

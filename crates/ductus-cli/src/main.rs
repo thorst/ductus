@@ -18,6 +18,7 @@ mod replay;
 mod service;
 mod sinks;
 mod spread;
+mod surface;
 mod tools;
 mod traffic;
 mod trying;
@@ -58,7 +59,7 @@ struct RunArgs {
     /// Release mode: how long a deploy may reuse a passing check of the same release here instead
     /// of running the gate again (only when nothing was deployed since, by the same Ductus
     /// version); `0` runs the gate at every deploy.
-    #[arg(long, env = "DUCTUS_DEPLOY_REUSE_CHECK", default_value = "1h", value_parser = parse_duration)]
+    #[arg(long, value_name = "DURATION", env = "DUCTUS_DEPLOY_REUSE_CHECK", default_value = "1h", value_parser = parse_duration)]
     deploy_reuse_check: std::time::Duration,
     /// Release mode: environments a release must have been deployed to before this one takes it
     /// (`test`, or `test,uat`), read from the record the release carries (`ductus deploy --from`
@@ -91,8 +92,8 @@ struct RunArgs {
     #[arg(long, env = "DUCTUS_THREADS")]
     threads: Option<usize>,
     /// Maximum PostgreSQL connections.
-    #[arg(long, env = "DUCTUS_DB_CONNECTIONS", default_value_t = 32)]
-    db_connections: u32,
+    #[arg(long, env = "DUCTUS_DATABASE_CONNECTIONS", default_value_t = 32)]
+    database_connections: u32,
     /// Environment: variables from environments/<env>.yaml, secrets from secrets/<env>.json.
     #[arg(long, env = "DUCTUS_ENV", default_value = "dev")]
     env: String,
@@ -102,7 +103,7 @@ struct RunArgs {
     api_listen: Option<String>,
     /// On Ctrl-C or SIGTERM, how long to finish the messages in hand before exiting anyway
     /// (they stay pending for the next start). Service managers should wait longer.
-    #[arg(long, env = "DUCTUS_STOP_TIMEOUT", default_value = "30s", value_parser = parse_duration)]
+    #[arg(long, value_name = "DURATION", env = "DUCTUS_STOP_TIMEOUT", default_value = "30s", value_parser = parse_duration)]
     stop_timeout: std::time::Duration,
     /// Run as a Windows service, under the service manager (the installer sets this up).
     #[arg(long)]
@@ -150,7 +151,7 @@ impl RunArgs {
         });
         let options = ductus_runtime::EngineOptions {
             pool_threads: self.threads.unwrap_or(defaults.pool_threads),
-            db_connections: self.db_connections,
+            db_connections: self.database_connections,
             env: self.env,
             api_listen: self.api_listen,
             stop_timeout: self.stop_timeout,
@@ -208,7 +209,7 @@ enum Command {
         #[arg(long, env = "DUCTUS_API_LISTEN")]
         api_listen: Option<String>,
         /// On Ctrl-C, how long to finish the messages in hand before exiting anyway.
-        #[arg(long, env = "DUCTUS_STOP_TIMEOUT", default_value = "30s", value_parser = parse_duration)]
+        #[arg(long, value_name = "DURATION", env = "DUCTUS_STOP_TIMEOUT", default_value = "30s", value_parser = parse_duration)]
         stop_timeout: std::time::Duration,
         /// Postgres's port (default: the one kept from the last run, else a free one).
         #[arg(long)]
@@ -245,7 +246,7 @@ enum Command {
     /// after it run in a fresh runtime.
     Test {
         /// The project folder: the one with `interfaces/` and ductus.yaml.
-        #[arg(long, default_value = ".")]
+        #[arg(long, env = "DUCTUS_PROJECT", default_value = ".")]
         root: PathBuf,
         /// Only this interface: its name, or a file or folder inside its folder
         /// (`interfaces/adt-in/route.test.ts`), as an editor passes the open file. Again for
@@ -265,7 +266,7 @@ enum Command {
         /// or a CI machine busy with other jobs; lower it so a looping test fails sooner. Every
         /// interface's tests get the same limit; the interface's own `timeout` applies to the
         /// engine, not here. Off while a debugger is attached (`--inspect`).
-        #[arg(long, value_name = "TIME", default_value = "5s", value_parser = parse_duration)]
+        #[arg(long, value_name = "DURATION", default_value = "5s", value_parser = parse_duration)]
         timeout: std::time::Duration,
         /// List the tests, with the file and line of each, without running them.
         #[arg(long)]
@@ -327,7 +328,7 @@ enum Command {
         #[arg(long, env = "DUCTUS_DATABASE_URL", hide_env_values = true)]
         database_url: Option<String>,
         /// The project folder: the one with `interfaces/` and ductus.yaml.
-        #[arg(long, default_value = ".")]
+        #[arg(long, env = "DUCTUS_PROJECT", default_value = ".")]
         root: PathBuf,
         /// The environment whose values and resources the code uses (lookups go to its databases).
         #[arg(long, env = "DUCTUS_ENV", default_value = "dev")]
@@ -379,7 +380,7 @@ enum Command {
         #[arg(long, env = "DUCTUS_DATABASE_URL", hide_env_values = true)]
         database_url: Option<String>,
         /// The project folder: the one with `interfaces/` and ductus.yaml.
-        #[arg(long, default_value = ".")]
+        #[arg(long, env = "DUCTUS_PROJECT", default_value = ".")]
         root: PathBuf,
         /// The environment its interface.yaml is read in.
         #[arg(long, env = "DUCTUS_ENV", default_value = "dev")]
@@ -388,7 +389,7 @@ enum Command {
     /// Check configs, code loading and TypeScript types for an environment (exits 1 on problems).
     Validate {
         /// The project folder: the one with `interfaces/` and ductus.yaml.
-        #[arg(long, default_value = ".")]
+        #[arg(long, env = "DUCTUS_PROJECT", default_value = ".")]
         root: PathBuf,
         /// The environment: `${NAME}` values come from environments/<env>.yaml, `${secret:NAME}` from secrets/<env>.json.
         #[arg(long, env = "DUCTUS_ENV", default_value = "dev")]
@@ -494,7 +495,7 @@ enum Command {
         rollback: bool,
         /// Why: required, except to an environment named `dev`; recorded with the deployment,
         /// in its history and in the audit log.
-        #[arg(short = 'm', long = "message")]
+        #[arg(short = 'm', long = "reason", value_name = "REASON")]
         reason: Option<String>,
         /// Deploy over someone else's work the "replaces" check names: their change is undone
         /// (recorded in the audit log as `release.force`, and in the history). Needs `-m`. Doesn't
@@ -525,7 +526,7 @@ enum Command {
         json: bool,
         /// How long to wait for the engine's answer (its turn behind other deploys, up to 5
         /// minutes; the gate, up to 30; then applying it).
-        #[arg(long, default_value = "40m", value_parser = parse_duration)]
+        #[arg(long, value_name = "DURATION", default_value = "40m", value_parser = parse_duration)]
         timeout: std::time::Duration,
     },
     /// Run a period's messages through this version's code again, sending nothing, and compare what
@@ -593,7 +594,7 @@ enum Command {
         #[arg(long, env = "DUCTUS_CONTROL")]
         control: Option<PathBuf>,
         /// How long the new engine may take to be ready: it migrates the database first.
-        #[arg(long, default_value = "5m", value_parser = parse_duration)]
+        #[arg(long, value_name = "DURATION", default_value = "5m", value_parser = parse_duration)]
         timeout: std::time::Duration,
         /// Start the new engine with this command's environment rather than the running
         /// engine's: under systemd, ductus.env as it is now (the unit's reload passes this).
@@ -602,7 +603,7 @@ enum Command {
         /// Why: recorded with the new engine's deployment, beside who asked (the person behind
         /// `sudo`, else this account; `systemctl reload` is recorded as systemd's, with no reason).
         /// Example: `sudo ductus handover -m "lab wants PV1-3 mapped"`.
-        #[arg(short = 'm', long = "message")]
+        #[arg(short = 'm', long = "reason", value_name = "REASON")]
         reason: Option<String>,
     },
     /// Apply the project folder as it is now to the running engine (folder mode), in place: only
@@ -631,7 +632,7 @@ enum Command {
         #[arg(long, env = "DUCTUS_API_TOKEN", hide_env_values = true)]
         token: Option<String>,
         /// Why: recorded with the deployment, beside who asked.
-        #[arg(short = 'm', long = "message")]
+        #[arg(short = 'm', long = "reason", value_name = "REASON")]
         reason: Option<String>,
         /// Refuse what only the handover applies, instead of handing over (nothing changes then).
         #[arg(long)]
@@ -642,7 +643,7 @@ enum Command {
         #[arg(long)]
         with_environment: bool,
         /// How long a handover's new engine may take to be ready.
-        #[arg(long, default_value = "5m", value_parser = parse_duration)]
+        #[arg(long, value_name = "DURATION", default_value = "5m", value_parser = parse_duration)]
         timeout: std::time::Duration,
         /// Print the report as JSON (what `POST /engine/reload` answers).
         #[arg(long)]
@@ -657,7 +658,7 @@ enum Command {
     /// conflicts, for an environment (exits 1 on conflicts).
     Ports {
         /// The project folder: the one with `interfaces/` and ductus.yaml.
-        #[arg(long, default_value = ".")]
+        #[arg(long, env = "DUCTUS_PROJECT", default_value = ".")]
         root: PathBuf,
         /// The environment: `${NAME}` values come from environments/<env>.yaml, `${secret:NAME}` from secrets/<env>.json.
         #[arg(long, env = "DUCTUS_ENV", default_value = "dev")]
@@ -685,7 +686,7 @@ enum Command {
         #[arg(long, value_name = "N", default_value_t = 0)]
         limit: usize,
         /// The project folder: the one with `interfaces/` and ductus.yaml.
-        #[arg(long, default_value = ".")]
+        #[arg(long, env = "DUCTUS_PROJECT", default_value = ".")]
         root: PathBuf,
         /// The environment: `${NAME}` values come from environments/<env>.yaml, `${secret:NAME}` from secrets/<env>.json.
         #[arg(long, env = "DUCTUS_ENV", default_value = "dev")]
@@ -702,13 +703,13 @@ enum Command {
         #[arg(long)]
         interface: Vec<String>,
         /// Longest wait per step, e.g. 5s or 500ms.
-        #[arg(long, default_value = "5s", value_parser = parse_duration)]
+        #[arg(long, value_name = "DURATION", default_value = "5s", value_parser = parse_duration)]
         timeout: std::time::Duration,
         /// Also save the report (for a network team or vendor): JSON if the name ends in .json.
         #[arg(long)]
         report: Option<PathBuf>,
         /// The project folder: the one with `interfaces/` and ductus.yaml.
-        #[arg(long, default_value = ".")]
+        #[arg(long, env = "DUCTUS_PROJECT", default_value = ".")]
         root: PathBuf,
         /// The environment: `${NAME}` values come from environments/<env>.yaml, `${secret:NAME}` from secrets/<env>.json.
         #[arg(long, env = "DUCTUS_ENV", default_value = "dev")]
@@ -731,7 +732,7 @@ enum Command {
         #[arg(long, value_name = "N", default_value_t = 0)]
         limit: usize,
         /// The project folder: the one with `interfaces/` and ductus.yaml.
-        #[arg(long, default_value = ".")]
+        #[arg(long, env = "DUCTUS_PROJECT", default_value = ".")]
         root: PathBuf,
         /// The environment: `${NAME}` values come from environments/<env>.yaml, `${secret:NAME}` from secrets/<env>.json.
         #[arg(long, env = "DUCTUS_ENV", default_value = "dev")]
@@ -754,7 +755,7 @@ enum Command {
         #[arg(long, value_name = "N", default_value_t = 0)]
         limit: usize,
         /// The project folder: the one with `interfaces/` and ductus.yaml.
-        #[arg(long, default_value = ".")]
+        #[arg(long, env = "DUCTUS_PROJECT", default_value = ".")]
         root: PathBuf,
         /// The environment: `${NAME}` values come from environments/<env>.yaml, `${secret:NAME}` from secrets/<env>.json.
         #[arg(long, env = "DUCTUS_ENV", default_value = "dev")]
@@ -774,7 +775,7 @@ enum Command {
         #[arg(long, env = "DUCTUS_DATABASE_URL", global = true)]
         database_url: Option<String>,
         /// The project folder (its ductus.yaml sets the password rules).
-        #[arg(long, default_value = ".", global = true)]
+        #[arg(long, env = "DUCTUS_PROJECT", default_value = ".", global = true)]
         root: PathBuf,
     },
     /// Manage REST API tokens (in the engine's database). Roles: viewer reads, operator also
@@ -861,7 +862,7 @@ enum Command {
         #[arg(value_parser = ["debug", "info", "warn", "off"], required_unless_present = "end")]
         level: Option<String>,
         /// How long: `15m`, `2h`; at most a day.
-        #[arg(long = "for", default_value = "15m")]
+        #[arg(long = "for", value_name = "DURATION", default_value = "15m")]
         lasting: String,
         /// Why (kept in the audit log).
         #[arg(long)]
@@ -927,7 +928,7 @@ enum Command {
     /// ductus.yaml. `ductus test` and `validate` do it too; run it after an upgrade.
     Types {
         /// Project folder.
-        #[arg(long, default_value = ".")]
+        #[arg(long, env = "DUCTUS_PROJECT", default_value = ".")]
         root: PathBuf,
     },
     /// Write the docs site's reference pages (`DOCS/reference`) from this binary: the command line,
@@ -963,10 +964,11 @@ enum Command {
     Bench {
         #[command(subcommand)]
         face: Option<BenchFace>,
-        /// Seconds each timed scenario (MLLP, HTTP, transforms) measures for, after a second's
-        /// warm-up (1–600). Fan-out, file and memory run a set amount of work instead.
-        #[arg(long, default_value_t = 2, value_parser = clap::value_parser!(u64).range(1..=600))]
-        seconds: u64,
+        /// How long each timed scenario (MLLP, HTTP, transforms) measures for, after a second's
+        /// warm-up, in whole seconds from `1s` to `10m`. Fan-out, file and memory run a set amount
+        /// of work instead.
+        #[arg(long = "for", value_name = "DURATION", default_value = "2s", value_parser = bench_duration)]
+        duration: std::time::Duration,
         /// One pass instead of three: quicker, and the numbers come without their range.
         #[arg(long)]
         quick: bool,
@@ -990,11 +992,11 @@ enum Command {
         #[arg(long, env = "DUCTUS_DATABASE_URL")]
         database_url: Option<String>,
         /// The most connections the bench's engine opens to the database, as `ductus run
-        /// --db-connections` (the same variable): an engine run with fewer is benched with
+        /// --database-connections` (the same variable): an engine run with fewer is benched with
         /// fewer. Its lock and the bench's measuring take two more. `--budget` keeps its own, the
         /// one its limits are set for.
-        #[arg(long, env = "DUCTUS_DB_CONNECTIONS", default_value_t = 32)]
-        db_connections: u32,
+        #[arg(long, env = "DUCTUS_DATABASE_CONNECTIONS", default_value_t = 32)]
+        database_connections: u32,
     },
     /// Send synthetic ADT messages over MLLP.
     Gen {
@@ -1020,7 +1022,7 @@ enum Command {
         /// sink without their messages looking like duplicates.
         #[arg(long, default_value_t = 0)]
         offset: u64,
-        /// Send over TLS (also on with --ca or --cert), checking the receiver's certificate
+        /// Send over TLS (also on with --ca or --certificate), checking the receiver's certificate
         /// against this system's trusted roots and --ca, as the engine's `tls:` does.
         #[arg(long)]
         tls: bool,
@@ -1029,9 +1031,9 @@ enum Command {
         ca: Option<PathBuf>,
         /// Present this client certificate (PEM, ours first), with --key.
         #[arg(long, requires = "key")]
-        cert: Option<PathBuf>,
+        certificate: Option<PathBuf>,
         /// The client certificate's private key (PEM).
-        #[arg(long, requires = "cert")]
+        #[arg(long, requires = "certificate")]
         key: Option<PathBuf>,
         /// Connect from this address of this machine (127.0.0.2 on Linux, say), to try a
         /// receiver's `allow:` list as a sender elsewhere would.
@@ -1062,17 +1064,17 @@ enum Command {
         /// message would: what a destination's round trip costs, for measuring `workers`.
         /// MLLP waits for each ACK, so each connection is held that long per message; several
         /// connections are answered side by side. Default: at once.
-        #[arg(long, value_name = "TIME", value_parser = parse_duration, conflicts_with_all = ["smtp", "http"])]
+        #[arg(long, value_name = "DURATION", value_parser = parse_duration, conflicts_with_all = ["smtp", "http"])]
         delay: Option<std::time::Duration>,
-        /// Take MLLP over TLS only, presenting --cert and --key (as the engine's `tls:` on a
+        /// Take MLLP over TLS only, presenting --certificate and --key (as the engine's `tls:` on a
         /// listener).
-        #[arg(long, requires_all = ["cert", "key"], conflicts_with_all = ["smtp", "http"])]
+        #[arg(long, requires_all = ["certificate", "key"], conflicts_with_all = ["smtp", "http"])]
         tls: bool,
         /// The certificate to present (PEM, ours first, then intermediates).
         #[arg(long, requires_all = ["tls", "key"])]
-        cert: Option<PathBuf>,
+        certificate: Option<PathBuf>,
         /// The certificate's private key (PEM).
-        #[arg(long, requires_all = ["tls", "cert"])]
+        #[arg(long, requires_all = ["tls", "certificate"])]
         key: Option<PathBuf>,
         /// Ask senders for a client certificate this CA (PEM) issued; others are refused.
         #[arg(long, requires = "tls")]
@@ -1119,12 +1121,10 @@ enum CertAction {
     Request {
         /// Where to write, without the extension: `tls/mllp` writes tls/mllp.key and tls/mllp.csr.
         out: PathBuf,
-        /// A DNS name senders connect to (repeat for several; the first is the CN).
-        #[arg(long = "dns", required_unless_present = "ips")]
-        dns: Vec<String>,
-        /// An IP address senders connect to (repeat for several).
-        #[arg(long = "ip")]
-        ips: Vec<String>,
+        /// A DNS name or IP address senders connect to (repeat for several; the first DNS name
+        /// is the CN).
+        #[arg(long = "name", required = true)]
+        names: Vec<String>,
         /// The rest of the subject, as the CA wants it: "O=General Hospital, OU=Interfaces, C=US".
         #[arg(long, default_value = "")]
         subject: String,
@@ -1142,7 +1142,7 @@ enum CertAction {
         #[arg(long)]
         key: Option<PathBuf>,
         /// The project folder: the one with `interfaces/` and ductus.yaml.
-        #[arg(long, default_value = ".")]
+        #[arg(long, env = "DUCTUS_PROJECT", default_value = ".")]
         root: PathBuf,
         /// The environment: `${NAME}` values come from environments/<env>.yaml, `${secret:NAME}` from secrets/<env>.json.
         #[arg(long, env = "DUCTUS_ENV", default_value = "dev")]
@@ -1157,9 +1157,9 @@ enum CertAction {
         /// A DNS name or IP address senders connect to (repeat for several).
         #[arg(long = "name", required = true)]
         names: Vec<String>,
-        /// How long it is valid.
-        #[arg(long, default_value_t = 365)]
-        days: u32,
+        /// How long it is valid, in whole days.
+        #[arg(long, value_name = "DURATION", default_value = "365d", value_parser = parse_duration)]
+        valid_for: std::time::Duration,
     },
 }
 
@@ -1170,7 +1170,7 @@ enum AlertsAction {
         /// A channel's name under `alerts.channels` in ductus.yaml.
         channel: String,
         /// The project folder: the one with `interfaces/` and ductus.yaml.
-        #[arg(long, default_value = ".")]
+        #[arg(long, env = "DUCTUS_PROJECT", default_value = ".")]
         root: PathBuf,
         /// The environment: `${NAME}` values come from environments/<env>.yaml, `${secret:NAME}` from secrets/<env>.json.
         #[arg(long, env = "DUCTUS_ENV", default_value = "dev")]
@@ -1182,7 +1182,7 @@ enum AlertsAction {
 #[derive(clap::Args)]
 struct ReleaseArgs {
     /// Why: a sentence the release carries, shown wherever it goes (`-m "lab feed: new OBX mapping"`).
-    #[arg(short = 'm', long = "message", value_name = "WHY")]
+    #[arg(short = 'm', long = "reason", value_name = "REASON")]
     reason: Option<String>,
     /// Carry files that aren't committed as they are in the folder (changed, added, new and not
     /// ignored; deleted ones left out), instead of refusing. The release lists them, and every
@@ -1211,7 +1211,7 @@ struct ReleaseArgs {
     #[arg(long)]
     json: bool,
     /// The project folder: the one with `interfaces/` and ductus.yaml.
-    #[arg(long, default_value = ".")]
+    #[arg(long, env = "DUCTUS_PROJECT", default_value = ".")]
     root: PathBuf,
     /// The environment the tests run in and interface.yaml is read in (the release itself is the
     /// same for every environment).
@@ -1266,7 +1266,7 @@ enum NewCommand {
         #[arg(long)]
         server: Option<String>,
         /// The project folder: the one with `interfaces/` and ductus.yaml.
-        #[arg(long, default_value = ".")]
+        #[arg(long, env = "DUCTUS_PROJECT", default_value = ".")]
         root: PathBuf,
     },
 }
@@ -1303,11 +1303,11 @@ enum BenchFace {
         /// the shared pool or without an ordering key; `workers` when dedicated, up to its lanes).
         #[arg(long, value_parser = clap::value_parser!(u64).range(1..=256))]
         threads: Option<u64>,
-        /// Seconds to measure for, after a second's warm-up (1–600).
-        #[arg(long, default_value_t = 5, value_parser = clap::value_parser!(u64).range(1..=600))]
-        seconds: u64,
-        /// Run this many messages (after the warm-up) instead of for `--seconds`.
-        #[arg(long, conflicts_with = "seconds", value_parser = clap::value_parser!(u64).range(1..))]
+        /// How long to measure for, after a second's warm-up, in whole seconds from `1s` to `10m`.
+        #[arg(long = "for", value_name = "DURATION", default_value = "5s", value_parser = bench_duration)]
+        duration: std::time::Duration,
+        /// Run this many messages (after the warm-up) instead of for `--for`.
+        #[arg(long, conflicts_with = "duration", value_parser = clap::value_parser!(u64).range(1..))]
         count: Option<u64>,
         /// A lookup's latency, by kind (`db`, `api`, `fetch`) or by resources.yaml name, which
         /// wins over its kind: `--mock db=5ms --mock empi=120ms`. Default: `db=5ms`, `api=40ms`,
@@ -1338,7 +1338,7 @@ enum BenchFace {
         #[arg(long)]
         json: bool,
         /// The project folder: the one with `interfaces/` and ductus.yaml.
-        #[arg(long, default_value = ".")]
+        #[arg(long, env = "DUCTUS_PROJECT", default_value = ".")]
         root: PathBuf,
         /// The environment whose variables and secrets the code reads (and with `--real`, whose
         /// databases and APIs answer).
@@ -1370,7 +1370,7 @@ enum OwnersAction {
         #[arg(long)]
         dry_run: bool,
         /// The project folder: the one with `interfaces/` and ductus.yaml.
-        #[arg(long, default_value = ".")]
+        #[arg(long, env = "DUCTUS_PROJECT", default_value = ".")]
         root: PathBuf,
         /// The environment: `${NAME}` values come from environments/<env>.yaml, `${secret:NAME}` from secrets/<env>.json.
         #[arg(long, env = "DUCTUS_ENV", default_value = "dev")]
@@ -1523,7 +1523,7 @@ enum SecretAction {
         /// The value (read from stdin when not given, which keeps it out of the shell's history).
         value: Option<String>,
         /// The project folder: the one with `interfaces/` and ductus.yaml.
-        #[arg(long, default_value = ".")]
+        #[arg(long, env = "DUCTUS_PROJECT", default_value = ".")]
         root: PathBuf,
         /// The environment: `${NAME}` values come from environments/<env>.yaml, `${secret:NAME}` from secrets/<env>.json.
         #[arg(long, env = "DUCTUS_ENV", default_value = "dev")]
@@ -1532,7 +1532,7 @@ enum SecretAction {
     /// List secret names (never values).
     List {
         /// The project folder: the one with `interfaces/` and ductus.yaml.
-        #[arg(long, default_value = ".")]
+        #[arg(long, env = "DUCTUS_PROJECT", default_value = ".")]
         root: PathBuf,
         /// The environment: `${NAME}` values come from environments/<env>.yaml, `${secret:NAME}` from secrets/<env>.json.
         #[arg(long, env = "DUCTUS_ENV", default_value = "dev")]
@@ -1562,6 +1562,15 @@ fn quiet_on_closed_pipe() {
 
 fn parse_duration(text: &str) -> Result<std::time::Duration> {
     ductus_core::config::parse_duration(text)
+}
+
+/// `bench --for`: whole seconds, `1s` to `10m`.
+fn bench_duration(text: &str) -> Result<std::time::Duration> {
+    let d = parse_duration(text)?;
+    if d.subsec_nanos() != 0 || !(1..=600).contains(&d.as_secs()) {
+        anyhow::bail!("whole seconds from 1s to 10m (got `{text}`)");
+    }
+    Ok(d)
 }
 
 /// For commands that report problems themselves: exit 1 when they found any.
@@ -1992,13 +2001,15 @@ async fn run(cli: Cli) -> Result<()> {
             project::test_alert(&root, &env, &channel).await
         }
         Command::Secret { action } => project::secret(action_args(action)),
-        Command::Cert { action: CertAction::SelfSigned { out, names, days } } => cert::self_signed(&out, &names, days),
-        Command::Cert { action: CertAction::Request { out, dns, ips, subject, key } } => {
+        Command::Cert { action: CertAction::SelfSigned { out, names, valid_for } } => {
+            cert::self_signed(&out, &names, valid_for)
+        }
+        Command::Cert { action: CertAction::Request { out, names, subject, key } } => {
             let key = match key {
                 KeyKind::Rsa => ductus_runtime::tls::KeyType::Rsa,
                 KeyKind::Ecdsa => ductus_runtime::tls::KeyType::Ecdsa,
             };
-            cert::request(&out, &dns, &ips, &subject, key)
+            cert::request(&out, &names, &subject, key)
         }
         Command::Cert { action: CertAction::Show { target, key, root, env } } => {
             exit_on_failure(cert::show(&target, key.as_deref(), &root, &env))
@@ -2021,14 +2032,15 @@ async fn run(cli: Cli) -> Result<()> {
             }
             Ok(())
         }
-        Command::Gen { to, count, patients, rate, connections, hot, offset, tls, ca, cert, key, from } => {
-            let tls = (tls || ca.is_some() || cert.is_some()).then_some(tools::TlsFiles { ca, cert, key });
+        Command::Gen { to, count, patients, rate, connections, hot, offset, tls, ca, certificate, key, from } => {
+            let tls =
+                (tls || ca.is_some() || certificate.is_some()).then_some(tools::TlsFiles { ca, certificate, key });
             tools::generate(tools::GenOptions { to, count, patients, rate, connections, hot, offset, tls, from }).await
         }
         Command::Sink { smtp: Some(port), dir, .. } => sinks::smtp(port, dir).await,
         Command::Sink { http: Some(port), dir, .. } => sinks::http(port, dir).await,
-        Command::Sink { port, reject, delay, tls, cert, key, clients_ca, subjects, .. } => {
-            let files = tools::TlsFiles { ca: clients_ca, cert, key };
+        Command::Sink { port, reject, delay, tls, certificate, key, clients_ca, subjects, .. } => {
+            let files = tools::TlsFiles { ca: clients_ca, certificate, key };
             tools::sink(port, reject, delay, tls.then_some(tools::SinkTls { files, subjects })).await
         }
         Command::Bench { face: Some(BenchFace::Compare { files }), .. } => bench::compare(&files),
@@ -2038,7 +2050,7 @@ async fn run(cli: Cli) -> Result<()> {
                     interface,
                     files,
                     threads,
-                    seconds,
+                    duration,
                     count,
                     mock,
                     rows,
@@ -2058,7 +2070,7 @@ async fn run(cli: Cli) -> Result<()> {
                 interface,
                 files,
                 threads,
-                seconds,
+                seconds: duration.as_secs(),
                 count,
                 mock,
                 rows,
@@ -2073,9 +2085,26 @@ async fn run(cli: Cli) -> Result<()> {
             let database_url = tools::database_url(database_url)?;
             bench::budget::run(bench::budget::Options { database_url, json, yes }).await
         }
-        Command::Bench { face: None, budget: false, seconds, quick, json, yes, database_url, db_connections } => {
+        Command::Bench {
+            face: None,
+            budget: false,
+            duration,
+            quick,
+            json,
+            yes,
+            database_url,
+            database_connections,
+        } => {
             let database_url = tools::database_url(database_url)?;
-            bench::run(bench::Options { database_url, seconds, quick, json, yes, db_connections }).await
+            bench::run(bench::Options {
+                database_url,
+                seconds: duration.as_secs(),
+                quick,
+                json,
+                yes,
+                db_connections: database_connections,
+            })
+            .await
         }
     }
 }

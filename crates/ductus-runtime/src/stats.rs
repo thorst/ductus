@@ -114,7 +114,7 @@ pub struct InterfaceStats {
     pub request_errors: AtomicU64,
     /// When a message (or a duplicate) last arrived.
     pub last_received: Moment,
-    /// Messages stored whose `ordering.key` read empty (`ductus_keys_empty_total{key="ordering"}`).
+    /// Messages stored whose `ordering.key` read empty (`ductus_empty_keys_total{key="ordering"}`).
     pub ordering_keys_empty: AtomicU64,
     /// Messages stored whose `dedupe.keys` all read empty, so weren't checked for duplicates.
     pub dedupe_keys_empty: AtomicU64,

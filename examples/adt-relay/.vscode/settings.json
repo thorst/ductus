@@ -1,0 +1,19 @@
+{
+  "yaml.schemas": {
+    "./.ductus/schema/interface.json": [
+      "interfaces/**/interface.yaml"
+    ],
+    "./.ductus/schema/resources.json": [
+      "resources.yaml"
+    ],
+    "./.ductus/schema/ductus.json": [
+      "ductus.yaml"
+    ],
+    "./.ductus/schema/environment.json": [
+      "environments/*.yaml"
+    ],
+    "./.ductus/schema/docs-schema.json": [
+      "docs-schema.yaml"
+    ]
+  }
+}

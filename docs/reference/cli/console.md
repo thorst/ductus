@@ -17,7 +17,7 @@ ductus console [OPTIONS] <INTERFACE> [LEVEL]
 
 | | What it does | Default | Environment |
 |---|---|---|---|
-| `--for <LASTING>` | How long: `15m`, `2h`; at most a day. | `15m` |  |
+| `--for <DURATION>` | How long: `15m`, `2h`; at most a day. | `15m` |  |
 | `--reason <REASON>` | Why (kept in the audit log). |  |  |
 | `--end` | End it now: the environment's `console:` applies again. |  |  |
 | `--api <API>` | The engine's REST API. | `http://127.0.0.1:7700` | `DUCTUS_API_URL` |

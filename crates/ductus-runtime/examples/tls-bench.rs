@@ -193,7 +193,7 @@ async fn main() {
         "mssql-check" => {
             use ductus_runtime::doctor;
             let ca = std::fs::read_to_string(a.ca.as_ref().expect("--ca")).expect("reading --ca");
-            let entry = ductus_core::resources::CertificateEntry { ca: Some(ca), ..Default::default() };
+            let entry = ductus_core::resources::CertificateEntry { ca_pem: Some(ca), ..Default::default() };
             let certificates = Arc::new(
                 ductus_runtime::tls::Certificates::load(&std::collections::BTreeMap::from([("ca".into(), entry)]))
                     .expect("the CA"),

@@ -42,7 +42,7 @@ pub struct Options {
     pub json: bool,
     /// Bench although an engine runs on this database.
     pub yes: bool,
-    /// The most connections the bench's engine opens to the database (`--db-connections`).
+    /// The most connections the bench's engine opens to the database (`--database-connections`).
     pub db_connections: u32,
 }
 
@@ -239,7 +239,7 @@ struct Pass<'a> {
     seconds: Duration,
     counter: &'a mut Counter,
     running: &'a Running,
-    /// The engine's pool (`--db-connections`).
+    /// The engine's pool (`--database-connections`).
     db_connections: u32,
 }
 

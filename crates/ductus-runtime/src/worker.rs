@@ -747,7 +747,7 @@ struct Worker {
     in_flight: Vec<InFlight>,
     /// The message in hand's trace, when it's sampled (`traces.rs`).
     trace: Option<crate::traces::Delivery>,
-    /// The link's back-off after a failure, from `retry.initial_backoff_ms`; reset when a message
+    /// The link's back-off after a failure, from `retry.initial_backoff`; reset when a message
     /// is stored.
     link_backoff: Duration,
     store: Store,
@@ -891,7 +891,7 @@ impl Worker {
             link: outlet.link,
             in_flight: Vec::new(),
             trace: None,
-            link_backoff: Duration::from_millis(config.retry_for(destination).initial_backoff_ms),
+            link_backoff: config.retry_for(destination).initial_backoff,
             retry: config.retry_for(destination).clone(),
             save_output: destination.save_output,
             script,
@@ -1011,7 +1011,7 @@ impl Worker {
                 crate::link::Answer::Stored => {
                     self.stats.send.observe(f.sent.elapsed());
                     self.sent(f.reference);
-                    self.link_backoff = Duration::from_millis(self.retry.initial_backoff_ms);
+                    self.link_backoff = self.retry.initial_backoff;
                     self.done(Done::sent(f.reference, f.output)).await;
                 }
                 crate::link::Answer::Refused(error) => {
@@ -1030,7 +1030,7 @@ impl Worker {
             let backoff = self.link_backoff;
             tracing::info!(interface = %self.config.name, destination = %self.destination, %why, "delivery held by the receiver; trying again when it resumes (at most {backoff:?})");
             self.flush().await;
-            self.link_backoff = (backoff * 2).min(Duration::from_millis(self.retry.max_backoff_ms));
+            self.link_backoff = (backoff * 2).min(self.retry.max_backoff);
             if let Some(link) = self.link.clone() {
                 tokio::select! {
                     _ = link.taking(backoff) => {}
@@ -1050,7 +1050,7 @@ impl Worker {
         let backoff = self.link_backoff;
         tracing::warn!(interface = %self.config.name, destination = %self.destination, id = reference.id, attempts, error = %self.said(&error), "delivery failed; retrying in {backoff:?}");
         self.flush().await; // don't hold delivered statuses through a long outage
-        self.link_backoff = (backoff * 2).min(Duration::from_millis(self.retry.max_backoff_ms));
+        self.link_backoff = (backoff * 2).min(self.retry.max_backoff);
         self.wait(backoff).await;
     }
 
@@ -1092,7 +1092,7 @@ impl Worker {
         let input = String::from_utf8_lossy(&message.payload);
         let meta = meta(reference, &self.destination, message.origin);
         let mut attempts = message.attempts;
-        let mut backoff = Duration::from_millis(self.retry.initial_backoff_ms);
+        let mut backoff = self.retry.initial_backoff;
         loop {
             let began = std::time::Instant::now();
             let result = match &self.script {
@@ -1137,7 +1137,7 @@ impl Worker {
                     if !self.wait(backoff).await || !self.hold_while_paused().await {
                         return;
                     }
-                    backoff = (backoff * 2).min(Duration::from_millis(self.retry.max_backoff_ms));
+                    backoff = (backoff * 2).min(self.retry.max_backoff);
                     continue;
                 }
             };
@@ -1229,7 +1229,7 @@ impl Worker {
             return self.done(Done::sent(reference, output)).await;
         }
         let retry = self.retry.clone();
-        let mut backoff = Duration::from_millis(retry.initial_backoff_ms);
+        let mut backoff = retry.initial_backoff;
         loop {
             // Paused or stopping meanwhile (while its function ran, a rate-limit wait, a retry's
             // back-off).
@@ -1269,7 +1269,7 @@ impl Worker {
                     if !self.wait(backoff).await {
                         return;
                     }
-                    backoff = (backoff * 2).min(Duration::from_millis(retry.max_backoff_ms));
+                    backoff = (backoff * 2).min(retry.max_backoff);
                 }
             }
         }

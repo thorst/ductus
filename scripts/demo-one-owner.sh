@@ -37,7 +37,7 @@ wait_for() { # wait_for <seconds> '<condition, evaluated each time>'
 mkdir -p "$P/interfaces/one-owner-adt" "$O/interfaces/one-owner-billing"
 printf 'api: { listen: 127.0.0.1:%s }\n' "$API" >"$P/ductus.yaml"
 adt() { # adt <partitions>
-  printf 'name: one-owner-adt\nsource: { mllp: { port: 6731 } }\nordering: { key: PID-3.1, partitions: %s }\ndestinations: { receiver: { mllp: { host: 127.0.0.1, port: 6732, timeout_ms: 500 } } }\n' "$1" \
+  printf 'name: one-owner-adt\nsource: { mllp: { port: 6731 } }\nordering: { key: PID-3.1, partitions: %s }\ndestinations: { receiver: { mllp: { host: 127.0.0.1, port: 6732, timeout: 500ms } } }\n' "$1" \
     >"$P/interfaces/one-owner-adt/interface.yaml"
 }
 adt 64

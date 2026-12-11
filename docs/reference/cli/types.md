@@ -10,5 +10,5 @@ ductus types [OPTIONS]
 
 | | What it does | Default | Environment |
 |---|---|---|---|
-| `--root <ROOT>` | Project folder. | `.` |  |
+| `--root <ROOT>` | Project folder. | `.` | `DUCTUS_PROJECT` |
 

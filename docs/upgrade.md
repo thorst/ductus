@@ -25,9 +25,9 @@ The short version, for a server installed from the Linux package:
 
 | | Before 1.0 (now) | From 1.0 |
 |---|---|---|
-| Configuration keys, SDK functions, CLI options | May change in any minor version; the release notes say what | A minor may *deprecate* one: it keeps working, `ductus validate` warns and names the replacement, VS Code strikes it through. Only a major removes it |
+| Configuration keys, SDK functions, CLI options, API operations and fields, metrics, audit actions, codes | May change in any minor version; the release notes say what | A minor may *add* one, or *deprecate* one: it keeps working, `ductus validate` warns and names the replacement, VS Code strikes it through. Only a major removes it or changes its type. The repository's [`surface/`](https://github.com/thorst/ductus/tree/main/surface) lists every one, and a test fails when one goes |
 | The database | Every version only adds (new tables and columns); older versions run on what newer ones added | The same in every minor. A major may also remove what an earlier minor stopped using |
-| Upgrading across versions | From any version to any later one | Within a major, from any version to any later one. A major only from the latest minor of the one before (5.0 from 4.latest): the engine will refuse to skip, and `upgrade --check` will print the path (built with the first major that needs it) |
+| Upgrading across versions | From any version to any later one; to 1.0 from 0.9 only ([required stops](#required-stops)) | Within a major, from any version to any later one. A major only from the latest minor of the one before (5.0 from 4.latest): the engine will refuse to skip, and `upgrade --check` will print the path (built with the first major that needs it) |
 | Going back | To the version you came from | To the previous minor; never back across a major |
 
 **Why:** a hospital upgrades rarely and needs to know an upgrade won't strand a project or a
@@ -86,7 +86,7 @@ The project (., environment dev)
 ✓ test: 1 passed, 0 failed
 
 Between versions
-✓ required stops: none (versions before 1.0 upgrade to any later one)
+✓ required stops: 0.9 (a version before 0.9 upgrades to 0.9 first; from 0.9 on, to any later 1.x)
 ✓ deprecated settings: none used
 
 ready to upgrade to 0.9.0 (checked in 0.3 s)
@@ -96,10 +96,10 @@ What each section means, and what to do when it isn't ✓:
 
 | Section | It says | When it isn't ✓ |
 |---|---|---|
-| The database | The changes (migrations) the first start applies, each with what it does; for one that works through an existing table, the table and its size now (⚠) | ⚠ heavy: plan the window by the table's size, and time it on a restored copy first ([below](#database-changes-migrations)). ✗ failed or edited: every start would refuse; don't upgrade, ask for help |
+| The database | A database from before 0.9 (✗: [install 0.9 first](#required-stops)); the changes (migrations) the first start applies, each with what it does; for one that works through an existing table, the table and its size now (⚠) | ⚠ heavy: plan the window by the table's size, and time it on a restored copy first ([below](#database-changes-migrations)). ✗ failed or edited: every start would refuse; don't upgrade, ask for help |
 | Engines on this database | Every engine running on it: host, process, version, environment, how many interfaces | Engines you didn't expect: find out whose they are before you go on. Engines before 0.6.2 aren't recorded: look on each server |
 | The project | `ductus validate` and `ductus test`, run with the new version's SDK and type checker | Fix the project (or the new version broke it: then don't upgrade yet). The full output is under the line |
-| Between versions | Versions you must install on the way (none before 1.0), and settings the new version deprecates | Replace each deprecated setting with the one named; it still works until the next major |
+| Between versions | Versions you must install on the way ([0.9, before 1.0](#required-stops)), and settings the new version deprecates | Replace each deprecated setting with the one named; it still works until the next major |
 | The last … replayed | With `--replay`: the period's traffic through the new version, compared ([below](#ductus-replay-what-it-does-to-real-traffic)) | ✗: read the differences before going on. ⚠ "outputs not compared": only decisions were compared, so a changed field can't show; run it where the installed version is, or name that binary with `--against` |
 
 A failing check, here a test the new version fails, ends with the count and exits 1:
@@ -347,6 +347,35 @@ on it (going back keeps you running meanwhile). A migration recorded as failed (
 does. Then every version refuses to start until it's repaired: don't edit `_sqlx_migrations` by
 hand, [ask for help](https://github.com/thorst/ductus/issues).
 
+### Required stops
+
+**What:** a version you must install, and start once, on the way to a later one. **0.9** is the
+only one so far: 1.0 upgrades from 0.9, not from anything older.
+
+**Why:** 1.0 carries 0.9's forty migrations (0001-0040) as one, `0041`, the *baseline*: the
+whole schema in one file, so a new database is made in one step and the history of how 0.1 grew
+into 0.9 stops costing every start a check. A database 0.9 brought to 0040 already has all of it:
+1.0's first start records 0041 as applied without running it (`upgrade --check` says so). A
+database last migrated by an older version is missing some of it, and 1.0 doesn't carry the steps
+that would add them.
+
+**What you see:** from a version before 0.9, `ductus upgrade --check` fails (✗) and the start
+refuses before changing anything:
+
+```text
+✗ database: this database was last migrated by a version before 0.9 (its last migration is 0033; 0.9's is 0040), and 1.0 upgrades from 0.9 only. Nothing was changed. Install 0.9 and start it once (it brings the database to 0040), then install this version (docs/upgrade.md, "Required stops")
+```
+
+**What to do:** install the latest 0.9, let it start (its migrations run then, in seconds; the
+check above shows each), then install 1.0. Each step is an ordinary upgrade: the handover keeps
+receiving throughout.
+
+**Going back after the stop:** a database 0.9 migrated and 1.0 then started goes back to 0.9 as
+any upgrade does ([below](#going-back-rollback)). A database **made** by 1.0 can't be opened by
+0.9: it has 1.0's baseline, not the forty migrations 0.9 looks for, so 0.9 would try to make
+every table again and refuse. Nobody needs that (0.9 never ran on it), but don't point a 0.9
+test engine at a database a 1.0 engine created.
+
 **Backups are the DBA's.** The engine needs no backup of its own before an upgrade, but your
 usual point-in-time recovery (pgBackRest, WAL archiving) is what undoes anything at all
 ([PostgreSQL](install/postgres.md#backups-are-the-dbas)).
@@ -390,6 +419,50 @@ Both are shown [on a server, under traffic](#going-back-under-traffic) and teste
 a store test starts the engine on a database with a migration it doesn't know, and the v0.6 demo
 goes back with a package while a sender sends.
 
+## Upgrading to 1.0: names that changed
+
+**What:** before 1.0 froze its names ([what each version promises](#versions-and-whats-supported)),
+1.0.1 renamed the ones that broke a rule the rest follow. No old name still works: a
+configuration file with one fails `ductus validate` (and so `ductus upgrade --check`) with the
+setting's name, a script with an old option fails at once, and nothing runs half-configured.
+
+**What to do:** run the new version's `ductus upgrade --check` against the project, change each
+name it reports using the table below, and change scripts, dashboards and API clients that use
+the others. The rules, so a name you add follows them too:
+
+1. A duration in configuration or on the command line is text with its unit (`500ms`, `30s`, `7d`).
+2. `certificate:` and `ca:` always name a `certificates:` entry, never PEM text.
+3. A reason is `--reason`; `--message` is a stored message.
+4. An API operation id is `verb_noun`.
+5. In API JSON, a number with a unit ends in `_seconds`, `_ms` or `_bytes`, and a time in `_at`.
+
+| Where | Before 1.0 | From 1.0 |
+|---|---|---|
+| interface.yaml | `retry.initial_backoff_ms: 1000`, `retry.max_backoff_ms: 60000` | `retry.initial_backoff: 1s`, `retry.max_backoff: 60s` |
+| interface.yaml, destinations | `mllp.timeout_ms`, `http.timeout_ms`, `ductus.timeout_ms` (a number of ms) | `timeout: 10s` |
+| ductus.yaml | `alerts.certificates.warn_days: [30, 14, 7]` | `warn_before: [30d, 14d, 7d]` (also in `GET /certificates`) |
+| resources.yaml `certificates:` | `cert_file`, `cert`, `key`, `ca` | `certificate_file`, `certificate_pem`, `key_pem`, `ca_pem` (`key_file`, `ca_file` unchanged) |
+| resources.yaml `pgp:` | `key_file`, `key` | `private_key_file`, `private_key` |
+| resources.yaml `ldap:` | `insecure: true` | `plaintext: true` |
+| Command line | `deploy`, `release`, `reload`, `handover`: `-m, --message <REASON>` | `-m, --reason <REASON>` |
+| Command line, environment | `--db-connections`, `DUCTUS_DB_CONNECTIONS` | `--database-connections`, `DUCTUS_DATABASE_CONNECTIONS` |
+| Command line | `bench --seconds 2`, `bench interface --seconds 5` | `--for 2s` |
+| Command line | `cert self-signed --days 365` | `--valid-for 365d` |
+| Command line | `cert request --dns <NAME> --ip <IP>` | `--name <NAME>` (an IP address is recognised) |
+| Command line | `gen --cert`, `sink --cert` | `--certificate` |
+| Command line, environment | `DUCTUS_PROJECT` on `run`, `dev`, `replay`, `upgrade` | on every command with `--root` (an addition) |
+| REST API | `GET /audit?from=&to=` | `?since=&until=` |
+| REST API JSON | `oldest_waiting_s`, `waiting_s`, `catch_up_s`, `last_sent`, `last_received`, `last_refused` (an address) | `oldest_waiting_seconds`, `waiting_seconds`, `catch_up_seconds`, `last_sent_at`, `last_received_at`, `last_refused_address` |
+| REST API | 42 operation ids (`list`, `message`, `unpause`, `whoami`, …) | `list_messages`, `get_message`, `resume_destination`, `get_session`, … (every path is the same; [the reference](reference/api/index.md) has each) |
+| REST API | axum's own refusals (a body that isn't JSON, the wrong shape, too big, a method a path doesn't take) in plain text | JSON, `{"error": "..."}`, like every other answer |
+| Audit log | `message.release` | `message.resend` (rows already written are renamed by the upgrade) |
+| Metrics | `ductus_keys_empty_total` | `ductus_empty_keys_total` |
+| SDK | `parse(raw)` (the same as `parseHl7`) | `parseHl7(raw)` |
+| SDK | the HL7 v2.5 segments not defined before (114 of them: `QAK`, `RGS`, `SFT`, …) read every field as a `Field` | each field typed as the standard says: a primitive one reads as a string (`msg.QAK[4]`, not `msg.QAK[4].value`) |
+
+**Why no transition period:** nothing ran 0.9 in production, and a name kept "for now" would have
+stayed for the whole of 1.x.
+
 ## On a server: the v0.6 demo
 
 **What:** an upgrade and a downgrade of the Linux package, each while a sender sends, on the
@@ -428,7 +501,7 @@ The project (/var/lib/ductus/project, environment prod)
 ✓ test: 1 passed, 0 failed
 
 Between versions
-✓ required stops: none (versions before 1.0 upgrade to any later one)
+✓ required stops: 0.9 (a version before 0.9 upgrades to 0.9 first; from 0.9 on, to any later 1.x)
 ✓ deprecated settings: none used
 
 The last 1d replayed through 0.9.0 (nothing is sent)

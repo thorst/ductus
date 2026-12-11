@@ -23,6 +23,6 @@ ductus history [OPTIONS] <INTERFACE>
 | `--before <BEFORE>` | Entries older than this one: the `--before` the previous page ends with. |  |  |
 | `--json` | One JSON document: every entry with its time, kind, who, what, and its details (the commit and files, the deployment, the audit row, the documentation fields changed). |  |  |
 | `--database-url <DATABASE_URL>` | The database (read-only) for deployments, the audit log and documentation; git only without it. |  | `DUCTUS_DATABASE_URL` |
-| `--root <ROOT>` | The project folder: the one with `interfaces/` and ductus.yaml. | `.` |  |
+| `--root <ROOT>` | The project folder: the one with `interfaces/` and ductus.yaml. | `.` | `DUCTUS_PROJECT` |
 | `--env <ENV>` | The environment its interface.yaml is read in. | `dev` | `DUCTUS_ENV` |
 

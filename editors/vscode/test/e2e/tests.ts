@@ -124,7 +124,7 @@ suite("Ductus", () => {
   });
 
   test("Load test this interface: the bench's report, and what limits it", async () => {
-    const done = await api.load.run(root, "results-to-fhir", ["--seconds", "1"]);
+    const done = await api.load.run(root, "results-to-fhir", ["--for", "1s"]);
     assert.ok("limit" in done, `ran: ${JSON.stringify(done)}`);
     assert.match(done.limit, /^The code is the limit: [\d,]+ msg\/s a thread/);
     const failed = await api.load.run(root, "no-such-interface");

@@ -624,7 +624,7 @@ async fn judge_certificates(engine: &Engine, a: &Alerts, now: DateTime<Utc>) -> 
                 let summary = alerts::certificate_summary(&facts, now);
                 let judgement = match rule {
                     Some(severity) => CertificateNow::of(
-                        alerts::certificate_stage(not_after, now, &a.settings.certificates.warn_days),
+                        alerts::certificate_stage(not_after, now, &a.settings.certificates.warn_days()),
                         severity,
                     ),
                     None => CertificateNow::Fine, // no rule names `certificate`

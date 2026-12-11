@@ -117,7 +117,7 @@ pub struct SessionPage {
 
 /// Your signed-in browsers: this one first, then the newest, a page at a time.
 #[utoipa::path(
-    get, path = "/me/sessions", tag = "me", operation_id = "my_sessions", params(super::page::Cursor),
+    get, path = "/me/sessions", tag = "me", operation_id = "list_my_sessions", params(super::page::Cursor),
     responses((status = 200, body = SessionPage), (status = 403, body = super::ErrorBody))
 )]
 async fn sessions(engine: Eng, caller: Caller, Query(cursor): Query<super::page::Cursor>) -> ApiResult<SessionPage> {
@@ -214,7 +214,7 @@ async fn save_settings(engine: Eng, caller: Caller, Json(a): Json<Appearance>) -
 
 /// Your own tokens (live ones), by name, a page at a time.
 #[utoipa::path(
-    get, path = "/me/tokens", tag = "me", operation_id = "my_tokens", params(super::page::Search),
+    get, path = "/me/tokens", tag = "me", operation_id = "list_my_tokens", params(super::page::Search),
     responses((status = 200, body = TokenPage), (status = 403, body = super::ErrorBody))
 )]
 async fn my_tokens(engine: Eng, caller: Caller, Query(search): Query<super::page::Search>) -> ApiResult<TokenPage> {
@@ -235,7 +235,7 @@ pub struct NewMyToken {
 /// Make a token of your own, for scripts. It acts as you at most: never above your role or
 /// permissions, and it stops working if you are disabled. Its secret is in this answer only.
 #[utoipa::path(
-    post, path = "/me/tokens", tag = "me", operation_id = "make_my_token", request_body = NewMyToken,
+    post, path = "/me/tokens", tag = "me", operation_id = "create_my_token", request_body = NewMyToken,
     responses((status = 200, body = CreatedToken), (status = 400, body = super::ErrorBody), (status = 403, body = super::ErrorBody))
 )]
 async fn make_token(engine: Eng, caller: Caller, Json(new): Json<NewMyToken>) -> ApiResult<CreatedToken> {

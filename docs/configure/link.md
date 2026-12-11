@@ -87,8 +87,8 @@ destinations:
 ```
 
 `tls.certificate` (what this engine presents) is required; `tls.ca` is needed when the receiving
-engine's certificate comes from a CA this server doesn't already trust. `timeout_ms` (default
-`10000`) bounds connecting and the receiver's answer to `hello`.
+engine's certificate comes from a CA this server doesn't already trust. `timeout` (default
+`10s`) bounds connecting and the receiver's answer to `hello`.
 
 ## How it behaves
 

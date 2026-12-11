@@ -61,7 +61,7 @@ ldap:
   corp-ad:
     url: "ldaps://dc1.hospital.org"
     starttls: false
-    insecure: false
+    plaintext: false
     bind_dn: "CN=svc-ductus,OU=Service Accounts,DC=hospital,DC=org"
     bind_password: "${secret:LDAP_BIND_PASSWORD}"
     ca: hospital-ca
@@ -72,28 +72,28 @@ ldap:
     custom: { ticket: CHG-1236 }
 certificates:
   ductus-mllp:
-    cert_file: /etc/ductus/tls/mllp.pem
+    certificate_file: /etc/ductus/tls/mllp.pem
     key_file: /etc/ductus/tls/mllp.key
     application: Ductus MLLP listener
     vendor: DigiCert
     owner: infrastructure@hospital.org
     custom: { ticket: CHG-1237 }
   ductus-api:
-    cert: "${secret:API_CERT}"
-    key: "${secret:API_KEY}"
+    certificate_pem: "${secret:API_CERT}"
+    key_pem: "${secret:API_KEY}"
   hospital-ca:
-    ca: "${secret:HOSPITAL_CA}"
+    ca_pem: "${secret:HOSPITAL_CA}"
   partner-ca:
     ca_file: /etc/ductus/tls/partner-ca.pem
 pgp:
   ours:
-    key_file: /etc/ductus/pgp/hospital.asc
+    private_key_file: /etc/ductus/pgp/hospital.asc
     passphrase: "${secret:PGP_PASSPHRASE}"
     application: Claims EDI
     owner: edi-team@hospital.org
     custom: { ticket: CHG-1238 }
   ours-in-vault:
-    key: "${secret:PGP_KEY}"
+    private_key: "${secret:PGP_KEY}"
   payer:
     public_key_file: pgp/payer.asc
     vendor: Availity

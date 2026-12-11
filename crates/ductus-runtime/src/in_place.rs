@@ -240,7 +240,7 @@ impl Shared {
                     port: l.port,
                     interface: l.interface.clone(),
                     tls: client,
-                    timeout: std::time::Duration::from_millis(l.timeout_ms),
+                    timeout: l.timeout,
                     engine: l.tls.certificate.clone().unwrap_or_default(),
                     sending_interface: config.name.clone(),
                     destination: name.to_string(),

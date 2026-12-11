@@ -39,8 +39,8 @@ issue stranger stranger.demo.org DNS:stranger.demo.org
 for side in a b; do
   cat >$side/resources.yaml <<EOF
 certificates:
-  engine-$side: { cert_file: ../ca/engine-$side.pem, key_file: ../ca/engine-$side.key }
-  stranger: { cert_file: ../ca/stranger.pem, key_file: ../ca/stranger.key }
+  engine-$side: { certificate_file: ../ca/engine-$side.pem, key_file: ../ca/engine-$side.key }
+  stranger: { certificate_file: ../ca/stranger.pem, key_file: ../ca/stranger.key }
   demo-ca: { ca_file: ../ca/root.pem }
 EOF
 done
@@ -53,7 +53,7 @@ cat >a/interfaces/$OUT/interface.yaml <<EOF
 name: $OUT
 source: { mllp: { port: 6751 } }
 ordering: { key: PID-3.1 }
-retry: { initial_backoff_ms: 200, max_backoff_ms: 1000 }
+retry: { initial_backoff: 200ms, max_backoff: 1s }
 destinations:
   site-b: { ductus: { host: localhost, port: 7701, interface: $IN, tls: { ca: demo-ca, certificate: engine-a } } }
 EOF
@@ -65,7 +65,7 @@ cat >b/interfaces/$IN/interface.yaml <<EOF
 name: $IN
 source: { link: { from: ["CN=engine-a.demo.org"] } }
 ordering: { key: PID-3.1 }
-retry: { initial_backoff_ms: 200, max_backoff_ms: 1000 }
+retry: { initial_backoff: 200ms, max_backoff: 1s }
 destinations: { lab: { mllp: { host: 127.0.0.1, port: 6752 } } }
 EOF
 (cd a && "$BIN" validate >validate.txt) || { cat a/validate.txt; fail+=" validate-a"; }
@@ -196,7 +196,7 @@ cat >a/interfaces/$OUT/interface.yaml <<EOF
 name: $OUT
 source: { mllp: { port: 6751 } }
 ordering: { key: PID-3.1 }
-retry: { initial_backoff_ms: 200, max_backoff_ms: 1000 }
+retry: { initial_backoff: 200ms, max_backoff: 1s }
 destinations:
   site-b: { ductus: { host: localhost, port: 7701, interface: $IN, tls: { ca: demo-ca, certificate: stranger } } }
 EOF

@@ -81,7 +81,7 @@ on purpose), and an alert that's open when someone pauses stays open, quietly, u
   ([nuance](../nuances/alerts.md#quiet-hours-hold-warnings-until-morning-critical-ones-never-wait-level-2)).
   The hours are on ductus.yaml's [`timezone`](ductus-yaml.md#the-sites-time-zone), by default
   the server's zone.
-- **`certificates.warn_days`** (default `[30, 14, 7]`): the steps before a certificate expires.
+- **`certificates.warn_before`** (default `[30d, 14d, 7d]`): the steps before a certificate expires.
   Make the first long enough for your slowest renewal (a vendor's CA, a change board).
 
 ## Owners as recipients

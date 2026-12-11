@@ -138,7 +138,7 @@ pub async fn send(mut client: ductus_mllp::Client, messages: impl IntoIterator<I
                     };
                     // The engine's words, with gen's options where they name the engine's.
                     let why = ductus_runtime::tls::outbound_failure(&e)
-                        .map(|w| w.replace("`tls.certificate`", "--cert").replace("`tls.ca`", "--ca"))
+                        .map(|w| w.replace("`tls.certificate`", "--certificate").replace("`tls.ca`", "--ca"))
                         .unwrap_or_else(|| e.to_string());
                     if why != last_error {
                         eprintln!("sending failed, retrying: {why}");

@@ -742,7 +742,7 @@ pub async fn hotspots(remote: Remote, interface: Option<&str>, lanes: Option<usi
         for l in &lanes {
             let head = &l["head"];
             let worker = l["worker"].as_i64().map(|w| w.to_string()).unwrap_or_else(|| "none".into());
-            let waited = ductus_core::monitor::human(Duration::from_secs(int(&head["waiting_s"]).max(0) as u64));
+            let waited = ductus_core::monitor::human(Duration::from_secs(int(&head["waiting_seconds"]).max(0) as u64));
             // A held lane says what it waits for instead (its first message isn't being tried).
             let error = match l["held"].as_str() {
                 Some(held) => held,

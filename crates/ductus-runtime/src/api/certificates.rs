@@ -36,7 +36,7 @@ pub struct CertificateInfo {
     /// its user id, `fingerprint` its own (40 hex digits, as `gpg --fingerprint` shows), and
     /// `chain_earliest` the part of it that ends first (`its encryption subkey`).
     pub pgp: bool,
-    /// `ok`, `expiring` (within the first of `alerts.certificates.warn_days`), `expired`, or
+    /// `ok`, `expiring` (within the first of `alerts.certificates.warn_before`), `expired`, or
     /// `unknown` (never read: not checked yet, or never reachable). An OpenPGP key that never
     /// expires is `ok`, with no `days_left`.
     pub state: String,
@@ -110,8 +110,8 @@ pub struct CertificatesOverview {
     pub expired: usize,
     pub expiring: usize,
     pub unknown: usize,
-    /// The steps of the countdown (`alerts.certificates.warn_days`).
-    pub warn_days: Vec<u32>,
+    /// The steps of the countdown, as `alerts.certificates.warn_before` takes them (`30d`).
+    pub warn_before: Vec<String>,
     /// How often the engine checks by itself, in seconds; none when `doctor.schedule: off`.
     pub schedule_seconds: Option<u64>,
     /// What those checks cover: `certificates` or `full`.
@@ -170,8 +170,8 @@ async fn list(
     let warn_days = engine
         .alerts
         .as_ref()
-        .map(|a| a.settings.certificates.warn_days.clone())
-        .unwrap_or_else(|| CertificateSettings::default().warn_days);
+        .map(|a| a.settings.certificates.warn_days())
+        .unwrap_or_else(|| CertificateSettings::default().warn_days());
     let seen = engine.store.certificates().await?;
     let now = Utc::now();
     let alert_ids: std::collections::HashMap<String, i32> = if engine.alerts.is_some() {
@@ -247,7 +247,7 @@ async fn list(
         expired,
         expiring,
         unknown,
-        warn_days,
+        warn_before: warn_days.iter().map(|d| format!("{d}d")).collect(),
         schedule_seconds: engine.doctor.schedule.map(|s| s.as_secs()),
         mode: engine.doctor.mode.label().into(),
         last_scheduled,

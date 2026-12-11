@@ -66,7 +66,7 @@ alerts:
   quiet: { between: "22:00-06:00", severities: [warning] }
   heartbeat: { url: "https://hc.example.org/ping/abc", every: 1m, ca: hospital-ca, certificate: ductus-client }
   keep: 2y
-  certificates: { warn_days: [45, 14, 3] }
+  certificates: { warn_before: [45d, 14d, 3d] }
 owners:
   "Lab Systems": { email: lab-systems@hospital.org }
 doctor: { schedule: 1h, mode: full }

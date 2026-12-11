@@ -25,28 +25,28 @@ Every certificate and CA the engine uses is a
 # resources.yaml
 certificates:
   ductus-mllp:                              # a pair the engine presents
-    cert_file: ${TLS_DIR}/mllp.pem          # the certificate, then its intermediates
+    certificate_file: ${TLS_DIR}/mllp.pem   # the certificate, then its intermediates
     key_file: ${TLS_DIR}/mllp.key
     owner: infrastructure@hospital.org      # who renews it: expiry alerts reach them
   ductus-api:
-    cert_file: ${TLS_DIR}/api.pem
+    certificate_file: ${TLS_DIR}/api.pem
     key_file: ${TLS_DIR}/api.key
   hospital-ca:                              # a CA alone: trusted, or checked against
     ca_file: ${TLS_DIR}/hospital-ca.pem
   partner-ca:
-    ca: ${secret:PARTNER_CA}                # PEM text from a secret instead of a file
+    ca_pem: ${secret:PARTNER_CA}            # PEM text from a secret instead of a file
 ```
 
-- **A pair** (`cert_file` + `key_file`) is what the engine presents: on a listener, or as its
-  client certificate. `cert_file` holds the certificate first, then the intermediate
+- **A pair** (`certificate_file` + `key_file`) is what the engine presents: on a listener, or as its
+  client certificate. `certificate_file` holds the certificate first, then the intermediate
   certificates that issued it (not the root): the "full chain" a CA sends. Java and .NET senders
   don't fetch a missing intermediate, and refuse the connection
-  ([nuance](../nuances/tls-listening.md#give-the-whole-chain-in-cert_file-level-3)).
+  ([nuance](../nuances/tls-listening.md#give-the-whole-chain-in-certificate_file-level-3)).
 - **The key** is unencrypted PEM, readable by the engine's account and nobody else
   (`chmod 600`, owned by `ductus`; on Windows, the service's account only).
 - **A CA** (`ca_file`, or `ca` as text) is trusted for a connection that names it, or checks
   senders' client certificates.
-- **From a vault** instead of files: `cert` and `key` as PEM text, usually `${secret:…}`. Read at
+- **From a vault** instead of files: `certificate_pem` and `key_pem` as PEM text, usually `${secret:…}`. Read at
   start only, so a renewal needs a restart, unlike files.
 - **Paths**: relative to the project folder unless written whole; on Windows, write the drive
   ([nuance](../nuances/windows.md#certificate-files-write-the-drive-level-1)). Keep the files outside the
@@ -60,7 +60,7 @@ certificates:
 ## Getting a certificate from your CA
 
 ```sh
-ductus cert request /etc/ductus/tls/mllp --dns mllp.hospital.org --subject "O=General Hospital, OU=Interfaces"
+ductus cert request /etc/ductus/tls/mllp --name mllp.hospital.org --subject "O=General Hospital, OU=Interfaces"
 ```
 
 writes a new private key (`mllp.key`, readable only by you, never overwritten) and a request
@@ -200,7 +200,7 @@ https `url`, and `validate` refuses them elsewhere
 
 ## Renewing
 
-**Replace both files; no restart.** The engine reads every `cert_file` and `key_file` again every
+**Replace both files; no restart.** The engine reads every `certificate_file` and `key_file` again every
 minute (one task for the whole engine, comparing their contents). A new pair that loads is used
 for new connections from then on; connections already open keep theirs until they close. A new
 pair that doesn't load (half copied, a new certificate with the old key, expired) is logged once
@@ -231,7 +231,7 @@ said once, in the check's result and the delivery's error, not logged as an erro
 name, signed, checked, then copied over the files in use:
 
 ```sh
-ductus cert request /etc/ductus/tls/mllp-2027 --dns mllp.hospital.org
+ductus cert request /etc/ductus/tls/mllp-2027 --name mllp.hospital.org
 # … the CA signs mllp-2027.csr; put the result in mllp-2027.pem …
 ductus cert show /etc/ductus/tls/mllp-2027.pem
 cp /etc/ductus/tls/mllp-2027.pem /etc/ductus/tls/mllp.pem
@@ -252,7 +252,7 @@ first one it writes. Three common ones:
                    install -o ductus -g ductus -m 644 "$RENEWED_LINEAGE/fullchain.pem" /etc/ductus/tls/mllp.pem'
   ```
 
-  `fullchain.pem` is the certificate with its intermediates, as `cert_file` wants. Let's Encrypt
+  `fullchain.pem` is the certificate with its intermediates, as `certificate_file` wants. Let's Encrypt
   only issues for names that resolve publicly (or through DNS validation): most interface
   engines' names are internal, so certbot is mostly for an internal ACME CA.
 - **win-acme** (Windows, ACME): its PEM files store writes the certificate and key into a
@@ -271,7 +271,7 @@ Certificates from secrets (`cert`/`key`) and CAs change with a deploy and a rest
 |---|---|---|
 | "the sender isn't speaking TLS" | A plain MLLP or HTTP sender on a TLS port | Turn TLS on at the sender, or point it at a plain port |
 | "the receiver wants a client certificate" | The receiver asks for mutual TLS | Name a pair in `certificate:` |
-| "chain incomplete" (`cert show`, doctor) | `cert_file` lacks the intermediates | Append them after yours |
+| "chain incomplete" (`cert show`, doctor) | `certificate_file` lacks the intermediates | Append them after yours |
 | "no TLS version or cipher in common" | A sender on TLS 1.0/1.1 | Upgrade the sender, or a TLS proxy for it alone |
 | A receiver's certificate "presents a CA's certificate (CA:TRUE) as its own" | A lab receiver made with `openssl req -x509` | Name that exact certificate in `ca:` ([nuance](../nuances/tls-listening.md#a-cas-certificate-as-a-servers-level-3)) |
 | "timed out waiting for ACK" right after turning `tls:` on | The receiver's port speaks plain MLLP | Ask which port is TLS |

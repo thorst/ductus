@@ -1305,7 +1305,7 @@ impl Run<'_> {
                 None => false,
             },
             LdapSecurity::Plain => {
-                self.step("TLS", Outcome::Warn, "none: plain ldap:// (`insecure: true`)");
+                self.step("TLS", Outcome::Warn, "none: plain ldap:// (`plaintext: true`)");
                 self.advise("Passwords cross the network readable: use ldaps:// (636) or `starttls: true` outside a test directory.");
                 true
             }
@@ -1674,7 +1674,7 @@ pub fn judge_chain(served: &[Vec<u8>], certificates: &Certificates) -> (Outcome,
             Outcome::Warn,
             format!("out of order: {path} ({} isn't issued by {})", w[0].subject_name, w[1].subject_name),
             vec![
-                "Put the certificates in cert_file in order: ours first, then the one that issued it, and so on up."
+                "Put the certificates in certificate_file in order: ours first, then the one that issued it, and so on up."
                     .into(),
             ],
         );
@@ -1714,7 +1714,7 @@ pub fn judge_chain(served: &[Vec<u8>], certificates: &Certificates) -> (Outcome,
         format!("incomplete: {what}"),
         vec![
             format!(
-                "If {} is an intermediate, append its certificate to cert_file after ours (leaf first): Java and .NET senders don't fetch a missing intermediate and refuse the connection (browsers often do, so a browser test passes).",
+                "If {} is an intermediate, append its certificate to certificate_file after ours (leaf first): Java and .NET senders don't fetch a missing intermediate and refuse the connection (browsers often do, so a browser test passes).",
                 last.issuer_name
             ),
             format!(
@@ -2923,7 +2923,7 @@ mod tests {
     /// nothing there).
     fn sql_server_cas() -> Arc<Certificates> {
         let ca = |file: &str| ductus_core::resources::CertificateEntry {
-            ca: Some(String::from_utf8(crate::mssql::tests::test_tls(file)).unwrap()),
+            ca_pem: Some(String::from_utf8(crate::mssql::tests::test_tls(file)).unwrap()),
             ..Default::default()
         };
         Arc::new(
@@ -3343,7 +3343,7 @@ mod tests {
         let (cert, _, key) = certificate("Lab Receiver", 365, true, None);
         let entries = BTreeMap::from([(
             "lab".to_string(),
-            ductus_core::resources::CertificateEntry { ca: Some(cert.pem()), ..Default::default() },
+            ductus_core::resources::CertificateEntry { ca_pem: Some(cert.pem()), ..Default::default() },
         )]);
         let certificates = Arc::new(Certificates::load(&entries).unwrap());
         let acceptor = tokio_rustls::TlsAcceptor::from(tls_config(&[&cert], &key));

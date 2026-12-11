@@ -67,15 +67,15 @@ export function transform(msg: Message) {
 EOF
   printf 'MSH|^~\\&|EHR|HOSP|LAB|HOSP|20261107||ORM^O01|%d|P|2.5\rPID|1||%d||  doe^jane\rOBR|1|||C001\r' "$i" "$i" >"$d/fixtures/orm.hl7"
   cat >"$d/transform.test.ts" <<'EOF'
-import { fixture, parse, test, expect } from "@ductus/sdk";
+import { fixture, parseHl7, test, expect } from "@ductus/sdk";
 import { transform } from "./transform.ts";
 
 test("upper-cases the last name", () => {
-  expect(transform(parse(fixture("orm.hl7")))!.get("PID-5.1")).toBe("DOE");
+  expect(transform(parseHl7(fixture("orm.hl7")))!.get("PID-5.1")).toBe("DOE");
 });
 
 test("drops what isn't an order", () => {
-  const m = parse(fixture("orm.hl7"));
+  const m = parseHl7(fixture("orm.hl7"));
   m.set("MSH-9.1", "ADT");
   expect(transform(m)).toBe(null);
 });

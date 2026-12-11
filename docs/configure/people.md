@@ -162,7 +162,7 @@ auth:
 ```
 
 - **The directory entry** ([`ldap`](../reference/config/resources.md#ldap)): `ldaps://` (port
-  636), or `ldap://` with `starttls: true`. Plain `ldap://` is refused unless `insecure: true`,
+  636), or `ldap://` with `starttls: true`. Plain `ldap://` is refused unless `plaintext: true`,
   which is only for a test directory on the same machine: passwords would cross the network
   readable ([nuance](../nuances/people.md#the-directory-connection-is-tls-verified-like-the-rest-level-3)).
   The service account (`bind_dn`) needs read access to people and groups, nothing else; give it a

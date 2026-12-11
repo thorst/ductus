@@ -35,12 +35,12 @@ mkdir -p tls
 "$BIN" cert self-signed tls/client --name bench-client >/dev/null
 # RSA as a hospital CA issues it: our request, signed by a CA (openssl stands in for it).
 openssl req -x509 -newkey rsa:2048 -nodes -keyout tls/ca.key -out tls/ca.pem -days 30 -subj "/CN=Bench CA" 2>/dev/null
-"$BIN" cert request tls/rsa --dns localhost --ip 127.0.0.1 --key rsa >/dev/null
+"$BIN" cert request tls/rsa --name localhost --name 127.0.0.1 --key rsa >/dev/null
 openssl x509 -req -in tls/rsa.csr -CA tls/ca.pem -CAkey tls/ca.key -CAcreateserial -out tls/rsa.pem -days 30 -copy_extensions copy 2>/dev/null
 cat >resources.yaml <<'EOF'
 certificates:
-  ecdsa: { cert_file: tls/ecdsa.pem, key_file: tls/ecdsa.key }
-  rsa: { cert_file: tls/rsa.pem, key_file: tls/rsa.key }
+  ecdsa: { certificate_file: tls/ecdsa.pem, key_file: tls/ecdsa.key }
+  rsa: { certificate_file: tls/rsa.pem, key_file: tls/rsa.key }
   clients: { ca_file: tls/client.pem }
 EOF
 iface() { # name port tls

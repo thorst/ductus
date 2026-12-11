@@ -149,14 +149,14 @@ export function trace(text: string): string {
 
 [`retry`](../reference/config/interface.md#retry) is how a delivery that failed for a reason that
 may pass (a receiver down, a timeout, an AE, a database the code needs unreachable) is tried
-again: waits doubling from `initial_backoff_ms` (1 s) to `max_backoff_ms` (60 s), **forever by
+again: waits doubling from `initial_backoff` (`1s`) to `max_backoff` (`1m`), **forever by
 default**.
 
 ```yaml
 # interfaces/orders-to-lab/interface.yaml, in part
 retry:
   max_attempts: 10              # then quarantine: "gave up after 10 attempts: …"
-  max_backoff_ms: 300000        # at most 5 minutes between tries
+  max_backoff: 5m              # at most 5 minutes between tries
 ```
 
 - **Forever is the default** because a receiver that comes back should get every message it
@@ -164,7 +164,7 @@ retry:
   ([nuance](../nuances/ordering.md#temporary-failures-retry-forever-by-default-level-3)).
 - **Set `max_attempts`** where a person looking beats waiting: a receiver that refuses some
   messages for good with errors that look temporary. A message being retried holds up its lane.
-- `max_backoff_ms` is how soon after a receiver comes back its messages start moving, at worst.
+- `max_backoff` is how soon after a receiver comes back its messages start moving, at worst.
 - A failure that can't pass (an AR, a 4xx, the code throwing) isn't retried: it's quarantined at
   once. The code's own temporary errors (a database down) are always retried.
 - A destination can set its own `retry`.

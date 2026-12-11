@@ -85,9 +85,9 @@ pub struct AuditQuery {
     /// A message id.
     message: Option<i64>,
     /// From this time (inclusive).
-    from: Option<DateTime<Utc>>,
+    since: Option<DateTime<Utc>>,
     /// Until this time (exclusive).
-    to: Option<DateTime<Utc>>,
+    until: Option<DateTime<Utc>>,
     /// Entries older than this id (the previous page's `next_before`).
     before: Option<i64>,
     /// Entries newer than this id, oldest first (what an export follows).
@@ -126,8 +126,8 @@ async fn list(engine: Eng, caller: Caller, Query(q): Query<AuditQuery>) -> Resul
         action: non_empty(&q.action),
         interface: non_empty(&q.interface),
         message_id: q.message,
-        from: q.from,
-        to: q.to,
+        from: q.since,
+        to: q.until,
         before: if export { None } else { q.before },
         // An export is oldest first from the start; a page is newest first.
         after: if export { Some(q.after.unwrap_or(0)) } else { None },
@@ -155,7 +155,7 @@ async fn list(engine: Eng, caller: Caller, Query(q): Query<AuditQuery>) -> Resul
 /// What you did yourself (and what your tokens did): the same entries, only yours. Anyone signed
 /// in with a username and password.
 #[utoipa::path(
-    get, path = "/me/activity", tag = "me", operation_id = "my_activity",
+    get, path = "/me/activity", tag = "me", operation_id = "list_my_activity",
     params(("before" = Option<i64>, Query, description = "Entries older than this id"), ("limit" = Option<i64>, Query, description = "At most 500 (default 50)")),
     responses((status = 200, body = AuditPage), (status = 403, body = super::ErrorBody))
 )]

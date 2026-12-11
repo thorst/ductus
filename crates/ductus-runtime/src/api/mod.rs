@@ -225,7 +225,8 @@ pub fn router(engine: Shared) -> (Router, utoipa::openapi::OpenApi) {
     let api = api
         .route("/openapi.json", axum::routing::get(move || async move { Json(spec) }))
         .route_layer(axum::middleware::from_fn_with_state(engine.clone(), enforce))
-        .fallback(|| async { ApiError::not_found("no such API path (the reference is at /api/v1/openapi.json)") });
+        .fallback(|| async { ApiError::not_found("no such API path (the reference is at /api/v1/openapi.json)") })
+        .layer(axum::middleware::from_fn(json_refusals));
     let router = Router::new().nest("/api/v1", api.with_state(engine)).fallback(ui::serve);
     (router.layer(axum::middleware::map_response(protect)), doc)
 }
@@ -248,6 +249,45 @@ async fn protect(mut response: Response) -> Response {
     }
     h.insert(header::X_CONTENT_TYPE_OPTIONS, header::HeaderValue::from_static("nosniff"));
     response
+}
+
+/// Every API refusal in the API's own format, `{"error": "..."}` (1.0.1). axum answers a request
+/// its extractors refuse (a body that isn't the JSON asked for: 400, 415 or 422; one over the size
+/// limit: 413; a bad query or path value: 400) in plain text, and a method a path doesn't take
+/// (405) with no body at all; a client reading `error` from every refusal got nothing from those.
+/// The text is axum's (it says what was wrong, e.g. `Failed to deserialize the JSON body into the
+/// target type: missing field `name``) and kept as it is. The engine's own answers are JSON
+/// already; `/metrics` is text, but never a 4xx.
+async fn json_refusals(request: axum::extract::Request, next: axum::middleware::Next) -> Response {
+    let method = request.method().clone();
+    let response = next.run(request).await;
+    let status = response.status();
+    if !status.is_client_error() {
+        return response;
+    }
+    let content_type = response.headers().get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or("");
+    if content_type.starts_with("application/json") {
+        return response;
+    }
+    let (parts, body) = response.into_parts();
+    // axum's texts are a line or two; anything longer isn't one of them.
+    let text = axum::body::to_bytes(body, 16 << 10).await.unwrap_or_default();
+    let text = String::from_utf8_lossy(&text).trim().to_string();
+    let message = match (status, text.is_empty()) {
+        (StatusCode::METHOD_NOT_ALLOWED, true) => {
+            format!("this API path doesn't take {method} (the reference is at /api/v1/openapi.json)")
+        }
+        (_, true) => status.canonical_reason().unwrap_or("refused").to_lowercase(),
+        (_, false) => text,
+    };
+    let mut json = ApiError::new(status, message).into_response();
+    // What axum said beside the text (a 405's `Allow`) stays.
+    for (name, value) in &parts.headers {
+        if name != header::CONTENT_TYPE && name != header::CONTENT_LENGTH {
+            json.headers_mut().append(name, value.clone());
+        }
+    }
+    json
 }
 
 /// Serve the API at `host:port` (HTTPS with `tls`) until the engine shuts down. The task ends

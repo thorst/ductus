@@ -8,7 +8,7 @@ that only run while the binary is compiled (macros, build scripts), since they s
 Nothing on this page is downloaded when Ductus runs, except Postgres for `ductus dev` (below). The binary
 needs only the operating system's C library on Linux (glibc 2.34 or later).
 
-- Rust crates: **727** (698 in the Linux build, 711 in the Windows build)
+- Rust crates: **726** (698 in the Linux build, 710 in the Windows build)
 - npm packages in the web UI: **102**
 - TypeScript **7.0.2** (Microsoft, Apache-2.0): its compiler, `tsc` (a native program), ships beside the binary in every package, and `ductus validate` type-checks interface code with it
 
@@ -29,7 +29,7 @@ needs only the operating system's C library on Linux (glibc 2.34 or later).
 | `reqwest` | 0.13.5 | MIT OR Apache-2.0 | Outgoing HTTP: destinations, `fetch()`, webhooks | Linux, Windows |
 | `russh` | 0.65.1 | Apache-2.0 | SFTP sources and destinations (SSH) | Linux, Windows |
 | `ldap3` | 0.12.1 | MIT/Apache-2.0 | Sign-in with LDAP or Active Directory | Linux, Windows |
-| `lettre` | 0.11.25 | MIT | Alert email (SMTP) | Linux, Windows |
+| `lettre` | 0.11.26 | MIT | Alert email (SMTP) | Linux, Windows |
 | `argon2` | 0.5.3, 0.6.0 | MIT OR Apache-2.0 | Hashes local accounts' passwords (argon2id) | Linux, Windows |
 | `chacha20poly1305` | 0.11.0 | Apache-2.0 OR MIT | Encrypts secrets files | Linux, Windows |
 | `postgresql_embedded` | 0.22.0 | (Apache-2.0 OR MIT) AND PostgreSQL | `ductus dev`: downloads and runs Postgres for a laptop | Linux, Windows |
@@ -51,13 +51,21 @@ needs only the operating system's C library on Linux (glibc 2.34 or later).
 once per user: zonky's binaries from Maven Central (about 30 MB), under the PostgreSQL License. Servers never
 download it: production uses your own PostgreSQL.
 
+## Data taken from other projects
+
+The SDK's definitions of the HL7 v2.5 segments it doesn't define by hand (114 of the 150: their fields, and the
+data types they use) are generated from **hl7apy 1.3.5**'s v2.5 tables (CRS4, MIT License,
+<https://github.com/crs4/hl7apy>) by `scripts/dev/hl7-segments.py` into `sdk/src/segments-v25.ts`. Only the data
+is taken; no hl7apy code is in Ductus. Its copyright notice: "Copyright (c) 2012-2018, CRS4", with the MIT
+License's permission notice, which `sdk/src/segments-v25.ts` carries too.
+
 ## Licenses
 
 How many libraries use each license expression (`A OR B`: the library may be used under either).
 
 | License | Rust crates | npm packages |
 |---|---|---|
-| MIT OR Apache-2.0 | 352 |  |
+| MIT OR Apache-2.0 | 351 |  |
 | MIT | 121 | 98 |
 | Apache-2.0 OR MIT | 90 |  |
 | Apache-2.0 | 45 | 1 |
@@ -282,7 +290,7 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | `elliptic-curve` | 0.13.8 | Apache-2.0 OR MIT | ✓ | ✓ |
 | `elliptic-curve` | 0.14.3 | Apache-2.0 OR MIT | ✓ | ✓ |
 | `email_address` | 0.2.9 | MIT | ✓ | ✓ |
-| `email-encoding` | 0.4.3 | MIT OR Apache-2.0 | ✓ | ✓ |
+| `email-encoding` | 0.4.4 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `embed-resource` | 3.0.12 | MIT | ✓ | ✓ |
 | `encoding_rs` | 0.8.42 | (Apache-2.0 OR MIT) AND BSD-3-Clause | ✓ | ✓ |
 | `enum_dispatch` | 0.3.13 | MIT OR Apache-2.0 | ✓ | ✓ |
@@ -434,7 +442,7 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | `lazy_static` | 1.5.1 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `lber` | 0.5.1 | MIT | ✓ | ✓ |
 | `ldap3` | 0.12.1 | MIT/Apache-2.0 | ✓ | ✓ |
-| `lettre` | 0.11.25 | MIT | ✓ | ✓ |
+| `lettre` | 0.11.26 | MIT | ✓ | ✓ |
 | `libbz2-rs-sys` | 0.2.7 | bzip2-1.0.6 | ✓ | ✓ |
 | `libc` | 0.2.191 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `libloading` | 0.8.9 | ISC | ✓ | ✓ |
@@ -494,7 +502,7 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | `p384` | 0.13.1 | Apache-2.0 OR MIT | ✓ | ✓ |
 | `p384` | 0.14.0 | Apache-2.0 OR MIT | ✓ | ✓ |
 | `p521` | 0.13.3 | Apache-2.0 OR MIT | ✓ | ✓ |
-| `p521` | 0.14.0 | Apache-2.0 OR MIT | ✓ | ✓ |
+| `p521` | 0.14.1 | Apache-2.0 OR MIT | ✓ | ✓ |
 | `pageant` | 0.2.5 | Apache-2.0 |  | ✓ |
 | `par-core` | 2.0.0 | Apache-2.0 | ✓ | ✓ |
 | `parking` | 2.2.1 | Apache-2.0 OR MIT | ✓ | ✓ |
@@ -795,7 +803,6 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | `windows-result` | 0.4.1 | MIT OR Apache-2.0 |  | ✓ |
 | `windows-service` | 0.8.1 | MIT OR Apache-2.0 |  | ✓ |
 | `windows-strings` | 0.5.1 | MIT OR Apache-2.0 |  | ✓ |
-| `windows-sys` | 0.52.0 | MIT OR Apache-2.0 |  | ✓ |
 | `windows-sys` | 0.59.0 | MIT OR Apache-2.0 |  | ✓ |
 | `windows-sys` | 0.61.2 | MIT OR Apache-2.0 |  | ✓ |
 | `windows-targets` | 0.52.6 | MIT OR Apache-2.0 |  | ✓ |
@@ -940,6 +947,6 @@ The packages its production build bundles (the build tools and test tools aren't
 Made by `scripts/dev/dependencies.sh` from these files (a test fails when either changes and this page
 isn't made again):
 
-<!-- made from: Cargo.lock 148a98819c5dd7cd39ce5da8bfb990843ba73418abe708b9dbfbace28a84e4f2 ui/package-lock.json 84f2fa115ce842a48e2d22d8e96c16d7d7b6607ed6b243e8da6f9fd9d33dd483 -->
-- `Cargo.lock`, SHA-256 `148a98819c5dd7cd39ce5da8bfb990843ba73418abe708b9dbfbace28a84e4f2`
+<!-- made from: Cargo.lock b4728ae1a440644e915b5909c2d6a4ee9b8a5719d2495b0e8969404331d80a74 ui/package-lock.json 84f2fa115ce842a48e2d22d8e96c16d7d7b6607ed6b243e8da6f9fd9d33dd483 -->
+- `Cargo.lock`, SHA-256 `b4728ae1a440644e915b5909c2d6a4ee9b8a5719d2495b0e8969404331d80a74`
 - `ui/package-lock.json`, SHA-256 `84f2fa115ce842a48e2d22d8e96c16d7d7b6607ed6b243e8da6f9fd9d33dd483`

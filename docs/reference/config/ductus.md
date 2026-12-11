@@ -90,7 +90,7 @@ Ask senders for a certificate of their own, and refuse any connection without on
 
 **Type:** text · **Required**
 
-The CA that issues senders' certificates: a `certificates:` entry holding the CA's certificate (`ca` or `ca_file`). Only certificates it issued are taken. Required. Example: `ca: hospital-ca`.
+The CA that issues senders' certificates: a `certificates:` entry holding the CA's certificate (`ca_pem` or `ca_file`). Only certificates it issued are taken. Required. Example: `ca: hospital-ca`.
 
 ### `api.tls.clients.subjects`
 
@@ -635,11 +635,11 @@ How long alerts' history (what fired, who was told, who acknowledged) is kept, i
 
 When an expiring certificate alerts (`certificate` in a rule): the steps before expiry. Default: 30, 14 and 7 days.
 
-### `alerts.certificates.warn_days`
+### `alerts.certificates.warn_before`
 
-**Type:** list of number
+**Type:** list of duration
 
-The days before a certificate expires at which its alert is told: it fires at the first (with the rule's severity) and is told again at each later one, then as critical once expired. No reminders between steps: the steps are the reminders. Counted in whole days, from the earliest expiry in the certificate's chain. Pick the first step to leave time for your slowest renewal (a vendor's CA, a change board). Default: `[30, 14, 7]`. Example: `warn_days: [45, 14, 3]`.
+How long before a certificate expires its alert is told, in whole days: it fires at the first step (with the rule's severity) and is told again at each later one, then as critical once expired. No reminders between steps: the steps are the reminders. Counted from the earliest expiry in the certificate's chain. Pick the first step to leave time for your slowest renewal (a vendor's CA, a change board). Default: `[30d, 14d, 7d]`. Example: `warn_before: [45d, 14d, 3d]`.
 
 ### `owners`
 

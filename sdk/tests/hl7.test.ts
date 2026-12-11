@@ -1,5 +1,5 @@
 // SDK tests: run inside the real engine by `cargo test -p ductus-script`.
-import { expect, hl7, Kill, kill, parse, quarantine, QuarantineError, test } from "@ductus/sdk";
+import { expect, hl7, Kill, kill, parseHl7, quarantine, QuarantineError, test } from "@ductus/sdk";
 
 test("kill and quarantine carry their reasons", () => {
   const k = kill("test patient");
@@ -19,7 +19,7 @@ const ADT =
   "OBX|2|NM|NA^Sodium||140|mmol/L\r";
 
 test("reads fields with HL7 numbering", () => {
-  const msg = parse(ADT);
+  const msg = parseHl7(ADT);
   expect(msg.MSH[3][1]).toBe("EPIC");
   expect(msg.MSH[9][2]).toBe("A08");
   expect(msg.MSH[10]).toBe("MSG0001");
@@ -31,13 +31,13 @@ test("reads fields with HL7 numbering", () => {
 });
 
 test("MSH-1 and MSH-2 are the delimiters", () => {
-  const msg = parse(ADT);
+  const msg = parseHl7(ADT);
   expect(msg.MSH[1]).toBe("|");
   expect(msg.MSH[2]).toBe("^~\\&");
 });
 
 test("primitive fields are plain strings, composite fields are Fields", () => {
-  const msg = parse(ADT);
+  const msg = parseHl7(ADT);
   expect(typeof msg.PID[8]).toBe("string");
   expect(typeof msg.PID[3]).toBe("object");
   expect(msg.PID[3].value).toBe("123456^^^MRN^MR");
@@ -45,7 +45,7 @@ test("primitive fields are plain strings, composite fields are Fields", () => {
 });
 
 test("missing segments and fields read as empty", () => {
-  const msg = parse(ADT);
+  const msg = parseHl7(ADT);
   expect(msg.NK1[2][1]).toBe("");
   expect(msg.PID[30]).toBe("");
   expect(msg.PID[5][9]).toBe("");
@@ -54,7 +54,7 @@ test("missing segments and fields read as empty", () => {
 });
 
 test("iterating goes across segment repetitions", () => {
-  const msg = parse(ADT);
+  const msg = parseHl7(ADT);
   expect(msg.OBX.count).toBe(2);
   expect(msg.OBX[3][1]).toBe("GLU");
   const codes: string[] = [];
@@ -64,7 +64,7 @@ test("iterating goes across segment repetitions", () => {
 });
 
 test("iterating goes across field repetitions", () => {
-  const msg = parse(ADT);
+  const msg = parseHl7(ADT);
   expect(msg.PID[3].count).toBe(2);
   const ids: string[] = [];
   for (const id of msg.PID[3]) ids.push(`${id[1]}/${id[5]}`);
@@ -73,7 +73,7 @@ test("iterating goes across field repetitions", () => {
 });
 
 test("writes components and fields in place", () => {
-  const msg = parse(ADT);
+  const msg = parseHl7(ADT);
   msg.PID[5][1] = "JONES";
   msg.PID[8] = "F";
   msg.PV1[3][2] = "402";
@@ -85,18 +85,18 @@ test("writes components and fields in place", () => {
 });
 
 test("writes extend short fields and segments", () => {
-  const msg = parse("MSH|^~\\&|A\rPID|1\r");
+  const msg = parseHl7("MSH|^~\\&|A\rPID|1\r");
   msg.PID[5][2] = "ANN";
   expect(msg.toString()).toBe("MSH|^~\\&|A\rPID|1||||^ANN\r");
 });
 
 test("untouched segments are written back exactly", () => {
   const raw = "MSH|^~\\&|A|B|||20260101||ADT^A01|1|P|2.5\rPID|1||X^^^Y||ODD\\T\\NAME\rZZZ|a|b\r";
-  expect(parse(raw).toString()).toBe(raw);
+  expect(parseHl7(raw).toString()).toBe(raw);
 });
 
 test("escape sequences are decoded on read and encoded on write", () => {
-  const msg = parse("MSH|^~\\&|A\rPID|1||||O\\S\\BRIEN^PAT\r");
+  const msg = parseHl7("MSH|^~\\&|A\rPID|1||||O\\S\\BRIEN^PAT\r");
   expect(msg.PID[5][1]).toBe("O^BRIEN");
   msg.PID[5][2] = "A|B";
   expect(msg.toString()).toContain("O\\S\\BRIEN^A\\F\\B");
@@ -104,7 +104,7 @@ test("escape sequences are decoded on read and encoded on write", () => {
 });
 
 test("path helpers", () => {
-  const msg = parse(ADT);
+  const msg = parseHl7(ADT);
   expect(msg.get("PID-3.1")).toBe("123456");
   expect(msg.get("PID-3")).toBe("123456^^^MRN^MR");
   expect(msg.get("NK1-2.1")).toBe("");
@@ -114,7 +114,7 @@ test("path helpers", () => {
 });
 
 test("add, insertAfter and remove segments", () => {
-  const msg = parse(ADT);
+  const msg = parseHl7(ADT);
   msg.insertAfter("PID", "ZPI", ["1", "VIP"]);
   msg.add("NTE", ["1", "L", "note"]);
   msg.OBX.remove();
@@ -123,28 +123,28 @@ test("add, insertAfter and remove segments", () => {
 });
 
 test("writing to a missing segment explains how to fix it", () => {
-  const msg = parse(ADT);
+  const msg = parseHl7(ADT);
   expect(() => {
     msg.NK1[2] = "X";
   }).toThrow('msg.add("NK1")');
 });
 
 test("MSH delimiters are read-only", () => {
-  const msg = parse(ADT);
+  const msg = parseHl7(ADT);
   expect(() => {
     msg.MSH[1] = "#";
   }).toThrow("read-only");
 });
 
 test("custom delimiters", () => {
-  const msg = parse("MSH#!*%@#APP\rPID#1##123!!!MRN\r");
+  const msg = parseHl7("MSH#!*%@#APP\rPID#1##123!!!MRN\r");
   expect(msg.MSH[3].value).toBe("APP");
   expect(msg.PID[3][1]).toBe("123");
   expect(msg.PID[3][4]).toBe("MRN");
 });
 
 test("rejects non-HL7", () => {
-  expect(() => parse("PID|1")).toThrow("must start with an MSH");
+  expect(() => parseHl7("PID|1")).toThrow("must start with an MSH");
 });
 
 test("fixtures load and parse", () => {

@@ -74,7 +74,7 @@ impl Slapd {
     /// The directory as resources.yaml would have it: `security` is `ldaps`, `starttls` or `plain`;
     /// `ca`: trust the directory's CA (`ca: slapd-ca`).
     fn server(&self, security: &str, ca: bool) -> LdapServer {
-        let (url, starttls, insecure) = match security {
+        let (url, starttls, plaintext) = match security {
             "ldaps" => (format!("ldaps://127.0.0.1:{}", self.tls_port), false, false),
             "starttls" => (format!("ldap://127.0.0.1:{}", self.port), true, false),
             _ => (format!("ldap://127.0.0.1:{}", self.port), false, true),
@@ -82,7 +82,7 @@ impl Slapd {
         LdapServer {
             url,
             starttls,
-            insecure,
+            plaintext,
             bind_dn: Some("cn=ductus-svc,ou=service,dc=example,dc=org".into()),
             bind_password: Some("svc-password".into()),
             ca: ca.then(|| "slapd-ca".into()),

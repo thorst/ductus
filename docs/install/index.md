@@ -64,7 +64,7 @@ packages read them from a settings file: `/etc/ductus/ductus.env` on Linux,
 | `DUCTUS_SECRET_KEY` | The key that opens `secrets/<env>.json`. | None (no secrets) |
 | `DUCTUS_API_LISTEN` | Where the REST API and web UI listen, in place of [`api.listen`](../reference/config/ductus.md#api) in ductus.yaml. | `127.0.0.1:7700` (this machine only) |
 | `DUCTUS_THREADS` | Worker threads for interface code. | One per CPU core |
-| `DUCTUS_DB_CONNECTIONS` | The most connections the engine opens to its own database (plus one it holds for its lock). | `32` |
+| `DUCTUS_DATABASE_CONNECTIONS` | The most connections the engine opens to its own database (plus one it holds for its lock). | `32` |
 | `DUCTUS_STOP_TIMEOUT` | How long a stop may take to finish the messages in hand. | `30s` |
 | `RUST_LOG` | How much the log says: `info`, or `info,ductus_runtime=debug` for one part in detail. | `info` |
 

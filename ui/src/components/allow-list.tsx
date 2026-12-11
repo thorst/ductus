@@ -40,8 +40,8 @@ export function AllowList({ allow }: { allow: Schemas["SourceAllow"] }) {
       </span>
       {allow.refused > 0 && (
         <span className="block text-muted">
-          {count(allow.refused)} refused since start, last from <span className="font-mono">{allow.last_refused}</span>{" "}
-          {ago(allow.last_refused_at)}
+          {count(allow.refused)} refused since start, last from{" "}
+          <span className="font-mono">{allow.last_refused_address}</span> {ago(allow.last_refused_at)}
         </span>
       )}
     </span>

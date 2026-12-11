@@ -134,7 +134,7 @@ pub enum KeyKind {
 }
 
 impl KeyKind {
-    /// As Prometheus labels it (`ductus_keys_empty_total{key=…}`).
+    /// As Prometheus labels it (`ductus_empty_keys_total{key=…}`).
     pub fn label(self) -> &'static str {
         match self {
             KeyKind::Ordering => "ordering",

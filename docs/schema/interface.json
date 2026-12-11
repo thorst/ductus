@@ -123,13 +123,13 @@
       "markdownDescription": "Where messages go, each by a name you choose (lower-case letters, digits, `-` and `_`): the name the web UI, alerts, `ductus pause adt-in lab` and the history show. Each gets every message and is delivered independently: its own queue, order, retries and pause, so one that's down holds up only itself. Each prepares the original message with its own code (`script:` on the destination, or the interface's `script` and its `transform:` function).\n\nA message is finished once every destination is done with it. Adding a destination later gives it only the messages still in flight, not older ones; removing one, or renaming it, filters what was waiting for it. Choose names that say where it goes (`lab`, `billing`), not `default` or `out`. An HTTP source in `respond` mode has none: its answer is the result. Required otherwise. Example: `destinations: { lab: { mllp: { host: lab.hospital.org, port: 7001 } }, archive: { file: { dir: archive } } }`."
     },
     "retry": {
-      "description": "How a delivery that fails for a reason that may pass (a receiver down, a timeout, a database unreachable from the code) is tried again: waits doubling from `initial_backoff_ms` to `max_backoff_ms`, and given up only after `max_attempts`, if set. A destination can set its own. Default: retry forever, 1 s doubling to 60 s.",
+      "description": "How a delivery that fails for a reason that may pass (a receiver down, a timeout, a database unreachable from the code) is tried again: waits doubling from `initial_backoff` to `max_backoff`, and given up only after `max_attempts`, if set. A destination can set its own. Default: retry forever, 1 s doubling to 60 s.",
       "allOf": [
         {
           "$ref": "#/definitions/Retry"
         }
       ],
-      "markdownDescription": "How a delivery that fails for a reason that may pass (a receiver down, a timeout, a database unreachable from the code) is tried again: waits doubling from `initial_backoff_ms` to `max_backoff_ms`, and given up only after `max_attempts`, if set. A destination can set its own. Default: retry forever, 1 s doubling to 60 s."
+      "markdownDescription": "How a delivery that fails for a reason that may pass (a receiver down, a timeout, a database unreachable from the code) is tried again: waits doubling from `initial_backoff` to `max_backoff`, and given up only after `max_attempts`, if set. A destination can set its own. Default: retry forever, 1 s doubling to 60 s."
     },
     "dedupe": {
       "description": "Recognize a message sent again within a window (a sender resending after a lost ACK, a file dropped twice) by the values of `keys`, and don't deliver it twice.\n\nA repeat is stored with the status `duplicate` (so it can be found) but never queued. Use it when the receiver can't tolerate repeats and the sender is known to resend; most HL7 receivers already ignore a repeated control ID (MSH-10). Default: off. Example: `dedupe: { keys: [MSH-10], window: 24h }`.",
@@ -565,9 +565,9 @@
       "type": "object",
       "properties": {
         "ca": {
-          "description": "The CA that issues senders' certificates: a `certificates:` entry holding the CA's certificate (`ca` or `ca_file`). Only certificates it issued are taken. Required. Example: `ca: hospital-ca`.",
+          "description": "The CA that issues senders' certificates: a `certificates:` entry holding the CA's certificate (`ca_pem` or `ca_file`). Only certificates it issued are taken. Required. Example: `ca: hospital-ca`.",
           "type": "string",
-          "markdownDescription": "The CA that issues senders' certificates: a `certificates:` entry holding the CA's certificate (`ca` or `ca_file`). Only certificates it issued are taken. Required. Example: `ca: hospital-ca`."
+          "markdownDescription": "The CA that issues senders' certificates: a `certificates:` entry holding the CA's certificate (`ca_pem` or `ca_file`). Only certificates it issued are taken. Required. Example: `ca: hospital-ca`."
         },
         "subjects": {
           "description": "Which of that CA's certificates are taken: a certificate matching any one pattern. A pattern is `ATTR=value` parts separated by commas, all of which must match, with `*` and `?` wildcards and case ignored: `CN`, `O`, `OU`, `C`, `L`, `ST`, `DC`, or `DNS` for the certificate's DNS names. Needed when the CA issues certificates to more than your senders (a hospital-wide CA). Default: any certificate the CA issued. Example: `subjects: [\"CN=bridges*.hospital.org\", \"O=Quest, OU=Lab\"]`.",
@@ -735,12 +735,12 @@
       "type": "object",
       "properties": {
         "decrypt": {
-          "description": "Decrypt each file with this key of ours (a `pgp:` entry with `key_file` or `key`). A file that isn't encrypted, or isn't encrypted to this key, is stored quarantined with why, and the next file is read. Armored and binary files both work. Default: files aren't decrypted. Example: `decrypt: ours`.",
+          "description": "Decrypt each file with this key of ours (a `pgp:` entry with `private_key_file` or `private_key`). A file that isn't encrypted, or isn't encrypted to this key, is stored quarantined with why, and the next file is read. Armored and binary files both work. Default: files aren't decrypted. Example: `decrypt: ours`.",
           "type": [
             "string",
             "null"
           ],
-          "markdownDescription": "Decrypt each file with this key of ours (a `pgp:` entry with `key_file` or `key`). A file that isn't encrypted, or isn't encrypted to this key, is stored quarantined with why, and the next file is read. Armored and binary files both work. Default: files aren't decrypted. Example: `decrypt: ours`."
+          "markdownDescription": "Decrypt each file with this key of ours (a `pgp:` entry with `private_key_file` or `private_key`). A file that isn't encrypted, or isn't encrypted to this key, is stored quarantined with why, and the next file is read. Armored and binary files both work. Default: files aren't decrypted. Example: `decrypt: ours`."
         },
         "verify": {
           "description": "Accept only files signed by this partner's key (a `pgp:` entry): a file with no signature, or a signature by any other key, or one that doesn't match the file, is stored quarantined with why. Default: signatures aren't checked. Example: `verify: payer`.",
@@ -1922,21 +1922,21 @@
                   ],
                   "markdownDescription": "The receiver's port. Required. Example: `port: 7001`."
                 },
-                "timeout_ms": {
-                  "description": "How long one send may take, in milliseconds: connecting if needed, sending, and waiting for the ACK. Past it the connection is dropped and the message tried again later (it may have arrived: receivers that dedupe on MSH-10 take care of the repeat). Raise it for a receiver that is slow to answer; on Windows keep it above 2000. Default: `10000`. Example: `timeout_ms: 30000`.",
-                  "default": 10000,
+                "timeout": {
+                  "description": "How long one send may take: connecting if needed, sending, and waiting for the ACK. Past it the connection is dropped and the message tried again later (it may have arrived: receivers that dedupe on MSH-10 take care of the repeat). Raise it for a receiver that is slow to answer; on Windows keep it above `2s`. Default: `10s`. Example: `timeout: 30s`.",
+                  "x-type": "duration",
+                  "default": "10s",
                   "anyOf": [
                     {
-                      "minimum": 0,
-                      "type": "integer",
-                      "format": "uint64"
+                      "pattern": "^\\s*[0-9]+\\s*(ms|s|m|h|d)\\s*$",
+                      "type": "string"
                     },
                     {
                       "type": "string",
                       "pattern": "^\\$\\{[^}]+\\}$"
                     }
                   ],
-                  "markdownDescription": "How long one send may take, in milliseconds: connecting if needed, sending, and waiting for the ACK. Past it the connection is dropped and the message tried again later (it may have arrived: receivers that dedupe on MSH-10 take care of the repeat). Raise it for a receiver that is slow to answer; on Windows keep it above 2000. Default: `10000`. Example: `timeout_ms: 30000`."
+                  "markdownDescription": "How long one send may take: connecting if needed, sending, and waiting for the ACK. Past it the connection is dropped and the message tried again later (it may have arrived: receivers that dedupe on MSH-10 take care of the repeat). Raise it for a receiver that is slow to answer; on Windows keep it above `2s`. Default: `10s`. Example: `timeout: 30s`."
                 },
                 "ack": {
                   "description": "- `wait`: wait for the receiver's ACK before the next message; the message counts as delivered only on AA.\n- `none`: send and carry on without reading an answer, for the rare receiver that never sends ACKs. Nothing then tells the engine a message was refused or lost.\n\nDefault: `wait`. Example: `ack: none`.",
@@ -2223,17 +2223,17 @@
                   "default": {},
                   "markdownDescription": "Headers sent with every request, added to the API's (and replacing an API header of the same name). Put tokens in secrets. Default: none (the API's, with `api`). Example: `headers: { X-Facility: north }`."
                 },
-                "timeout_ms": {
-                  "description": "How long a request may take, in milliseconds, before it's given up and tried again later. Default: the API's `timeout`, else `10000`. Example: `timeout_ms: 30000`.",
-                  "markdownDescription": "How long a request may take, in milliseconds, before it's given up and tried again later. Default: the API's `timeout`, else `10000`. Example: `timeout_ms: 30000`.",
+                "timeout": {
+                  "description": "How long a request may take before it's given up and tried again later. Default: the API's `timeout`, else `10s`. Example: `timeout: 30s`.",
+                  "x-type": "duration",
+                  "markdownDescription": "How long a request may take before it's given up and tried again later. Default: the API's `timeout`, else `10s`. Example: `timeout: 30s`.",
                   "anyOf": [
                     {
-                      "minimum": 0,
+                      "pattern": "^\\s*[0-9]+\\s*(ms|s|m|h|d)\\s*$",
                       "type": [
-                        "integer",
+                        "string",
                         "null"
-                      ],
-                      "format": "uint64"
+                      ]
                     },
                     {
                       "type": "string",
@@ -2503,37 +2503,37 @@
           ],
           "markdownDescription": "Give up after this many failed delivery attempts and quarantine the message (\"gave up after N attempts: …\"). While a message is being retried it holds up its lane, so set this where a person looking at it beats waiting for the receiver (a receiver that refuses some messages for good with errors that look temporary). Leave it unset where every message must get there once the receiver is back. The code's own temporary errors (a database down) are always retried. Default: no limit. Example: `max_attempts: 10`."
         },
-        "initial_backoff_ms": {
-          "description": "The first wait after a failure, in milliseconds; each later one doubles, up to `max_backoff_ms`. Default: `1000`. Example: `initial_backoff_ms: 5000`.",
-          "default": 1000,
+        "initial_backoff": {
+          "description": "The first wait after a failure; each later one doubles, up to `max_backoff`. Default: `1s`. Example: `initial_backoff: 5s`.",
+          "x-type": "duration",
+          "default": "1s",
           "anyOf": [
             {
-              "minimum": 0,
-              "type": "integer",
-              "format": "uint64"
+              "pattern": "^\\s*[0-9]+\\s*(ms|s|m|h|d)\\s*$",
+              "type": "string"
             },
             {
               "type": "string",
               "pattern": "^\\$\\{[^}]+\\}$"
             }
           ],
-          "markdownDescription": "The first wait after a failure, in milliseconds; each later one doubles, up to `max_backoff_ms`. Default: `1000`. Example: `initial_backoff_ms: 5000`."
+          "markdownDescription": "The first wait after a failure; each later one doubles, up to `max_backoff`. Default: `1s`. Example: `initial_backoff: 5s`."
         },
-        "max_backoff_ms": {
-          "description": "The longest wait between tries, in milliseconds: how soon after a receiver comes back the waiting messages start moving, at worst. Default: `60000`. Example: `max_backoff_ms: 300000`.",
-          "default": 60000,
+        "max_backoff": {
+          "description": "The longest wait between tries: how soon after a receiver comes back the waiting messages start moving, at worst. Default: `1m`. Example: `max_backoff: 5m`.",
+          "x-type": "duration",
+          "default": "1m",
           "anyOf": [
             {
-              "minimum": 0,
-              "type": "integer",
-              "format": "uint64"
+              "pattern": "^\\s*[0-9]+\\s*(ms|s|m|h|d)\\s*$",
+              "type": "string"
             },
             {
               "type": "string",
               "pattern": "^\\$\\{[^}]+\\}$"
             }
           ],
-          "markdownDescription": "The longest wait between tries, in milliseconds: how soon after a receiver comes back the waiting messages start moving, at worst. Default: `60000`. Example: `max_backoff_ms: 300000`."
+          "markdownDescription": "The longest wait between tries: how soon after a receiver comes back the waiting messages start moving, at worst. Default: `1m`. Example: `max_backoff: 5m`."
         }
       },
       "additionalProperties": false
@@ -2780,12 +2780,12 @@
           "markdownDescription": "Encrypt each file to this partner's key (a `pgp:` entry): only they can read it. The file's name gains `.pgp` (`.asc` with `armor: true`). Default: not encrypted. Example: `encrypt: payer`."
         },
         "sign": {
-          "description": "Sign each file with this key of ours (a `pgp:` entry with `key_file` or `key`), so the partner can tell it came from us. Default: not signed. Example: `sign: ours`.",
+          "description": "Sign each file with this key of ours (a `pgp:` entry with `private_key_file` or `private_key`), so the partner can tell it came from us. Default: not signed. Example: `sign: ours`.",
           "type": [
             "string",
             "null"
           ],
-          "markdownDescription": "Sign each file with this key of ours (a `pgp:` entry with `key_file` or `key`), so the partner can tell it came from us. Default: not signed. Example: `sign: ours`."
+          "markdownDescription": "Sign each file with this key of ours (a `pgp:` entry with `private_key_file` or `private_key`), so the partner can tell it came from us. Default: not signed. Example: `sign: ours`."
         },
         "armor": {
           "description": "Write the file as ASCII armor (`-----BEGIN PGP MESSAGE-----`, named `.asc`) rather than binary (`.pgp`), for partners whose tools ask for it. Default: `false`. Example: `armor: true`.",
@@ -2844,21 +2844,21 @@
           ],
           "markdownDescription": "The certificate this engine presents (`certificate`, a `certificates:` entry with its key: the receiver checks it against its `from:`), and the CA to trust for the receiver's (`ca`; default: the certificates this server trusts). A link is always TLS with a certificate on each side. Required, with `certificate`. Example: `tls: { ca: site-b-ca, certificate: engine-a }`."
         },
-        "timeout_ms": {
-          "description": "How long connecting (TCP and the TLS handshake) and the receiver's `welcome` may take, in milliseconds, before the connection is given up and tried again with the destination's back-off. Default: `10000`. Example: `timeout_ms: 30000`.",
-          "default": 10000,
+        "timeout": {
+          "description": "How long connecting (TCP and the TLS handshake) and the receiver's `welcome` may take before the connection is given up and tried again with the destination's back-off. Default: `10s`. Example: `timeout: 30s`.",
+          "x-type": "duration",
+          "default": "10s",
           "anyOf": [
             {
-              "minimum": 0,
-              "type": "integer",
-              "format": "uint64"
+              "pattern": "^\\s*[0-9]+\\s*(ms|s|m|h|d)\\s*$",
+              "type": "string"
             },
             {
               "type": "string",
               "pattern": "^\\$\\{[^}]+\\}$"
             }
           ],
-          "markdownDescription": "How long connecting (TCP and the TLS handshake) and the receiver's `welcome` may take, in milliseconds, before the connection is given up and tried again with the destination's back-off. Default: `10000`. Example: `timeout_ms: 30000`."
+          "markdownDescription": "How long connecting (TCP and the TLS handshake) and the receiver's `welcome` may take before the connection is given up and tried again with the destination's back-off. Default: `10s`. Example: `timeout: 30s`."
         }
       },
       "additionalProperties": false,
