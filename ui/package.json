@@ -21,15 +21,15 @@
     }
   },
   "dependencies": {
-    "@tanstack/react-query": "^5.108.4",
-    "@tanstack/react-router": "^1.170.46",
+    "@tanstack/react-query": "^5.108.7",
+    "@tanstack/react-router": "^1.171.0",
     "@tanstack/react-table": "^9.3.1",
-    "@tanstack/react-virtual": "^3.14.32",
+    "@tanstack/react-virtual": "^3.14.33",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
-    "lucide-react": "^1.87.0",
+    "lucide-react": "^1.89.0",
     "openapi-fetch": "^0.17.0",
-    "radix-ui": "^1.8.1",
+    "radix-ui": "^1.8.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "tailwind-merge": "^3.7.3"
@@ -54,8 +54,8 @@
     "prettier": "^3.10.2",
     "tailwindcss": "^4.3.3",
     "typescript": "~6.0.3",
-    "typescript-eslint": "^8.71.1",
-    "vite": "^8.4.1",
+    "typescript-eslint": "^8.75.0",
+    "vite": "^8.4.2",
     "vitest": "^5.1.2"
   }
 }
