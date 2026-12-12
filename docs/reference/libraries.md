@@ -8,7 +8,7 @@ that only run while the binary is compiled (macros, build scripts), since they s
 Nothing on this page is downloaded when Ductus runs, except Postgres for `ductus dev` (below). The binary
 needs only the operating system's C library on Linux (glibc 2.34 or later).
 
-- Rust crates: **724** (697 in the Linux build, 708 in the Windows build)
+- Rust crates: **725** (698 in the Linux build, 709 in the Windows build)
 - npm packages in the web UI: **102**
 - TypeScript **7.0.2** (Microsoft, Apache-2.0): its compiler, `tsc` (a native program), ships beside the binary in every package, and `ductus validate` type-checks interface code with it
 
@@ -27,7 +27,7 @@ needs only the operating system's C library on Linux (glibc 2.34 or later).
 | `hyper` | 1.13.0 | MIT | HTTP/1 and HTTP/2, under the API, HTTP sources and destinations | Linux, Windows |
 | `axum` | 0.8.9 | MIT | The REST API and the web UI's server | Linux, Windows |
 | `reqwest` | 0.13.5 | MIT OR Apache-2.0 | Outgoing HTTP: destinations, `fetch()`, webhooks | Linux, Windows |
-| `russh` | 0.65.1 | Apache-2.0 | SFTP sources and destinations (SSH) | Linux, Windows |
+| `russh` | 0.66.1 | Apache-2.0 | SFTP sources and destinations (SSH) | Linux, Windows |
 | `ldap3` | 0.12.1 | MIT/Apache-2.0 | Sign-in with LDAP or Active Directory | Linux, Windows |
 | `lettre` | 0.11.26 | MIT | Alert email (SMTP) | Linux, Windows |
 | `argon2` | 0.5.3, 0.6.0 | MIT OR Apache-2.0 | Hashes local accounts' passwords (argon2id) | Linux, Windows |
@@ -65,9 +65,9 @@ How many libraries use each license expression (`A OR B`: the library may be use
 
 | License | Rust crates | npm packages |
 |---|---|---|
-| MIT OR Apache-2.0 | 351 |  |
-| MIT | 119 | 98 |
-| Apache-2.0 OR MIT | 90 |  |
+| MIT OR Apache-2.0 | 352 |  |
+| MIT | 118 | 98 |
+| Apache-2.0 OR MIT | 91 |  |
 | Apache-2.0 | 45 | 1 |
 | MIT/Apache-2.0 | 27 |  |
 | Unicode-3.0 | 25 |  |
@@ -325,7 +325,6 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | `futures-timer` | 3.0.4 | MIT/Apache-2.0 | ✓ | ✓ |
 | `futures-util` | 0.3.34 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `generic-array` | 0.14.7 | MIT | ✓ | ✓ |
-| `generic-array` | 1.4.5 | MIT | ✓ | ✓ |
 | `getrandom` | 0.2.17 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `getrandom` | 0.3.4 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `getrandom` | 0.4.3 | MIT OR Apache-2.0 | ✓ | ✓ |
@@ -453,7 +452,7 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | `litemap` | 0.8.3 | Unicode-3.0 | ✓ | ✓ |
 | `lock_api` | 0.4.14 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `lock_api` | 0.5.0 | MIT OR Apache-2.0 | ✓ | ✓ |
-| `log` | 0.4.34 | MIT OR Apache-2.0 | ✓ | ✓ |
+| `log` | 0.4.35 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `matchers` | 0.2.0 | MIT | ✓ | ✓ |
 | `matchit` | 0.8.4 | MIT AND BSD-3-Clause | ✓ | ✓ |
 | `md-5` | 0.10.6 | MIT OR Apache-2.0 | ✓ | ✓ |
@@ -467,8 +466,9 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | `miniz_oxide` | 0.8.9 | MIT OR Zlib OR Apache-2.0 | ✓ | ✓ |
 | `miniz_oxide` | 0.9.1 | MIT OR Zlib OR Apache-2.0 | ✓ | ✓ |
 | `mio` | 1.2.4 | MIT | ✓ | ✓ |
+| `ml-dsa` | 0.1.3 | Apache-2.0 OR MIT | ✓ | ✓ |
 | `ml-kem` | 0.3.2 | Apache-2.0 OR MIT | ✓ | ✓ |
-| `module-lattice` | 0.2.3 | Apache-2.0 OR MIT | ✓ | ✓ |
+| `module-lattice` | 0.2.6 | Apache-2.0 OR MIT | ✓ | ✓ |
 | `multiversion_no_op` | 1.0.0 | Apache-2.0 OR MIT | ✓ | ✓ |
 | `new_debug_unreachable` | 1.0.6 | MIT | ✓ | ✓ |
 | `nix` | 0.31.3 | MIT | ✓ |  |
@@ -525,16 +525,16 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | `phf_generator` | 0.11.3 | MIT | ✓ | ✓ |
 | `phf_macros` | 0.11.3 | MIT | ✓ | ✓ |
 | `phf_shared` | 0.11.3 | MIT | ✓ | ✓ |
-| `picky` | 7.0.0-rc.26 | MIT OR Apache-2.0 | ✓ |  |
+| `picky` | 7.0.0-rc.31 | MIT OR Apache-2.0 | ✓ |  |
 | `picky-asn1` | 0.10.1 | MIT OR Apache-2.0 | ✓ |  |
 | `picky-asn1-der` | 0.5.7 | MIT OR Apache-2.0 | ✓ |  |
-| `picky-asn1-x509` | 0.15.5 | MIT OR Apache-2.0 | ✓ |  |
-| `picky-krb` | 0.12.4 | MIT OR Apache-2.0 | ✓ |  |
+| `picky-asn1-x509` | 0.16.0 | MIT OR Apache-2.0 | ✓ |  |
+| `picky-krb` | 0.13.3 | MIT OR Apache-2.0 | ✓ |  |
 | `pin-project` | 1.1.13 | Apache-2.0 OR MIT | ✓ | ✓ |
 | `pin-project-internal` | 1.1.13 | Apache-2.0 OR MIT | ✓ | ✓ |
 | `pin-project-lite` | 0.2.19 | Apache-2.0 OR MIT | ✓ | ✓ |
 | `pkcs1` | 0.7.5 | Apache-2.0 OR MIT | ✓ | ✓ |
-| `pkcs1` | 0.8.0-rc.4 | Apache-2.0 OR MIT | ✓ | ✓ |
+| `pkcs1` | 0.8.0 | Apache-2.0 OR MIT | ✓ | ✓ |
 | `pkcs5` | 0.8.1 | Apache-2.0 OR MIT | ✓ | ✓ |
 | `pkcs8` | 0.10.2 | Apache-2.0 OR MIT | ✓ | ✓ |
 | `pkcs8` | 0.11.0 | Apache-2.0 OR MIT | ✓ | ✓ |
@@ -588,12 +588,12 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | `ripemd` | 0.1.3 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `rpassword` | 7.5.5 | Apache-2.0 | ✓ | ✓ |
 | `rsa` | 0.9.10 | MIT OR Apache-2.0 | ✓ | ✓ |
-| `rsa` | 0.10.0-rc.18 | MIT OR Apache-2.0 | ✓ | ✓ |
+| `rsa` | 0.10.0 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `rtoolbox` | 0.0.6 | Apache-2.0 | ✓ | ✓ |
-| `russh` | 0.65.1 | Apache-2.0 | ✓ | ✓ |
-| `russh-cryptovec` | 0.62.0 | Apache-2.0 | ✓ | ✓ |
-| `russh-sftp` | 3.0.1 | Apache-2.0 | ✓ | ✓ |
-| `russh-util` | 0.52.0 | Apache-2.0 | ✓ | ✓ |
+| `russh` | 0.66.1 | Apache-2.0 | ✓ | ✓ |
+| `russh-cryptovec` | 0.66.0 | Apache-2.0 | ✓ | ✓ |
+| `russh-sftp` | 4.0.0 | Apache-2.0 | ✓ | ✓ |
+| `russh-util` | 0.66.0 | Apache-2.0 | ✓ | ✓ |
 | `rustc_version` | 0.4.1 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `rustc-hash` | 2.1.3 | Apache-2.0 OR MIT | ✓ | ✓ |
 | `rusticata-macros` | 4.1.0 | MIT/Apache-2.0 | ✓ | ✓ |
@@ -640,6 +640,7 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | `sha3` | 0.10.9 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `sha3` | 0.11.0 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `sha3` | 0.12.0 | MIT OR Apache-2.0 | ✓ | ✓ |
+| `shake` | 0.1.0 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `sharded-slab` | 0.1.7 | MIT | ✓ | ✓ |
 | `shlex` | 1.3.0 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `shlex` | 2.0.1 | MIT OR Apache-2.0 | ✓ | ✓ |
@@ -666,10 +667,10 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | `sqlx-macros` | 0.9.1 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `sqlx-macros-core` | 0.9.1 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `sqlx-postgres` | 0.9.1 | MIT OR Apache-2.0 | ✓ | ✓ |
-| `ssh-cipher` | 0.3.0 | Apache-2.0 OR MIT | ✓ | ✓ |
-| `ssh-encoding` | 0.3.0 | Apache-2.0 OR MIT | ✓ | ✓ |
-| `ssh-key` | 0.7.0-rc.11 | Apache-2.0 OR MIT | ✓ | ✓ |
-| `sspi` | 0.23.0 | MIT OR Apache-2.0 | ✓ |  |
+| `ssh-cipher` | 0.4.0-rc.0 | Apache-2.0 OR MIT | ✓ | ✓ |
+| `ssh-encoding` | 0.4.0-rc.2 | Apache-2.0 OR MIT | ✓ | ✓ |
+| `ssh-key` | 0.7.0-rc.13 | Apache-2.0 OR MIT | ✓ | ✓ |
+| `sspi` | 0.24.0 | MIT OR Apache-2.0 | ✓ |  |
 | `stable_deref_trait` | 1.2.1 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `stacker` | 0.1.25 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `static_assertions` | 1.1.0 | MIT OR Apache-2.0 | ✓ | ✓ |
@@ -724,7 +725,7 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | `thiserror` | 2.0.21 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `thiserror-impl` | 2.0.21 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `thread_local` | 1.1.10 | MIT OR Apache-2.0 | ✓ | ✓ |
-| `tiberius` (from https://github.com/thorst/tiberius?rev=94fea3f1491fe85862590fee8ce7cafa647a8e54) | 0.13.0 | MIT/Apache-2.0 | ✓ | ✓ |
+| `tiberius` (from https://github.com/thorst/tiberius?rev=ef51a24cfae76fcaa0b7e6ba921d11bb2cd4bd3c) | 0.13.0 | MIT/Apache-2.0 | ✓ | ✓ |
 | `time` | 0.3.55 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `time-core` | 0.1.9 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `time-macros` | 0.2.32 | MIT OR Apache-2.0 | ✓ | ✓ |
@@ -945,6 +946,6 @@ The packages its production build bundles (the build tools and test tools aren't
 Made by `scripts/dev/dependencies.sh` from these files (a test fails when either changes and this page
 isn't made again):
 
-<!-- made from: Cargo.lock 34ed235e707339f57fe51d4d98ed137764bf336bea112dfab0fcd7c1a54b678c ui/package-lock.json 84f2fa115ce842a48e2d22d8e96c16d7d7b6607ed6b243e8da6f9fd9d33dd483 -->
-- `Cargo.lock`, SHA-256 `34ed235e707339f57fe51d4d98ed137764bf336bea112dfab0fcd7c1a54b678c`
+<!-- made from: Cargo.lock 2b7a2bac7f4f9311a83f0941aaf0689df7baba02994600db54d2382b7b00c6a8 ui/package-lock.json 84f2fa115ce842a48e2d22d8e96c16d7d7b6607ed6b243e8da6f9fd9d33dd483 -->
+- `Cargo.lock`, SHA-256 `2b7a2bac7f4f9311a83f0941aaf0689df7baba02994600db54d2382b7b00c6a8`
 - `ui/package-lock.json`, SHA-256 `84f2fa115ce842a48e2d22d8e96c16d7d7b6607ed6b243e8da6f9fd9d33dd483`

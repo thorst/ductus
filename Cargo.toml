@@ -11,8 +11,8 @@ repository = "https://github.com/thorst/ductus"
 # dependencies between these crates are fine.
 publish = false
 
-# tiberius with SSPI Negotiate (Kerberos or NTLM) on Windows and sspi 0.23 for NTLM on Linux (0.18
+# tiberius with SSPI Negotiate (Kerberos or NTLM) on Windows and sspi 0.24 for NTLM on Linux (0.18
 # can't resolve next to russh): our fork's branch ductus-0.13, cut from v0.13.0 with only our
 # commits, pinned to one. Offered upstream; dropped when a tiberius release has them.
 [patch.crates-io]
-tiberius = { git = "https://github.com/thorst/tiberius", rev = "94fea3f1491fe85862590fee8ce7cafa647a8e54" }
+tiberius = { git = "https://github.com/thorst/tiberius", rev = "ef51a24cfae76fcaa0b7e6ba921d11bb2cd4bd3c" }

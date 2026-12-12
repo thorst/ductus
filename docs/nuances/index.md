@@ -35,7 +35,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [Checking connections (`ductus doctor`)](doctor.md) (8)
 - [Measuring this machine (`ductus bench`)](bench.md) (6)
 - [Load testing an interface (`ductus bench interface`)](load-testing.md) (6)
-- [Files, SFTP and schedules](files.md) (7)
+- [Files, SFTP and schedules](files.md) (8)
 - [Operations: drain mode and the REST API](drain-and-api.md) (6)
 - [The web UI](web-ui.md) (4)
 - [Monitoring](monitoring.md) (17)
@@ -258,7 +258,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [What goes to the Event Log, and what only to the files](windows.md#what-goes-to-the-event-log-and-what-only-to-the-files-level-2) (Windows)
 - [The Windows service can only touch what you give it](windows.md#the-windows-service-can-only-touch-what-you-give-it-level-2) (Windows)
 
-## Level 3: Professional (123)
+## Level 3: Professional (124)
 
 - [A message can be delivered twice](delivery.md#a-message-can-be-delivered-twice-level-3) (Messages and delivery)
 - [Your transform can run more than once for the same message](delivery.md#your-transform-can-run-more-than-once-for-the-same-message-level-3) (Messages and delivery)
@@ -310,6 +310,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [The threads are what the config gives](load-testing.md#the-threads-are-what-the-config-gives-level-3) (Load testing an interface (`ductus bench interface`))
 - [Respond mode: the bench asks one request at a time](load-testing.md#respond-mode-the-bench-asks-one-request-at-a-time-level-3) (Load testing an interface (`ductus bench interface`))
 - [A file is picked up one poll after it stops changing](files.md#a-file-is-picked-up-one-poll-after-it-stops-changing-level-3) (Files, SFTP and schedules)
+- [Only regular files are read: a symbolic link or a folder is left alone](files.md#only-regular-files-are-read-a-symbolic-link-or-a-folder-is-left-alone-level-3) (Files, SFTP and schedules)
 - [One file at a time, oldest first; a failure stops the rest](files.md#one-file-at-a-time-oldest-first-a-failure-stops-the-rest-level-3) (Files, SFTP and schedules)
 - [Missed runs collapse to one; a run waits for the one before](files.md#missed-runs-collapse-to-one-a-run-waits-for-the-one-before-level-3) (Files, SFTP and schedules)
 - [Daylight saving: a skipped time runs at the next minute, a repeated time runs once](files.md#daylight-saving-a-skipped-time-runs-at-the-next-minute-a-repeated-time-runs-once-level-3) (Files, SFTP and schedules)

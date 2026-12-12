@@ -37,9 +37,9 @@ are tracked privately in `ductus-enterprise/planning/security-findings.md` until
   user needs), don't wait for their release: fork to `github.com/thorst/<crate>` with only our
   commits, `[patch.crates-io]` pinned to the commit (root `Cargo.toml`, as tiberius is), add the
   fork to deny.toml's `allow-git`, and list it under STATUS "Waiting upstream"; remove all three
-  when a release has it. If it can wait, the upstream PR alone. Known block: sspi pins
-  `pkcs1 = 0.8.0-rc.4` exactly, holding russh at 0.65.1 (newer ones need `pkcs1 ^0.8`): an
-  advisory against russh 0.65.1 means forking sspi that day.
+  when a release has it. If it can wait, the upstream PR alone. Before writing a PR, look at the
+  crate's default branch and crates.io first: twice the fix was already there (sspi 0.24 lifted
+  its pkcs1 pin; russh-sftp 4 and croner 5 left chrono), only our version or features were old.
 - **npm audit**: `npm audit fix` in that folder (**not** with `--omit=dev`: that also deletes the
   dev packages from `node_modules`, and check.sh's next run stops at once with "prettier: not
   found"; `npm ci` puts them back), then `dependencies.sh` if it was `ui/`. **Run it with WSL's

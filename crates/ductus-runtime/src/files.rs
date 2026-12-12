@@ -65,6 +65,7 @@ impl Backend {
                     tokio::fs::read_dir(&*dir).await.with_context(|| format!("reading {}", dir.display()))?;
                 while let Some(e) = read.next_entry().await? {
                     let Ok(meta) = e.metadata().await else { continue }; // deleted meanwhile
+                    // The entry's own metadata, not its target's: a symbolic link isn't a file.
                     if !meta.is_file() {
                         continue;
                     }
@@ -84,6 +85,9 @@ impl Backend {
                 for e in
                     connection.sftp().await?.read_dir(dir.as_str()).await.with_context(|| format!("reading {dir}"))?
                 {
+                    // Regular files only, as in a local folder: READDIR's attributes are the
+                    // entry's own (lstat), so a link is a link. `file_type()` compares the whole
+                    // type; russh-sftp 3's `is_regular()` didn't (a link passed), so not that.
                     if !e.file_type().is_file() {
                         continue;
                     }
@@ -504,5 +508,24 @@ impl FileWatcher {
                 return Ok(queued);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Only regular files are listed: not a folder, and not a symbolic link even to a file (the
+    /// SFTP backend follows the same rule; nuances/files.md).
+    #[tokio::test]
+    async fn a_folder_lists_its_regular_files_only() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("a.hl7"), "MSH|^~\\&|").unwrap();
+        std::fs::create_dir(dir.path().join("sub")).unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(dir.path().join("a.hl7"), dir.path().join("link.hl7")).unwrap();
+        let mut backend = Backend::Local { dir: dir.path().to_path_buf(), archive: dir.path().join("archive") };
+        let names: Vec<String> = backend.list().await.unwrap().into_iter().map(|e| e.name).collect();
+        assert_eq!(names, ["a.hl7"]);
     }
 }

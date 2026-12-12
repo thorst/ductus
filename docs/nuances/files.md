@@ -5,6 +5,11 @@ What could surprise you here, why it is so, and what to do. Each entry has a lev
 ## A file is picked up one poll after it stops changing (level 3)
 - **What:** a file is ready when its size and modification time haven't changed since the previous poll (or its `marker` file exists). Expect a delay of up to two poll intervals. Dot-files are skipped.
 
+## Only regular files are read: a symbolic link or a folder is left alone (level 3)
+- **What:** a `file` or `sftp` source reads the regular files in its folder. A symbolic link is skipped even when it points at a file, and so is a subfolder: neither is read, moved nor deleted, and nothing is logged about them. Each is judged by the entry itself, never by what a link points at.
+- **Why:** moving or deleting a link after reading it would leave the file it points at in place, to be read again through the next link a partner makes; and the target may be outside the folder the source was given. One rule for both kinds of source keeps a move from a local folder to SFTP from changing what is read.
+- **What to do:** have the partner (or the job that fills the folder) put the files themselves there, or point the source at the folder the links lead to. If a file you expected is never read, check `ls -l` on the folder (`ls -l` in an `sftp` session): a line starting with `l` is a link.
+
 ## One file at a time, oldest first; a failure stops the rest (level 3)
 - **What:** files keep their order: if one fails, later files wait. Unsplit files over 256 MB are left in place with an error. With `pgp:`, a file that won't decrypt or verify doesn't stop the rest: it's quarantined and the next is read (see [OpenPGP](pgp.md#a-file-that-wont-open-is-quarantined-and-the-next-file-is-read-level-2)).
 

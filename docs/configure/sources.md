@@ -108,6 +108,8 @@ resources.yaml with the address and login ([SFTP servers](resources.md#sftp-serv
   one to two polls after its writer finishes
   ([nuance](../nuances/files.md#a-file-is-picked-up-one-poll-after-it-stops-changing-level-3)). A writer
   that says when it's done (a `.done` file beside it) can use `marker: .done` instead.
+- **Regular files only**: a symbolic link (even to a file) and a subfolder are left alone
+  ([nuance](../nuances/files.md#only-regular-files-are-read-a-symbolic-link-or-a-folder-is-left-alone-level-3)).
 - **Files keep their order**, oldest first, one at a time: if one fails, later ones wait
   ([nuance](../nuances/files.md#one-file-at-a-time-oldest-first-a-failure-stops-the-rest-level-3)).
 - **`split: records`** makes each record a message (an HL7 batch at each MSH, CSV at each row
