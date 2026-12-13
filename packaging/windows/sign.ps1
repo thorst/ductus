@@ -21,16 +21,21 @@ if ($Test) {
     try {
         foreach ($path in $paths) {
             # The timestamp comes from a public server: one failed answer shouldn't fail the run.
+            # DigiCert's, not Microsoft's: this command asks in the older protocol, which
+            # timestamp.acs.microsoft.com answers with "ASN1 bad tag value met".
             for ($try = 1; ; $try++) {
                 $signed = Set-AuthenticodeSignature -FilePath $path -Certificate $certificate -HashAlgorithm SHA256 `
-                    -TimestampServer "http://timestamp.acs.microsoft.com"
+                    -TimestampServer "http://timestamp.digicert.com"
                 if ($signed.TimeStamperCertificate) { break }
                 if ($try -eq 5) { throw "couldn't sign ${path}: $($signed.Status) $($signed.StatusMessage)" }
                 Start-Sleep (5 * $try)
             }
         }
     } finally {
-        Remove-Item "Cert:\CurrentUser\My\$($certificate.Thumbprint)" -Confirm:$false
+        # Windows also puts a copy among the intermediate authorities.
+        foreach ($store in "My", "CA") {
+            Remove-Item "Cert:\CurrentUser\$store\$($certificate.Thumbprint)" -Confirm:$false -ErrorAction SilentlyContinue
+        }
     }
 }
 foreach ($path in $paths) {
