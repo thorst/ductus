@@ -143,7 +143,7 @@ The database to use on that server. Required. Example: `database: Billing`.
 How the engine logs in:
 
 - `sql`: a SQL Server login, `user` and `password`.
-- `windows`: a Windows login. Without `user`, as the account the engine runs as (the Windows service's account; Windows only, Kerberos where the domain allows it); with `user` and `password`, as that domain account (from Linux this is NTLM, which some servers refuse: Extended Protection set to Required).
+- `windows`: a Windows login. Without `user`, as the account the engine runs as (the Windows service's account; Windows only); with `user` and `password`, as that domain account, from Windows or Linux. Either way with Kerberos where the domain allows it, NTLM otherwise (from Linux, `kdc` turns NTLM off).
 
 Use `windows` where the DBA allows only Windows logins; on Windows prefer the service's own account (a gMSA), which has no password to keep. Default: `sql`. Example: `auth: windows`.
 
@@ -151,13 +151,19 @@ Use `windows` where the DBA allows only Windows logins; on Windows prefer the se
 
 **Type:** text
 
-The login: a SQL login's name with `auth: sql`, or a domain account (`HOSPITAL\svc-lab`) with `auth: windows`, where leaving it out means the account the engine runs as. Give it only what the queries need. Example: `user: ductus`.
+The login: a SQL login's name with `auth: sql`, or a domain account (`HOSPITAL\svc-lab` or `svc-lab@hospital.org`) with `auth: windows`, where leaving it out means the account the engine runs as. Give it only what the queries need. Example: `user: ductus`.
 
 ### `databases.<name>.sqlserver.password`
 
 **Type:** text
 
 The login's password, from a secret (`${secret:BILLING_DB_PASSWORD}`). Not with `auth: windows` and no `user`. Example: `password: "${secret:BILLING_DB_PASSWORD}"`.
+
+### `databases.<name>.sqlserver.kdc`
+
+**Type:** list of text
+
+The domain controllers to ask for Kerberos tickets, as `host` or `host:port` (88 if not given), for a Windows login with `user` from Linux. Naming them also turns NTLM off: a login that can't use Kerberos fails and says why, instead of trying NTLM. Needed when this server's DNS doesn't know the domain's name (a DMZ, a container), or where NTLM must not be used. Windows finds its controllers by itself and ignores this. Default: found through `/etc/krb5.conf`, then the domain's name in DNS; NTLM if none answers. Example: `kdc: [dc1.hospital.org, dc2.hospital.org]`.
 
 ### `databases.<name>.sqlserver.max_connections`
 
@@ -267,6 +273,12 @@ The passphrase of an encrypted `private_key`, from a secret. Default: none (an u
 The server's host key fingerprint, as `SHA256:…` (what `ssh-keygen -lf` prints for the key file), so a server pretending to be this one is refused before any password or key is sent to it.
 
 Leave it out the first time: connecting then fails, and the error gives the fingerprint the server presented, to check with the server's administrator and paste in. When the server's key changes (a rebuilt server, another host behind the name), connections fail until it's updated: on purpose, since that's what an impostor looks like too. `any` turns the check off, for a test server on your own machine only. No default. Example: `host_key: "SHA256:nThbg6kXUpJWGl7E1IGOCspRomTxdCARLviKw6E5SY8"`.
+
+### `sftp.<name>.legacy_algorithms`
+
+**Type:** `true` or `false`
+
+Also accept the old algorithms this server may be limited to: key exchange and integrity checks with SHA-1 (`diffie-hellman-group14-sha1`, `hmac-sha1`) and AES in CBC mode. Modern ones are still preferred. Only for a partner whose server offers nothing better (the error says so): SHA-1 is considered broken, so ask them when they'll upgrade. Default: `false`. Example: `legacy_algorithms: true`.
 
 ### `sftp.<name>.application`
 

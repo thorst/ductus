@@ -83,6 +83,9 @@ utoipa-axum = "0.3.0"
 x509-parser = "0.18.1"
 
 [target.'cfg(unix)'.dependencies]
+# Kerberos tickets for SQL Server's Windows logins (`kerberos.rs`); already in the tree through
+# tiberius. Its network features stay off: we talk to the domain controllers ourselves.
+sspi = "0.24.0"
 # A named Windows account from Linux: NTLM in pure Rust (sspi 0.24). Windows has SSPI itself.
 tiberius = { version = "0.13.0", default-features = false, features = ["sspi-rs"] }
 

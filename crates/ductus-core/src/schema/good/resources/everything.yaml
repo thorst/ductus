@@ -24,6 +24,7 @@ databases:
       auth: windows
       user: 'HOSPITAL\svc-ductus'
       password: "${secret:BILLING_DB_PASSWORD}"
+      kdc: [dc1.hospital.org, "dc2.hospital.org:88"]
       max_connections: 10
       ca: hospital-ca
       encrypt: strict
@@ -42,6 +43,7 @@ sftp:
     private_key: "${secret:QUEST_KEY}"
     passphrase: "${secret:QUEST_PASSPHRASE}"
     host_key: "SHA256:nThbg6kXUpJWGl7E1IGOCspRomTxdCARLviKw6E5SY8"
+    legacy_algorithms: true
     application: Quest Lab Results
     vendor: Quest
     owner: lab-it@hospital.org

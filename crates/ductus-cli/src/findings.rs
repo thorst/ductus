@@ -420,7 +420,7 @@ pub const CODES: &[Code] = &[
         "DUC119",
         "warning",
         "A Windows login to SQL Server from Linux uses NTLM",
-        "Never Kerberos from Linux: Microsoft is retiring NTLM and some domains block it. A SQL login, or the engine on Windows, avoids it.",
+        "From Linux, nothing says where the account's domain is, so there's no Kerberos: Microsoft is retiring NTLM and some domains block it. Give `host` as the server's full name, or name the domain controllers in `kdc`.",
     ),
     code(
         "DUC120",

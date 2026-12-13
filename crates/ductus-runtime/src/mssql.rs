@@ -52,12 +52,17 @@ static SAID: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
 
 pub struct Pool {
     config: Config,
+    /// The server as the project names it: what its SPN is registered for.
+    host: String,
     /// Look the port up through the SQL Server Browser (named instance, no fixed port).
     browse: bool,
     /// What its TLS refusals are worded with.
     tls: TlsSettings,
     /// What its Windows login refusals and its log line are worded with.
     login: LoginSettings,
+    /// Gets Kerberos tickets for a named Windows account (on Windows, the system does).
+    #[cfg(unix)]
+    tickets: Option<crate::kerberos::Tickets>,
     /// The resource's name, when its first Windows login is to be said in the log.
     say_as: Option<String>,
     idle: Mutex<Vec<(Connection, Instant)>>,
@@ -96,7 +101,9 @@ impl LoginSettings {
     pub(crate) fn how(&self, scheme: &str) -> String {
         match scheme.trim().to_ascii_uppercase().as_str() {
             "KERBEROS" => "Windows, Kerberos".into(),
-            "NTLM" if self.ntlm_only => "Windows, NTLM: from Linux it always is".into(),
+            "NTLM" if self.ntlm_only => "Windows, NTLM: no Kerberos, nothing says where the account's domain is \
+                 (connect by the server's full name, `sql1.hospital.org`, or name the domain controllers in `kdc`)"
+                .into(),
             "NTLM" if self.local => "Windows, NTLM: usual for a SQL Server on this machine".into(),
             "NTLM" => format!(
                 "Windows, NTLM: no Kerberos, most likely no SPN for {} (ask the DBA to register it; NTLM is being \
@@ -126,10 +133,9 @@ pub(crate) fn windows_refusal(login: &LoginSettings, code: u32) -> String {
             login.said
         );
     }
-    let ntlm = if login.ntlm_only { "NTLM (all a login from Linux can use) blocked" } else { "NTLM blocked" };
     format!(
         "SQL Server refused the {}{account}: a wrong password, an account the server's Windows doesn't know, or \
-         {ntlm} by the domain (SQL Server error 18452 says \"untrusted domain\" for all three)",
+         NTLM blocked by the domain (SQL Server error 18452 says \"untrusted domain\" for all three)",
         login.said
     )
 }
@@ -180,6 +186,7 @@ impl Pool {
         }
         Self {
             config,
+            host: c.host.clone(),
             browse: c.instance.is_some() && c.port.is_none(),
             tls: TlsSettings {
                 name: c.certificate_name().to_string(),
@@ -187,6 +194,8 @@ impl Pool {
                 strict: c.encrypt == Encrypt::Strict,
             },
             login: LoginSettings::new(c),
+            #[cfg(unix)]
+            tickets: crate::kerberos::Tickets::new(c),
             say_as: None,
             idle: Mutex::new(Vec::new()),
             permits: Semaphore::new(c.max_connections.max(1) as usize),
@@ -200,6 +209,18 @@ impl Pool {
             self.say_as = Some(name.to_string());
         }
         self
+    }
+
+    /// How its last login went (`LoginSettings::how`), with why it wasn't Kerberos if the engine
+    /// knows.
+    pub(crate) fn how(&self, scheme: &str) -> String {
+        #[cfg(unix)]
+        if scheme.trim().eq_ignore_ascii_case("NTLM")
+            && let Some(why) = self.tickets.as_ref().and_then(crate::kerberos::Tickets::why_not)
+        {
+            return format!("Windows, NTLM: no Kerberos, {why}");
+        }
+        self.login.how(scheme)
     }
 
     pub async fn query(&self, sql: &str, params: Vec<Value>) -> anyhow::Result<Vec<Value>> {
@@ -246,7 +267,7 @@ impl Pool {
             let connection = match reused {
                 Some((c, _)) => c,
                 None => {
-                    let mut c = self.connect().await.map_err(|e| self.classify(e))?;
+                    let mut c = self.connect().await?;
                     self.say(&mut c).await;
                     c
                 }
@@ -258,25 +279,84 @@ impl Pool {
         })
     }
 
-    async fn connect(&self) -> Result<Connection, Error> {
-        let mut config = self.config.clone();
-        let mut redirected = false;
+    async fn connect(&self) -> anyhow::Result<Connection> {
+        let config = self.config.clone();
+        #[cfg(unix)]
+        if let Some(tickets) = &self.tickets {
+            return self.connect_with(tickets, config).await;
+        }
+        self.open(config, None).await.map_err(|e| self.explain(e))
+    }
+
+    /// A named Windows account from Linux: Kerberos, else NTLM as Windows's own Negotiate does,
+    /// unless the domain refused the account or the project names its controllers (`kdc:`).
+    #[cfg(unix)]
+    async fn connect_with(&self, tickets: &crate::kerberos::Tickets, config: Config) -> anyhow::Result<Connection> {
+        use crate::kerberos::NoTicket;
+        let why = match self.open(config.clone(), Some(tickets)).await {
+            Ok(connection) => return Ok(connection),
+            Err(OpenError::Ticket(NoTicket::Unavailable(why))) => why,
+            // The ticket is good and the server can't use it: an SPN registered for another account
+            // than the one SQL Server runs as.
+            Err(OpenError::Server(Error::Server(t))) if t.code() == 18452 => {
+                let why = format!(
+                    "SQL Server didn't accept the ticket for {}: most likely that SPN is registered for another account \
+                     than the one SQL Server runs as (setspn -Q)",
+                    self.login.spn
+                );
+                tickets.give_up(why.clone());
+                why
+            }
+            Err(e) => return Err(self.explain(e)),
+        };
+        if tickets.only_kerberos() {
+            let why = format!("no Kerberos, {why} (NTLM isn't tried: `kdc` is set)");
+            return Err(self.explain(OpenError::Ticket(NoTicket::Unavailable(why))));
+        }
+        self.open(config, None).await.map_err(|e| self.explain(e))
+    }
+
+    /// Connects and logs in: with a ticket from `tickets`, or as `config` says.
+    async fn open(&self, mut config: Config, tickets: Option<&Tickets>) -> Result<Connection, OpenError> {
+        let mut redirected = None;
         loop {
-            let tcp = if self.browse && !redirected {
+            let tcp = if self.browse && redirected.is_none() {
                 TcpStream::connect_named(&config).await?
             } else {
                 ductus_mllp::net::connect(config.get_addr()).await?
             };
             tcp.set_nodelay(true)?;
+            #[cfg(unix)]
+            if let Some(tickets) = tickets {
+                // By port, also for a named instance: every SQL Server registers both.
+                let port = tcp.peer_addr()?.port();
+                let host = redirected.as_ref().unwrap_or(&self.host);
+                let token = tickets.token(&format!("MSSQLSvc/{host}:{port}")).await.map_err(OpenError::Ticket)?;
+                config.authentication(AuthMethod::sspi_token(token));
+            }
+            #[cfg(not(unix))]
+            let _: Option<&Tickets> = tickets;
             match Client::connect(config.clone(), tcp.compat_write()).await {
                 // Azure SQL and availability groups can send the client to another server.
-                Err(Error::Routing { host, port }) if !redirected => {
-                    config.host(host);
+                Err(Error::Routing { host, port }) if redirected.is_none() => {
+                    config.host(&host);
                     config.port(port);
-                    redirected = true;
+                    redirected = Some(host);
                 }
-                other => return other,
+                other => return other.map_err(OpenError::Server),
             }
+        }
+    }
+
+    /// Why a connection wasn't opened. Without a ticket it's temporary, like every refused login:
+    /// fixing the account or the domain lets the waiting messages through.
+    fn explain(&self, e: OpenError) -> anyhow::Error {
+        match e {
+            OpenError::Server(e) => self.classify(e),
+            #[cfg(unix)]
+            OpenError::Ticket(
+                crate::kerberos::NoTicket::Refused(why) | crate::kerberos::NoTicket::Unavailable(why),
+            ) => anyhow!("{TRANSIENT} database unavailable: the {} wasn't made: {why}", self.login.said),
         }
     }
 
@@ -296,11 +376,8 @@ impl Pool {
         if let Ok(Some(row)) = row {
             let who: Option<&str> = row.get("who");
             let scheme: Option<&str> = row.get("scheme");
-            let line = format!(
-                "SQL Server logged us in as {} ({})",
-                who.unwrap_or("?"),
-                self.login.how(scheme.unwrap_or("?"))
-            );
+            let line =
+                format!("SQL Server logged us in as {} ({})", who.unwrap_or("?"), self.how(scheme.unwrap_or("?")));
             tracing::info!(database = name.as_str(), "{line}");
             SAID.lock().expect("said lock").get_or_insert_default().insert(name.clone(), line);
         }
@@ -336,6 +413,31 @@ impl Pool {
             Error::Server(t) => anyhow!("database error: {} (SQL Server error {})", t.message(), t.code()),
             _ => anyhow!("database error: {e}"),
         }
+    }
+}
+
+#[cfg(unix)]
+use crate::kerberos::Tickets;
+/// Windows gets its own tickets: there's never one of these.
+#[cfg(not(unix))]
+enum Tickets {}
+
+/// Why a connection wasn't opened.
+enum OpenError {
+    Server(Error),
+    #[cfg(unix)]
+    Ticket(crate::kerberos::NoTicket),
+}
+
+impl From<Error> for OpenError {
+    fn from(e: Error) -> Self {
+        Self::Server(e)
+    }
+}
+
+impl From<std::io::Error> for OpenError {
+    fn from(e: std::io::Error) -> Self {
+        Self::Server(e.into())
     }
 }
 
@@ -590,6 +692,7 @@ pub(crate) mod tests {
             ca: None,
             encrypt: Encrypt::Mandatory,
             name_in_certificate: None,
+            kdc: Vec::new(),
             trust_server_certificate: true,
             application: None,
             vendor: None,
@@ -768,7 +871,12 @@ pub(crate) mod tests {
                  register it; NTLM is being retired)"
             );
         } else {
-            assert_eq!(named.how("NTLM"), "Windows, NTLM: from Linux it always is");
+            let short = LoginSettings::new(&c("sql1", "HOSPITAL\\svc-lab"));
+            assert!(
+                short.how("NTLM").starts_with("Windows, NTLM: no Kerberos, nothing says where the account's domain is"),
+                "{}",
+                short.how("NTLM")
+            );
         }
         let instance = SqlServerConnection { instance: Some("PROD".into()), port: None, ..c("sql1", "H\\svc") };
         assert!(LoginSettings::new(&instance).spn.ends_with("MSSQLSvc/sql1:PROD"));
@@ -786,6 +894,130 @@ pub(crate) mod tests {
             assert_eq!(integrated.how("NTLM"), "Windows, NTLM: usual for a SQL Server on this machine");
             assert!(windows_refusal(&integrated, 18456).contains("the computer account: DOMAIN\\COMPUTER$"));
         }
+    }
+
+    /// A SQL Server in a domain and the domain's controller (`scripts/dev/sqlserver-ad.sh`) when
+    /// DUCTUS_TEST_SQLSERVER_AD is set to their addresses, `localhost:14330,localhost:10088`.
+    /// Returns the connection as `user`, with only Kerberos allowed (`kdc`).
+    #[cfg(unix)]
+    pub(crate) fn domain_test(user: &str) -> Option<SqlServerConnection> {
+        let spec = std::env::var("DUCTUS_TEST_SQLSERVER_AD").ok()?;
+        let (sql, kdc) = spec.split_once(',').expect("DUCTUS_TEST_SQLSERVER_AD is `host:port,kdc:port`");
+        Some(SqlServerConnection {
+            auth: ductus_core::resources::SqlAuth::Windows,
+            trust_server_certificate: false,
+            kdc: vec![kdc.into()],
+            ..test_connection_to(&format!("{user}:Ductus-dev-1@{sql}"))
+        })
+    }
+
+    #[cfg(unix)]
+    async fn who(pool: &Pool) -> Result<(String, String), String> {
+        let rows = pool.query(WHO_AND_HOW, vec![]).await.map_err(|e| e.to_string())?;
+        Ok((rows[0]["who"].as_str().unwrap().into(), pool.how(rows[0]["scheme"].as_str().unwrap())))
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn logs_in_with_kerberos_from_linux() {
+        let Some(c) = domain_test("LAB\\svc-ductus") else { return };
+        let ca = test_tls("ca.pem");
+        let kerberos = Ok(("LAB\\svc-ductus".to_string(), "Windows, Kerberos".to_string()));
+        let pool = Pool::new(&c, Some(&ca)).said_as("kerberos-test");
+        assert_eq!(who(&pool).await, kerberos);
+        assert_eq!(
+            Pool::said("kerberos-test").unwrap(),
+            "SQL Server logged us in as LAB\\svc-ductus (Windows, Kerberos)"
+        );
+        let upn = SqlServerConnection { user: "svc-ductus@lab.ductus.test".into(), ..c.clone() };
+        assert_eq!(who(&Pool::new(&upn, Some(&ca))).await, kerberos, "an account written as user@domain");
+
+        // Five connections at once: a ticket each (SQL Server refuses one it has seen).
+        let many = Pool::new(&c, Some(&ca));
+        let slow = || many.query("WAITFOR DELAY '00:00:00.3'; SELECT 1 AS ok", vec![]);
+        let (a, b, c2, d, e) = tokio::join!(slow(), slow(), slow(), slow(), slow());
+        for r in [a, b, c2, d, e] {
+            r.unwrap();
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_kerberos_login_that_fails_says_why() {
+        let Some(c) = domain_test("LAB\\svc-ductus") else { return };
+        let ca = test_tls("ca.pem");
+        let fails = async |c: SqlServerConnection| {
+            let err = who(&Pool::new(&c, Some(&ca))).await.unwrap_err();
+            assert!(err.contains(TRANSIENT), "{err}");
+            err
+        };
+        // Refused by the domain: NTLM isn't tried (the wrong password would count twice).
+        let wrong = SqlServerConnection { password: "wrong".into(), ..c.clone() };
+        let err = fails(wrong).await;
+        assert!(
+            err.ends_with(
+                "the Windows login `LAB\\svc-ductus` wasn't made: the domain refused the account: wrong password"
+            ),
+            "{err}"
+        );
+        let err = fails(SqlServerConnection { user: "LAB\\nobody".into(), ..c.clone() }).await;
+        assert!(err.contains("the domain doesn't know the account `LAB\\nobody` (NTLM isn't tried"), "{err}");
+        let err = fails(SqlServerConnection { user: "LAB\\svc-nologin".into(), ..c.clone() }).await;
+        assert!(err.contains("Windows accepted the account, but SQL Server has no login for it"), "{err}");
+        // By address: no SPN for that.
+        let err = fails(SqlServerConnection { host: "127.0.0.1".into(), ..c.clone() }).await;
+        assert!(err.contains("no Kerberos, no SPN MSSQLSvc/127.0.0.1:14330 in the domain"), "{err}");
+        let err = fails(SqlServerConnection { kdc: vec!["127.0.0.1:1".into()], ..c.clone() }).await;
+        assert!(err.contains("no domain controller answers at 127.0.0.1:1 (TCP 88)"), "{err}");
+
+        // Without `kdc`, NTLM is tried next, and how it went says why Kerberos wasn't used.
+        let unknown = SqlServerConnection { user: "svc-ductus@nowhere.ductus.invalid".into(), kdc: vec![], ..c };
+        let pool = Pool::new(&unknown, Some(&ca));
+        let err = who(&pool).await.unwrap_err();
+        assert!(!err.contains("NTLM isn't tried"), "{err}");
+        assert_eq!(
+            pool.how("NTLM"),
+            "Windows, NTLM: no Kerberos, no domain controller answers at nowhere.ductus.invalid (TCP 88)"
+        );
+    }
+
+    /// What a login costs with a ticket, next to a SQL login on the same server.
+    #[cfg(unix)]
+    #[tokio::test]
+    #[ignore = "a measurement"]
+    async fn measure_a_kerberos_login() {
+        let Some(c) = domain_test("LAB\\svc-ductus") else { return };
+        let ca = test_tls("ca.pem");
+        let sql = SqlServerConnection {
+            auth: ductus_core::resources::SqlAuth::Sql,
+            user: "sa".into(),
+            kdc: vec![],
+            ..c.clone()
+        };
+        for (name, c) in [("SQL login", &sql), ("Kerberos", &c), ("SQL login", &sql), ("Kerberos", &c)] {
+            let pool = Pool::new(c, Some(&ca));
+            let started = Instant::now();
+            for _ in 0..20 {
+                drop(pool.connect().await.unwrap());
+            }
+            println!("{name}: {:?} a connection", started.elapsed() / 20);
+            let Some(tickets) = &pool.tickets else { continue };
+            // The ticket alone, and how much of it is this process's own work.
+            let (started, cpu) = (Instant::now(), cpu_ticks());
+            for _ in 0..20 {
+                tickets.token(&format!("MSSQLSvc/{}:{}", c.host, c.port.unwrap())).await.unwrap();
+            }
+            let cpu = (cpu_ticks() - cpu) * 10 / 20;
+            println!("  its ticket: {:?}, {cpu} ms of it our CPU", started.elapsed() / 20);
+        }
+    }
+
+    /// This process's user and system time, in clock ticks (100 a second on Linux).
+    #[cfg(unix)]
+    fn cpu_ticks() -> u64 {
+        let stat = std::fs::read_to_string("/proc/self/stat").unwrap();
+        let after_name = stat.rsplit_once(')').unwrap().1;
+        after_name.split_whitespace().skip(11).take(2).map(|n| n.parse::<u64>().unwrap()).sum()
     }
 
     /// A SQL Server with Windows logins (`scripts/dev/sqlexpress.ps1`) when DUCTUS_TEST_SQLSERVER_WINDOWS

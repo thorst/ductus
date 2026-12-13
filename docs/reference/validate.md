@@ -22,7 +22,7 @@ Codes are stable: a check keeps its code, a new check gets a new one, and a reti
 | `DUC116` | warning | **A directory is reached with plain ldap://.** Passwords cross the network readable. Use ldaps:// or `starttls: true` outside a test directory. |
 | `DUC117` | warning | **A Postgres database's certificate isn't checked.** Whoever answers at its address is believed. Set `tls: verify-full` (with `ca:` for a private CA). |
 | `DUC118` | warning | **A SQL Server's certificate isn't checked.** `trust_server_certificate: true`: whoever answers at its address is believed. Remove it, with `ca:` for a private CA. |
-| `DUC119` | warning | **A Windows login to SQL Server from Linux uses NTLM.** Never Kerberos from Linux: Microsoft is retiring NTLM and some domains block it. A SQL login, or the engine on Windows, avoids it. |
+| `DUC119` | warning | **A Windows login to SQL Server from Linux uses NTLM.** From Linux, nothing says where the account's domain is, so there's no Kerberos: Microsoft is retiring NTLM and some domains block it. Give `host` as the server's full name, or name the domain controllers in `kdc`. |
 | `DUC120` | error | **An interface.yaml isn't YAML.** It doesn't parse: the line and column are where the parser stopped. |
 | `DUC121` | error | **An interface.yaml uses a value the environment doesn't have.** A `${NAME}` or `${secret:NAME}` has no value in this environment: the place is the first one missing. Add it to `environments/<env>.yaml` (or the secret). |
 | `DUC122` | error | **An interface.yaml has a setting it doesn't know, or a value of the wrong kind.** The place is the setting (an unknown key itself, a port of 70000). |

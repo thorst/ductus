@@ -198,6 +198,11 @@ jobs:
           DUCTUS_DATABASE_CONNECTIONS: 8
         run: cargo test --release --locked
 
+      # A Windows domain (Samba) with a SQL Server in it: Kerberos from Linux. And SFTP servers:
+      # OpenSSH, ProFTPD, Apache MINA, SFTPGo, and an OpenSSH with only old algorithms.
+      - name: Partners' servers (Kerberos in a domain, SFTP servers)
+        run: PROFILE=--release bash scripts/dev/partners.sh
+
       - name: Example interface tests
         working-directory: examples/adt-relay
         run: ../../target/release/ductus test

@@ -562,6 +562,13 @@ pub struct SftpServer {
     /// `host_key: "SHA256:nThbg6kXUpJWGl7E1IGOCspRomTxdCARLviKw6E5SY8"`.
     #[serde(default)]
     pub host_key: Option<String>,
+    /// Also accept the old algorithms this server may be limited to: key exchange and integrity
+    /// checks with SHA-1 (`diffie-hellman-group14-sha1`, `hmac-sha1`) and AES in CBC mode. Modern
+    /// ones are still preferred. Only for a partner whose server offers nothing better (the error
+    /// says so): SHA-1 is considered broken, so ask them when they'll upgrade. Default: `false`.
+    /// Example: `legacy_algorithms: true`.
+    #[serde(default)]
+    pub legacy_algorithms: bool,
     /// The application behind the server, for `ductus impact`. Default: none. Example:
     /// `application: Quest Lab Results`.
     #[serde(default)]
@@ -746,24 +753,33 @@ pub struct SqlServerConnection {
     ///
     /// - `sql`: a SQL Server login, `user` and `password`.
     /// - `windows`: a Windows login. Without `user`, as the account the engine runs as (the
-    ///   Windows service's account; Windows only, Kerberos where the domain allows it); with
-    ///   `user` and `password`, as that domain account (from Linux this is NTLM, which some
-    ///   servers refuse: Extended Protection set to Required).
+    ///   Windows service's account; Windows only); with `user` and `password`, as that domain
+    ///   account, from Windows or Linux. Either way with Kerberos where the domain allows it,
+    ///   NTLM otherwise (from Linux, `kdc` turns NTLM off).
     ///
     /// Use `windows` where the DBA allows only Windows logins; on Windows prefer the service's
     /// own account (a gMSA), which has no password to keep. Default: `sql`. Example: `auth:
     /// windows`.
     #[serde(default)]
     pub auth: SqlAuth,
-    /// The login: a SQL login's name with `auth: sql`, or a domain account (`HOSPITAL\svc-lab`)
-    /// with `auth: windows`, where leaving it out means the account the engine runs as. Give
-    /// it only what the queries need. Example: `user: ductus`.
+    /// The login: a SQL login's name with `auth: sql`, or a domain account (`HOSPITAL\svc-lab`
+    /// or `svc-lab@hospital.org`) with `auth: windows`, where leaving it out means the account
+    /// the engine runs as. Give it only what the queries need. Example: `user: ductus`.
     #[serde(default)]
     pub user: String,
     /// The login's password, from a secret (`${secret:BILLING_DB_PASSWORD}`). Not with `auth:
     /// windows` and no `user`. Example: `password: "${secret:BILLING_DB_PASSWORD}"`.
     #[serde(default)]
     pub password: String,
+    /// The domain controllers to ask for Kerberos tickets, as `host` or `host:port` (88 if not
+    /// given), for a Windows login with `user` from Linux. Naming them also turns NTLM off: a
+    /// login that can't use Kerberos fails and says why, instead of trying NTLM. Needed when this
+    /// server's DNS doesn't know the domain's name (a DMZ, a container), or where NTLM must not
+    /// be used. Windows finds its controllers by itself and ignores this. Default: found through
+    /// `/etc/krb5.conf`, then the domain's name in DNS; NTLM if none answers. Example: `kdc:
+    /// [dc1.hospital.org, dc2.hospital.org]`.
+    #[serde(default)]
+    pub kdc: Vec<String>,
     /// The most connections the engine opens to this database, shared by every interface's
     /// `db("<name>")` calls, opened as they're needed. A call that finds them all busy waits for
     /// one, then fails as a temporary error (the message waits and is tried again). Raise it
@@ -856,7 +872,7 @@ pub enum SqlAuth {
     #[default]
     Sql,
     /// A Windows login: the account the engine runs as (integrated, Windows only), or the named
-    /// `user` with its `password` (on Linux: NTLM).
+    /// `user` with its `password`. Kerberos where possible, else NTLM.
     Windows,
 }
 
@@ -892,9 +908,37 @@ impl SqlServerConnection {
     }
 
     /// Logs in with NTLM from this machine whatever the domain offers: a named Windows account
-    /// from anything but Windows (no Kerberos there yet).
+    /// from Linux, when nothing says where its domain is.
     pub fn ntlm_only(&self) -> bool {
-        !cfg!(windows) && matches!(self.login(), Login::Windows(_))
+        !cfg!(windows)
+            && matches!(self.login(), Login::Windows(_))
+            && self.kdc.is_empty()
+            && self.kerberos_domains().is_empty()
+    }
+
+    /// The DNS names a named Windows account's domain may have, likeliest first: the one in
+    /// `svc-lab@hospital.org`; for `HOSPITAL\svc-lab` (a short name, which DNS doesn't know) the
+    /// ones the SQL Server's own name ends with. None for a server given by address or short name.
+    pub fn kerberos_domains(&self) -> Vec<String> {
+        let Login::Windows(user) = self.login() else { return Vec::new() };
+        if !user.contains('\\')
+            && let Some((_, domain)) = user.rsplit_once('@')
+        {
+            return vec![domain.to_ascii_lowercase()];
+        }
+        if self.host.parse::<std::net::IpAddr>().is_ok() {
+            return Vec::new();
+        }
+        let mut domains = Vec::new();
+        let host = self.host.trim_end_matches('.').to_ascii_lowercase();
+        let mut name = host.as_str();
+        while let Some((_, parent)) = name.split_once('.')
+            && parent.contains('.')
+        {
+            domains.push(parent.to_string());
+            name = parent;
+        }
+        domains
     }
 
     /// What's wrong with its login settings, if anything (checked when resources.yaml is loaded).
@@ -912,7 +956,13 @@ impl SqlServerConnection {
                 if cfg!(windows) { "" } else { " (Windows only)" }
             )),
             (SqlAuth::Windows, true, true) if !cfg!(windows) => Some(
-                "`auth: windows` without `user` logs in as the account the engine runs as, which needs Windows: on Linux name an account (`user: 'HOSPITAL\\svc-lab'` and its `password`: NTLM), or use a SQL login".into(),
+                "`auth: windows` without `user` logs in as the account the engine runs as, which needs Windows: on Linux name an account (`user: 'HOSPITAL\\svc-lab'` and its `password`), or use a SQL login".into(),
+            ),
+            (SqlAuth::Sql, ..) | (_, true, _) if !self.kdc.is_empty() => Some(
+                "`kdc` names the domain controllers for a Windows account: it goes with `auth: windows` and `user`".into(),
+            ),
+            _ if self.kdc.iter().any(|k| k.trim().is_empty() || k.contains("://")) => Some(
+                "`kdc` lists domain controllers as `host` or `host:port` (`kdc: [dc1.hospital.org]`)".into(),
             ),
             _ => None,
         }
@@ -1514,6 +1564,41 @@ mod tests {
         assert!(err.contains("the Windows account `H\\svc` needs its `password`"), "{err}");
         let err = load("  a: { sqlserver: { host: h, database: d, user: u, auth: kerberos } }\n").unwrap_err();
         assert!(err.contains("unknown variant `kerberos`"), "{err}");
+        let err = load("  a: { sqlserver: { host: h, database: d, user: u, kdc: [dc1] } }\n").unwrap_err();
+        assert!(err.contains("`kdc` names the domain controllers for a Windows account"), "{err}");
+        let err = load(
+            "  a: { sqlserver: { host: h, database: d, auth: windows, user: 'H\\svc', password: p, kdc: ['tcp://dc1'] } }\n",
+        )
+        .unwrap_err();
+        assert!(err.contains("`kdc` lists domain controllers as `host` or `host:port`"), "{err}");
+    }
+
+    #[test]
+    fn a_windows_account_s_domain_comes_from_its_name_or_the_server_s() {
+        let dir = tempfile::tempdir().unwrap();
+        let domains = |host: &str, user: &str, more: &str| {
+            std::fs::write(
+                dir.path().join("resources.yaml"),
+                format!(
+                    "databases: {{ a: {{ sqlserver: {{ host: {host}, database: d, auth: windows, user: '{user}', password: p{more} }} }} }}\n"
+                ),
+            )
+            .unwrap();
+            let r = Resources::load(dir.path(), &Environment::with_variables("dev", &[])).unwrap();
+            let Database::Sqlserver(c) = &r.databases["a"] else { unreachable!() };
+            (c.kerberos_domains(), c.ntlm_only())
+        };
+        let none = Vec::<String>::new();
+        assert_eq!(
+            domains("SQL1.db.hospital.org", "HOSPITAL\\svc", ""),
+            (vec!["db.hospital.org".into(), "hospital.org".into()], false)
+        );
+        assert_eq!(domains("sql1", "svc@Hospital.org", ""), (vec!["hospital.org".into()], false));
+        // Nothing to go by: NTLM from Linux, unless the controllers are named.
+        assert_eq!(domains("sql1", "HOSPITAL\\svc", ""), (none.clone(), !cfg!(windows)));
+        assert_eq!(domains("hospital.org", "HOSPITAL\\svc", ""), (none.clone(), !cfg!(windows)));
+        assert_eq!(domains("10.0.0.5", "HOSPITAL\\svc", ""), (none.clone(), !cfg!(windows)));
+        assert_eq!(domains("10.0.0.5", "HOSPITAL\\svc", ", kdc: [dc1]"), (none, false));
     }
 
     #[test]

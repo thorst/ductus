@@ -74,9 +74,9 @@ databases:
   which the firewall must let through).
 - **SQL Server Windows logins** (`auth: windows`), where the DBA allows only those: without
   `user`, the engine logs in as the Windows service's own account (a gMSA is best: no password
-  anywhere); with `user` and `password`, as that domain account. From Linux that is always NTLM,
-  which some servers refuse ([nuance](../nuances/sqlserver-windows-logins.md#auth-windows-the-engines-own-account-or-a-named-one-level-1),
-  [from Linux](../nuances/sqlserver-windows-logins.md#from-linux-a-windows-login-is-always-ntlm-level-3)).
+  anywhere); with `user` and `password`, as that domain account. From Linux, always
+  name the account: the engine gets its Kerberos ticket itself ([nuance](../nuances/sqlserver-windows-logins.md#auth-windows-the-engines-own-account-or-a-named-one-level-1),
+  [from Linux](../nuances/sqlserver-windows-logins.md#from-linux-kerberos-needs-to-find-a-domain-controller-level-3)).
 
 ```yaml
 # resources.yaml
@@ -107,6 +107,9 @@ SQL Server, worth knowing before the first connection:
   measurable ([measured](../nuances/tls-sqlserver.md#verification-costs-nothing-measurable-level-4)).
 - **Windows logins (`auth: windows`)** from the service's own account are the *computer's*
   account on the network: give that a login ([nuance](../nuances/sqlserver-windows-logins.md#the-services-own-account-is-the-computer-on-the-network-level-3)).
+  From Linux, name an account and the engine gets its Kerberos ticket itself, or name the domain
+  controllers in `kdc` ([nuance](../nuances/sqlserver-windows-logins.md#from-linux-kerberos-needs-to-find-a-domain-controller-level-3);
+  [what a connection costs](../nuances/sqlserver-windows-logins.md#from-linux-every-new-connection-asks-for-its-own-ticket-level-4)).
   Doctor and the start log say whether Kerberos or NTLM was used
   ([nuance](../nuances/sqlserver-windows-logins.md#kerberos-or-ntlm-doctor-and-the-start-log-say-which-level-3)). A refusal is 18452 (Windows said no)
   or 18456 (no login on SQL Server's side) ([nuance](../nuances/sqlserver-windows-logins.md#a-refused-windows-login-18452-is-windows-saying-no-18456-is-sql-server-level-2)),
@@ -138,6 +141,28 @@ sftp:
   fails, and the error gives the fingerprint the server presented. Check it with the server's
   administrator, then paste it in. When their key changes (a rebuilt server), connections fail
   until you update it: on purpose, since that's what an impostor looks like too.
+- **A server that asks for the password with a prompt** (keyboard-interactive, as ProFTPD and many
+  appliances do) gets the `password` as its answer. One that asks for anything more, such as a
+  one-time code, can't be answered: ask its owner for an account that signs in with a key
+  ([nuance](../nuances/files.md#an-sftp-server-that-asks-for-a-code-as-well-cant-be-used-level-2)).
+- **An old server** that only has SHA-1 or CBC algorithms is refused, and the error says so:
+  `legacy_algorithms: true` accepts them for that server only
+  ([nuance](../nuances/files.md#an-sftp-server-with-only-old-algorithms-is-refused-until-you-say-otherwise-level-3)).
+
+SFTP was never finished as a standard, and servers fill its gaps differently. These are tested
+with the same steps: signing in, listing, picking up with a move and a delete, writing through a
+temporary name, replacing a file, 24 MB there and back, and the connection cut while reading.
+
+| Server | Version tested | What's different about it |
+|---|---|---|
+| OpenSSH | 10.0 (Debian 13) | Nothing: what most partners run |
+| OpenSSH for Windows | 10.4 | A file its writer still has open is locked: pickup waits for it |
+| ProFTPD (`mod_sftp`) | 1.3.8 | Takes a password only as the answer to its prompt; won't overwrite a file |
+| Apache MINA SSHD | 2.15 | The Java server inside many integration products |
+| SFTPGo | 2.7 | A virtual file system, often in front of cloud storage |
+| OpenSSH, old algorithms only | 6.6 (2014) | Needs `legacy_algorithms: true` |
+
+Others should work; if one doesn't, the error names the step that failed. Tell us which server it is.
 
 ## HTTP APIs
 

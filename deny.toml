@@ -25,7 +25,8 @@ ignore = [
   # `crypto-bigint` 0.5 (fixed only in 0.7; 0.5 comes in through `pgp`'s elliptic curves). Both
   # need an attacker timing many private-key operations they trigger. Ductus has none anyone can
   # time: `pgp` decrypts and signs files on pickup and before sending (nobody sees how long that
-  # took), `russh` signs our own SSH sign-in once per connection, `sspi`'s NTLM uses no RSA.
+  # took), `russh` signs our own SSH sign-in once per connection, `sspi` signs in with
+  # a password (NTLM, and since 1.0.4 Kerberos without certificates): no RSA.
   { id = "RUSTSEC-2023-0071", reason = "no network-timed RSA private-key operation: security-findings F3" },
   { id = "RUSTSEC-2026-0387", reason = "crypto-bigint 0.5 only in pgp's file operations, not timeable: F3" },
   # 2026-12-04, F5. `curve25519-dalek` 4's AVX-512 backend computes wrong results; it's compiled

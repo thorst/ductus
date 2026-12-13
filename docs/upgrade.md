@@ -494,6 +494,15 @@ The old names for these zones (`Canada/Pacific` and the rest) follow them. Nothi
 check that the times a partner expects still match. If you're in one of these zones and run
 `timezone:` unset, your server's own zone files decide, as before.
 
+### SQL Server Windows logins from Linux (1.0.4)
+
+`auth: windows` from Linux always used NTLM in 0.9. From 1.0 it asks the domain for a Kerberos
+ticket first, and uses NTLM when it can't have one, so an existing login keeps working with nothing
+changed. Where the domain controllers can be found but a firewall drops TCP 88 to them, the first
+connection after a start, and one every 5 minutes, takes up to 3 seconds longer: open the port.
+`ductus doctor` says which of the two was used, and why
+([nuance](nuances/sqlserver-windows-logins.md#from-linux-kerberos-needs-to-find-a-domain-controller-level-3)).
+
 ## On a server: the v0.6 demo
 
 **What:** an upgrade and a downgrade of the Linux package, each while a sender sends, on the

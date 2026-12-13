@@ -2083,6 +2083,7 @@ dependencies = [
  "sha2 0.11.3",
  "socket2",
  "sqlx",
+ "sspi",
  "tar",
  "tempfile",
  "tiberius",
@@ -8111,7 +8112,7 @@ dependencies = [
 [[package]]
 name = "tiberius"
 version = "0.13.0"
-source = "git+https://github.com/thorst/tiberius?rev=ef51a24cfae76fcaa0b7e6ba921d11bb2cd4bd3c#ef51a24cfae76fcaa0b7e6ba921d11bb2cd4bd3c"
+source = "git+https://github.com/thorst/tiberius?rev=23e83c3bec72b01d11347bddd9a954b1e7f3b781#23e83c3bec72b01d11347bddd9a954b1e7f3b781"
 dependencies = [
  "async-trait",
  "asynchronous-codec",
@@ -8147,7 +8148,7 @@ dependencies = [
 [[package]]
 name = "tiberius-macros"
 version = "0.1.0"
-source = "git+https://github.com/thorst/tiberius?rev=ef51a24cfae76fcaa0b7e6ba921d11bb2cd4bd3c#ef51a24cfae76fcaa0b7e6ba921d11bb2cd4bd3c"
+source = "git+https://github.com/thorst/tiberius?rev=23e83c3bec72b01d11347bddd9a954b1e7f3b781#23e83c3bec72b01d11347bddd9a954b1e7f3b781"
 dependencies = [
  "proc-macro2",
  "quote",

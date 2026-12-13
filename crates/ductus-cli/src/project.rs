@@ -1210,9 +1210,10 @@ async fn check_project(
                 let finding = Finding::warning(
                     "DUC119",
                     format!(
-                        "database `{name}`: a named Windows account logs in from Linux with NTLM, never Kerberos: Microsoft is retiring NTLM and some domains block it (the login is then refused); a SQL login, or the engine on Windows, avoids it"
+                        "database `{name}`: nothing says where the Windows account's domain is, so from Linux it logs in with NTLM, never Kerberos: Microsoft is retiring NTLM and some domains block it (the login is then refused)"
                     ),
-                );
+                )
+                .hint("give `host` as the server's full name (`sql1.hospital.org`), or name the domain controllers in `kdc`");
                 report.add(report.at_key(finding, RESOURCES, &["databases", name]));
             }
             for note in crate::service::notes(Some(&r), false) {

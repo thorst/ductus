@@ -35,7 +35,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [Checking connections (`ductus doctor`)](doctor.md) (8)
 - [Measuring this machine (`ductus bench`)](bench.md) (6)
 - [Load testing an interface (`ductus bench interface`)](load-testing.md) (6)
-- [Files, SFTP and schedules](files.md) (8)
+- [Files, SFTP and schedules](files.md) (11)
 - [Operations: drain mode and the REST API](drain-and-api.md) (6)
 - [The web UI](web-ui.md) (4)
 - [Monitoring](monitoring.md) (17)
@@ -46,7 +46,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [TLS on what the engine connects to](tls-connecting.md) (5)
 - [TLS to Postgres](tls-postgres.md) (6)
 - [TLS to SQL Server](tls-sqlserver.md) (6)
-- [SQL Server Windows logins](sqlserver-windows-logins.md) (6)
+- [SQL Server Windows logins](sqlserver-windows-logins.md) (7)
 - [Certificates](certificates.md) (10)
 - [OpenPGP on files](pgp.md) (9)
 - [People and access](people.md) (21)
@@ -108,7 +108,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [The installer isn't signed yet: SmartScreen says "unknown publisher"](windows.md#the-installer-isnt-signed-yet-smartscreen-says-unknown-publisher-level-1) (Windows)
 - [Certificate files: write the drive](windows.md#certificate-files-write-the-drive-level-1) (Windows)
 
-## Level 2: Practitioner (149)
+## Level 2: Practitioner (150)
 
 - [Stopping the engine: what finishes and what waits](delivery.md#stopping-the-engine-what-finishes-and-what-waits-level-2) (Messages and delivery)
 - [A start waits 30 s for a database that refuses, then says why](store.md#a-start-waits-30-s-for-a-database-that-refuses-then-says-why-level-2) (The store (Postgres))
@@ -159,6 +159,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [The bench's messages are synthetic and its destinations are files](bench.md#the-benchs-messages-are-synthetic-and-its-destinations-are-files-level-2) (Measuring this machine (`ductus bench`))
 - [Lookups are mocks unless `--real`, and `--real` never runs against production by name](load-testing.md#lookups-are-mocks-unless---real-and---real-never-runs-against-production-by-name-level-2) (Load testing an interface (`ductus bench interface`))
 - [A lookup answering nothing takes the code's other path](load-testing.md#a-lookup-answering-nothing-takes-the-codes-other-path-level-2) (Load testing an interface (`ductus bench interface`))
+- [An SFTP server that asks for a code as well can't be used](files.md#an-sftp-server-that-asks-for-a-code-as-well-cant-be-used-level-2) (Files, SFTP and schedules)
 - [Cron and monitor times are on the site's clock: the server's, unless you set `timezone`](files.md#cron-and-monitor-times-are-on-the-sites-clock-the-servers-unless-you-set-timezone-level-2) (Files, SFTP and schedules)
 - [A cron with a name in the wrong field is refused, and `SUN-SUN` is Sundays](files.md#a-cron-with-a-name-in-the-wrong-field-is-refused-and-sun-sun-is-sundays-level-2) (Files, SFTP and schedules)
 - [On Linux the service can write only `/var/lib/ductus` until you add a folder](files.md#on-linux-the-service-can-write-only-varlibductus-until-you-add-a-folder-level-2) (Files, SFTP and schedules)
@@ -260,7 +261,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [What goes to the Event Log, and what only to the files](windows.md#what-goes-to-the-event-log-and-what-only-to-the-files-level-2) (Windows)
 - [The Windows service can only touch what you give it](windows.md#the-windows-service-can-only-touch-what-you-give-it-level-2) (Windows)
 
-## Level 3: Professional (124)
+## Level 3: Professional (126)
 
 - [A message can be delivered twice](delivery.md#a-message-can-be-delivered-twice-level-3) (Messages and delivery)
 - [Your transform can run more than once for the same message](delivery.md#your-transform-can-run-more-than-once-for-the-same-message-level-3) (Messages and delivery)
@@ -314,6 +315,8 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [A file is picked up one poll after it stops changing](files.md#a-file-is-picked-up-one-poll-after-it-stops-changing-level-3) (Files, SFTP and schedules)
 - [Only regular files are read: a symbolic link or a folder is left alone](files.md#only-regular-files-are-read-a-symbolic-link-or-a-folder-is-left-alone-level-3) (Files, SFTP and schedules)
 - [One file at a time, oldest first; a failure stops the rest](files.md#one-file-at-a-time-oldest-first-a-failure-stops-the-rest-level-3) (Files, SFTP and schedules)
+- [An SFTP server with only old algorithms is refused until you say otherwise](files.md#an-sftp-server-with-only-old-algorithms-is-refused-until-you-say-otherwise-level-3) (Files, SFTP and schedules)
+- [On SFTP, a file is written as `.name.tmp` and renamed](files.md#on-sftp-a-file-is-written-as-nametmp-and-renamed-level-3) (Files, SFTP and schedules)
 - [Missed runs collapse to one; a run waits for the one before](files.md#missed-runs-collapse-to-one-a-run-waits-for-the-one-before-level-3) (Files, SFTP and schedules)
 - [Daylight saving: a skipped time runs at the next minute, a repeated time runs once](files.md#daylight-saving-a-skipped-time-runs-at-the-next-minute-a-repeated-time-runs-once-level-3) (Files, SFTP and schedules)
 - [Counts and timings start at zero when the engine starts](monitoring.md#counts-and-timings-start-at-zero-when-the-engine-starts-level-3) (Monitoring)
@@ -349,7 +352,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [SQL Server's certificate is read through PRELOGIN, and watched when verified](tls-sqlserver.md#sql-servers-certificate-is-read-through-prelogin-and-watched-when-verified-level-3) (TLS to SQL Server)
 - [The service's own account is the computer on the network](sqlserver-windows-logins.md#the-services-own-account-is-the-computer-on-the-network-level-3) (SQL Server Windows logins)
 - [Kerberos or NTLM: doctor and the start log say which](sqlserver-windows-logins.md#kerberos-or-ntlm-doctor-and-the-start-log-say-which-level-3) (SQL Server Windows logins)
-- [From Linux, a Windows login is always NTLM](sqlserver-windows-logins.md#from-linux-a-windows-login-is-always-ntlm-level-3) (SQL Server Windows logins)
+- [From Linux, Kerberos needs to find a domain controller](sqlserver-windows-logins.md#from-linux-kerberos-needs-to-find-a-domain-controller-level-3) (SQL Server Windows logins)
 - [Extended Protection set to Required refuses NTLM logins](sqlserver-windows-logins.md#extended-protection-set-to-required-refuses-ntlm-logins-level-3) (SQL Server Windows logins)
 - [What has a certificate the engine watches](certificates.md#what-has-a-certificate-the-engine-watches-level-3) (Certificates)
 - [Behind a load balancer, you see the balancer's certificate](certificates.md#behind-a-load-balancer-you-see-the-balancers-certificate-level-3) (Certificates)
@@ -387,7 +390,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [A refused connection takes about a second on Windows, and `localhost` may be `::1` first](windows.md#a-refused-connection-takes-about-a-second-on-windows-and-localhost-may-be-1-first-level-3) (Windows)
 - [Writing many small files is several times slower on Windows](windows.md#writing-many-small-files-is-several-times-slower-on-windows-level-3) (Windows)
 
-## Level 4: Advanced (45)
+## Level 4: Advanced (46)
 
 - [A query that holds the message tables for days can pause intake](store.md#a-query-that-holds-the-message-tables-for-days-can-pause-intake-level-4) (The store (Postgres))
 - [A synchronous standby adds its flush and round trip to every strict ACK](store.md#a-synchronous-standby-adds-its-flush-and-round-trip-to-every-strict-ack-level-4) (The store (Postgres))
@@ -425,6 +428,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [What TLS costs](tls-listening.md#what-tls-costs-level-4) (TLS on what the engine listens on)
 - [Opening a database connection over TLS costs ~5 ms more](tls-postgres.md#opening-a-database-connection-over-tls-costs-5-ms-more-level-4) (TLS to Postgres)
 - [Verification costs nothing measurable](tls-sqlserver.md#verification-costs-nothing-measurable-level-4) (TLS to SQL Server)
+- [From Linux, every new connection asks for its own ticket](sqlserver-windows-logins.md#from-linux-every-new-connection-asks-for-its-own-ticket-level-4) (SQL Server Windows logins)
 - [A refused certificate is said once, not logged as an error each time](certificates.md#a-refused-certificate-is-said-once-not-logged-as-an-error-each-time-level-4) (Certificates)
 - [What OpenPGP costs](pgp.md#what-openpgp-costs-level-4) (OpenPGP on files)
 - [A resumed file is decrypted again](pgp.md#a-resumed-file-is-decrypted-again-level-4) (OpenPGP on files)

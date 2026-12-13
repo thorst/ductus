@@ -725,7 +725,7 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | `thiserror` | 2.0.21 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `thiserror-impl` | 2.0.21 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `thread_local` | 1.1.10 | MIT OR Apache-2.0 | ✓ | ✓ |
-| `tiberius` (from https://github.com/thorst/tiberius?rev=ef51a24cfae76fcaa0b7e6ba921d11bb2cd4bd3c) | 0.13.0 | MIT/Apache-2.0 | ✓ | ✓ |
+| `tiberius` (from https://github.com/thorst/tiberius?rev=23e83c3bec72b01d11347bddd9a954b1e7f3b781) | 0.13.0 | MIT/Apache-2.0 | ✓ | ✓ |
 | `time` | 0.3.55 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `time-core` | 0.1.9 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `time-macros` | 0.2.32 | MIT OR Apache-2.0 | ✓ | ✓ |
@@ -946,6 +946,6 @@ The packages its production build bundles (the build tools and test tools aren't
 Made by `scripts/dev/dependencies.sh` from these files (a test fails when either changes and this page
 isn't made again):
 
-<!-- made from: Cargo.lock 55e0ae5d859a7f5f161dd1fa01968f646acc64a594391aa69fda642bce12d9fa ui/package-lock.json 84f2fa115ce842a48e2d22d8e96c16d7d7b6607ed6b243e8da6f9fd9d33dd483 -->
-- `Cargo.lock`, SHA-256 `55e0ae5d859a7f5f161dd1fa01968f646acc64a594391aa69fda642bce12d9fa`
+<!-- made from: Cargo.lock bcce018269260ea2efb7791dacb3007dcc94c8613eda1936b80cef9943834463 ui/package-lock.json 84f2fa115ce842a48e2d22d8e96c16d7d7b6607ed6b243e8da6f9fd9d33dd483 -->
+- `Cargo.lock`, SHA-256 `bcce018269260ea2efb7791dacb3007dcc94c8613eda1936b80cef9943834463`
 - `ui/package-lock.json`, SHA-256 `84f2fa115ce842a48e2d22d8e96c16d7d7b6607ed6b243e8da6f9fd9d33dd483`

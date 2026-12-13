@@ -13,6 +13,21 @@ What could surprise you here, why it is so, and what to do. Each entry has a lev
 ## One file at a time, oldest first; a failure stops the rest (level 3)
 - **What:** files keep their order: if one fails, later files wait. Unsplit files over 256 MB are left in place with an error. With `pgp:`, a file that won't decrypt or verify doesn't stop the rest: it's quarantined and the next is read (see [OpenPGP](pgp.md#a-file-that-wont-open-is-quarantined-and-the-next-file-is-read-level-2)).
 
+## An SFTP server that asks for a code as well can't be used (level 2)
+- **What:** the engine signs in to an SFTP server with a key, a password, or the password given as the answer to the server's own prompt (keyboard-interactive). If the server then asks for something else, such as a one-time code, the connection fails and the error shows what it asked: "it asks for more than the password (Verification code:)".
+- **Why:** an interface runs unattended: there's nobody to read a code from a phone.
+- **What to do:** ask the server's owner for a service account that signs in with a key, which is also safer than a password. A refused login lists what was tried and what the server takes ("tried: password; it takes: publickey").
+
+## An SFTP server with only old algorithms is refused until you say otherwise (level 3)
+- **What:** a server that offers only SHA-1 key exchange (`diffie-hellman-group14-sha1`), only `hmac-sha1` or only AES in CBC mode isn't connected to. The error names what it offers and the setting that accepts it: `legacy_algorithms: true` on that server in resources.yaml. The modern algorithms are still preferred with it on.
+- **Why:** these date from before about 2014 and are weak enough that OpenSSH turned them off by default; accepting them silently would hide that a partner's server needs attention. Even older ones (`diffie-hellman-group1-sha1`, 3DES, DSA keys) aren't offered at all.
+- **What to do:** ask the partner to upgrade, or to turn on one of the newer algorithms. If they can't yet, set it for that one server and note when they expect to.
+
+## On SFTP, a file is written as `.name.tmp` and renamed (level 3)
+- **What:** an `sftp` destination writes each file under a temporary name starting with a dot, then renames it. The account therefore needs to be allowed to create, rename and (to replace a file sent before) delete in that folder. A folder where it may write but not look is fine. One where it may not rename isn't: the error says "the account must be allowed to rename there".
+- **Why:** the partner's own pickup never sees half a file. Replacing happens when a message is sent again after a crash: in one step on servers that can (OpenSSH's `posix-rename`), otherwise the old file is deleted first.
+- **What to do:** ask the partner for rename and delete rights in the folder. If their pickup takes every file in it, ask them to skip names starting with a dot.
+
 ## Missed runs collapse to one; a run waits for the one before (level 3)
 - **What:** after downtime, a schedule runs once, not once per missed time. A run is skipped if the previous run's message is still pending.
 - **Why:** a job that ran ten times in a row at start (a census, an export) would send ten copies of the same thing; a run's message is the run, so a second one while the first waits would do the work twice.

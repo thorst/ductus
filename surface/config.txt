@@ -1659,6 +1659,7 @@ resources.yaml databases.<name>.sqlserver.encrypt = true
 resources.yaml databases.<name>.sqlserver.encrypt: mandatory or strict
 resources.yaml databases.<name>.sqlserver.host: text
 resources.yaml databases.<name>.sqlserver.instance: text
+resources.yaml databases.<name>.sqlserver.kdc: list of text
 resources.yaml databases.<name>.sqlserver.max_connections: number
 resources.yaml databases.<name>.sqlserver.name_in_certificate: text
 resources.yaml databases.<name>.sqlserver.owner: text
@@ -1695,6 +1696,7 @@ resources.yaml sftp.<name>.application: text
 resources.yaml sftp.<name>.custom: object
 resources.yaml sftp.<name>.host: text
 resources.yaml sftp.<name>.host_key: text
+resources.yaml sftp.<name>.legacy_algorithms: yes/no
 resources.yaml sftp.<name>.owner: text
 resources.yaml sftp.<name>.passphrase: text
 resources.yaml sftp.<name>.password: text

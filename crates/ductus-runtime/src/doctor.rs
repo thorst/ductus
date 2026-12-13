@@ -915,15 +915,17 @@ impl Run<'_> {
         };
         let pool = mssql::Pool::new(&SqlServerConnection { max_connections: 1, ..c.clone() }, ca.as_deref());
         let who_and_how = format!("{}, @@VERSION AS version", mssql::WHO_AND_HOW);
-        let login = mssql::LoginSettings::new(c);
         match tokio::time::timeout(self.timeout, pool.query(&who_and_how, Vec::new())).await {
             Ok(Ok(rows)) => {
                 let row = rows.first();
                 let field = |name: &str| row.and_then(|r| r[name].as_str()).unwrap_or("?");
                 let version = field("version").lines().next().unwrap_or("");
-                let how = login.how(field("scheme"));
-                // NTLM where Kerberos was possible (Windows, another machine) passes with a warning.
-                let outcome = if how.contains("most likely no SPN") { Outcome::Warn } else { Outcome::Ok };
+                let how = pool.how(field("scheme"));
+                // NTLM where Kerberos was possible (another machine) passes with a warning.
+                let outcome = if how.contains("NTLM: no Kerberos") { Outcome::Warn } else { Outcome::Ok };
+                if how.contains("no domain controller answers") {
+                    self.advise("For Kerberos, this server must reach the domain's controllers on TCP 88. Name them in `kdc` if its DNS doesn't know the domain (that also turns NTLM off).");
+                }
                 self.step(
                     "login",
                     outcome,
@@ -943,6 +945,10 @@ impl Run<'_> {
                     self.advise("Ask the DBA for a login for this account (CREATE LOGIN [DOMAIN\\name] FROM WINDOWS) and a user in the database, or to enable it. The server's error log has the refusal's own reason.");
                 } else if message.contains("SQL Server refused the Windows login") {
                     self.advise("Check the password (secret) for this environment and the account's name (DOMAIN\\name), then whether the domain allows NTLM, or get Kerberos working (an SPN for the server). The server's error log has the refusal's own reason.");
+                } else if message.contains("the domain refused the account") {
+                    self.advise(format!("Check `{}` and its password (secret) for this environment with whoever runs the domain. Each wrong attempt counts towards its lockout.", c.user));
+                } else if message.contains("no Kerberos, ") {
+                    self.advise("`kdc` is set, so only Kerberos is tried: this server must reach those domain controllers on TCP 88, and the domain must have the SPN for the SQL Server's name as `host` gives it.");
                 } else if message.contains("Login failed") {
                     self.advise(format!("The login `{}` was refused: check its password (secret) for this environment, and that SQL Server logins are enabled on the server.", c.user));
                 } else if message.contains("Cannot open database") {

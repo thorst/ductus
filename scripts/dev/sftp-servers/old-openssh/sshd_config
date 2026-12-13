@@ -1,0 +1,11 @@
+Port 22
+HostKey /etc/ssh/ssh_host_rsa_key
+KexAlgorithms diffie-hellman-group14-sha1
+Ciphers aes128-cbc
+MACs hmac-sha1
+AuthorizedKeysFile /lab.pub
+StrictModes no
+PasswordAuthentication yes
+ChallengeResponseAuthentication no
+UsePAM no
+Subsystem sftp internal-sftp

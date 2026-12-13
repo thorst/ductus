@@ -30,6 +30,8 @@ mod http;
 pub mod in_place;
 mod ingest;
 pub mod inspect;
+#[cfg(unix)]
+mod kerberos;
 pub mod key_functions;
 pub mod keys;
 pub mod lanes;
@@ -488,8 +490,9 @@ async fn run_engine(root: &Path, database_url: &str, mut options: EngineOptions)
         tracing::warn!(
             database = name,
             auth = "windows",
-            "a named Windows account logs in from Linux with NTLM (never Kerberos): Microsoft is retiring NTLM and \
-             some domains block it; a SQL login, or the engine on Windows, avoids it"
+            "nothing says where the Windows account's domain is, so it logs in with NTLM (never Kerberos): Microsoft \
+             is retiring NTLM and some domains block it; give `host` as the server's full name, or name the domain \
+             controllers in `kdc`"
         );
     }
     let alerts = match alert_settings {

@@ -88,10 +88,12 @@ impl Backend {
                     // Regular files only, as in a local folder: READDIR's attributes are the
                     // entry's own (lstat), so a link is a link. `file_type()` compares the whole
                     // type; russh-sftp 3's `is_regular()` didn't (a link passed), so not that.
-                    if !e.file_type().is_file() {
+                    let meta = e.metadata();
+                    // A server may leave the type out (the draft lets it): taken as a file, since
+                    // passing it over would be silent and opening a folder isn't.
+                    if meta.permissions.is_some() && !e.file_type().is_file() {
                         continue;
                     }
-                    let meta = e.metadata();
                     let modified = i64::from(meta.mtime.unwrap_or(0)) * 1_000_000_000;
                     entries.push(Entry { name: e.file_name(), size: meta.size.unwrap_or(0), modified });
                 }
@@ -112,7 +114,9 @@ impl Backend {
         Ok(match self {
             Backend::Local { dir, .. } => Box::new(tokio::fs::File::open(dir.join(name)).await?),
             Backend::Sftp { connection, dir, .. } => {
-                Box::new(connection.sftp().await?.open(sftp::join(dir, name)).await?)
+                Box::new(connection.sftp().await?.open(sftp::join(dir, name)).await.with_context(|| {
+                    format!("opening {name} (on a Windows server, a file its writer still has open is locked)")
+                })?)
             }
         })
     }
@@ -136,11 +140,11 @@ impl Backend {
             }
             Backend::Sftp { connection, dir, archive } => {
                 let sftp = connection.sftp().await?;
-                if !sftp.try_exists(archive.as_str()).await? {
+                if sftp::exists(sftp, archive).await? == Some(false) {
                     sftp.create_dir(archive.as_str()).await.with_context(|| format!("creating {archive}"))?;
                 }
                 let mut target = sftp::join(archive, name);
-                if sftp.try_exists(&target).await? {
+                if sftp::exists(sftp, &target).await? == Some(true) {
                     target = sftp::join(archive, &format!("{name}.{}", stamp()));
                 }
                 sftp.rename(sftp::join(dir, name), target)
@@ -154,7 +158,8 @@ impl Backend {
         match self {
             Backend::Local { dir, .. } => tokio::fs::remove_file(dir.join(name)).await?,
             Backend::Sftp { connection, dir, .. } => {
-                connection.sftp().await?.remove_file(sftp::join(dir, name)).await?
+                let gone = connection.sftp().await?.remove_file(sftp::join(dir, name)).await;
+                gone.with_context(|| format!("deleting {name}"))?
             }
         }
         Ok(())
@@ -527,5 +532,193 @@ mod tests {
         let mut backend = Backend::Local { dir: dir.path().to_path_buf(), archive: dir.path().join("archive") };
         let names: Vec<String> = backend.list().await.unwrap().into_iter().map(|e| e.name).collect();
         assert_eq!(names, ["a.hl7"]);
+    }
+
+    /// A line of `servers` in DUCTUS_TEST_SFTP (`scripts/dev/sftp-servers.sh`, and
+    /// `sftp-windows.ps1` for Windows's).
+    struct Tested {
+        name: String,
+        dir: String,
+        remarks: String,
+        server: SftpServer,
+    }
+
+    fn other_servers() -> Vec<Tested> {
+        let Ok(at) = std::env::var("DUCTUS_TEST_SFTP") else { return Vec::new() };
+        let read = |file: &str| {
+            std::fs::read_to_string(Path::new(&at).join(file)).unwrap_or_else(|e| panic!("{at}/{file}: {e}"))
+        };
+        let key = read("lab");
+        let servers = read("servers");
+        let only = std::env::var("DUCTUS_TEST_SFTP_ONLY").ok();
+        let tested = servers.lines().filter(|l| !l.trim().is_empty()).map(|line| {
+            let mut words = line.split_whitespace();
+            let (name, address, dir) = (words.next().unwrap(), words.next().unwrap(), words.next().unwrap());
+            let remarks = words.collect::<Vec<_>>().join(" ");
+            let (host, port) = address.rsplit_once(':').unwrap();
+            let user = remarks.split(' ').find_map(|r| r.strip_prefix("user=")).unwrap_or("lab");
+            let yaml = serde_json::json!({
+                "host": host, "port": port.parse::<u16>().unwrap(), "user": user, "private_key": key,
+                "host_key": "any", "legacy_algorithms": remarks.contains("legacy"),
+            });
+            Tested { name: name.into(), dir: dir.into(), server: serde_json::from_value(yaml).unwrap(), remarks }
+        });
+        tested.filter(|t| only.as_ref().is_none_or(|o| *o == t.name)).collect()
+    }
+
+    /// A way to `to` that can be cut, as a firewall or a restarted server does.
+    async fn cuttable(to: String) -> (u16, tokio::sync::broadcast::Sender<()>) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (cut, _) = tokio::sync::broadcast::channel::<()>(1);
+        let cuts = cut.clone();
+        tokio::spawn(async move {
+            while let Ok((mut from, _)) = listener.accept().await {
+                let (to, mut cut) = (to.clone(), cuts.subscribe());
+                tokio::spawn(async move {
+                    let mut on = tokio::net::TcpStream::connect(to).await.unwrap();
+                    tokio::select! {
+                        _ = tokio::io::copy_bidirectional(&mut from, &mut on) => {}
+                        _ = cut.recv() => {}
+                    }
+                });
+            }
+        });
+        (port, cut)
+    }
+
+    /// What a source and a destination do, against servers that fill SFTP's gaps differently:
+    /// every step the same for all (docs/configure/resources.md lists them as tested).
+    #[tokio::test]
+    async fn works_with_other_servers() {
+        for Tested { name, dir, remarks, server } in other_servers() {
+            let step = |what: &str| println!("{name}: {what}");
+            let connection = |server: &SftpServer| Connection::new(&name, server.clone());
+
+            // Signing in with a password, a wrong one, and nothing the server takes.
+            let with_password = |p: &str| SftpServer { password: Some(p.into()), private_key: None, ..server.clone() };
+            if !remarks.contains("key-only") {
+                step("password");
+                connection(&with_password("Ductus-dev-1")).sftp().await.unwrap();
+                let Err(err) = connection(&with_password("wrong")).sftp().await else { panic!("{name}: let in") };
+                let err = format!("{err:#}");
+                assert!(err.contains("refused the login for user `lab` (tried: password"), "{name}: {err}");
+            }
+            if server.legacy_algorithms {
+                step("legacy algorithms refused unless asked for");
+                let modern = SftpServer { legacy_algorithms: false, ..server.clone() };
+                let Err(err) = connection(&modern).sftp().await else { panic!("{name}: connected") };
+                let err = format!("{err:#}");
+                assert!(
+                    err.contains("offers only old algorithms (Kex: diffie-hellman-group14-sha1)")
+                        && err.contains("set `legacy_algorithms: true`"),
+                    "{name}: {err}"
+                );
+            }
+
+            // Through a way that can be cut, with the key.
+            let (port, cut) = cuttable(format!("{}:{}", server.host, server.port)).await;
+            let through = SftpServer { host: "127.0.0.1".into(), port, ..server.clone() };
+            step("key");
+            let mut out = connection(&through);
+            let archive = sftp::join(&dir, "archive");
+            let mut backend = Backend::Sftp {
+                connection: Box::new(connection(&through)),
+                dir: dir.clone(),
+                archive: archive.clone(),
+            };
+
+            step("a destination's write: a new file, then the same name again");
+            out.put(&dir, "a b é.hl7", b"first").await.unwrap_or_else(|e| panic!("{name}: {e:#}"));
+            out.put(&dir, "a b é.hl7", b"second, longer").await.unwrap_or_else(|e| panic!("{name}: {e:#}"));
+            step("a temporary file left by a crash");
+            {
+                use tokio::io::AsyncWriteExt;
+                let sftp = out.sftp().await.unwrap();
+                let mut left = sftp.create(sftp::join(&dir, ".left.hl7.tmp")).await.unwrap();
+                left.write_all(b"half of a much longer message").await.unwrap();
+                left.shutdown().await.unwrap();
+            }
+            out.put(&dir, "left.hl7", b"whole").await.unwrap_or_else(|e| panic!("{name}: {e:#}"));
+
+            step("listing");
+            let sftp = out.sftp().await.unwrap();
+            let sub = sftp::join(&dir, "sub");
+            if sftp::exists(sftp, &sub).await.unwrap() == Some(false) {
+                sftp.create_dir(&sub).await.unwrap();
+            }
+            let listed = backend.list().await.unwrap_or_else(|e| panic!("{name}: {e:#}"));
+            let mut names: Vec<(&str, u64)> = listed.iter().map(|e| (e.name.as_str(), e.size)).collect();
+            names.sort_unstable();
+            assert_eq!(names, [("a b é.hl7", 14), ("left.hl7", 5)], "{name}: files only, with their sizes");
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64;
+            for e in &listed {
+                let age = now - e.modified / 1_000_000_000;
+                assert!(age.abs() < 600, "{name}: {}'s time is {age} s ago", e.name);
+            }
+
+            step("archiving, also over the same name, and deleting");
+            backend.archive("a b é.hl7").await.unwrap_or_else(|e| panic!("{name}: {e:#}"));
+            out.put(&dir, "a b é.hl7", b"again").await.unwrap();
+            backend.archive("a b é.hl7").await.unwrap_or_else(|e| panic!("{name}: {e:#}"));
+            backend.delete("left.hl7").await.unwrap_or_else(|e| panic!("{name}: {e:#}"));
+            assert!(backend.list().await.unwrap().is_empty(), "{name}");
+            let sftp = out.sftp().await.unwrap();
+            let archived: Vec<String> = sftp.read_dir(&archive).await.unwrap().map(|e| e.file_name()).collect();
+            assert_eq!(archived.iter().filter(|n| n.starts_with("a b é.hl7")).count(), 2, "{name}: {archived:?}");
+            for file in archived.iter().filter(|n| n.starts_with("a b é.hl7")) {
+                sftp.remove_file(sftp::join(&archive, file)).await.unwrap();
+            }
+
+            // A server on this Windows machine: its writer, still at it, has the file locked.
+            #[cfg(windows)]
+            if let Some(local) = remarks.split(' ').find_map(|r| r.strip_prefix("local=")) {
+                use std::os::windows::fs::OpenOptionsExt;
+                step("a file its writer still has open");
+                let path = Path::new(local).join("locked.hl7");
+                let writer = std::fs::OpenOptions::new().write(true).create(true).share_mode(0).open(&path).unwrap();
+                let Err(err) = backend.open("locked.hl7").await else { panic!("{name}: opened") };
+                let err = format!("{err:#}");
+                assert!(err.contains("opening locked.hl7 (on a Windows server, a file its writer"), "{err}");
+                assert!(backend.archive("locked.hl7").await.is_err(), "{name}: moved away under its writer");
+                drop(writer);
+                backend.open("locked.hl7").await.unwrap();
+                backend.delete("locked.hl7").await.unwrap();
+            }
+
+            step("a large file, there and back");
+            let large: Vec<u8> = (0..24_000_000u32).map(|i| (i.wrapping_mul(2_654_435_761) >> 24) as u8).collect();
+            let started = std::time::Instant::now();
+            out.put(&dir, "large.bin", &large).await.unwrap_or_else(|e| panic!("{name}: {e:#}"));
+            let written = started.elapsed();
+            let started = std::time::Instant::now();
+            let mut back = Vec::new();
+            let mut reader = backend.open("large.bin").await.unwrap();
+            tokio::io::AsyncReadExt::read_to_end(&mut reader, &mut back).await.unwrap();
+            assert!(back == large, "{name}: {} bytes came back of {}", back.len(), large.len());
+            println!("{name}: 24 MB written in {written:?}, read in {:?}", started.elapsed());
+            drop(reader);
+
+            step("reading on from the middle");
+            let mut reader = backend.open("large.bin").await.unwrap();
+            tokio::io::AsyncSeekExt::seek(&mut reader, std::io::SeekFrom::Start(20_000_000)).await.unwrap();
+            back.clear();
+            tokio::io::AsyncReadExt::read_to_end(&mut reader, &mut back).await.unwrap();
+            assert!(back == large[20_000_000..], "{name}");
+            drop(reader);
+
+            step("the connection cut while reading, then used again");
+            let mut reader = backend.open("large.bin").await.unwrap();
+            let mut some = vec![0; 100_000];
+            tokio::io::AsyncReadExt::read_exact(&mut reader, &mut some).await.unwrap();
+            cut.send(()).unwrap();
+            let read = tokio::io::AsyncReadExt::read_to_end(&mut reader, &mut some);
+            let read = tokio::time::timeout(std::time::Duration::from_secs(30), read).await;
+            assert!(read.expect("a cut connection is noticed").is_err(), "{name}: a cut file looks whole");
+            drop(reader);
+            backend.reset();
+            assert_eq!(backend.list().await.unwrap().len(), 1, "{name}");
+            backend.delete("large.bin").await.unwrap();
+        }
     }
 }

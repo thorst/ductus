@@ -141,7 +141,9 @@ under a hidden temporary name and renamed when complete, so a reader never sees 
 if it's missing; the service must be allowed to write there (Linux:
 [the sandbox](../install/linux.md#what-the-package-installs); Windows:
 [the service's folders](../install/windows.md#the-services-account)). An `sftp` destination's
-`server` is an `sftp:` entry in resources.yaml.
+`server` is an `sftp:` entry in resources.yaml, and its account must be allowed to rename and
+delete in that folder, not only to write
+([nuance](../nuances/files.md#on-sftp-a-file-is-written-as-nametmp-and-renamed-level-3)).
 
 A partner who wants files encrypted to their OpenPGP key, or signed with ours, gets them with
 `pgp: { encrypt: payer, sign: ours }` on either: each file is sealed before it's written and named
