@@ -1,6 +1,6 @@
-# Ductus and its database, to try it out (development build: not for production before v1.0).
+# Ductus and its database, to try it out.
 #
-#   docker build -t ductus:dev .                                   # from the repository root
+#   export IMAGE=ghcr.io/thorst/ductus:1.0        # or docker build -t ductus:dev . and no IMAGE
 #   PROJECT=$PWD/examples/adt-relay docker compose -f packaging/docker/compose.yaml up
 #
 # The project is mounted read-only: interfaces change through Git and a restart, never inside the

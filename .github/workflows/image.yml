@@ -1,0 +1,71 @@
+name: Image
+
+# Publishing a release pushes its container image to ghcr.io/thorst/ductus (1.0.5): the two files the
+# release holds, which ci.yml built, tested and attested and Todd reviewed. Nothing is built here, and
+# nothing is public before the release is. The tags (1.0.0, 1.0, 1; never `latest`): scripts/dev/
+# image-tags.sh. A dry run of ci.yml rehearses the push into a throwaway registry.
+#   gh workflow run image.yml -f tag=v1.0.0       # again, after a failure (it ends the same)
+# The first push makes the package private: make it public once (packaging/README.md "Container image").
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: A published release (v1.0.0)
+        required: true
+
+permissions:
+  contents: read
+
+# One at a time: two patches published together would race for the tags they share.
+concurrency: image
+
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: The release's image files, as its checksums and attestations say
+        id: files
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "not a release's tag: $TAG" >&2; exit 1; }
+          [ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = false ] || { echo "$TAG isn't published" >&2; exit 1; }
+          gh release download "$TAG" --pattern '*-image-linux-*.tar.gz' --pattern SHA256SUMS --dir image || true
+          # Releases before 1.0 hold no image: nothing to push.
+          if ! ls image/*-image-linux-*.tar.gz >/dev/null 2>&1; then
+            [[ "$TAG" == v0.* ]] && { echo "$TAG has no container image"; exit 0; }
+            echo "$TAG has no image files" >&2
+            exit 1
+          fi
+          (cd image && sha256sum --check --ignore-missing --strict SHA256SUMS)
+          for f in image/*.tar.gz; do
+            gh attestation verify "$f" -R "$GITHUB_REPOSITORY" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/ci.yml" --source-ref "refs/tags/$TAG"
+            echo "attested: $f"
+          done
+          echo "found=true" >>"$GITHUB_OUTPUT"
+      - name: Sign in to ghcr.io
+        if: steps.files.outputs.found == 'true'
+        run: echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: Push
+        if: steps.files.outputs.found == 'true'
+        id: push
+        run: |
+          gh release list --exclude-drafts --limit 200 --json tagName --jq '.[].tagName' |
+            bash scripts/dev/publish-image.sh "${TAG#v}" image ghcr.io/thorst/ductus >>"$GITHUB_OUTPUT"
+      - name: Attest the image (gh attestation verify oci://ghcr.io/thorst/ductus:1.0.0)
+        if: steps.files.outputs.found == 'true'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ghcr.io/thorst/ductus
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true

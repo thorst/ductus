@@ -1,7 +1,7 @@
 name: Advisories
 
-# Every day, the advisory checks against what's already out there: `main` and the latest release
-# (0.9.2; decisions.md "0.9 plan" Q4). An advisory published on a quiet week is seen the next
+# Every day, the advisory checks against what's already out there: `main` and each supported release
+# (scripts/dev/supported-releases.sh; 0.9.2; decisions.md "0.9 plan" Q4). An advisory published on a quiet week is seen the next
 # morning, not at the next push. A hit opens an issue (or comments on the open one for that ref),
 # which GitHub mails; the issue is the record of when it was seen and what was done.
 # What to do then: dev-guide/security.md ("When a check fails"), docs/operate/security.md for
@@ -21,14 +21,16 @@ jobs:
     outputs:
       refs: ${{ steps.refs.outputs.refs }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - id: refs
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # The newest release, pre-releases included (no supported versions before 1.0: SECURITY.md).
-          latest=$(gh release list -R "$GITHUB_REPOSITORY" --exclude-drafts --limit 1 --json tagName --jq '.[0].tagName // empty')
+          # The supported releases (SECURITY.md; before 1.0, the newest one).
+          tags=$(gh release list -R "$GITHUB_REPOSITORY" --exclude-drafts --limit 200 --json tagName,publishedAt \
+            --jq '.[] | "\(.tagName) \(.publishedAt)"' | bash scripts/dev/supported-releases.sh)
           refs='["main"'
-          [ -n "$latest" ] && refs="$refs,\"$latest\""
+          for tag in $tags; do refs="$refs,\"$tag\""; done
           echo "refs=$refs]" >>"$GITHUB_OUTPUT"
           echo "checking: $refs]"
 

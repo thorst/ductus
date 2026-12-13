@@ -35,12 +35,24 @@ database. Deprecating in minors and removing only at majors means a project that
 without warnings on 4.9 starts on 5.0. A database that only grows within a major is what makes
 going back a matter of installing the older program.
 
-**What's supported today:** Ductus is pre-release, so no version is formally supported: a fix,
-security fixes included, goes into the next release, not into older ones
-([SECURITY.md](https://github.com/thorst/ductus/blob/main/SECURITY.md)). When one can't wait,
+**What's supported:** from 1.0, the newest minor gets fixes, and the one before it for 3 months more,
+so there's time to plan the move ([SECURITY.md](https://github.com/thorst/ductus/blob/main/SECURITY.md)).
+0.9 and earlier get none: the fix is in the next release. When one can't wait,
 [build your version with the fixed library](operate/vulnerabilities.md#patch-it-yourself). Long-term-support
 versions, for sites that stay on one version for a year or more, are planned once clustering
-(v1.2) is stable; until then, follow the latest version.
+(v1.2) is stable.
+
+### What a patch changes
+
+**What:** a patch (1.0.0 to 1.0.1) carries fixes only. It has no database change and no new or
+removed setting, command or API field; CI refuses a patch that has one. **Why it matters:** a change
+board can approve it as a library update. Its release notes end with **Libraries changed**, the
+whole list, such as "Only `rustls` 0.23.45 → 0.23.46". Going back is installing the version before.
+
+**What it can still change** is behaviour that was a bug: read the notes, and run
+`ductus upgrade --check --replay 1d` as for any upgrade. A patch that fixes the Windows service's own
+program stops the service for a few seconds, and its notes say so
+([nuance](nuances/upgrades.md#on-windows-an-upgrade-hands-over-too-the-services-launcher-stays-level-2)).
 
 **Several engines on one database** may run different versions while you upgrade them one at a
 time: each runs its own interfaces, and the older ones keep working on what the newer one added.
@@ -310,11 +322,9 @@ started with ([nuance](nuances/upgrades.md#sighup-reloads-the-engine-it-no-longe
 
 ### Docker
 
-Build the new version's image (`docker build -t ductus:dev .` in the new version's source, as in
-[Docker](install/docker.md)), then `docker compose -f packaging/docker/compose.yaml up -d`:
-Compose sees the new image and replaces the container. Its
-ports close while the new one starts, so senders are refused for a moment. Docker is for trying
-and developing until v1.0.
+Set the new version's [tag](install/docker.md#the-image) (`IMAGE=ghcr.io/thorst/ductus:1.0.1`), then
+`docker compose -f packaging/docker/compose.yaml up -d`: Compose pulls the image and replaces the
+container. Its ports close while the new one starts, so senders are refused for a moment.
 
 ### `ductus dev` on a laptop
 

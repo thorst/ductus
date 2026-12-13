@@ -8,14 +8,11 @@ or Intune, and upgrades in place, without a gap for senders.
 installer (then the [`.zip`](archive.md) has the program alone), or to try Ductus on your own
 machine ([`ductus dev`](dev.md) needs no installer and no administrator).
 
-> **Unsigned before v1.0.** The installer isn't signed with a code-signing certificate yet, so
-> Windows SmartScreen says "Windows protected your PC" and "unknown publisher" when it's run from
-> a download. Check the file before you run it: its SHA-256 against the release's `SHA256SUMS`
-> (`Get-FileHash ductus-0.9.0-x64.msi`), and that GitHub built it from the tagged source
-> (`gh attestation verify ductus-0.9.0-x64.msi -R thorst/ductus`): both are on
-> [Downloading and checking a release](download.md#check-the-checksum). Then "More info" → "Run
-> anyway", or unblock it first (`Unblock-File`). Signing comes with v1.0
-> ([nuance](../nuances/windows.md#the-installer-isnt-signed-yet-smartscreen-says-unknown-publisher-level-1)).
+> **Check the signature first.** From 1.0 the installer is signed:
+> `Get-AuthenticodeSignature ductus-1.0.0-x64.msi` says `Valid`
+> ([the other checks](download.md#windows-the-code-signature)). SmartScreen can still say "Windows
+> protected your PC" for a version few people have downloaded yet: "More info" → "Run anyway"
+> ([nuance](../nuances/windows.md#a-signed-installer-can-still-meet-a-smartscreen-warning-level-1)).
 
 
 ## Install

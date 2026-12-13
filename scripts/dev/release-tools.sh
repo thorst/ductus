@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Install what release-files.sh needs besides the docs tools (docs-tools.sh), pinned by version and
 # checksum, into ~/.local/bin (or $1): cargo-cyclonedx, which writes the release's SBOMs. Then, with
-# sudo on Ubuntu, rpm and msitools (to open the .rpm and the .msi). Linux x86-64.
+# sudo on Ubuntu, rpm, msitools and osslsigncode (to open the .rpm and
+# the .msi, and check signatures). Linux x86-64.
 #
 # A new version is a deliberate change: the version and its checksum together (from the release's
 # own .sha256 file beside the archive; 0.5.9's matched).
@@ -27,7 +28,7 @@ else
   echo "cargo-cyclonedx $CYCLONEDX_VERSION: installed in $bin" >&2
 fi
 
-if ! command -v rpm >/dev/null || ! command -v msiinfo >/dev/null; then
-  sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq rpm msitools </dev/null >/dev/null
-  echo "rpm and msitools: installed" >&2
+if ! command -v rpm >/dev/null || ! command -v msiinfo >/dev/null || ! command -v osslsigncode >/dev/null; then
+  sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq rpm msitools osslsigncode </dev/null >/dev/null
+  echo "rpm, msitools and osslsigncode: installed" >&2
 fi

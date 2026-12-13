@@ -4,22 +4,58 @@ The image runs the same engine as the packages, in a container: Debian 13 slim, 
 `/usr/local/bin/ductus`, the system's CA certificates, running as user `ductus` (uid 10001),
 never root. The project is mounted read-only at `/project`.
 
-**Use it** to try Ductus with its database in one command, and to develop with containers.
-**Don't** use it for production before v1.0: the image is a development build, it isn't
-published to a registry yet (you build it), and a container's restart refuses senders for a
-moment, where the Linux package's service refuses none
-([nuance](../nuances/upgrades.md#windows-and-containers-a-restart-is-a-short-gap-level-2)). From v1.0,
-production images will be built `FROM` the engine's image with the project inside: one image per
-release of your interfaces. Kubernetes, with rolling upgrades, is planned for v1.2.
+**Use it** to try Ductus with its database in one command, to develop with containers, and in
+production where everything else already runs in them. **Don't** where senders can't wait a moment:
+replacing a container closes its ports while the new one starts, and the Linux package's service
+refuses none ([nuance](../nuances/upgrades.md#windows-and-containers-a-restart-is-a-short-gap-level-2)).
+Kubernetes, with rolling upgrades, is planned for v1.2.
+
+## The image
+
+From 1.0, every release is at `ghcr.io/thorst/ductus`, for x64 and 64-bit ARM under one name:
+
+```sh
+docker pull ghcr.io/thorst/ductus:1.0
+```
+
+| Tag | What you get | Use it |
+|---|---|---|
+| `1.0.0` | This release, always | In production: you decide when it changes |
+| `1.0` | The newest patch of 1.0: fixes only, no database change | Where a pull may bring a fix by itself |
+| `1` | The newest 1.x | To try things out |
+
+There is no `latest`: a database can't go back across a major version, so an engine shouldn't cross
+one because someone pulled an image. For a tag nobody can move, pin the digest
+(`ghcr.io/thorst/ductus@sha256:…`, which `docker pull` prints). Who built it:
+[the attestation](download.md#check-who-built-it-the-attestation).
+
+**Your project inside it**, so a release of your interfaces is one image:
+
+```dockerfile
+FROM ghcr.io/thorst/ductus:1.0.0
+COPY . /project
+```
+
+### Without a registry
+
+The release page has the same image as a file for each kind of machine
+([which one](download.md#which-file)). On a server without internet access:
+
+```sh
+docker load -i ductus-1.0.0-image-linux-x64.tar.gz     # it's then ghcr.io/thorst/ductus:1.0.0
+```
 
 ## Try it with Compose
 
 From a clone of the repository:
 
 ```sh
-docker build -t ductus:dev .
+export IMAGE=ghcr.io/thorst/ductus:1.0
 PROJECT=$PWD/examples/adt-relay docker compose -f packaging/docker/compose.yaml up
 ```
+
+To try changes not yet released, build the image yourself (`docker build -t ductus:dev .`) and leave
+`IMAGE` out: the Compose file's default is `ductus:dev`.
 
 That starts Postgres 18 and the engine on the example project. Then, in a second terminal, make
 yourself an account (the database is the container's, so the command runs there):

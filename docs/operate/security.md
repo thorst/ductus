@@ -282,7 +282,7 @@ CI. Each fails loudly; none is advisory-only.
 
 | Check | What it catches | When | Where it fails |
 |---|---|---|---|
-| [cargo-deny](https://embarkstudios.github.io/cargo-deny/) (`deny.toml`) | A Rust crate with a published vulnerability ([RustSec](https://rustsec.org/)), an unsound or yanked version, a license outside the allowed list, a crate from anywhere but crates.io (and our one pinned fork), OpenSSL coming back in | Every push; every day against `main` and the latest release | The `supply-chain` job; the daily run opens an issue |
+| [cargo-deny](https://embarkstudios.github.io/cargo-deny/) (`deny.toml`) | A Rust crate with a published vulnerability ([RustSec](https://rustsec.org/)), an unsound or yanked version, a license outside the allowed list, a crate from anywhere but crates.io (and our one pinned fork), OpenSSL coming back in | Every push; every day against `main` and each supported release | The `supply-chain` job; the daily run opens an issue |
 | `npm audit` | The same for the packages the web UI and the VS Code extension ship | Every push; every day | Same |
 | [Dependabot](https://docs.github.com/code-security/dependabot) | Newer versions of everything above, the workflows' actions and the image's base images: security updates as soon as an advisory names one, the rest grouped once a week | Weekly, and on an advisory | A pull request, tested by CI like any change |
 | [CodeQL](https://codeql.github.com/) | Known insecure patterns in the Rust, the TypeScript and the workflows | Every push; weekly | The repository's code scanning alerts |

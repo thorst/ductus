@@ -51,8 +51,15 @@ those miss are the most valuable ones.
 
 ## Supported versions
 
-None formally before 1.0. Nobody should run Ductus in production yet, and releases come often:
-a fix goes into the **next release**, not into older ones, and its advisory says which releases
-were affected. Upgrade to the latest release to get it, or, when a fix in a library can't wait for
-one, [build your version with it](docs/operate/vulnerabilities.md#patch-it-yourself). Long-term branches that take only fixes
-start with 1.0.
+| Version | Security fixes |
+|---|---|
+| The newest minor (from 1.0) | Yes, as a patch release: fixes only, no database change |
+| The minor before it | For 3 months after the newest one came out |
+| Older ones | No: upgrade |
+| Before 1.0 | No: a fix goes into the **next release**, not into older ones |
+
+Each advisory says which releases were affected. When a fix in a library can't wait for a release,
+[build your version with it](docs/operate/vulnerabilities.md#patch-it-yourself).
+
+The Windows files are signed from 1.0. The publisher Windows shows is the project's author,
+**Todd Horst**.

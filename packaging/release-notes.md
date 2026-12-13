@@ -11,6 +11,7 @@ upgrade notes). No support is offered for pre-releases.
 | `ductus_@PACKAGE_VERSION@_arm64.deb`, `ductus-@PACKAGE_VERSION@-1.aarch64.rpm` | The same on 64-bit ARM (Graviton, Ampere, Cobalt): `uname -m` says `aarch64` | [Linux packages](https://docs.getductus.com/install/linux.html) |
 | `ductus-@VERSION@-x64.msi` | Windows Server, Windows 11 | [Windows installer](https://docs.getductus.com/install/windows.html) |
 | `ductus-@VERSION@-linux-x64.tar.gz`, `ductus-@VERSION@-linux-arm64.tar.gz`, `ductus-@VERSION@-windows-x64.zip` | Checking an upgrade before installing it (`ductus upgrade --check`); servers without the packages | [The portable archive](https://docs.getductus.com/install/archive.html) |
+| `ductus-@VERSION@-image-linux-x64.tar.gz`, `ductus-@VERSION@-image-linux-arm64.tar.gz` | The container image without a registry (`docker load`); with one: `ghcr.io/thorst/ductus:@VERSION@` | [Docker](https://docs.getductus.com/install/docker.html) |
 | `ductus-postgres-setup.sh` (Linux), `ductus-postgres-*-x64.msi` (Windows) | A Postgres for the engine where no DBA sets one up: optional, never needed by the engine | [Postgres with Ductus](https://docs.getductus.com/install/postgres-with-ductus.html) |
 | `ductus-@VERSION@.vsix` | The VS Code extension of this version: Extensions → … → Install from VSIX… | [In VS Code](https://docs.getductus.com/write/vscode.html#install) |
 | `ductus-docs-@VERSION@.zip` | These docs as they are for this version, offline: unzip, open `ductus-docs-@VERSION@/index.html` | |
@@ -28,10 +29,10 @@ sha256sum --check --ignore-missing SHA256SUMS
 gh attestation verify ductus_@PACKAGE_VERSION@_amd64.deb -R thorst/ductus
 ```
 
-On Windows, compare `(Get-FileHash ductus-@VERSION@-x64.msi).Hash` with the file's line in
-`SHA256SUMS`. The attestation proves GitHub built the file from this repository's tagged source
-([how](https://docs.getductus.com/install/download.html)). The MSI isn't code-signed before v1.0:
-SmartScreen says "unknown publisher" until it is.
+On Windows, `Get-AuthenticodeSignature ductus-@VERSION@-x64.msi` must say `Valid`: the installers and
+programs are signed. SmartScreen can still warn about a version few people have downloaded yet. The
+attestation proves GitHub built the file from this repository's tagged source
+([how to check each](https://docs.getductus.com/install/download.html)).
 
 ## Before upgrading
 

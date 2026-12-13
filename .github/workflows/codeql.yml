@@ -8,7 +8,7 @@ name: CodeQL
 # and never builds V8.
 on:
   push:
-    branches: [main]
+    branches: [main, "v[0-9]+.[0-9]+.x"]
     paths: ["**", "!**/*.md"]
   schedule:
     - cron: "41 5 * * 6"

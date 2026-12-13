@@ -80,10 +80,13 @@ which runs only after every other job passed on the tagged commit.
    step**: the job attests every file through Sigstore's public transparency log as it runs. A tag
    that doesn't match `Cargo.toml` fails the run at its first step
    (`scripts/dev/release-version.sh`).
-4. The job makes a **draft pre-release** with the files and `packaging/release-notes.md`
-   (`@VERSION@` filled in). Read it on GitHub, then publish it (`gh release edit v0.6.0
-   --draft=false`).
-5. Set `main` to the next development version (`0.7.0-dev`).
+4. The job makes a **draft release** (a pre-release before 1.0 and for an `-rc`) with the files, what's
+   new, `packaging/release-notes.md` (`@VERSION@` filled in) and the libraries changed since the
+   release before (`scripts/dev/dependency-diff.py`). Read it on GitHub, then publish it
+   (`gh release edit v0.6.0 --draft=false`). Publishing pushes the container image (below).
+5. A minor's first release (`v1.0.0`) starts its patch branch, from the tag:
+   `git push origin v1.0.0^{commit}:refs/heads/v1.0.x`.
+6. Set `main` to the next development version (`0.7.0-dev`).
 
 What the release holds, and the checks each file passes before it's attached (each package opened
 for its version, the docs zip's links, the SBOMs, `SHA256SUMS`): `scripts/dev/release-files.sh`.
@@ -92,6 +95,51 @@ and every developer's cargo), nfpm by version and digest in the Dockerfile, WiX 
 mdBook/lychee/Pagefind in `scripts/dev/docs-tools.sh`, cargo-cyclonedx in
 `scripts/dev/release-tools.sh`; TypeScript's `tsc`, which every package ships, by version and
 SHA-256 per platform in `scripts/dev/tsc.sh`. Each is bumped on purpose, in a commit of its own.
+
+### A patch release
+
+For a fix that can't wait for the next minor, on a supported version (`SECURITY.md`). Aim: published
+within a day of an advisory.
+
+1. Fix it on `main` first, with its test. Then on the patch branch: `git switch v1.0.x`,
+   `git cherry-pick -x <commit>`. For a library, redo `cargo update -p <crate> --precise <version>`
+   there instead: a cherry-picked `Cargo.lock` brings `main`'s other versions with it.
+2. Set the version (`1.0.1` in `Cargo.toml`, build once, `editors/vscode/package.json` the same),
+   write `packaging/whats-new/1.0.1.md`, and run `bash scripts/dev/dependencies.sh`.
+3. `bash scripts/dev/patch-branch.sh v1.0.x` says whether it's still a patch: no migration, no change
+   to `surface/`. CI's `supply-chain` job refuses the push and the tag otherwise.
+   `python3 scripts/dev/dependency-diff.py v1.0.0` shows what the notes will say.
+4. Push the branch, wait for CI, then the dry run from it
+   (`gh workflow run ci.yml --ref v1.0.x -f dry_run=true`), the tag and the draft, as above.
+5. Publish the release, then the advisory, the same day.
+
+### Signing the Windows files
+
+`ductus.exe`, `ductus-service.exe` and both MSIs are signed in CI's `windows` job with Microsoft's
+[Artifact Signing](https://learn.microsoft.com/azure/artifact-signing/): the programs before the
+installer is built around them, the installers before the demos, so what's tested is what ships.
+`packaging/windows/sign.ps1` checks each signature on Windows, and `release-files.sh` checks again what
+reached the release. A tag without the account fails before it builds anything; a dry run without it
+signs with a throwaway certificate, so the same steps run.
+
+Setting it up, once (an individual must be in the US or Canada; Basic, $9.99 a month in December 2026,
+signs 5,000 files a month):
+
+1. An Azure subscription whose **billing account is of type Individual**, with the legal name and
+   address exactly as on a government ID: the publisher's name comes from there.
+2. In the portal: register the `Microsoft.CodeSigning` provider, create an Artifact Signing account,
+   give yourself the role *Artifact Signing Identity Verifier*, then **Identity validations → Individual → New
+   identity → Public**. It needs the ID and a phone with Microsoft Authenticator.
+3. When it's *Completed*, create a certificate profile of type **Public Trust** for that identity.
+4. An app registration for GitHub, with no secret: add a *federated credential* for GitHub Actions,
+   repository `thorst/ductus`, entity **Environment**, name `signing`. Give the app the role *Artifact
+   Signing Certificate Profile Signer* on the signing account.
+5. In the repository's settings, the environment `signing`, limited to the tags `v*` and the branches
+   `main` and `v*.x`, with these variables (none is a secret): `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`,
+   `AZURE_SUBSCRIPTION_ID`, `SIGNING_ENDPOINT` (the account's, `https://eus.codesigning.azure.net/`
+   for East US), `SIGNING_ACCOUNT`, `SIGNING_PROFILE`.
+6. A dry run from `main`: the `windows` job's "How this run signs" says `azure`, and its check names
+   you as the signer.
 
 ## Container image
 
@@ -102,13 +150,17 @@ PROJECT=$PWD/examples/adt-relay docker compose -f packaging/docker/compose.yaml 
 
 - Debian 13 slim, the binary at `/usr/local/bin/ductus` (the same one as in the packages),
   TypeScript's compiler at `/usr/local/lib/ductus/typescript`, CA certificates; runs as user `ductus` (uid 10001), never root.
-- The project is mounted read-only at `/project`. From v1.0, production images will be built
-  `FROM` the engine image with the project inside (an image per release of your interfaces).
+- The project is mounted read-only at `/project`, or built in (`FROM ghcr.io/thorst/ductus:1.0.0`,
+  `COPY . /project`).
 - The API listens on `0.0.0.0:7700` inside the container; publish it to `127.0.0.1` unless a TLS
   proxy is in front. Publish each interface's listener port.
 - `stop_grace_period: 45s` in compose (`docker stop --time 45`): Docker's default 10 s can be
   shorter than a stop needs.
-- Images aren't published to a registry before v1.0.
+- **Published from 1.0** at `ghcr.io/thorst/ductus` (x64 and arm64) by `.github/workflows/image.yml`
+  when a release is published: the two image files the release holds, so nothing is built again.
+  Tags: `scripts/dev/image-tags.sh` (`1.0.0`, `1.0`, `1`, never `latest`). After the first push,
+  make the package public once: its page → Package settings → Change visibility. If a push
+  fails, `gh workflow run image.yml -f tag=v1.0.0` does it again.
 - Test: `scripts/demo-docker.sh`.
 
 ## Linux packages (.deb, .rpm)
@@ -128,8 +180,7 @@ becomes `0.5.0~dev.20261009`, which sorts before `0.5.0`.
 runner of its kind (`packaging` and `packaging-arm64`, `test` and `test-arm64` on
 `ubuntu-24.04-arm`), never with `--platform` under QEMU: V8 and the engine would build for hours.
 V8 comes prebuilt for both (rusty_v8's `aarch64-unknown-linux-gnu` library), and `tsc.sh` pins
-TypeScript's `linux-arm64` package as it does the others. The image is built on both too; images
-aren't published before v1.0, and when they are, the two go under one multi-arch tag.
+TypeScript's `linux-arm64` package as it does the others. The image is built on both too, and published under one multi-arch tag.
 
 | Path | What |
 |---|---|
@@ -173,8 +224,8 @@ Start-Service Ductus                                   # then Restart-Service af
 
 Built by `packaging/windows/build.ps1 -Binary ductus.exe -TypeScript <dir> -Version …` (WiX v5: `dotnet tool install --global wix --version 5.0.2`,
 then `wix extension add --global WixToolset.Util.wixext/5.0.2`) from a release `ductus.exe`
-and the `ductus-service.exe` beside it (`cargo build --release -p ductus -p ductus-service`, MSVC). Unsigned for now: SmartScreen warns on a downloaded
-installer; a code-signing certificate is a later decision.
+and the `ductus-service.exe` beside it (`cargo build --release -p ductus -p ductus-service`, MSVC). One you build is unsigned; a
+release's is signed (above).
 
 | Path | What |
 |---|---|

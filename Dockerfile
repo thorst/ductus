@@ -2,7 +2,7 @@
 #   docker build -t ductus:dev .                                         the image
 #   docker build --target packages --build-arg VERSION=0.6.0-dev.20261028 --output dist .
 #                                              .deb, .rpm and the portable .tar.gz into dist/
-# Development builds until v1.0: the project (interfaces/, ductus.yaml, ...) is mounted at
+# Releases are at ghcr.io/thorst/ductus (.github/workflows/image.yml). The project (interfaces/, ductus.yaml, ...) is mounted at
 # /project, and Postgres runs elsewhere (packaging/docker/compose.yaml). See packaging/README.md.
 #
 # x64 or arm64: whichever machine builds it (Docker's TARGETARCH, amd64 or arm64). CI builds each
@@ -101,7 +101,7 @@ COPY --from=engine /ductus /usr/local/bin/ductus
 COPY --from=engine /typescript /usr/local/lib/ductus/typescript
 ARG VERSION=dev
 LABEL org.opencontainers.image.title="Ductus" \
-      org.opencontainers.image.description="Healthcare integration engine (development build: not for production before v1.0)" \
+      org.opencontainers.image.description="Healthcare integration engine" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.licenses="Apache-2.0" \
       org.opencontainers.image.source="https://github.com/thorst/ductus"

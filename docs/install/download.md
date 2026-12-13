@@ -6,8 +6,7 @@ lists of every library inside (SBOMs), and what you need to check that a file is
 project built: its SHA-256 checksum and GitHub's record of the build (an attestation).
 
 **Check before you install**, every time: a file downloaded through a proxy, a mirror or a
-colleague's share could have been changed on the way, and on Windows the installer isn't
-code-signed before v1.0, so nothing else tells you it's genuine. **You can skip it** for the
+colleague's share could have been changed on the way. **You can skip it** for the
 [`ductus dev`](dev.md) laptop setup built from source, where nothing was downloaded.
 
 > **Pre-releases until v1.0.** Every release before 1.0 is marked pre-release: for trying,
@@ -25,6 +24,7 @@ code-signed before v1.0, so nothing else tells you it's genuine. **You can skip 
 | `ductus-0.9.0-linux-x64.tar.gz`, `ductus-0.9.0-linux-arm64.tar.gz`, `ductus-0.9.0-windows-x64.zip` | The program alone: checking an upgrade before installing it, servers without the packages | [The portable archive](archive.md) |
 | `ductus-postgres-setup.sh`, `ductus-postgres-18.7.2-x64.msi` | A Postgres for the engine on Linux (a setup script over your distribution's packages) or Windows (an installer with its own version: Postgres's, then its build), optional | [Postgres with Ductus](postgres-with-ductus.md) |
 | `ductus-0.9.0.vsix` | The VS Code extension of this version | [In VS Code](../write/vscode.md#install) |
+| `ductus-1.0.0-image-linux-x64.tar.gz`, `ductus-1.0.0-image-linux-arm64.tar.gz` (from 1.0) | The container image as a file, for servers that can't reach a registry | [Docker](docker.md#without-a-registry) |
 | `ductus-docs-0.9.0.zip` | These docs, as they are for this version, to read offline | [The docs as a download](#the-docs-as-a-download) |
 | `ductus-0.9.0-linux-x64.cdx.json`, `ductus-0.9.0-linux-arm64.cdx.json`, `ductus-0.9.0-windows-x64.cdx.json`, `ductus-0.9.0-web-ui.cdx.json` | Your security team: every library in each build | [The SBOMs](#the-sboms-every-library-inside) |
 | `SHA256SUMS` | Checking any of the files above | [Below](#check-the-checksum) |
@@ -146,8 +146,8 @@ Loaded 1 attestation from GitHub API
   - Build workflow:. .github/workflows/ci.yml@refs/tags/v0.9.0
 ```
 
-It's the check that replaces a code signature until v1.0
-([nuance](../nuances/windows.md#the-installer-isnt-signed-yet-smartscreen-says-unknown-publisher-level-1)).
+The Windows files also carry [a code signature](#windows-the-code-signature), which Windows checks
+by itself. The attestation says more: which commit the file was built from.
 
 **When it fails**, it says so and exits 1. A file changed on the way (here the `.deb` with one
 byte added) has a checksum GitHub has no attestation for:
@@ -168,9 +168,31 @@ Run from a script, a pipe or a CI job, it prints nothing at all and exits 0 (ver
 `gh attestation verify ductus_0.9.0_amd64.deb -R thorst/ductus || exit 1`. Add `--format json`
 for the details as JSON.
 
+**The container image** has an attestation of its own:
+`gh attestation verify oci://ghcr.io/thorst/ductus:1.0.0 -R thorst/ductus`. Its workflow is
+`image.yml`, which pushes the release's own image files when the release is published.
+
 **When to use which:** the checksum always (it needs nothing but the system's own tools); the
 attestation once per release on the machine you download on, before the file is copied to
 servers, or wherever your security policy asks for proof of origin.
+
+## Windows: the code signature
+
+**What:** from 1.0, both installers, `ductus.exe` and `ductus-service.exe` are signed
+(Authenticode), by Microsoft's Artifact Signing service in the release's own build. **Why:**
+Windows, endpoint protection and AppLocker check it by themselves, and an installer without one is
+often blocked. 0.9 and earlier aren't signed.
+
+```powershell
+Get-AuthenticodeSignature .\ductus-1.0.0-x64.msi | Format-List Status, SignerCertificate, TimeStamperCertificate
+```
+
+- **`Status` must be `Valid`.** `HashMismatch` means the file changed after it was signed, and
+  `NotSigned` that it isn't ours: download it again from the release page.
+- **The publisher is a person**, the project's author: there's no company behind Ductus yet. Compare
+  the name with the one in `SECURITY.md`.
+- **The certificate has ended already, and that's fine.** It lives three days. The timestamp proves
+  the file was signed within them, so the signature stays valid for good.
 
 ## The SBOMs: every library inside
 
