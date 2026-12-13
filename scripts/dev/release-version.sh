@@ -29,10 +29,11 @@ if [ "$dry_run" = true ]; then
   version=0.0.0-dryrun.$run
   if [ "$apply" = --apply ]; then
     sed -i "/^\[workspace.package\]/,/^\[/s/^version = \"$cargo\"/version = \"$version\"/" Cargo.toml
-    # Each workspace crate's entry: `name = "ductus..."` then `version = "<cargo>"`.
+    # Each workspace crate's entry: `name = "ductus..."` then `version = "<cargo>"`. Not
+    # ductus-service's: it has a version of its own (its Cargo.toml says why).
     awk -v old="$cargo" -v new="$version" '
       { line = $0; sub(/\r$/, "", line) }
-      line ~ /^name = "ductus(-[a-z0-9]+)?"$/ { ours = 1; print; next }
+      line ~ /^name = "ductus(-[a-z0-9]+)?"$/ && line != "name = \"ductus-service\"" { ours = 1; print; next }
       ours && line == "version = \"" old "\"" { sub(/version = "[^"]*"/, "version = \"" new "\""); changed++ }
       { ours = 0; print }
       END { if (changed == 0) exit 1 }' Cargo.lock >Cargo.lock.new || { echo "no ductus crate in Cargo.lock says $cargo" >&2; rm -f Cargo.lock.new; exit 1; }

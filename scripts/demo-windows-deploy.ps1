@@ -1,8 +1,8 @@
 # Deploys to the Windows service (0.7.4.4.2-0.7.4.4.3), end to end (needs an elevated PowerShell):
 #   install the MSI -> the service in release mode (DUCTUS_RELEASES), nothing deployed yet ->
-#   `ductus deploy` of a release: handed over in the service's own process (the same pid, the
-#   service Running throughout) -> the next release under traffic, only code changed: applied in
-#   place (0.7.5.1; nothing refused) -> `ductus handover` (the service's paramchange reload) ->
+#   `ductus deploy` of a release: handed over to a new engine (the service Running throughout, in
+#   the same process) -> the next release under traffic, only code changed: applied in
+#   place (0.7.5.1; nothing refused) -> `ductus handover`, with its answer, as on Linux ->
 #   `ductus deploy --rollback` (in place too) -> uninstall, and everything it made removed.
 #
 # Refuses to run where Ductus is installed or C:\ProgramData\Ductus exists: it never touches a
@@ -40,6 +40,10 @@ function Wait-Until([scriptblock] $condition, [int] $seconds = 60) {
 function Health { try { (Invoke-WebRequest -UseBasicParsing "$api/api/v1/health" -TimeoutSec 3).StatusCode -eq 200 } catch { $false } }
 function Engine-Log { Get-ChildItem "$data\logs\ductus*.log" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | ForEach-Object { Get-Content $_ } }
 function Service-Pid { (Get-CimInstance Win32_Service -Filter "Name='Ductus'").ProcessId }
+# The engine ductus-service.exe runs: the ductus.exe it started last.
+function Engine-Pid {
+    (Get-CimInstance Win32_Process -Filter "ParentProcessId=$(Service-Pid) AND Name='ductus.exe'" | Sort-Object CreationDate | Select-Object -Last 1).ProcessId
+}
 # A native program's output, stderr included, without PowerShell 5.1 turning stderr into errors.
 function Native([scriptblock] $run) {
     $ErrorActionPreference = "Continue"
@@ -79,6 +83,7 @@ try {
     Check "health answers" (Wait-Until { Health })
     Check "nothing deployed yet: no interfaces" (Wait-Until { (Engine-Log) -match "nothing is deployed to this environment yet" })
     $pid0 = Service-Pid
+    $engine0 = Engine-Pid
 
     # The sender, receiver and CLI run from a copy (an uninstall closes what runs the installed exe).
     $tools = Join-Path $work "ductus-tools.exe"
@@ -102,10 +107,11 @@ try {
     $firstFile = ([regex]::Match($first.Out, "wrote (.+?) \(")).Groups[1].Value
     Check "release 1 made" ($first.Ok -and (Test-Path $firstFile)) $first.Out
 
-    Write-Host "== 2. deployed: handed over in the service's own process"
+    Write-Host "== 2. deployed: handed over to a new engine"
     $r = Deploy @($firstFile, "-m", "first deploy") "deploy1"
-    Check "deployed" ($r.Ok -and $r.Out -match "handed over to a new engine in this process") $r.Out
-    Check "the same process, the service Running" ((Service-Pid) -eq $pid0 -and (Get-Service Ductus).Status -eq "Running")
+    Check "deployed" ($r.Ok -and $r.Out -match "handed over to ductus .* \(pid \d+\): receiving never stopped") $r.Out
+    Check "a new engine, the service Running throughout" ((Service-Pid) -eq $pid0 -and (Engine-Pid) -ne $engine0 -and (Get-Service Ductus).Status -eq "Running")
+    $engine1 = Engine-Pid
     Check "recorded in the file" ($r.Out -match "recorded in .*: deployed to prod")
 
     Write-Host "== 3. the next release under traffic (only code changed: in place): nothing refused"
@@ -126,24 +132,25 @@ try {
     $sent = Get-Content "$work\gen.log" -Raw
     Write-Host "      sender: $(($sent -split "`n" | Select-Object -Last 2) -join ' ')"
     Check "the sender: nothing refused, nothing rejected" ($sent -match "rejected 0, refused 0,") $sent
-    Check "the same process, the service Running" ((Service-Pid) -eq $pid0 -and (Get-Service Ductus).Status -eq "Running")
+    Check "the same engine, the service Running" ((Service-Pid) -eq $pid0 -and (Engine-Pid) -eq $engine1 -and (Get-Service Ductus).Status -eq "Running")
 
-    Write-Host "== 4. ductus handover (the service's paramchange)"
-    $before = @((Engine-Log) | Where-Object { $_ -match "took over: receiving never stopped" }).Count
+    Write-Host "== 4. ductus handover"
     $h = Native { & $exe handover }
     Write-Host ($h.Out -split "`n" | ForEach-Object { "      | $_" } | Out-String).TrimEnd()
-    Check "asked" $h.Ok $h.Out
-    Check "handed over in the process" (Wait-Until { @((Engine-Log) | Where-Object { $_ -match "took over: receiving never stopped" }).Count -gt $before } 60)
-    Check "the same process, the service Running" ((Service-Pid) -eq $pid0 -and (Get-Service Ductus).Status -eq "Running")
+    Check "it waited for the answer: handed over" ($h.Ok -and $h.Out -match "handed over to ductus .* \(pid \d+\)") $h.Out
+    $engine2 = Engine-Pid
+    Check "a new engine, the service Running throughout" ((Service-Pid) -eq $pid0 -and $engine2 -ne $engine1 -and (Get-Service Ductus).Status -eq "Running")
     $engine = Engine-Json
-    Check "GET /engine: in process" ($engine.handover.in_process -eq $true)
+    Check "GET /engine: it took over, in a process of its own" ($engine.handover -and $engine.handover.in_process -eq $false)
+    $refused = Native { & $exe handover --with-environment }
+    Check "--with-environment is refused, with the reason" ((-not $refused.Ok) -and $refused.Out -match "reads ductus.env itself") $refused.Out
 
     Write-Host "== 5. rolled back"
     $r = Deploy @("--rollback", "-m", "back to the first") "rollback"
     Check "rolled back to release 1, in place" ($r.Ok -and $r.Out -match "rollback to release" -and $r.Out -match "applied in place") $r.Out
     $id1 = ([regex]::Match($firstFile, "-([0-9a-f]{12})\.tar\.gz$")).Groups[1].Value
     Check "release 1 runs" ((Engine-Json).deployment.release -like "$id1*")
-    Check "the same process, the service Running" ((Service-Pid) -eq $pid0 -and (Get-Service Ductus).Status -eq "Running")
+    Check "the same engine, the service Running" ((Service-Pid) -eq $pid0 -and (Engine-Pid) -eq $engine2 -and (Get-Service Ductus).Status -eq "Running")
     Pop-Location
 }
 catch {

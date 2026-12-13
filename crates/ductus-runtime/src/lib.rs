@@ -33,6 +33,8 @@ pub mod inspect;
 pub mod key_functions;
 pub mod keys;
 pub mod lanes;
+#[cfg(windows)]
+pub mod launcher;
 pub mod ldap;
 mod limiter;
 pub mod link;

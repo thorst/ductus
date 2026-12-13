@@ -79,6 +79,9 @@ event log 1006: Error
 event log 1007: Information
 event log 1010: Error
 event log 1020: Error
+event log 1030: Warning
+event log 1031: Error
+event log 1032: Error
 event log 1100: Error
 metric ductus_alert_send_failures_total label channel
 metric ductus_alert_send_failures_total: counter

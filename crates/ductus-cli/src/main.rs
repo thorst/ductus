@@ -105,7 +105,8 @@ struct RunArgs {
     /// (they stay pending for the next start). Service managers should wait longer.
     #[arg(long, value_name = "DURATION", env = "DUCTUS_STOP_TIMEOUT", default_value = "30s", value_parser = parse_duration)]
     stop_timeout: std::time::Duration,
-    /// Run as a Windows service, under the service manager (the installer sets this up).
+    /// Run as the Windows service's engine: ductus-service.exe, which the installer sets up, starts
+    /// it this way. Never by hand.
     #[arg(long)]
     service: bool,
     /// Take over from the running engine that started this one: its handover (`ductus
@@ -165,7 +166,7 @@ impl RunArgs {
     }
 
     /// How an engine started again in this process gets its settings (an in-process handover: a
-    /// deploy or reload on Windows, in a container, under a plain `ductus run`): `run`'s arguments
+    /// deploy or reload in a container or under a plain `ductus run`): `run`'s arguments
     /// read again, with the env file as it is now (`envfile::run_args_again`).
     fn rebuild() -> ductus_runtime::handover::Rebuild {
         std::sync::Arc::new(|| {
@@ -585,19 +586,20 @@ enum Command {
     /// listening sockets; once it's ready, the running one stops and lets go. Linux: the package's
     /// `systemctl reload ductus` runs it, and the new engine is the binary now on disk (an
     /// upgrade too); exit 0 once it sends, 1 when it couldn't take over (the running engine goes
-    /// on: the reason is printed). Windows: asks the service (`sc.exe control Ductus paramchange`,
-    /// from an elevated shell); the new engine runs in the service's process, with ductus.env read
-    /// again, and the service's log and the Event Log say how it went.
+    /// on: the reason is printed). The Windows service: the same, from an elevated shell; the new
+    /// engine is the version now installed and reads ductus.env again.
     Handover {
         /// The running engine's control socket (default: `$RUNTIME_DIRECTORY/control`, which
-        /// systemd sets for the service and its reload, else /run/ductus/control).
+        /// systemd sets for the service and its reload, else /run/ductus/control; on Windows the
+        /// service's pipe, `\\.\pipe\ductus-control`).
         #[arg(long, env = "DUCTUS_CONTROL")]
         control: Option<PathBuf>,
         /// How long the new engine may take to be ready: it migrates the database first.
         #[arg(long, value_name = "DURATION", default_value = "5m", value_parser = parse_duration)]
         timeout: std::time::Duration,
         /// Start the new engine with this command's environment rather than the running
-        /// engine's: under systemd, ductus.env as it is now (the unit's reload passes this).
+        /// engine's: under systemd, ductus.env as it is now (the unit's reload passes this). Not on
+        /// Windows, where the new engine reads ductus.env itself.
         #[arg(long)]
         with_environment: bool,
         /// Why: recorded with the new engine's deployment, beside who asked (the person behind
@@ -612,8 +614,9 @@ enum Command {
     /// untouched. What only a start reads (ductus.yaml, resources.yaml, docs-schema.yaml, the
     /// environment's secrets file, a new binary, ductus.env with `--with-environment`) is applied
     /// by the handover instead, said in the answer. Recorded as a deployment (`ductus history`).
-    /// Asks over the control socket where there is one (Linux under the package, containers),
-    /// else the engine's API with a `deploy` token (Windows, a plain `ductus run`). `systemctl
+    /// Asks over the control socket where there is one (Linux under the package, containers, the
+    /// Windows service from an elevated shell), else the engine's API with a `deploy` token (a
+    /// plain `ductus run`). `systemctl
     /// reload ductus` runs it. In a project's folder whose `ductus dev` runs, with no token given,
     /// it reloads that engine (with the token `ductus dev` keeps in `.ductus/dev-token`); a dev
     /// engine applies in place only and says to restart it for the rest. Exit 0 once the engine
@@ -1096,7 +1099,8 @@ enum ServiceAction {
     /// Show the account the service runs as; with NAME, run it as that account: grants it "Log on
     /// as a service", checks its password, and restarts the service if it was running. NAME is
     /// `DOMAIN\svc-ductus$` (a gMSA: no password), `DOMAIN\name` or `.\name` (asks for its
-    /// password; give it again after every upgrade), or `NT SERVICE\Ductus` (the default).
+    /// password; upgrades keep it, unless one has to stop the service: the Event Log then says to
+    /// give it again), or `NT SERVICE\Ductus` (the default).
     Account {
         /// The account: `DOMAIN\name`, a gMSA (`DOMAIN\name$`), or none to show the current one.
         name: Option<String>,
@@ -1111,6 +1115,15 @@ enum ServiceAction {
     /// service's SID type, says when the account needs its password).
     #[command(hide = true)]
     Installed,
+    /// The installer's step that puts the version it installed in charge, without a stop: the
+    /// running engine hands over to it. Exit 1 when it can't take over: the installer then undoes
+    /// the upgrade.
+    #[command(hide = true)]
+    Upgraded {
+        /// How long the new version may take to be ready: it migrates the database first.
+        #[arg(long, value_name = "DURATION", default_value = "10m", value_parser = parse_duration)]
+        timeout: std::time::Duration,
+    },
 }
 
 #[derive(Subcommand)]
@@ -1610,7 +1623,7 @@ fn main() -> Result<()> {
         && args.service
     {
         #[cfg(windows)]
-        return service::run(args.clone());
+        std::process::exit(service::run(args.clone())?);
         #[cfg(not(windows))]
         anyhow::bail!("--service is for the Windows service; systemd runs `ductus run` itself");
     }
@@ -1622,18 +1635,19 @@ fn main() -> Result<()> {
 }
 
 #[cfg(windows)]
-fn service_command(action: ServiceAction) -> Result<()> {
+async fn service_command(action: ServiceAction) -> Result<()> {
     match action {
         ServiceAction::Account { name: None, .. } => service::account::show(),
         ServiceAction::Account { name: Some(name), password_stdin, start } => {
             service::account::change(&name, password_stdin, start)
         }
         ServiceAction::Installed => service::account::installed(),
+        ServiceAction::Upgraded { timeout } => service::upgrade::upgraded(timeout).await,
     }
 }
 
 #[cfg(not(windows))]
-fn service_command(_: ServiceAction) -> Result<()> {
+async fn service_command(_: ServiceAction) -> Result<()> {
     anyhow::bail!("`ductus service` is for the Windows service; on Linux systemd runs the engine (`systemctl`)")
 }
 
@@ -1857,12 +1871,14 @@ async fn run(cli: Cli) -> Result<()> {
             };
             exit_on_failure(replay::run(options).await)
         }
-        #[cfg(windows)]
-        Command::Handover { reason, .. } => service::handover(reason.as_deref()),
-        #[cfg(not(windows))]
         Command::Handover { control, timeout, with_environment, reason } => {
             use ductus_runtime::handover;
-            let path = control.or_else(handover::control_path).unwrap_or_else(|| "/run/ductus/control".into());
+            let path = control.unwrap_or_else(handover::default_control);
+            #[cfg(windows)]
+            anyhow::ensure!(
+                !with_environment,
+                "`--with-environment` is systemd's: the Windows service's new engine reads ductus.env itself"
+            );
             let environment = with_environment.then(|| {
                 std::env::vars_os().filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?))).collect()
             });
@@ -2023,7 +2039,7 @@ async fn run(cli: Cli) -> Result<()> {
         Command::Cert { action: CertAction::Show { target, key, root, env } } => {
             exit_on_failure(cert::show(&target, key.as_deref(), &root, &env))
         }
-        Command::Service { action } => service_command(action),
+        Command::Service { action } => service_command(action).await,
         Command::Types { root } => project::types(&root).await,
         Command::Reference { docs } => reference::write(&docs),
         Command::ApiSpec => {

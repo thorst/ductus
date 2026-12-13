@@ -2,8 +2,9 @@
 //!
 //! The installer sets the account (`SERVICEACCOUNT`, default `NT SERVICE\Ductus`) but can't take
 //! a password: installer properties end up in the install log. A gMSA has none (Windows keeps it),
-//! so it needs nothing more; an account with a password is given it here, after an install and
-//! after every upgrade (which reinstalls the service). Changing the account also grants it "Log on
+//! so it needs nothing more; an account with a password is given it here, after an install and after
+//! an upgrade that had to stop the service (from before 1.0, or with a new ductus-service.exe: the
+//! installer then sets the service up again). Changing the account also grants it "Log on
 //! as a service", makes sure the service's own SID is in its token (the data folder's permissions
 //! name `NT SERVICE\Ductus`, whatever account runs it), and restarts the service if it was running.
 //!
@@ -34,13 +35,16 @@ const DENY_RIGHT: &str = "SeDenyServiceLogonRight";
 /// How long a restart may take: the clean stop finishes the messages in hand first.
 const WAIT: Duration = Duration::from_secs(180);
 
+/// The service manager's answers that aren't failures here: the service isn't there.
+pub(super) const NO_SUCH_SERVICE: i32 = 1060;
+
 /// The installed service's account, or None when there's no service.
 pub fn current() -> Result<Option<String>> {
     let manager = ServiceManager::local_computer(None::<&str>, ServiceManagerAccess::CONNECT)
         .context("connecting to the service manager")?;
     let service = match manager.open_service(NAME, ServiceAccess::QUERY_CONFIG) {
         Ok(s) => s,
-        Err(windows_service::Error::Winapi(e)) if e.raw_os_error() == Some(1060) => return Ok(None),
+        Err(windows_service::Error::Winapi(e)) if e.raw_os_error() == Some(NO_SUCH_SERVICE) => return Ok(None),
         Err(e) => return Err(e).context("opening the Ductus service"),
     };
     let config = service.query_config().context("reading the service's settings")?;
@@ -60,7 +64,7 @@ pub fn show() -> Result<()> {
         ),
         Kind::Managed => println!("  a group managed service account (gMSA): Windows keeps its password"),
         Kind::Password => println!(
-            "  an account with a password: give it again after every upgrade (`ductus service account {account} --password-stdin`)"
+            "  an account with a password: upgrades keep it while the service runs on; if one had to stop the service, give it again (`ductus service account {account} --start`)"
         ),
     }
     if Kind::of(&account) != Kind::Computer {

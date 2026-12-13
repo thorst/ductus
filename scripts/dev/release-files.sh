@@ -116,6 +116,10 @@ check "$zip holds ductus-$version/ductus.exe" 'unzip -Z1 "$out/$zip" | grep -Fx 
 check "$zip's ductus.exe lists its crates" 'unzip -p "$out/$zip" "ductus-$version/ductus.exe" | grep -aF .dep-v0 >/dev/null'
 check "$zip holds ductus-$version/typescript/tsc.exe and its libs" \
   '[ "$(unzip -Z1 "$out/$zip" | grep -E "^ductus-$version/typescript/(tsc\.exe|lib\.es2023\.d\.ts)$" | grep -c .)" = 2 ]'
+check "$msifile installs ductus-service.exe, and ductus.exe twice (the command, the service's engine)" \
+  'files=$(msiinfo export "$out/$msifile" File | tr -d "\r" | cut -f1,3) &&
+   grep -iP "^DuctusServiceExe\t.*ductus-service\.exe$" <<<"$files" >/dev/null &&
+   [ "$(grep -ciP "\t(.*\|)?ductus\.exe$" <<<"$files")" = 2 ]'
 check "$msifile installs typescript\\tsc.exe" \
   'msiinfo export "$out/$msifile" File | tr -d "\r" | grep -iE "tsc\.exe" >/dev/null'
 

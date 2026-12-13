@@ -6,13 +6,17 @@
 //! (`POST /deployments`, from inside the engine: `Asker`), or by the system: `SIGHUP` (Linux,
 //! containers) and the Windows service's `paramchange` (`reload`).
 //!
-//! **Two ways to start the new engine, one conversation.**
+//! **Three ways to start the new engine, one conversation.**
 //! - **A new process** (Linux with a control socket, under the package's unit): the engine starts
 //!   the binary at the path it was started from, with the same arguments, its listening sockets
 //!   inherited (`systemd::handover_sockets`) and a socket pair to talk over (`DUCTUS_TAKEOVER`).
 //!   This one picks up a new binary (a package upgrade) and, with `--with-environment`, ductus.env
 //!   as it is now.
-//! - **In this process** (Windows, containers, a plain `ductus run` without a control socket, and
+//! - **A new process under the Windows service**: the same, with `ductus-service.exe` in systemd's
+//!   part (`crate::launcher`): asked over a named pipe (`windows::CONTROL`), the running engine has
+//!   it start the engine installed now, on copies of the sockets it keeps, and it carries the two
+//!   engines' conversation. Settings come from `--env-file`, read by the new process.
+//! - **In this process** (containers, a plain `ductus run` without a control socket, and
 //!   always as PID 1, whose exit would end the container): the new engine runs as a task beside
 //!   this one, listening on copies of the same sockets (`systemd`), with its settings read again
 //!   (`Rebuild`: the CLI's, which reads `--env-file` again) and a channel to talk over. Same
@@ -30,8 +34,8 @@
 //! Anything that keeps the new engine from getting ready (a broken project, a failed migration,
 //! a start it would refuse, the time limit) leaves the old one running as it was: the new one
 //! ends, and whoever asked is told why. A new engine that fails after the old one let go (rare: it
-//! was ready) is started again by systemd (a new process), or by `crate::run` (in this process: a
-//! plain start of what ran before, on the same sockets).
+//! was ready) is started again by systemd or ductus-service.exe (a new process), or by `crate::run`
+//! (in this process: a plain start of what ran before, on the same sockets).
 
 use crate::control::Engine;
 use anyhow::{Context, Result, bail};
@@ -45,6 +49,16 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 
+#[cfg(target_os = "linux")]
+use linux as system;
+#[cfg(windows)]
+pub mod windows;
+#[cfg(windows)]
+use windows as system;
+
+/// Where a new engine's own log is, for the words when it ended without a reason.
+const ITS_LOG: &str = if cfg!(windows) { "the service's log" } else { "its log (`journalctl -u ductus`)" };
+
 /// How long the new engine has, once the old one let go, to say it sends (claims, reconcile,
 /// retention: well under a second at a thousand interfaces).
 const RUNNING_WITHIN: Duration = Duration::from_secs(60);
@@ -55,10 +69,15 @@ const RELOAD_TIMEOUT: Duration = Duration::from_secs(300);
 
 /// Where the engine listens for `ductus handover`: `DUCTUS_CONTROL`, else
 /// `$RUNTIME_DIRECTORY/control` (systemd sets it for the package's unit: `/run/ductus`). None:
-/// no control socket, so handovers run in this process (`ductus dev` has none at all).
+/// no control socket, so handovers run in this process (`ductus dev` has none at all). Under the
+/// Windows service: its named pipe.
 pub fn control_path() -> Option<PathBuf> {
     if let Some(path) = std::env::var_os("DUCTUS_CONTROL").filter(|p| !p.is_empty()) {
         return Some(path.into());
+    }
+    #[cfg(windows)]
+    if crate::launcher::current().is_some() {
+        return Some(windows::CONTROL.into());
     }
     let dir = std::env::var("RUNTIME_DIRECTORY").ok().filter(|d| !d.is_empty())?;
     // systemd separates several directories with `:` when a unit names several.
@@ -201,6 +220,9 @@ enum ToNew {
 enum Link<Out, In> {
     #[cfg(target_os = "linux")]
     Socket(linux::Lined),
+    /// Through ductus-service.exe, which passes each value on as it is.
+    #[cfg(windows)]
+    Launcher(mpsc::UnboundedReceiver<serde_json::Value>),
     Channel(mpsc::UnboundedSender<Out>, mpsc::UnboundedReceiver<In>),
 }
 
@@ -209,6 +231,11 @@ impl<Out: Serialize, In: DeserializeOwned> Link<Out, In> {
         match self {
             #[cfg(target_os = "linux")]
             Link::Socket(lined) => lined.send(&value).await,
+            #[cfg(windows)]
+            Link::Launcher(_) => match crate::launcher::current() {
+                Some(launcher) => launcher.peer(serde_json::to_value(&value).map_err(io::Error::other)?),
+                None => Err(io::ErrorKind::BrokenPipe.into()),
+            },
             Link::Channel(tx, _) => tx.send(value).map_err(|_| io::Error::from(io::ErrorKind::BrokenPipe)),
         }
     }
@@ -218,6 +245,11 @@ impl<Out: Serialize, In: DeserializeOwned> Link<Out, In> {
         match self {
             #[cfg(target_os = "linux")]
             Link::Socket(lined) => lined.receive().await,
+            #[cfg(windows)]
+            Link::Launcher(words) => match words.recv().await {
+                Some(value) => serde_json::from_value(value).map(Some).map_err(io::Error::other),
+                None => Ok(None),
+            },
             Link::Channel(_, rx) => Ok(rx.recv().await),
         }
     }
@@ -273,8 +305,8 @@ pub struct Restart {
 /// Who to answer: `ductus handover` over the socket, a deploy inside the engine, or nobody (a
 /// reload the system asked for: the log says how it went).
 enum Reply {
-    #[cfg(target_os = "linux")]
-    Socket(linux::Lined),
+    #[cfg(any(target_os = "linux", windows))]
+    Socket(system::Lined),
     InProcess(mpsc::UnboundedSender<Answer>),
 }
 
@@ -282,7 +314,7 @@ impl Reply {
     async fn send(&mut self, answer: Answer) {
         // The asker may have gone (Ctrl-C): the handover goes on all the same.
         match self {
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             Reply::Socket(lined) => drop(lined.send(&answer).await),
             Reply::InProcess(tx) => drop(tx.send(answer)),
         }
@@ -358,7 +390,7 @@ impl Drop for Requested {
         let text = "this engine stopped before the handover finished (it was asked to stop): a new engine it had started was stopped too";
         let done = Answer::Done { ok: false, text: text.into(), report: None };
         match self.asker.take() {
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             Some(Reply::Socket(asker)) => asker.try_send(&done),
             Some(Reply::InProcess(tx)) => drop(tx.send(done)),
             None => {}
@@ -440,6 +472,12 @@ pub fn binary_changed() -> bool {
 enum How {
     #[cfg(target_os = "linux")]
     Process,
+    /// A new process that ductus-service.exe starts. `rebuild`: its settings, read again by a reload
+    /// to see whether they changed.
+    #[cfg(windows)]
+    Launched {
+        rebuild: Option<Rebuild>,
+    },
     InProcess {
         rebuild: Rebuild,
         stop: Option<tokio_util::sync::CancellationToken>,
@@ -493,7 +531,27 @@ impl Control {
                 (_, None) => (None, None),
             }
         };
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(windows)]
+        let (channel, how) = {
+            let launched = crate::launcher::current().is_some();
+            let how = match (launched, in_process) {
+                (true, Some(How::InProcess { rebuild, .. })) => Some(How::Launched { rebuild: Some(rebuild) }),
+                (true, _) => Some(How::Launched { rebuild: None }),
+                (false, how) => how,
+            };
+            let opened = control_path().filter(|_| how.is_some()).and_then(|path| {
+                windows::listen(&path, busy.clone())
+                    .inspect_err(|e| {
+                        tracing::warn!(error = %format!("{e:#}"), "no control pipe: `ductus handover` can't reach this engine")
+                    })
+                    .ok()
+            });
+            match how {
+                Some(how) => (Some(opened.unwrap_or_else(|| mpsc::channel(1))), Some(how)),
+                None => (None, None),
+            }
+        };
+        #[cfg(not(any(target_os = "linux", windows)))]
         let (channel, how) = match in_process {
             Some(how) => (Some(mpsc::channel(1)), Some(how)),
             None => (None, None),
@@ -541,6 +599,10 @@ impl Control {
                         How::InProcess { rebuild, .. } => crate::reload::settings_changed(engine, rebuild),
                         #[cfg(target_os = "linux")]
                         How::Process => None,
+                        #[cfg(windows)]
+                        How::Launched { rebuild } => {
+                            rebuild.as_ref().and_then(|rebuild| crate::reload::settings_changed(engine, rebuild))
+                        }
                         How::InPlaceOnly { .. } => None,
                     };
                     let options = crate::reload::Options {
@@ -573,7 +635,8 @@ impl Control {
                 // `recording` until it's written). Without it, a handover soon after a start
                 // recorded `changed: 1` for an interface that hadn't changed (2026-12-04).
                 drop(engine.recording.lock().await);
-                if let Some(successor) = start(requested, engine, how).await {
+                if let Some(mut successor) = start(requested, engine, how).await {
+                    successor.requests = self.requests.take();
                     return successor; // busy for good: this engine stops
                 }
                 self.busy.store(false, Ordering::SeqCst);
@@ -642,6 +705,9 @@ impl Asker {
 enum Unready {
     #[cfg(target_os = "linux")]
     Process(Option<tokio::process::Child>),
+    /// The launcher's child: how it ended, once it did.
+    #[cfg(windows)]
+    Launched(Option<tokio::sync::watch::Receiver<Option<String>>>),
     InProcess(Option<tokio::task::JoinHandle<Result<crate::Ended>>>),
 }
 
@@ -652,6 +718,8 @@ impl Unready {
         match self {
             #[cfg(target_os = "linux")]
             Unready::Process(child) => linux::end(child.take()).await,
+            #[cfg(windows)]
+            Unready::Launched(ended) => windows::end(ended.take()).await,
             Unready::InProcess(task) => {
                 let Some(mut task) = task.take() else { return "gone".into() };
                 let ended = match tokio::time::timeout(Duration::from_secs(10), &mut task).await {
@@ -679,6 +747,12 @@ impl Drop for Unready {
         match self {
             #[cfg(target_os = "linux")]
             Unready::Process(Some(child)) => drop(child.start_kill()),
+            #[cfg(windows)]
+            Unready::Launched(Some(_)) => {
+                if let Some(launcher) = crate::launcher::current() {
+                    launcher.stop_successor();
+                }
+            }
             Unready::InProcess(Some(task)) => {
                 task.abort();
                 crate::systemd::abandon_takeover();
@@ -706,6 +780,9 @@ pub struct Successor {
     requested: Requested,
     /// In this process: the new engine's task.
     next: Option<Next>,
+    /// Where this engine's requests arrive, kept until it handed over: a request meanwhile is told
+    /// so, and then its control socket is the new engine's alone (`windows::listen` ends with it).
+    requests: Option<mpsc::Receiver<Requested>>,
 }
 
 /// An engine started in this process that took over: `crate::run` waits for it once the engine it
@@ -755,6 +832,7 @@ impl Successor {
             ))
             .await;
         let again = match &next {
+            None if cfg!(windows) => "the service starts it again (its log says how it went)",
             None => "systemd restarts it if it exits with an error (`journalctl -u ductus`)",
             Some(Next { releases: true, .. }) => "the release that ran before starts again in this process",
             Some(Next { releases: false, .. }) => "the engine starts again in this process on the project as it is",
@@ -803,6 +881,8 @@ async fn start(mut requested: Requested, engine: &Engine, how: &How) -> Option<S
     let started = match how {
         #[cfg(target_os = "linux")]
         How::Process => linux::spawn(&requested.request, &me).await,
+        #[cfg(windows)]
+        How::Launched { .. } => windows::spawn(&me).await,
         How::InProcess { rebuild, stop } => in_process(rebuild, stop.clone(), me, engine.releases.is_some()).await,
         How::InPlaceOnly { .. } => Err(anyhow::anyhow!("this engine takes no handovers (`ductus dev`)")),
     };
@@ -839,12 +919,17 @@ async fn start(mut requested: Requested, engine: &Engine, how: &How) -> Option<S
                     drop(child.take());
                     None
                 }
+                #[cfg(windows)]
+                Unready::Launched(ended) => {
+                    drop(ended.take());
+                    None
+                }
                 Unready::InProcess(task) => {
                     let releases = started.in_process.unwrap_or_default();
                     task.take().map(|task| Next { task, releases })
                 }
             };
-            return Some(Successor { pid, version, link: started.link, requested, next });
+            return Some(Successor { pid, version, link: started.link, requested, next, requests: None });
         }
         Ok(Ok(Some(ToOld::Failed(error)))) => {
             started.unready.end().await;
@@ -852,8 +937,7 @@ async fn start(mut requested: Requested, engine: &Engine, how: &How) -> Option<S
         }
         Ok(Ok(Some(ToOld::Running { .. }))) | Ok(Err(_)) | Ok(Ok(None)) => {
             let how = started.unready.end().await;
-            let log =
-                if started.in_process.is_some() { "this engine's log" } else { "its log (`journalctl -u ductus`)" };
+            let log = if started.in_process.is_some() { "this engine's log" } else { ITS_LOG };
             format!("the new engine ended ({how}) before it was ready: {log} says why")
         }
         Err(_) => {
@@ -932,6 +1016,13 @@ impl Takeover {
         }
     }
 
+    /// Started by ductus-service.exe beside the service's engine: None when there's none to take
+    /// over from.
+    #[cfg(windows)]
+    pub fn launched() -> Option<Arc<Self>> {
+        Some(Self::with(Link::Launcher(crate::launcher::current()?.predecessor()?), false))
+    }
+
     /// In the same process as the engine it takes over from.
     pub fn in_process(&self) -> bool {
         self.in_process
@@ -990,14 +1081,61 @@ impl Takeover {
 /// says as it goes to `say`. `ok` once the new engine runs (a reload: once applied, or nothing to
 /// apply); not, with why, when it couldn't (the running engine goes on).
 pub async fn ask(path: &Path, request: &Request, say: impl FnMut(&str)) -> Result<Done> {
-    #[cfg(target_os = "linux")]
-    return linux::ask(path, request, say).await;
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(any(target_os = "linux", windows))]
+    return system::ask(path, request, say).await;
+    #[cfg(not(any(target_os = "linux", windows)))]
     {
         let _ = (path, request, say);
-        bail!(
-            "the control socket is Linux's: on Windows `ductus handover` asks the service (`sc.exe control Ductus paramchange`)"
-        )
+        bail!("the control socket is Linux's and the Windows service's")
+    }
+}
+
+/// Where `ductus handover` and `ductus reload` look for the engine when nothing names its socket:
+/// the package's, the Windows service's.
+pub fn default_control() -> PathBuf {
+    #[cfg(windows)]
+    let default = windows::CONTROL;
+    #[cfg(not(windows))]
+    let default = "/run/ductus/control";
+    control_path().unwrap_or_else(|| default.into())
+}
+
+/// Whether there's a control socket at `path` to ask. On Windows also whether this account may: a
+/// person without an elevated shell asks the API instead.
+pub async fn reachable(path: &Path) -> bool {
+    #[cfg(windows)]
+    return windows::reachable(path).await;
+    #[cfg(not(windows))]
+    path.exists()
+}
+
+/// One asker on the control socket: read what it asks, and pass it on unless another handover is
+/// under way.
+#[cfg(any(target_os = "linux", windows))]
+async fn take(mut asker: system::Lined, tx: mpsc::Sender<Requested>, busy: Arc<AtomicBool>) {
+    let request = match tokio::time::timeout(Duration::from_secs(5), asker.receive::<Request>()).await {
+        Ok(Ok(Some(request))) => request,
+        _ => return,
+    };
+    let requested = Requested { request, asker: Some(Reply::Socket(asker)) };
+    if busy.load(Ordering::SeqCst) {
+        return requested.done(false, "another handover is under way".into()).await;
+    }
+    if let Err(mpsc::error::TrySendError::Full(r) | mpsc::error::TrySendError::Closed(r)) = tx.try_send(requested) {
+        r.done(false, "another handover is under way".into()).await;
+    }
+}
+
+/// The asker's side, connected: ask, pass on each line said, and return how it ended.
+#[cfg(any(target_os = "linux", windows))]
+async fn converse(mut engine: system::Lined, request: &Request, mut say: impl FnMut(&str)) -> Result<Done> {
+    engine.send(request).await.context("asking the engine")?;
+    loop {
+        match engine.receive::<Answer>().await.context("reading the engine's answer")? {
+            Some(Answer::Progress(text)) => say(&text),
+            Some(Answer::Done { ok, text, report }) => return Ok(Done { ok, text, report }),
+            None => bail!("the engine closed the connection without an answer: see {ITS_LOG}"),
+        }
     }
 }
 
@@ -1074,23 +1212,7 @@ mod linux {
                 if !stream.peer_cred().is_ok_and(|c| c.uid() == me || c.uid() == 0) {
                     continue; // dropped: closed without a word
                 }
-                let (tx, busy) = (tx.clone(), busy.clone());
-                tokio::spawn(async move {
-                    let mut asker = Lined::new(stream);
-                    let request = match tokio::time::timeout(Duration::from_secs(5), asker.receive::<Request>()).await {
-                        Ok(Ok(Some(request))) => request,
-                        _ => return,
-                    };
-                    let requested = Requested { request, asker: Some(Reply::Socket(asker)) };
-                    if busy.load(Ordering::SeqCst) {
-                        return requested.done(false, "another handover is under way".into()).await;
-                    }
-                    if let Err(mpsc::error::TrySendError::Full(r) | mpsc::error::TrySendError::Closed(r)) =
-                        tx.try_send(requested)
-                    {
-                        r.done(false, "another handover is under way".into()).await;
-                    }
-                });
+                tokio::spawn(take(Lined::new(stream), tx.clone(), busy.clone()));
             }
         });
         Ok((inside, rx))
@@ -1188,7 +1310,7 @@ mod linux {
         Ok(Lined::new(UnixStream::from_std(stream)?))
     }
 
-    pub(super) async fn ask(path: &Path, request: &Request, mut say: impl FnMut(&str)) -> Result<super::Done> {
+    pub(super) async fn ask(path: &Path, request: &Request, say: impl FnMut(&str)) -> Result<super::Done> {
         let stream = UnixStream::connect(path).await.map_err(|e| match e.kind() {
             io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused => anyhow::anyhow!(
                 "no engine answers at {} ({e}): is it running? (Engines before 0.6.6.3 have no control socket: restart those.)",
@@ -1199,17 +1321,7 @@ mod linux {
             }
             _ => anyhow::anyhow!("connecting to {}: {e}", path.display()),
         })?;
-        let mut engine = Lined::new(stream);
-        engine.send(request).await.context("asking the engine")?;
-        loop {
-            match engine.receive::<Answer>().await.context("reading the engine's answer")? {
-                Some(Answer::Progress(text)) => say(&text),
-                Some(Answer::Done { ok, text, report }) => return Ok(super::Done { ok, text, report }),
-                None => {
-                    bail!("the engine closed the connection without an answer: see its log (`journalctl -u ductus`)")
-                }
-            }
-        }
+        converse(Lined::new(stream), request, say).await
     }
 
     #[cfg(test)]

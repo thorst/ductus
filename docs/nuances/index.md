@@ -51,10 +51,10 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [OpenPGP on files](pgp.md) (9)
 - [People and access](people.md) (21)
 - [Local development](dev.md) (3)
-- [Upgrades](upgrades.md) (18)
+- [Upgrades](upgrades.md) (19)
 - [What runs, recorded](deployments.md) (19)
 - [Releases](releases.md) (41)
-- [Windows](windows.md) (10)
+- [Windows](windows.md) (11)
 
 ## Level 1: Foundations (49)
 
@@ -108,7 +108,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [The installer isn't signed yet: SmartScreen says "unknown publisher"](windows.md#the-installer-isnt-signed-yet-smartscreen-says-unknown-publisher-level-1) (Windows)
 - [Certificate files: write the drive](windows.md#certificate-files-write-the-drive-level-1) (Windows)
 
-## Level 2: Practitioner (147)
+## Level 2: Practitioner (149)
 
 - [Stopping the engine: what finishes and what waits](delivery.md#stopping-the-engine-what-finishes-and-what-waits-level-2) (Messages and delivery)
 - [A start waits 30 s for a database that refuses, then says why](store.md#a-start-waits-30-s-for-a-database-that-refuses-then-says-why-level-2) (The store (Postgres))
@@ -219,6 +219,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [A replay's report holds patient data unless you hide it](upgrades.md#a-replays-report-holds-patient-data-unless-you-hide-it-level-2) (Upgrades)
 - [A stopped service, a failed start and a drain refuse connections, on purpose](upgrades.md#a-stopped-service-a-failed-start-and-a-drain-refuse-connections-on-purpose-level-2) (Upgrades)
 - [Windows and containers: a restart is a short gap](upgrades.md#windows-and-containers-a-restart-is-a-short-gap-level-2) (Upgrades)
+- [On Windows an upgrade hands over too: the service's launcher stays](upgrades.md#on-windows-an-upgrade-hands-over-too-the-services-launcher-stays-level-2) (Upgrades)
 - [Without a control socket, the handover runs in the engine's own process](upgrades.md#without-a-control-socket-the-handover-runs-in-the-engines-own-process-level-2) (Upgrades)
 - [SIGHUP reloads the engine; it no longer ends it](upgrades.md#sighup-reloads-the-engine-it-no-longer-ends-it-level-2) (Upgrades)
 - [The code version counts what the code imports, not the whole folder](deployments.md#the-code-version-counts-what-the-code-imports-not-the-whole-folder-level-2) (What runs, recorded)
@@ -253,8 +254,9 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [Promote… lists an engine's releases of the project with the folder's name](releases.md#promote-lists-an-engines-releases-of-the-project-with-the-folders-name-level-2) (Releases)
 - [Pulling from another engine trusts the system's CAs only](releases.md#pulling-from-another-engine-trusts-the-systems-cas-only-level-2) (Releases)
 - [The service's account: the default, a gMSA, or a named account](windows.md#the-services-account-the-default-a-gmsa-or-a-named-account-level-2) (Windows)
-- [An upgrade can't keep an account's password: the service waits for it](windows.md#an-upgrade-cant-keep-an-accounts-password-the-service-waits-for-it-level-2) (Windows)
+- [An account with a password: an upgrade that stops the service waits for it](windows.md#an-account-with-a-password-an-upgrade-that-stops-the-service-waits-for-it-level-2) (Windows)
 - [An upgrade starts the service again, unless it was stopped on purpose](windows.md#an-upgrade-starts-the-service-again-unless-it-was-stopped-on-purpose-level-2) (Windows)
+- [An engine that crashes is started again by the service](windows.md#an-engine-that-crashes-is-started-again-by-the-service-level-2) (Windows)
 - [What goes to the Event Log, and what only to the files](windows.md#what-goes-to-the-event-log-and-what-only-to-the-files-level-2) (Windows)
 - [The Windows service can only touch what you give it](windows.md#the-windows-service-can-only-touch-what-you-give-it-level-2) (Windows)
 

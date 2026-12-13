@@ -1,5 +1,6 @@
 //! The Windows service: running as one (`run.rs`), what it writes to the Event Log (`eventlog.rs`,
-//! with its text in `messages.rs`), and its account (`account.rs`, `ductus service account`).
+//! with its text in `messages.rs`), its account (`account.rs`, `ductus service account`), and the
+//! installer's step that puts a new version in charge (`upgrade.rs`, `ductus service upgraded`).
 
 #[cfg(windows)]
 pub mod account;
@@ -10,13 +11,15 @@ pub mod eventlog;
 pub mod messages;
 #[cfg(windows)]
 mod run;
+#[cfg(windows)]
+pub mod upgrade;
 
 #[cfg(windows)]
 pub use run::run;
 
 /// The service's name (and the Event Log source's).
 #[cfg(windows)]
-pub const NAME: &str = "Ductus";
+pub use ductus_service::NAME;
 /// The file in the log folder that says the service was stopped on purpose (the installer reads it).
 #[cfg(windows)]
 pub const STOPPED_MARKER: &str = "stopped";
@@ -25,46 +28,6 @@ pub const STOPPED_MARKER: &str = "stopped";
 #[cfg(windows)]
 pub fn data_dir() -> std::path::PathBuf {
     std::path::PathBuf::from(std::env::var_os("ProgramData").unwrap_or_else(|| r"C:\ProgramData".into())).join("Ductus")
-}
-
-/// The service's own control code for the full handover (`ductus handover`; user-defined codes are
-/// 128–255). `paramchange` is the reload, in place where it can be.
-#[cfg(windows)]
-pub const HANDOVER_CONTROL: u32 = 128;
-
-/// `ductus handover` on Windows: ask the service for the full handover (control 128), whatever
-/// changed: a new engine on the project or release as it is now, with ductus.env read again.
-/// (`paramchange`, `systemctl reload`'s like, applies the project in place where it can; `ductus
-/// reload` asks that through the API, with an answer.) The service manager carries no answer: the
-/// service's log and the Event Log say how it went. Needs an elevated shell (the right to control
-/// the service).
-#[cfg(windows)]
-pub fn handover(reason: Option<&str>) -> anyhow::Result<()> {
-    use anyhow::Context;
-    let out = std::process::Command::new("sc.exe")
-        .args(["control", NAME, &HANDOVER_CONTROL.to_string()])
-        .output()
-        .context("running sc.exe to ask the service for a handover")?;
-    if !out.status.success() {
-        let said = String::from_utf8_lossy(&out.stdout);
-        let said = said.lines().map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>().join(" ");
-        anyhow::bail!(
-            "the Ductus service didn't take the handover: {said} (run it from an elevated shell, with the service running)"
-        );
-    }
-    if reason.is_some() {
-        eprintln!(
-            "note: on Windows `-m` isn't recorded (the service manager carries no reason): the deployment says it was \
-             asked by \"the service manager (ductus handover)\""
-        );
-    }
-    println!(
-        "asked the Ductus service to hand over: a new engine starts beside the running one on the project or release as \
-         it is now, with ductus.env read again, and takes over once ready (the running one goes on if it can't).\n\
-         How it went: the log in {} and the Event Log (Windows Logs > Application, source Ductus).",
-        run::log_dir().display()
-    );
-    Ok(())
 }
 
 /// Who is running this command, for the Event Log.

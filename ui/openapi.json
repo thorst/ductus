@@ -7385,7 +7385,7 @@
           },
           "in_process": {
             "type": "boolean",
-            "description": "In the same process as the engine it took over from (Windows, containers, a plain\n`ductus run`: `from_pid` is this one's); false: a new process (Linux under systemd)."
+            "description": "In the same process as the engine it took over from (containers, a plain `ductus run`:\n`from_pid` is this one's); false: a new process (Linux under systemd, the Windows service)."
           },
           "sending_paused_ms": {
             "type": "integer",

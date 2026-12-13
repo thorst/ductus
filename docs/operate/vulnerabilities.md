@@ -97,7 +97,7 @@ ductus 0.8.0+site.1
 
 For the container image, build without `--target packages` and `--output`:
 `docker build -t ductus:0.8.0-site.1 .`. On arm64, run the same commands on an arm64 machine. On
-Windows, build the program with `cargo build --release -p ductus` and the installer with
+Windows, build the program with `cargo build --release -p ductus -p ductus-service` and the installer with
 `packaging/windows/build.ps1`
 ([packaging](https://github.com/thorst/ductus/blob/main/packaging/README.md)).
 

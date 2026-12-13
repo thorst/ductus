@@ -9,13 +9,15 @@ console and Prometheus; the log is the *why*, in order, with times.
 | | Linux | Windows |
 |---|---|---|
 | **The log** | the journal: `journalctl -u ductus -f` | `C:\ProgramData\Ductus\logs\ductus.<date>.log`, one file a day (named by the UTC date), the last 14 kept |
-| **What operations watch** | the same journal (forward it to your SIEM as you do for other services) | also the **Event Log**, Application, source `Ductus`: starts, stops, failed starts, a stopped interface, critical alerts, and other errors at most once a minute per kind ([IDs](../reference/event-log.md)) |
+| **The service's own** (which engine runs, what one printed as it crashed) | the same journal | `C:\ProgramData\Ductus\logs\service.log`; at 5 MB it's set aside as `service.1.log` at the next start |
+| **What operations watch** | the same journal (forward it to your SIEM as you do for other services) | also the **Event Log**, Application, source `Ductus`: starts, stops, failed starts, crashes, an upgrade undone, a stopped interface, critical alerts, and other errors at most once a minute per kind ([IDs](../reference/event-log.md)) |
 | **How much** | `RUST_LOG` in `/etc/ductus/ductus.env` | `RUST_LOG` in `C:\ProgramData\Ductus\ductus.env` |
 | **Kept** | as the journal is configured (`journalctl --disk-usage`) | 14 days of files |
 
 `RUST_LOG` is `info` by default: every line on this page. `info,ductus_runtime=debug` adds detail
 for the engine (each start phase and its time, each claim), for a support case; don't leave it on,
-it's many lines per message. A restart applies a change (Linux: `systemctl restart ductus`).
+it's many lines per message. A new engine applies a change, without a gap: `sudo systemctl reload ductus`; Windows, from an
+elevated shell, `ductus handover`.
 
 Lines are plain text with fields (`interface=adt-in destination=lab`), so grep finds them: the
 message comes first, then the fields (`grep 'delivery failed.*interface=adt-in'`). Under

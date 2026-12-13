@@ -45,7 +45,8 @@ crates/ductus-runtime  engine: lib.rs (startup, its phases timed), code.rs (code
                        allow.rs (who may connect: admissions per listener, the one task keeping host names
                        resolved, TCP keepalive), systemd.rs (every listener's socket: kept in systemd's
                        store across restarts and crashes, passed on by a handover; READY/STOPPING/MAINPID),
-                       handover.rs (`systemctl reload`: the control socket, the successor, the takeover),
+                       handover.rs (`systemctl reload`: the control socket, the successor, the takeover; handover/windows.rs:
+                       the same over a named pipe), launcher.rs (the Windows service's launcher in systemd's part),
                        replay.rs + replay/report.rs (`ductus replay`: the code over a period's originals, sending
                        nothing; the comparison with the record, kept outputs and another version; the report),
                        tls.rs (our listeners' TLS: certificates loaded and reloaded, client certificates,
@@ -63,6 +64,10 @@ crates/ductus-cli      the `ductus` command (init.rs: `init`, a new project; dev
                        history.rs: `history` (the project's files now + the database, read-only);
                        release.rs: `release` (refusals, versions from an unpacked copy, tests as a child) and `release check` (the gate);
                        tests/cli.rs runs the binary on temp projects)
+crates/ductus-service  `ductus-service.exe`, what the Windows service manager runs: keeps the listening sockets, starts,
+                       replaces and restarts the engine (launcher.rs), protocol.rs (its words with the engine), sockets.rs
+                       (WSADuplicateSocket), pipe.rs, eventlog.rs; a version of its own (Cargo.toml says why); the engine's
+                       side of the service: ductus-cli/src/service/ (run.rs, account.rs, upgrade.rs: the MSI's step)
 ui/                    web UI (React + Vite; README.md): src/api (typed client, queries, live updates), src/pages,
                        src/components, src/lib (format, hl7, health, theme, openapi: the API reference's reading of the
                        document); e2e/ (Playwright, run by scripts/demo-ui.sh)

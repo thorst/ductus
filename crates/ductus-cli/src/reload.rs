@@ -1,8 +1,9 @@
 //! `ductus reload` (0.7.5.3.1): ask the running engine to apply its project folder as it is now,
 //! in place where it can (only the interfaces that changed take the change; the others never
 //! pause), by the handover only for what needs it. Over the control socket where there is one
-//! (Linux: the package's `/run/ductus/control`; containers), else the engine's API (Windows, a
-//! plain `ductus run`, another machine), with a token that has the `deploy` permission.
+//! (Linux: the package's `/run/ductus/control`; containers; the Windows service's pipe, from an
+//! elevated shell), else the engine's API (a plain `ductus run`, another machine), with a token
+//! that has the `deploy` permission.
 
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
@@ -24,21 +25,20 @@ pub struct Reload {
     pub timeout: Duration,
 }
 
-/// The control socket to use: the one named, else the default when it's there.
-fn socket(named: Option<PathBuf>) -> Option<PathBuf> {
+/// The control socket to use: the one named, else the default when it's there (and, on Windows,
+/// this account may use it).
+async fn socket(named: Option<PathBuf>) -> Option<PathBuf> {
+    use ductus_runtime::handover;
     if named.is_some() {
         return named;
     }
-    if !cfg!(target_os = "linux") {
-        return None;
-    }
-    let default = ductus_runtime::handover::control_path().unwrap_or_else(|| "/run/ductus/control".into());
-    default.exists().then_some(default)
+    let default = handover::default_control();
+    handover::reachable(&default).await.then_some(default)
 }
 
 /// Reload; Ok(true) when the engine runs the folder as it is now.
 pub async fn run(r: Reload) -> Result<bool> {
-    let report = match socket(r.control.clone()) {
+    let report = match socket(r.control.clone()).await {
         Some(path) => over_socket(&r, &path).await?,
         None => over_api(&r).await?,
     };
@@ -105,10 +105,11 @@ async fn over_api(r: &Reload) -> Result<Value> {
             (api, token)
         }
         (None, None) => bail!(
-            "no control socket here, so `ductus reload` asks the engine's API: set DUCTUS_API_TOKEN to a token with \
+            "no control socket here{}, so `ductus reload` asks the engine's API: set DUCTUS_API_TOKEN to a token with \
              the `deploy` permission (`ductus token create reload --role operator --permission deploy`), and \
              DUCTUS_API_URL (`--api`) when it isn't http://127.0.0.1:7700. For a `ductus dev`, run it in the \
-             project's folder"
+             project's folder",
+            if cfg!(windows) { " (the Ductus service's needs an elevated shell)" } else { "" }
         ),
     };
     let base = format!("{}/api/v1", api.trim_end_matches('/'));

@@ -3,6 +3,18 @@
   The Windows installer: ductus.exe, the "Ductus" service and the folders it uses. Built by
   build.ps1 (WiX v5). Layout and upgrade rules: packaging/README.md.
 
+  Two ways to upgrade:
+  - HANDOVER (the installed service has this launcher, ductus-service.exe, and keeps its account):
+    the service is never stopped. The new version's files go in beside the old one's (its engine in
+    a folder of its own, engines\<version>), then `ductus service upgraded` has the running engine
+    hand over to the new one, then the old product is removed (RemoveExistingProducts comes last).
+    If the new version can't take over, that step fails and Windows Installer undoes the rest.
+  - Otherwise (from 0.9 and before, or when the launcher itself changed, or SERVICEACCOUNT names
+    another account): the service stops, everything is replaced, and it starts again.
+  Either way the old product is removed after the new one is in, so what both have (the service,
+  its registry values, the PATH) is counted twice and stays. The conditions on the service actions
+  below are what keeps the old product's removal from stopping or deleting the service.
+
   Rules that keep upgrades safe:
   - The UpgradeCode is this product's identity for ever: never change it.
   - ProductVersion is major.minor.patch (MSI ignores a fourth part), so development builds of one
@@ -20,7 +32,7 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
   <Package Name="Ductus" Manufacturer="Ductus" Version="$(Version)" UpgradeCode="19FF28DC-C511-4D30-8FA3-AFDD57C90468"
            Scope="perMachine" InstallerVersion="500" Compressed="yes">
-    <MajorUpgrade AllowSameVersionUpgrades="yes"
+    <MajorUpgrade AllowSameVersionUpgrades="yes" Schedule="afterInstallExecute"
                   DowngradeErrorMessage="A newer version of Ductus is already installed. Uninstall it first to go back." />
     <MediaTemplate EmbedCab="yes" />
 
@@ -29,6 +41,11 @@
         <!-- TypeScript 7's compiler (tsc.exe and its lib.*.d.ts): what `validate` and the deploy
              gate type-check with; ductus.exe looks for it here, beside itself. -->
         <Directory Id="TYPESCRIPTFOLDER" Name="typescript" />
+        <!-- The service's engine, in a folder of its own for each build: the running one's file
+             can't be replaced, so the next one is installed beside it. -->
+        <Directory Id="ENGINESFOLDER" Name="engines">
+          <Directory Id="ENGINEFOLDER" Name="$(EngineFolder)" />
+        </Directory>
       </Directory>
     </StandardDirectory>
     <StandardDirectory Id="CommonAppDataFolder">
@@ -63,26 +80,49 @@
                  Sequence="both" Condition="NOT SERVICEACCOUNT AND OLDSERVICEACCOUNT" />
     <SetProperty Id="SERVICEACCOUNT" Action="DefaultServiceAccount" Value="NT SERVICE\Ductus" After="KeepServiceAccount"
                  Sequence="both" Condition="NOT SERVICEACCOUNT" />
-    <!-- Not one of the computer's own accounts and not a gMSA: it has a password the installer can't give. -->
-    <SetProperty Id="NEEDSPASSWORD" Action="SetNeedsPassword" Value="1" After="DefaultServiceAccount" Sequence="both"
-                 Condition='NOT (SERVICEACCOUNT~="LocalSystem" OR SERVICEACCOUNT~&lt;&lt;"NT AUTHORITY\" OR SERVICEACCOUNT~&lt;&lt;"NT SERVICE\" OR SERVICEACCOUNT&gt;&gt;"$")' />
+    <!-- The service goes on through this upgrade: it has this launcher, and keeps its account. -->
+    <Property Id="OLDLAUNCHER">
+      <RegistrySearch Id="OldLauncher" Root="HKLM" Key="SOFTWARE\Ductus" Name="Launcher" Type="raw" Bitness="always64" />
+    </Property>
+    <SetProperty Id="HANDOVER" Action="SetHandover" Value="1" After="DefaultServiceAccount" Sequence="both"
+                 Condition='NOT Installed AND OLDLAUNCHER="$(LauncherVersion)" AND OLDSERVICEACCOUNT AND SERVICEACCOUNT~=OLDSERVICEACCOUNT' />
+    <!-- Not one of the computer's own accounts and not a gMSA: it has a password the installer can't
+         give (and needn't, when the service stays as it is). -->
+    <SetProperty Id="NEEDSPASSWORD" Action="SetNeedsPassword" Value="1" After="SetHandover" Sequence="both"
+                 Condition='NOT HANDOVER AND NOT (SERVICEACCOUNT~="LocalSystem" OR SERVICEACCOUNT~&lt;&lt;"NT AUTHORITY\" OR SERVICEACCOUNT~&lt;&lt;"NT SERVICE\" OR SERVICEACCOUNT&gt;&gt;"$")' />
 
     <ComponentGroup Id="Engine" Directory="INSTALLFOLDER">
       <Component Id="EngineExe" Bitness="always64">
         <File Id="DuctusExe" Source="$(Binary)" KeyPath="yes" />
         <!-- On the PATH, so `ductus doctor`, `ductus token` and the rest work in any terminal. -->
         <Environment Id="Path" Name="PATH" Value="[INSTALLFOLDER]" Action="set" Part="last" System="yes" Permanent="no" />
+        <!-- Its text in Event Viewer: the message table built into ductus.exe. -->
+        <util:EventSource Name="Ductus" Log="Application" EventMessageFile="[#DuctusExe]"
+                          SupportsErrors="yes" SupportsWarnings="yes" SupportsInformationals="yes" />
+      </Component>
+      <!-- The same program again (stored once in the installer): what the service runs. -->
+      <Component Id="ServiceEngine" Bitness="always64" Directory="ENGINEFOLDER">
+        <File Id="ServiceEngineExe" Name="ductus.exe" Source="$(Binary)" KeyPath="yes" />
+      </Component>
+      <!-- Which one it starts next: read by ductus-service.exe at each start. A component of its
+           own, the same in every version: in the engine's, removing the old version would take the
+           value the new one wrote. -->
+      <Component Id="EngineToRun" Bitness="always64">
+        <RegistryValue Root="HKLM" Key="SOFTWARE\Ductus" Name="Engine" Type="string" Value="[#ServiceEngineExe]" KeyPath="yes" />
+      </Component>
+      <!-- The service itself. The file has a version, so it's replaced only by a higher one. -->
+      <Component Id="Launcher" Bitness="always64">
+        <File Id="DuctusServiceExe" Source="$(Service)" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="SOFTWARE\Ductus" Name="Launcher" Type="string" Value="$(LauncherVersion)" />
         <ServiceInstall Id="DuctusService" Name="Ductus" DisplayName="Ductus Integration Engine"
                         Description="Healthcare integration engine (HL7, MLLP, HTTP, files). Settings: C:\ProgramData\Ductus\ductus.env"
                         Type="ownProcess" Start="auto" ErrorControl="normal"
                         Account="[SERVICEACCOUNT]"
-                        Arguments="run --service --env-file &quot;[DATADIR]ductus.env&quot;" />
-        <!-- Its text in Event Viewer: the message table built into ductus.exe. -->
-        <util:EventSource Name="Ductus" Log="Application" EventMessageFile="[#DuctusExe]"
-                          SupportsErrors="yes" SupportsWarnings="yes" SupportsInformationals="yes" />
+                        Arguments="--env-file &quot;[DATADIR]ductus.env&quot;" />
         <!-- A stop is a clean stop (the messages in hand are finished): wait for it. -->
         <ServiceControl Id="StopDuctus" Name="Ductus" Stop="both" Remove="uninstall" Wait="yes" />
-        <!-- If it dies, try again after a minute, twice; then leave it for a person. -->
+        <!-- If it dies, try again after a minute, twice; then leave it for a person. (An engine that
+             crashes is started again by the service, which goes on: this is for when that gave up.) -->
         <util:ServiceConfig ServiceName="Ductus" FirstFailureActionType="restart" SecondFailureActionType="restart"
                             ThirdFailureActionType="none" RestartServiceDelayInSeconds="60" ResetPeriodInDays="1" />
       </Component>
@@ -121,7 +161,7 @@
     </ComponentGroup>
 
     <!--
-      Started again after an upgrade, when settings exist: the stop for the upgrade shouldn't leave a
+      Started again after an upgrade that stopped it, when settings exist: the stop for the upgrade shouldn't leave a
       configured engine down. A first install doesn't start it (nothing is configured: it would stop
       at once for lack of a database). Nor does an upgrade of a service stopped on purpose, or of one
       whose account needs its password again.
@@ -156,11 +196,20 @@
     -->
     <CustomAction Id="ServiceInstalled" FileRef="DuctusExe" ExeCommand="service installed" Execute="deferred"
                   Impersonate="no" Return="check" />
+    <!-- The running engine hands over to the one just installed; the installer waits for it. -->
+    <Property Id="HANDOVERTIMEOUT" Value="10m" Secure="yes" />
+    <CustomAction Id="HandOver" FileRef="ServiceEngineExe" ExeCommand="service upgraded --timeout [HANDOVERTIMEOUT]"
+                  Execute="deferred" Impersonate="no" Return="check" />
     <InstallExecuteSequence>
+      <StopServices Condition="NOT HANDOVER AND NOT UPGRADINGPRODUCTCODE" />
+      <DeleteServices Condition="NOT UPGRADINGPRODUCTCODE" />
+      <InstallServices Condition="NOT HANDOVER" />
+      <StartServices Condition="NOT HANDOVER" />
+      <Custom Action="HandOver" After="StartServices" Condition="HANDOVER" />
       <Custom Action="LockDataFolder" After="InstallServices" Condition="NOT REMOVE~=&quot;ALL&quot;" />
       <Custom Action="LetServiceWriteLogs" After="LockDataFolder" Condition="NOT REMOVE~=&quot;ALL&quot;" />
       <Custom Action="LetServiceWriteReleases" After="LetServiceWriteLogs" Condition="NOT REMOVE~=&quot;ALL&quot;" />
-      <Custom Action="ServiceInstalled" After="LetServiceWriteReleases" Condition="NOT REMOVE~=&quot;ALL&quot;" />
+      <Custom Action="ServiceInstalled" After="LetServiceWriteReleases" Condition="NOT HANDOVER AND NOT REMOVE~=&quot;ALL&quot;" />
     </InstallExecuteSequence>
 
     <Feature Id="Main" Title="Ductus" Level="1">

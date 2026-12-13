@@ -1,15 +1,18 @@
 # The Windows installer, end to end (needs an elevated PowerShell; CI runs it on windows-latest):
 #   install silently -> service registered right -> configure -> start -> health -> MLLP round trip
 #   -> MLLP over TLS, senders with a client certificate -> log and Event Log written -> clean stop
-#   -> upgrade over a running, configured install, a sender sending through it (what it saw is
-#   printed: refused, reset, longest wait; nothing lost) -> an upgrade leaves a service stopped on
-#   purpose stopped -> going back: the installer refuses an older version, uninstall then install
-#   it -> run as a named local account (`ductus service account`) -> an upgrade keeps the account
-#   and waits for its password -> uninstall -> install with SERVICEACCOUNT -> uninstall.
+#   -> upgrade over a running, configured install, a sender sending through it: the service never
+#   stops, nothing refused, nothing lost -> an upgrade whose engine can't take over is undone, the
+#   old one running on -> the engine killed: started again, nothing refused -> an upgrade leaves a
+#   service stopped on purpose stopped -> going back: the installer refuses an older version,
+#   uninstall then install it -> run as a named local account (`ductus service account`) -> an
+#   upgrade keeps the account and the service running, without its password -> one that changes the
+#   account restarts it -> uninstall -> install with SERVICEACCOUNT -> uninstall -> with
+#   -ReleasedMsi, an upgrade from a released version before the launcher (0.9): one stop.
 #
-# Upgrades need a second build of the installer (-UpgradeMsi): each build has its own ProductCode,
-# so one over the other is a real (major) upgrade. The same file again is only a maintenance run of
-# the installed product: nothing is removed or reinstalled, and it proves nothing about upgrades.
+# Upgrades need a second build of the installer (-UpgradeMsi) with another ductus.exe in it (one
+# byte more is enough: packaging/windows/build.ps1 names the engine's folder by its hash). The same
+# file again is only a maintenance run of the installed product: it proves nothing about upgrades.
 # Going back needs a build with a higher version (-NewerMsi, the next minor), standing in for the
 # version a site upgraded to: the demo upgrades to it, then goes back to -Msi.
 #
@@ -19,6 +22,10 @@ param(
     [Parameter(Mandatory)] [string] $UpgradeMsi,
     [Parameter(Mandatory)] [string] $NewerMsi,
     [Parameter(Mandatory)] [string] $DatabaseUrl,
+    # The installer of a released version whose service was ductus.exe itself (0.9.0).
+    [string] $ReleasedMsi = "",
+    # A database of its own for it: it can't run on one a later major version made.
+    [string] $ReleasedDatabaseUrl = "",
     # Where the installer logs and the receiver's output go (CI uploads it).
     [string] $LogDir = ""
 )
@@ -76,6 +83,29 @@ function Event-Messages([int] $id = 0) {
 }
 function Has-Event([int] $id, [string] $text) { @(Event-Messages $id | Where-Object { $_ -match $text }).Count -gt 0 }
 function Runs-As { ((sc.exe qc Ductus) -join "`n") -match "SERVICE_START_NAME\s*:\s*(.+)" | Out-Null; $Matches[1].Trim() }
+# The service's process (ductus-service.exe) and the engine it runs: the ductus.exe it started last.
+function Service-Pid { (Get-CimInstance Win32_Service -Filter "Name='Ductus'").ProcessId }
+function Engine-Process {
+    Get-CimInstance Win32_Process -Filter "ParentProcessId=$(Service-Pid) AND Name='ductus.exe'" | Sort-Object CreationDate | Select-Object -Last 1
+}
+function Engine-Folders { @(Get-ChildItem "C:\Program Files\Ductus\engines" -Directory -ErrorAction SilentlyContinue | ForEach-Object { $_.Name }) }
+# A sender through something, as an EHR would keep sending: 4 kept connections, 200 messages/s.
+function Start-Sender([string] $name, [int] $count, [int] $offset) {
+    $script:expected += $count
+    Start-Process $tools -ArgumentList (@("gen") + $tls + @("--count", "$count", "--patients", "100", "--connections", "4", "--rate", "200", "--offset", "$offset")) `
+        -PassThru -NoNewWindow -RedirectStandardOutput "$work\gen-$name.log" -RedirectStandardError "$work\gen-$name.err"
+}
+# Its end, judged: everything arrived and, unless $mayRefuse, no connection was refused.
+function End-Sender($sender, [string] $name, [bool] $mayRefuse = $false) {
+    $ended = $sender.WaitForExit(180000)
+    if (-not $ended) { Stop-Process -Id $sender.Id -Force -ErrorAction SilentlyContinue }
+    Check "the sender finished" $ended
+    $line = Get-Content "$work\gen-$name.log" -ErrorAction SilentlyContinue | Select-Object -Last 1
+    Write-Host "   the sender: $line"
+    Check "nothing lost" (Wait-Until { (Received) -match "unique $expected " } 60) (Received)
+    Write-Host "   the receiver: $(Received)"
+    if (-not $mayRefuse) { Check "nothing refused" ($line -match "refused 0,") $line }
+}
 function Process-Owner {
     $id = (Get-CimInstance Win32_Service -Filter "Name='Ductus'").ProcessId
     if (-not $id) { return "" }
@@ -124,7 +154,7 @@ try {
     Check "not started (nothing is configured yet)" ($service.Status -eq "Stopped")
     $config = (sc.exe qc Ductus) -join "`n"
     Check "runs as NT SERVICE\Ductus" ((Runs-As) -eq "NT SERVICE\Ductus")
-    Check "starts automatically, with --service and the env file" (($config -match "AUTO_START") -and ($config -match "run --service --env-file"))
+    Check "starts automatically: ductus-service.exe with the env file" (($config -match "AUTO_START") -and ($config -match "ductus-service\.exe.*--env-file"))
     Check "its own SID is unrestricted (the data folder's permissions hold for any account)" (((sc.exe qsidtype Ductus) -join "`n") -match "UNRESTRICTED")
     Check "Event Log source registered with our message file" ((Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Services\EventLog\Application\Ductus").EventMessageFile -match "ductus.exe")
     Check "installed files" ((Test-Path $exe) -and (Test-Path "$data\ductus.env") -and (Test-Path "$data\project") -and (Test-Path "$data\logs") -and (Test-Path "$data\releases"))
@@ -200,30 +230,64 @@ try {
     Start-Service Ductus
     Check "running again" (Wait-Until { Health })
     Check "the start removed the marker" (-not (Test-Path "$data\logs\stopped"))
-    # A sender through the upgrade, as an EHR would keep sending: 4 kept connections, 200
-    # messages/s for a minute, the installer started 3 s in. The engine is down while the installer
-    # stops, replaces and starts it: what the sender saw is printed (the gap is the documented
-    # behaviour); only "nothing lost" is judged.
+    $service_pid = Service-Pid
+    $old = Engine-Process
+    $old_folder = Engine-Folders
+    Check "the engine runs from a folder of its own" ($old -and $old.ExecutablePath -like "*\engines\$old_folder\ductus.exe") "$($old.ExecutablePath)"
+    Write-Host ("   memory: ductus-service.exe {0:N1} MB private, {1:N1} MB working set" -f ((Get-Process -Id $service_pid).PrivateMemorySize64 / 1MB), ((Get-Process -Id $service_pid).WorkingSet64 / 1MB))
+    # A minute of sending, the installer started 3 s in.
     $began_sending = Get-Date
-    $through = Start-Process $tools -ArgumentList (@("gen") + $tls + @("--count", "12000", "--patients", "100", "--connections", "4", "--rate", "200", "--offset", "10000")) `
-        -PassThru -NoNewWindow -RedirectStandardOutput "$work\gen-upgrade.log" -RedirectStandardError "$work\gen-upgrade.err"
+    $through = Start-Sender "upgrade" 12000 10000
     Start-Sleep 3
     $at = Get-Date
     Check "msiexec /i of the other build: a real upgrade" (Upgrade "upgrade")
     $msi_took = ((Get-Date) - $at).TotalSeconds
-    Check "service running after the upgrade" (Wait-Until { (Get-Service Ductus).Status -eq "Running" -and (Health) })
-    Check "the sender finished" ($through.WaitForExit(180000))
-    $sending_took = ((Get-Date) - $began_sending).TotalSeconds
-    $script:expected += 12000
-    Check "nothing lost through the upgrade" (Wait-Until { (Received) -match "unique $expected " } 60) (Received)
-    $line = Get-Content "$work\gen-upgrade.log" -ErrorAction SilentlyContinue | Select-Object -Last 1
-    Write-Host ("   the installer ran from 3.0 s to {0:N1} s; the sender sent from 0 to {1:N1} s" -f (3 + $msi_took), $sending_took)
-    Write-Host "   the sender through the upgrade: $line"
-    Write-Host "   the receiver: $(Received)"
-    Check "the upgrade fell inside the sending" ((3 + $msi_took) -lt $sending_took)
+    $still_sending = -not $through.HasExited
+    Check "the same service process: it was never stopped" ((Get-Service Ductus).Status -eq "Running" -and (Service-Pid) -eq $service_pid)
+    $new = Engine-Process
+    Check "a new engine, from the new version's folder" ($new -and $new.ProcessId -ne $old.ProcessId -and $new.ExecutablePath -ne $old.ExecutablePath) "$($new.ExecutablePath)"
+    Check "the old version's folder is gone" ((Engine-Folders).Count -eq 1 -and (Engine-Folders)[0] -ne $old_folder) "$(Engine-Folders)"
+    Check "the command on the PATH is the new version too" ((Get-FileHash $exe).Hash -eq (Get-FileHash $new.ExecutablePath).Hash)
+    Check "health answers" (Health)
+    Write-Host ("   the installer ran from 3.0 s to {0:N1} s of the sending" -f (3 + $msi_took))
+    Check "the upgrade fell inside the sending" $still_sending
+    End-Sender $through "upgrade"
     Check "settings kept" ((Get-Content "$data\ductus.env" -Raw) -match "marker kept across the upgrade")
     Check "project kept" (Test-Path "$data\project\interfaces\adt-in\interface.yaml")
     Send 50 1000 "still takes messages"
+
+    Write-Host "== 5b. an upgrade whose engine can't take over: undone, the old one running on"
+    # The new engine reads ductus.env again (its first DUCTUS_DATABASE_URL wins): one it can't use.
+    $settings = Get-Content "$data\ductus.env" -Raw
+    Set-Content "$data\ductus.env" ("DUCTUS_DATABASE_URL=not-a-database-url`n" + $settings) -Encoding utf8 -NoNewline
+    $before = Engine-Process
+    $folders = Engine-Folders
+    $next = if ($installed -eq $Msi) { $UpgradeMsi } else { $Msi }
+    $through = Start-Sender "undone" 4000 30000
+    $code = Msi @("/i", "`"$next`"") "upgrade-undone"
+    Check "msiexec fails" ($code -eq 1603) "exit $code"
+    Check "the same engine runs on" ((Service-Pid) -eq $service_pid -and (Engine-Process).ProcessId -eq $before.ProcessId -and (Health))
+    Check "its files are as they were" (((Engine-Folders) -join ",") -eq ($folders -join ",") -and (Get-FileHash $exe).Hash -eq (Get-FileHash $before.ExecutablePath).Hash) "$(Engine-Folders)"
+    Check "the service would start it again" ((Get-ItemProperty "HKLM:\SOFTWARE\Ductus").Engine -eq $before.ExecutablePath) (Get-ItemProperty "HKLM:\SOFTWARE\Ductus").Engine
+    Check "Event Log: the upgrade was undone, and why" (Has-Event 1032 "error: ")
+    End-Sender $through "undone"
+    Set-Content "$data\ductus.env" $settings -Encoding utf8 -NoNewline
+
+    Write-Host "== 5c. the engine killed: started again, senders only waited"
+    $through = Start-Sender "crash" 2000 40000
+    Start-Sleep 3
+    Stop-Process -Id (Engine-Process).ProcessId -Force
+    Check "another engine runs" (Wait-Until { $e = Engine-Process; $e -and $e.ProcessId -ne $before.ProcessId -and (Health) })
+    Check "in the same service process" ((Service-Pid) -eq $service_pid)
+    Check "Event Log: it crashed and was started again" (Wait-Until { Has-Event 1030 "pid: $($before.ProcessId)" } 15)
+    End-Sender $through "crash"
+
+    Write-Host "== 5d. Restart-Service: both programs end, so this one has a gap (printed, not judged)"
+    $through = Start-Sender "restart" 2000 45000
+    Start-Sleep 3
+    Restart-Service Ductus
+    Check "running again" (Wait-Until { (Get-Service Ductus).Status -eq "Running" -and (Health) })
+    End-Sender $through "restart" $true
 
     Write-Host "== 6. an upgrade leaves a service stopped on purpose stopped"
     Stop-Service Ductus
@@ -279,21 +343,27 @@ try {
     $shown = (Native { & $exe service account }).Out
     Check "``ductus service account`` says who and that it has the right" (($shown -match [regex]::Escape(".\$account")) -and ($shown -match "may log on as a service")) $shown
 
-    Write-Host "== 8. an upgrade keeps the account, and waits for its password"
+    Write-Host "== 8. an upgrade keeps the account, and the service running: no password asked"
+    $service_pid = Service-Pid
+    $engine_pid = (Engine-Process).ProcessId
     Check "msiexec /i of the other build: a real upgrade" (Upgrade "upgrade-account")
-    Start-Sleep 5
     Check "the account is kept" ((Runs-As) -eq ".\$account")
-    Check "left stopped (its password can't be kept)" ((Get-Service Ductus).Status -eq "Stopped")
-    Check "Event Log: what to run, in our words" (Has-Event 1005 "ductus service account \.\\$account --start")
-    Check "its password given again, started" (Set-Account @("--start"))
-    Check "running again as it" ((Wait-Until { Health }) -and ((Process-Owner) -match "\\$account$"))
+    Check "the service was never stopped, a new engine runs" ((Service-Pid) -eq $service_pid -and (Engine-Process).ProcessId -ne $engine_pid -and (Health))
+    Check "nothing said about a password" (-not (Has-Event 1005 "."))
+
+    Write-Host "== 8b. an upgrade that changes the account stops and starts it"
+    Check "msiexec /i of the other build, SERVICEACCOUNT given: a real upgrade" (Upgrade "upgrade-to-account" @("SERVICEACCOUNT=`"NT SERVICE\Ductus`""))
+    Check "the service runs as the account given" ((Runs-As) -eq "NT SERVICE\Ductus")
+    Check "running again" (Wait-Until { (Get-Service Ductus).Status -eq "Running" -and (Health) })
+    Check "in a new process" ((Service-Pid) -ne $service_pid)
+    Send 50 5000 "and takes messages"
     Stop-Service Ductus
 
     Write-Host "== 9. uninstall"
-    if ($sink -and -not $sink.HasExited) { Stop-Process -Id $sink.Id -Force; $sink.WaitForExit(5000) | Out-Null }
     Check "msiexec /x succeeds" ((Msi @("/x", "`"$installed`"") "uninstall") -in 0, 3010)
     Check "service removed" ($null -eq (Get-Service Ductus -ErrorAction SilentlyContinue))
-    Check "program removed" (-not (Test-Path $exe))
+    Check "program removed" (-not (Test-Path $exe) -and -not (Test-Path "C:\Program Files\Ductus"))
+    Check "its registry values removed" ($null -eq (Get-ItemProperty "HKLM:\SOFTWARE\Ductus" -ErrorAction SilentlyContinue).Engine)
     Check "settings and project kept" ((Test-Path "$data\ductus.env") -and (Test-Path "$data\project"))
 
     Write-Host "== 10. install with SERVICEACCOUNT"
@@ -301,10 +371,42 @@ try {
     Check "the service is installed as it" ((Runs-As) -eq ".\$account")
     Check "the installer granted it the logon right" (Has-Logon-Right ".\$account")
     Check "stopped" ((Get-Service Ductus).Status -eq "Stopped")
+    Check "Event Log: what to run, in our words" (Has-Event 1005 "ductus service account \.\\$account --start")
     Check "its password given, started" (Set-Account @("--start"))
     Check "runs as it" ((Wait-Until { Health }) -and ((Process-Owner) -match "\\$account$"))
     Stop-Service Ductus
     Check "msiexec /x succeeds" ((Msi @("/x", "`"$Msi`"") "uninstall-account") -in 0, 3010)
+
+    if ($ReleasedMsi) {
+        Write-Host "== 11. from a version whose service was ductus.exe itself: one stop, the last"
+        Check "msiexec /i of the released version" ((Msi @("/i", "`"$((Resolve-Path $ReleasedMsi).Path)`"") "released-install") -in 0, 3010)
+        # A project of that version's own making, without the TLS above: 1.0 renamed its settings.
+        Get-ChildItem "$data\project" -Force | Remove-Item -Recurse -Force
+        & $exe init "$data\project" | Out-Null
+        (Get-Content $yaml -Raw) -replace 'file: \{ dir: out/adt-in \}', 'mllp: { host: 127.0.0.1, port: 6662 }' | Set-Content $yaml -Encoding utf8
+        $script:tls = @("--to", "127.0.0.1:6661")
+        $settings = (Get-Content "$data\ductus.env" -Raw) -replace '(?m)^DUCTUS_DATABASE_URL=.*$', "DUCTUS_DATABASE_URL=$ReleasedDatabaseUrl"
+        Set-Content "$data\ductus.env" $settings -Encoding utf8 -NoNewline
+        Check "its service is ductus.exe" (((sc.exe qc Ductus) -join "`n") -match "ductus\.exe.*run --service")
+        Start-Service Ductus
+        Check "running" (Wait-Until { Health })
+        $through = Start-Sender "released" 8000 50000
+        Start-Sleep 3
+        $script:installed = $UpgradeMsi
+        Check "msiexec /i of this version: a real upgrade" (Upgrade "upgrade-released")
+        Check "running again" (Wait-Until { (Get-Service Ductus).Status -eq "Running" -and (Health) })
+        Check "its service is ductus-service.exe now" (((sc.exe qc Ductus) -join "`n") -match "ductus-service\.exe.*--env-file")
+        Check "still started again by Windows if it dies" (((sc.exe qfailure Ductus) -join "`n") -match "RESTART")
+        Check "the command is still on the PATH" ([Environment]::GetEnvironmentVariable("Path", "Machine") -match "Program Files\\Ductus")
+        End-Sender $through "released" $true
+        # And the next one, from here, doesn't stop it.
+        $service_pid = Service-Pid
+        Check "msiexec /i of the next build: a real upgrade" (Upgrade "upgrade-after-released")
+        Check "without stopping the service" ((Service-Pid) -eq $service_pid -and (Health))
+        Stop-Service Ductus
+        Check "msiexec /x succeeds" ((Msi @("/x", "`"$installed`"") "uninstall-released") -in 0, 3010)
+        Check "nothing of the program left" (($null -eq (Get-Service Ductus -ErrorAction SilentlyContinue)) -and -not (Test-Path "C:\Program Files\Ductus"))
+    }
 }
 catch {
     Write-Host "EXCEPTION: $($_ | Out-String)"
@@ -316,6 +418,8 @@ finally {
     net user $account /delete 2>&1 | Out-Null
     if ($failures.Count) {
         Write-Host "--- engine log"; Engine-Log | Select-Object -Last 40
+        Write-Host "--- service log"; Get-Content "$data\logs\service.log" -Tail 40 -ErrorAction SilentlyContinue
+        Copy-Item "$data\logs" "$work\service-logs" -Recurse -ErrorAction SilentlyContinue
         Write-Host "--- Event Log (source Ductus)"
         Event-Messages | Select-Object -First 15
         Write-Host "logs: $work"

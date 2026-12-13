@@ -8,7 +8,7 @@ ductus service [OPTIONS] <COMMAND>
 
 ## `ductus service account`
 
-Show the account the service runs as; with NAME, run it as that account: grants it "Log on as a service", checks its password, and restarts the service if it was running. NAME is `DOMAIN\svc-ductus$` (a gMSA: no password), `DOMAIN\name` or `.\name` (asks for its password; give it again after every upgrade), or `NT SERVICE\Ductus` (the default).
+Show the account the service runs as; with NAME, run it as that account: grants it "Log on as a service", checks its password, and restarts the service if it was running. NAME is `DOMAIN\svc-ductus$` (a gMSA: no password), `DOMAIN\name` or `.\name` (asks for its password; upgrades keep it, unless one has to stop the service: the Event Log then says to give it again), or `NT SERVICE\Ductus` (the default).
 
 ```text
 ductus service account [OPTIONS] [NAME]

@@ -175,10 +175,16 @@ fn the_release_version_comes_from_the_tag_or_the_dry_run() {
     assert_eq!(extension_version(dir.path()), "0.0.0", "the dry run's extension");
     let lock = std::fs::read_to_string(dir.path().join("Cargo.lock")).unwrap();
     let crates = lock.matches("version = \"0.0.0-dryrun.42\"").count();
-    assert_eq!(crates, lock.matches("\nname = \"ductus").count(), "every workspace crate's entry, nothing else");
+    // The Windows service's launcher has a version of its own, which an upgrade compares
+    // (crates/ductus-service/Cargo.toml): a release doesn't change it.
+    let launcher = std::fs::read_to_string(repo.join("crates/ductus-service/Cargo.toml")).unwrap();
+    let launcher = launcher.lines().find(|l| l.starts_with("version = ")).unwrap();
+    assert!(lock.contains(&format!("name = \"ductus-service\"\n{launcher}\n")), "the launcher keeps {launcher}");
+    assert_eq!(crates, lock.matches("\nname = \"ductus").count() - 1, "every other workspace crate, nothing else");
     // Only our entries: other crates can have our version too (seven did at 0.6.0) and stay as they are.
     let lines: Vec<&str> = lock.lines().collect();
-    for pair in lines.windows(2).filter(|p| p[0].starts_with("name = \"ductus")) {
+    let ours_in = |line: &str| line.starts_with("name = \"ductus") && line != "name = \"ductus-service\"";
+    for pair in lines.windows(2).filter(|p| ours_in(p[0])) {
         assert_ne!(pair[1], format!("version = \"{ours}\""), "{} kept the old version", pair[0]);
     }
 

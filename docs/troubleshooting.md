@@ -371,19 +371,20 @@ And the [database errors](#postgres-connection-errors) above.
 | 3 | Refused on purpose: another engine owns an interface | Not retried (`RestartPreventExitStatus=3`): fix it, then `systemctl start ductus` | Event 1003; the service stays stopped: fix it, then `Start-Service Ductus` |
 | 1 | Anything else (a configuration error, the database, a port, a certificate) | Retried every 5 s, so it starts by itself once the cause is gone; each try is in the journal | Event 1003; the service stays stopped: fix it, then `Start-Service Ductus` |
 
-On Windows the service's recovery settings restart it only when a *running* engine dies (after a
-minute, twice a day); a start that fails waits for you.
+On Windows the service starts a *running* engine that dies again by itself, after a second, with its
+ports kept open ([nuance](nuances/windows.md#an-engine-that-crashes-is-started-again-by-the-service-level-2));
+a start that fails waits for you.
 
 While a start fails, the ports are closed, so senders are refused: that's on purpose, so they
 don't wait on an engine that isn't there
 ([nuance](nuances/upgrades.md#a-stopped-service-a-failed-start-and-a-drain-refuse-connections-on-purpose-level-2)).
-On Windows, a service account with a password leaves the service stopped after an install or
-upgrade until `ductus service account NAME --start` (event 1005); a missing "Log on as a service"
+On Windows, a service account with a password leaves the service stopped after an install, or an
+upgrade that had to stop it, until `ductus service account NAME --start` (event 1005); a missing "Log on as a service"
 right is [a Group Policy matter](nuances/windows.md#log-on-as-a-service-the-installer-grants-it-group-policy-can-take-it-away-level-3).
 
 ## The engine stopped during a deploy or reload
 
-**When:** on Windows, in a container or under a plain `ductus run`, where a deploy or reload hands
+**When:** in a container or under a plain `ductus run`, where a deploy or reload hands
 over [inside the engine's own process](operate/releases.md#deploy). A new engine that can't start
 or can't get ready never gets this far: the running engine just keeps going. This section is for
 the rare case after that: the new engine was ready, the old one let go of its interfaces, and
@@ -406,7 +407,6 @@ refused until it's back):
 
 | Where | What you see | What to do |
 |---|---|---|
-| Windows service | Stopped, event 1003 with both errors. The recovery settings don't restart it (it reported its own stop) | Fix the cause, then `Start-Service Ductus` |
 | Container | Exited with code 1. A restart policy (`restart: unless-stopped`) starts it again by itself | Fix the cause; without a restart policy, `docker start <container>` |
 | `ductus run` | The command ended with both errors | Fix the cause, then run it again |
 

@@ -16,6 +16,9 @@
 //! hands it to the next start (`LISTEN_FDS`, `LISTEN_FDNAMES`), which listens on it instead of
 //! binding: nothing is refused, senders wait for the start.
 //!
+//! **ductus-service.exe does all of that on Windows** (the service's program, `crate::launcher`):
+//! it's a keeper of the same kind, told the same things in the same words.
+//!
 //! **A handover to a new process passes them on** (Linux, `crate::handover`): the new engine
 //! inherits this process's copies (`DUCTUS_LISTEN_FDS`) and listens on them as on systemd's,
 //! while the old one still does. Until the old engine hands it the service (`MAINPID`), systemd
@@ -35,7 +38,8 @@
 //!   opened itself (`abandon_takeover`: the engine it would have taken over from goes on).
 //!
 //! Also `READY=1` once every interface is up (`systemctl start` waits for it) and `STOPPING=1`.
-//! Outside systemd (no `NOTIFY_SOCKET`: `ductus dev`, containers, Windows) nothing is stored.
+//! Without a keeper (no `NOTIFY_SOCKET`, not the Windows service: `ductus dev`, containers)
+//! nothing is stored.
 
 use std::collections::{HashMap, HashSet};
 use std::io;
@@ -169,10 +173,51 @@ fn copy(listener: &TcpListener) -> io::Result<std::net::TcpListener> {
     Ok(copy)
 }
 
+/// Who keeps the sockets beyond this process.
+enum Keeper {
+    /// systemd, at its notify socket (`NOTIFY_SOCKET`: a path, or `@name` for an abstract one).
+    #[cfg(target_os = "linux")]
+    Systemd(Vec<u8>),
+    /// ductus-service.exe.
+    #[cfg(windows)]
+    Launcher(&'static crate::launcher::Launcher),
+}
+
+#[cfg_attr(not(any(target_os = "linux", windows)), allow(unused_variables))]
+impl Keeper {
+    fn store(&self, name: &str, listener: &std::net::TcpListener) -> io::Result<()> {
+        match *self {
+            #[cfg(target_os = "linux")]
+            Keeper::Systemd(ref address) => {
+                linux::send(address, &format!("FDSTORE=1\nFDNAME={name}"), Some(std::os::fd::AsFd::as_fd(listener)))
+            }
+            #[cfg(windows)]
+            Keeper::Launcher(launcher) => launcher.store(name, listener),
+        }
+    }
+
+    fn remove(&self, name: &str) -> io::Result<()> {
+        match *self {
+            #[cfg(target_os = "linux")]
+            Keeper::Systemd(ref address) => linux::send(address, &format!("FDSTOREREMOVE=1\nFDNAME={name}"), None),
+            #[cfg(windows)]
+            Keeper::Launcher(launcher) => launcher.remove(name),
+        }
+    }
+
+    fn notify(&self, state: &str) -> io::Result<()> {
+        match *self {
+            #[cfg(target_os = "linux")]
+            Keeper::Systemd(ref address) => linux::send(address, state, None),
+            #[cfg(windows)]
+            Keeper::Launcher(launcher) => launcher.notify(state),
+        }
+    }
+}
+
 struct Sockets {
-    /// systemd's notify socket (`NOTIFY_SOCKET`: a path, or `@name` for an abstract one). None
-    /// outside systemd (always, off Linux).
-    notify: Option<Vec<u8>>,
+    /// None: nothing outside this process keeps its sockets.
+    keeper: Option<Keeper>,
     /// Sockets handed to this start that nothing has listened on yet, by name.
     kept: Mutex<HashMap<String, std::net::TcpListener>>,
     /// A copy of every socket listening now, by name: a handover passes them on, an engine started
@@ -196,26 +241,38 @@ impl Sockets {
         linux::from_env()
     }
 
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
+    fn from_env() -> Self {
+        match crate::launcher::current() {
+            Some(l) => Self::new(Some(Keeper::Launcher(l)), l.sockets(), !l.takeover()),
+            None => Self::new(None, Vec::new(), true),
+        }
+    }
+
+    #[cfg(not(any(target_os = "linux", windows)))]
     fn from_env() -> Self {
         Self::new(None, Vec::new(), true)
     }
 
-    fn new(notify: Option<&[u8]>, kept: Vec<(String, std::net::TcpListener)>, main: bool) -> Self {
+    fn new(keeper: Option<Keeper>, kept: Vec<(String, std::net::TcpListener)>, main: bool) -> Self {
         // The ones handed over are in systemd's store already (the engine taken over from
         // stored them): a takeover that drops one takes it out once it's the service's.
         let stored =
-            if notify.is_some() { kept.iter().map(|(name, _)| name.clone()).collect() } else { HashSet::new() };
+            if keeper.is_some() { kept.iter().map(|(name, _)| name.clone()).collect() } else { HashSet::new() };
         if !kept.is_empty() {
             let from = if main {
-                "systemd kept the listening sockets"
+                if cfg!(windows) {
+                    "the service kept the listening sockets"
+                } else {
+                    "systemd kept the listening sockets"
+                }
             } else {
                 "listening on the sockets of the engine it takes over from"
             };
             tracing::info!(sockets = kept.len(), "{from}: senders waited for this start");
         }
         Self {
-            notify: notify.map(<[u8]>::to_vec),
+            keeper,
             kept: Mutex::new(kept.into_iter().collect()),
             open: Mutex::new(HashMap::new()),
             stored: Mutex::new(stored),
@@ -270,22 +327,17 @@ impl Sockets {
     /// Give `listener` to systemd's store (when this process is the service's; a takeover's are
     /// stored when it is: `promote`).
     fn store(&self, name: &str, listener: &std::net::TcpListener) {
-        if self.notify.is_none() || !self.is_main() {
-            return;
-        }
-        #[cfg(target_os = "linux")]
-        match self.send(&format!("FDSTORE=1\nFDNAME={name}"), Some(std::os::fd::AsFd::as_fd(listener))) {
+        let Some(keeper) = self.keeper.as_ref().filter(|_| self.is_main()) else { return };
+        match keeper.store(name, listener) {
             Ok(()) => {
                 self.stored.lock().unwrap().insert(name.to_string());
             }
             Err(e) => tracing::warn!(
                 socket = %name,
                 error = %e,
-                "systemd can't keep this listening socket (`FileDescriptorStoreMax=` in the unit): a restart refuses connections to it for a moment"
+                "the service can't keep this listening socket (systemd: `FileDescriptorStoreMax=` in the unit): a restart refuses connections to it for a moment"
             ),
         }
-        #[cfg(not(target_os = "linux"))]
-        let _ = (name, listener);
     }
 
     fn release(&self, name: &str) {
@@ -358,7 +410,7 @@ impl Sockets {
                 self.remove(&name);
             }
         }
-        if self.notify.is_none() {
+        if self.keeper.is_none() {
             return;
         }
         let open: Vec<(String, std::net::TcpListener)> = self
@@ -400,25 +452,19 @@ impl Sockets {
 
     /// Tell systemd `state`, when this process is the service's.
     fn notify_main(&self, state: &str) {
-        if self.notify.is_none() || !self.is_main() {
-            return;
+        let Some(keeper) = self.keeper.as_ref().filter(|_| self.is_main()) else { return };
+        if let Err(e) = keeper.notify(state) {
+            tracing::warn!(error = %e, state, "couldn't tell the service manager");
         }
-        #[cfg(target_os = "linux")]
-        if let Err(e) = self.send(state, None) {
-            tracing::warn!(error = %e, state, "couldn't tell systemd");
-        }
-        #[cfg(not(target_os = "linux"))]
-        let _ = state;
     }
 
     fn remove(&self, name: &str) {
-        let stored = self.notify.is_some() && self.is_main() && self.stored.lock().unwrap().remove(name);
-        #[cfg(target_os = "linux")]
-        if stored && let Err(e) = self.send(&format!("FDSTOREREMOVE=1\nFDNAME={name}"), None) {
-            tracing::warn!(socket = %name, error = %e, "couldn't take the listening socket out of systemd's store");
+        if let Some(keeper) = self.keeper.as_ref().filter(|_| self.is_main())
+            && self.stored.lock().unwrap().remove(name)
+            && let Err(e) = keeper.remove(name)
+        {
+            tracing::warn!(socket = %name, error = %e, "couldn't take the listening socket out of the service's store");
         }
-        #[cfg(not(target_os = "linux"))]
-        let _ = stored;
     }
 }
 
@@ -596,49 +642,48 @@ mod linux {
     impl Sockets {
         pub(super) fn with_fds(notify: Option<&[u8]>, kept: Vec<(String, OwnedFd)>, main: bool) -> Self {
             Self::new(
-                notify,
+                notify.map(|address| Keeper::Systemd(address.to_vec())),
                 kept.into_iter().map(|(name, fd)| (name, std::net::TcpListener::from(fd))).collect(),
                 main,
             )
         }
+    }
 
-        /// One datagram to systemd's notify socket, with `fd` attached (`SCM_RIGHTS`). Connected
-        /// anew each time, as `sd_notify` does: the socket is new after `systemctl daemon-reexec`.
-        pub(super) fn send(&self, state: &str, fd: Option<BorrowedFd>) -> io::Result<()> {
-            let Some(address) = self.notify.as_deref() else { return Ok(()) };
-            let socket = UnixDatagram::unbound()?;
-            match address.strip_prefix(b"@") {
-                Some(abstract_name) => socket.connect_addr(&SocketAddr::from_abstract_name(abstract_name)?)?,
-                None => socket.connect(std::ffi::OsStr::from_bytes(address))?,
-            }
-            let Some(fd) = fd else {
-                socket.send(state.as_bytes())?;
-                return Ok(());
-            };
-            let mut iov = libc::iovec { iov_base: state.as_ptr() as *mut libc::c_void, iov_len: state.len() };
-            // u64s: the control buffer must be aligned for `cmsghdr`.
-            // SAFETY: CMSG_SPACE only computes a size.
-            let space = unsafe { libc::CMSG_SPACE(size_of::<RawFd>() as u32) } as usize;
-            let mut control = vec![0u64; space.div_ceil(size_of::<u64>())];
-            // SAFETY: an all-zero msghdr is valid (no name, no buffers); filled in below.
-            let mut message: libc::msghdr = unsafe { std::mem::zeroed() };
-            message.msg_iov = &mut iov;
-            message.msg_iovlen = 1;
-            message.msg_control = control.as_mut_ptr().cast();
-            message.msg_controllen = space as _;
-            // SAFETY: the control buffer is `space` bytes, aligned, and has room for one header and
-            // one descriptor (CMSG_SPACE of it); the header is the buffer's first.
-            unsafe {
-                let header = libc::CMSG_FIRSTHDR(&message);
-                (*header).cmsg_level = libc::SOL_SOCKET;
-                (*header).cmsg_type = libc::SCM_RIGHTS;
-                (*header).cmsg_len = libc::CMSG_LEN(size_of::<RawFd>() as u32) as _;
-                std::ptr::write_unaligned(libc::CMSG_DATA(header).cast::<RawFd>(), fd.as_raw_fd());
-            }
-            // SAFETY: `message` points at `iov` (the state's bytes) and `control`, both alive here.
-            let sent = unsafe { libc::sendmsg(socket.as_raw_fd(), &message, libc::MSG_NOSIGNAL) };
-            if sent < 0 { Err(io::Error::last_os_error()) } else { Ok(()) }
+    /// One datagram to systemd's notify socket, with `fd` attached (`SCM_RIGHTS`). Connected
+    /// anew each time, as `sd_notify` does: the socket is new after `systemctl daemon-reexec`.
+    pub(super) fn send(address: &[u8], state: &str, fd: Option<BorrowedFd>) -> io::Result<()> {
+        let socket = UnixDatagram::unbound()?;
+        match address.strip_prefix(b"@") {
+            Some(abstract_name) => socket.connect_addr(&SocketAddr::from_abstract_name(abstract_name)?)?,
+            None => socket.connect(std::ffi::OsStr::from_bytes(address))?,
         }
+        let Some(fd) = fd else {
+            socket.send(state.as_bytes())?;
+            return Ok(());
+        };
+        let mut iov = libc::iovec { iov_base: state.as_ptr() as *mut libc::c_void, iov_len: state.len() };
+        // u64s: the control buffer must be aligned for `cmsghdr`.
+        // SAFETY: CMSG_SPACE only computes a size.
+        let space = unsafe { libc::CMSG_SPACE(size_of::<RawFd>() as u32) } as usize;
+        let mut control = vec![0u64; space.div_ceil(size_of::<u64>())];
+        // SAFETY: an all-zero msghdr is valid (no name, no buffers); filled in below.
+        let mut message: libc::msghdr = unsafe { std::mem::zeroed() };
+        message.msg_iov = &mut iov;
+        message.msg_iovlen = 1;
+        message.msg_control = control.as_mut_ptr().cast();
+        message.msg_controllen = space as _;
+        // SAFETY: the control buffer is `space` bytes, aligned, and has room for one header and
+        // one descriptor (CMSG_SPACE of it); the header is the buffer's first.
+        unsafe {
+            let header = libc::CMSG_FIRSTHDR(&message);
+            (*header).cmsg_level = libc::SOL_SOCKET;
+            (*header).cmsg_type = libc::SCM_RIGHTS;
+            (*header).cmsg_len = libc::CMSG_LEN(size_of::<RawFd>() as u32) as _;
+            std::ptr::write_unaligned(libc::CMSG_DATA(header).cast::<RawFd>(), fd.as_raw_fd());
+        }
+        // SAFETY: `message` points at `iov` (the state's bytes) and `control`, both alive here.
+        let sent = unsafe { libc::sendmsg(socket.as_raw_fd(), &message, libc::MSG_NOSIGNAL) };
+        if sent < 0 { Err(io::Error::last_os_error()) } else { Ok(()) }
     }
 
     /// The descriptors systemd passed to this process and their names: `LISTEN_FDS` of them from 3

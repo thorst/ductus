@@ -80,6 +80,12 @@ impl Tsc {
         if let Some(dir) = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)) {
             places.push(dir.join("typescript").join(EXE));
             if let Some(prefix) = dir.parent() {
+                // The Windows service's engine, `engines\<version>\ductus.exe`: the `typescript`
+                // folder is beside the installed ductus.exe, two up.
+                #[cfg(windows)]
+                if let Some(installed) = prefix.parent() {
+                    places.push(installed.join("typescript").join(EXE));
+                }
                 places.push(prefix.join("lib").join("ductus").join("typescript").join(EXE));
             }
         }

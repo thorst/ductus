@@ -134,8 +134,8 @@ only later (`import()`) reads the file when that runs
 ([nuance](../nuances/deployments.md#after-a-reload-code-imported-later-reads-the-file-as-it-is-then-level-4)).
 
 How it reaches the engine: over its control socket where there is one (Linux under the package's
-service, as root or the engine's account; containers), else the engine's API (Windows, a plain
-`ductus run`, another machine) with a token that has the `deploy` permission (`ductus token
+service, as root or the engine's account; containers; the Windows service, from an elevated
+shell), else the engine's API (a plain `ductus run`, another machine) with a token that has the `deploy` permission (`ductus token
 create reload --role operator --permission deploy`, then `DUCTUS_API_TOKEN`).
 `systemctl reload ductus`, `SIGHUP` and the Windows service's reload (`sc.exe control Ductus
 paramchange`) ask for the same reload, answered only in the log. [`ductus

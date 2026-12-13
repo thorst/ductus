@@ -2546,8 +2546,8 @@ export interface components {
             /** @description The version it took over from. */
             from_version: string;
             /**
-             * @description In the same process as the engine it took over from (Windows, containers, a plain
-             *     `ductus run`: `from_pid` is this one's); false: a new process (Linux under systemd).
+             * @description In the same process as the engine it took over from (containers, a plain `ductus run`:
+             *     `from_pid` is this one's); false: a new process (Linux under systemd, the Windows service).
              */
             in_process: boolean;
             /**

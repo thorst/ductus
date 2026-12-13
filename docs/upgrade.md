@@ -12,7 +12,7 @@ The short version, for a server installed from the Linux package:
 2. `./ductus upgrade --check --replay 1d --env-file /etc/ductus/ductus.env --root /var/lib/ductus/project`:
    it changes nothing and exits 1 when something would go wrong.
 3. Install the new package. It hands the running engine over to the new version: receiving never
-   stops.
+   stops. (Windows: the same with the `.zip` and the MSI; only the upgrade from 0.9 has a gap.)
 4. Look: `systemctl status ductus`, then the console's Overview ("took over from …").
 
 ## Versions and what's supported
@@ -269,15 +269,26 @@ handed over to ductus 0.9.0 (pid 6359): receiving never stopped, sending paused 
 msiexec /i ductus-0.9.1-x64.msi /qn          # as an administrator; no need to uninstall first
 ```
 
-**What happens:** the installer stops the service cleanly, replaces the program and starts it
-again; `C:\ProgramData\Ductus` (settings, project, logs) is never touched. The engine is down for
-a few seconds (an MSI upgrade measured **3.1–3.5 s**: a few connections refused or reset,
-nothing lost), so choose a quiet moment
-([nuance](nuances/upgrades.md#windows-and-containers-a-restart-is-a-short-gap-level-2)). A
-project change or a deploy goes without a gap (`ductus reload` applies a project change in place,
-a handover runs in the service's own process), but a new version needs the new program, so the
-MSI restarts the service: a handover to a new version on Windows is planned for v1.0. Details (a service stopped on purpose, a
-password account, Restart Manager): [Windows installer](install/windows.md#upgrade).
+**What happens:** the same as on Linux. The installer puts the new engine in a folder beside the
+running one's, and the running engine hands over to it: the new one reads the project, applies the
+database changes and loads the code while the old one carries on, then takes over. **Receiving
+never stops**, the service stays Running, and `msiexec` returns once the new version runs (measured
+under a sender at 200 messages/s: 0 refused, longest wait for an ACK 0.2–0.3 s, sending paused 13–17 ms, nothing lost:
+[nuance](nuances/upgrades.md#on-windows-an-upgrade-hands-over-too-the-services-launcher-stays-level-2)).
+`C:\ProgramData\Ductus` (settings, project, logs) is never touched.
+
+- **A new version that can't start** (a broken project, a failed database change) leaves the old
+  one serving, and the installer undoes itself: exit code 1603, the old version installed as
+  before, and the reason in the Event Log (event 1032). Fix it and run the MSI again.
+- **From 0.9, and only then, there's a gap**: 0.9's service can't hand over to another program,
+  so the MSI stops it, replaces it and starts 1.0 (12 connection attempts refused, longest wait 4.6 s, nothing lost). Choose a quiet
+  moment for that one. A later release that has to do it again (a new `ductus-service.exe`)
+  says so in its notes.
+- **A start longer than 10 minutes** (a large database change): add `HANDOVERTIMEOUT=60m`.
+- **For a few seconds two engines run**, so the server needs memory for both.
+
+Details (a service stopped on purpose, a password account, Restart Manager):
+[Windows installer](install/windows.md#upgrade).
 
 ### The portable archive
 
@@ -614,24 +625,29 @@ newer version's migration and its table are still there, and the older engine ru
 (`upgrade --check` with the installed program describes *this* version's view: nothing to apply,
 and one migration it doesn't know.)
 
-### On Windows: the same, with a gap
+### On Windows: the same
 
 `demo-windows.ps1` (every push, on CI's Windows runner) upgrades the MSI while a sender sends
 over TLS with its client certificate: 4 connections, 200 messages a second for a minute, the
-installer started 3 s in and done 3.4 s later. What the sender and the receiver saw:
+installer started 3 s in and done 4.9 s later. What the sender and the receiver saw:
 
 ```text
-sent 12000 messages over 4 connection(s) in 60.0s (200/s), retries 12, rejected 0, refused 8, dropped 4, longest wait 3291 ms
+sent 12000 messages over 4 connection(s) in 60.0s (200/s), retries 4, rejected 0, refused 0, dropped 4, longest wait 263 ms
 received 12200 | unique 12200 | duplicates 0 | out of order 0 | patients 300
 ```
 
-(the receiver's count includes the 200 sent before). While the installer stopped, replaced and
-started the engine, the sender's connections were closed (dropped 4) and its new ones refused
-for a moment (refused 8); its slowest message waited 3.3 s for its ACK. Nothing was lost, sent
-twice or out of order: the sender resent on its own, as MLLP senders do. That's the Windows gap
-until the handover comes to Windows (v1.0): pick a quiet moment.
+(the receiver's count includes the 200 sent before). Nothing was refused, lost, sent twice or out
+of order; the old engine closed each connection after its last ACK (dropped 4), as any handover
+does, and the sender's next message went over a new one. The service's process is the same one before and after; the engine's is new. The demo
+then breaks `ductus.env` and upgrades again, under traffic: the new engine can't start, `msiexec`
+exits 1603, and the old one runs on with nothing refused. It also upgrades a real 0.9.0, the one
+upgrade that stops the service; its sender:
 
-Going back on Windows is uninstall then install: the demo upgrades to a build numbered as the
+```text
+sent 8000 messages over 4 connection(s) in 40.0s (200/s), retries 16, rejected 0, refused 12, dropped 4, longest wait 4616 ms
+```
+
+Going back is the one thing Windows still does with a stop. It's uninstall then install: the demo upgrades to a build numbered as the
 next minor version, tries the older MSI over it (refused, exit 1603: "A newer version of Ductus
 is already installed. Uninstall it first to go back."), uninstalls, installs the older one, and
 starts it on the same settings, project and database ([Windows installer](install/windows.md#upgrade)).

@@ -34,9 +34,9 @@ The previous run didn't stop cleanly (killed, crashed, or the machine lost power
 
 ## 1005 · Warning
 
-The service runs as an account with a password, which an install or upgrade can't keep, so it was left stopped. Run `ductus service account <account> --start` as an administrator and type the password; a gMSA needs none of this.
+The service runs as an account with a password, which the installer can't give it (after an install, or an upgrade that had to stop the service), so it was left stopped. Run `ductus service account <account> --start` as an administrator and type the password; a gMSA needs none of this.
 
-> The Ductus service runs as …, an account with a password, which an install or upgrade can't keep: the service was left stopped. As an administrator, run
+> The Ductus service runs as …, an account with a password, which the installer can't give it: the service was left stopped. As an administrator, run
 
 ## 1006 · Error
 
@@ -61,6 +61,24 @@ An interface's code was stopped: it ran past its `timeout` three times in a row,
 A critical alert fired or escalated (the alert channels are told too), for tools that watch the Event Log.
 
 > A critical alert fired.
+
+## 1030 · Warning
+
+The engine's process crashed and the service started it again, on the ports it kept open, so senders waited instead of being refused. What it printed as it crashed is in `service.log`; if it recurs, report it with that file.
+
+> The Ductus engine crashed and is started again. The service kept its listening ports open: senders wait, none is refused. The messages it had in hand are processed again.
+
+## 1031 · Error
+
+The engine crashed before it was running, or five times within 10 minutes, or its program couldn't be started: the service ended too. Windows starts it again after a minute, twice; then it stays stopped. `service.log` says what happened.
+
+> The Ductus engine can't be kept running, so the service ended too (Windows starts it again as its recovery settings say).
+
+## 1032 · Error
+
+An upgrade by the installer was undone: the new version started beside the running one and couldn't take over (the text says why). The old version never stopped. Fix the cause and install again.
+
+> The upgrade of Ductus was undone: the new version could not take over. The version that was running goes on, with nothing lost.
 
 ## 1100 · Error
 

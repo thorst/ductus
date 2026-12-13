@@ -258,7 +258,8 @@ held messages someone still needs ([retention and storage](retention.md)).
 | | Linux | Windows |
 |---|---|---|
 | Start, stop | `systemctl start\|stop ductus` | `Start-Service Ductus`, `Stop-Service Ductus` |
-| Deploy a project change | `sudo ductus reload -m "why"` or `systemctl reload ductus` (in place, no gap) | `ductus reload -m "why"` (through the API) or `sc.exe control Ductus paramchange` (in place, no gap) |
+| Deploy a project change | `sudo ductus reload -m "why"` or `systemctl reload ductus` (in place, no gap) | `ductus reload -m "why"` from an elevated shell (in place, no gap) |
+| Start a new engine without a gap (a changed setting, whatever changed) | `sudo ductus handover` | `ductus handover` from an elevated shell |
 | Is it running | `systemctl status ductus` | `Get-Service Ductus` |
 | Its logs | `journalctl -u ductus` | `C:\ProgramData\Ductus\logs`, the Event Log |
 

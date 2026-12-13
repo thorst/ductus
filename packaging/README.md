@@ -173,17 +173,19 @@ Start-Service Ductus                                   # then Restart-Service af
 
 Built by `packaging/windows/build.ps1 -Binary ductus.exe -TypeScript <dir> -Version …` (WiX v5: `dotnet tool install --global wix --version 5.0.2`,
 then `wix extension add --global WixToolset.Util.wixext/5.0.2`) from a release `ductus.exe`
-(`cargo build --release -p ductus`, MSVC). Unsigned for now: SmartScreen warns on a downloaded
+and the `ductus-service.exe` beside it (`cargo build --release -p ductus -p ductus-service`, MSVC). Unsigned for now: SmartScreen warns on a downloaded
 installer; a code-signing certificate is a later decision.
 
 | Path | What |
 |---|---|
-| `C:\Program Files\Ductus\ductus.exe` | the engine and CLI; the folder is on the system PATH |
+| `C:\Program Files\Ductus\ductus.exe` | the CLI; the folder is on the system PATH |
+| `C:\Program Files\Ductus\engines\<version>-<hash>\ductus.exe` | the same file: the engine the service runs, a folder for each build, named in `HKLM\SOFTWARE\Ductus`, `Engine` |
+| `C:\Program Files\Ductus\ductus-service.exe` | the service's launcher (`crates/ductus-service`), with a version of its own: replaced only by a higher one |
 | `C:\Program Files\Ductus\typescript\` | TypeScript 7's `tsc.exe` and its `lib.*.d.ts` (`validate`, the deploy gate) |
 | `C:\ProgramData\Ductus\ductus.env` | settings (the variables above; `NAME=value` lines): the installer writes a template once and never overwrites it |
 | `C:\ProgramData\Ductus\project\` | the project (a Git clone) |
-| `C:\ProgramData\Ductus\logs\` | `ductus.<date>.log`, daily, the last 14 kept |
-| service `Ductus` | "Ductus Integration Engine", `ductus.exe run --service --env-file C:\ProgramData\Ductus\ductus.env`, runs as the virtual account `NT SERVICE\Ductus` (or `SERVICEACCOUNT`), its own SID unrestricted |
+| `C:\ProgramData\Ductus\logs\` | `ductus.<date>.log`, daily, the last 14 kept; `service.log`, the launcher's |
+| service `Ductus` | "Ductus Integration Engine", `ductus-service.exe --env-file C:\ProgramData\Ductus\ductus.env`, runs as the virtual account `NT SERVICE\Ductus` (or `SERVICEACCOUNT`), its own SID unrestricted |
 | Event Log source `Ductus` | Application log; the text comes from a message table inside `ductus.exe` |
 
 - **Secrets are never installer properties** (they would end up in the install log): the database
@@ -193,8 +195,8 @@ installer; a code-signing certificate is a later decision.
 - **The account:** `NT SERVICE\Ductus` by default. A gMSA: `msiexec /i ductus.msi /qn
   SERVICEACCOUNT=HOSPITAL\svc-ductus$` (no password; upgrades keep it). An account with a password:
   install, then `ductus service account HOSPITAL\svc-ductus --start` (asks for it;
-  `--password-stdin` in scripts), and again after every upgrade (the installer keeps the name,
-  leaves the service stopped and says so in the Event Log, event 1005). The installer and the
+  `--password-stdin` in scripts), and again after an upgrade that had to stop the service (the
+  installer keeps the name, leaves the service stopped and says so in the Event Log, event 1005). The installer and the
   command grant "Log on as a service"; the service's own SID is in its token whatever the account
   (`ServiceSidType` unrestricted), so the folder permissions above hold. An upgrade without
   `SERVICEACCOUNT` keeps the account the service has. Rules and Group Policy: `docs/nuances/windows.md`,
@@ -205,12 +207,17 @@ installer; a code-signing certificate is a later decision.
 - **Stop:** the service manager's Stop, a Windows shutdown (the service takes preshutdown, 90 s)
   and `ductus drain --stop` all stop cleanly, like SIGTERM on Linux. While starting and stopping
   it reports progress, so a long migration or a stop finishing the messages in hand isn't taken
-  for a hang. If it fails it restarts after a minute, twice, then waits for a person.
+  for a hang. An engine that crashes is started again by the launcher, its ports kept open; if that gives up,
+  Windows restarts the service after a minute, twice, then it waits for a person.
 - **Upgrade:** `msiexec /i` of a newer MSI (or another build of the same version: development
-  builds replace each other; the installer's version is major.minor.patch) stops the service
-  cleanly, replaces the program and, if `ductus.env` exists, starts it again, unless it was
-  stopped on purpose (a Stop leaves `logs\stopped`, which the installer looks for; the next start
-  removes it) or its account needs its password. Settings, project and logs are never touched.
+  builds replace each other; the installer's version is major.minor.patch) installs the new engine
+  beside the running one and has it take over (`ductus service upgraded`, the property `HANDOVER`
+  in `ductus.wxs`): the service never stops, and if the new engine can't take over the installer
+  rolls back (1603, event 1032). It stops, replaces and starts the service only from 0.9 and
+  before, when `ductus-service.exe`'s version changed, or when `SERVICEACCOUNT` names another
+  account. A service stopped on purpose stays stopped (a Stop leaves `logs\stopped`, which the
+  installer looks for; the next start removes it), as does one whose account needs its password.
+  Settings, project and logs are never touched.
   Installing the *same file* again is not an upgrade: Windows Installer only checks the installed
   product, removing and replacing nothing.
 - **Uninstall:** removes the service, the program and the Event Log source; keeps `C:\ProgramData\Ductus`.

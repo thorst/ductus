@@ -652,9 +652,9 @@ the release). A new engine that can't take over leaves the running one as it was
 handover does. For the rare failure after the old engine let go, see
 [Troubleshooting](../troubleshooting.md#the-engine-stopped-during-a-deploy-or-reload).
 
-**On Windows, in a container, under a plain `ductus run`**, a deploy that needs the handover hands
+**In a container and under a plain `ductus run`**, a deploy that needs the handover hands
 over inside the engine's own process: the steps say "in this process" instead of a pid, and the
-service or the container goes on as it was (here a plain `ductus run`, `scripts/demo-promote.sh`):
+container goes on as it was (here a plain `ductus run`, `scripts/demo-promote.sh`):
 
 ```text
 $ DUCTUS_API_TOKEN=$DEV_TOKEN ductus deploy .ductus/releases/integrations-a7355bd7b964.tar.gz --to $DEV -m "the lab feed"

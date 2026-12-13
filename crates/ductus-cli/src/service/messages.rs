@@ -15,6 +15,10 @@ pub const ENDED_ON_ERROR: u32 = 1006;
 pub const ACCOUNT_CHANGED: u32 = 1007;
 pub const INTERFACE_STOPPED: u32 = 1010;
 pub const CRITICAL_ALERT: u32 = 1020;
+/// Written by ductus-service.exe (`ductus_service::eventlog`, the same numbers).
+pub const CRASH_RESTARTED: u32 = 1030;
+pub const CRASHING: u32 = 1031;
+pub const UPGRADE_UNDONE: u32 = 1032;
 pub const ERROR: u32 = 1100;
 
 pub const MESSAGES: &[(u32, &str)] = &[
@@ -34,7 +38,7 @@ pub const MESSAGES: &[(u32, &str)] = &[
     ),
     (
         NEEDS_PASSWORD,
-        "The Ductus service runs as %1, an account with a password, which an install or upgrade can't keep: the service was left stopped. As an administrator, run%n%n    ductus service account %1 --start%n%nand type its password when asked (a script passes it with --password-stdin). A gMSA (an account ending in $) needs none of this: Windows keeps its password.",
+        "The Ductus service runs as %1, an account with a password, which the installer can't give it: the service was left stopped. As an administrator, run%n%n    ductus service account %1 --start%n%nand type its password when asked (a script passes it with --password-stdin). A gMSA (an account ending in $) needs none of this: Windows keeps its password.",
     ),
     (ENDED_ON_ERROR, "Ductus stopped on an error.%n%n%1"),
     (ACCOUNT_CHANGED, "The Ductus service's account was changed.%n%n%1"),
@@ -43,6 +47,18 @@ pub const MESSAGES: &[(u32, &str)] = &[
         "An interface was stopped: its code ran away. Its messages wait until the code is fixed and the engine is restarted.%n%n%1",
     ),
     (CRITICAL_ALERT, "A critical alert fired.%n%n%1"),
+    (
+        CRASH_RESTARTED,
+        "The Ductus engine crashed and is started again. The service kept its listening ports open: senders wait, none is refused. The messages it had in hand are processed again.%n%n%1",
+    ),
+    (
+        CRASHING,
+        "The Ductus engine can't be kept running, so the service ended too (Windows starts it again as its recovery settings say).%n%n%1",
+    ),
+    (
+        UPGRADE_UNDONE,
+        "The upgrade of Ductus was undone: the new version could not take over. The version that was running goes on, with nothing lost.%n%n%1",
+    ),
     (ERROR, "Ductus logged an error.%n%n%1"),
 ];
 
@@ -77,7 +93,7 @@ pub const ABOUT: &[(u32, &str, &str)] = &[
     (
         NEEDS_PASSWORD,
         "Warning",
-        "The service runs as an account with a password, which an install or upgrade can't keep, so it was left stopped. Run `ductus service account <account> --start` as an administrator and type the password; a gMSA needs none of this.",
+        "The service runs as an account with a password, which the installer can't give it (after an install, or an upgrade that had to stop the service), so it was left stopped. Run `ductus service account <account> --start` as an administrator and type the password; a gMSA needs none of this.",
     ),
     (ENDED_ON_ERROR, "Error", "The engine stopped on an error while running: the text says which."),
     (
@@ -94,6 +110,21 @@ pub const ABOUT: &[(u32, &str, &str)] = &[
         CRITICAL_ALERT,
         "Error",
         "A critical alert fired or escalated (the alert channels are told too), for tools that watch the Event Log.",
+    ),
+    (
+        CRASH_RESTARTED,
+        "Warning",
+        "The engine's process crashed and the service started it again, on the ports it kept open, so senders waited instead of being refused. What it printed as it crashed is in `service.log`; if it recurs, report it with that file.",
+    ),
+    (
+        CRASHING,
+        "Error",
+        "The engine crashed before it was running, or five times within 10 minutes, or its program couldn't be started: the service ended too. Windows starts it again after a minute, twice; then it stays stopped. `service.log` says what happened.",
+    ),
+    (
+        UPGRADE_UNDONE,
+        "Error",
+        "An upgrade by the installer was undone: the new version started beside the running one and couldn't take over (the text says why). The old version never stopped. Fix the cause and install again.",
     ),
     (
         ERROR,

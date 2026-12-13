@@ -305,7 +305,8 @@ fn needs_handover(
 /// engine's settings; the rest (`MAINPID`, `INVOCATION_ID`...) differ between any two processes.
 fn environment_changed(asker: &[(String, String)]) -> Option<String> {
     // Set by a handover for the engine it starts (its sockets), never by a person.
-    let settings = |k: &str| k.starts_with("DUCTUS_") && !matches!(k, "DUCTUS_TAKEOVER" | "DUCTUS_LISTEN_FDS");
+    let settings =
+        |k: &str| k.starts_with("DUCTUS_") && !matches!(k, "DUCTUS_TAKEOVER" | "DUCTUS_LISTEN_FDS" | "DUCTUS_LAUNCHER");
     let ours: BTreeMap<String, String> = std::env::vars().filter(|(k, _)| settings(k)).collect();
     let theirs: BTreeMap<&str, &str> =
         asker.iter().filter(|(k, _)| settings(k)).map(|(k, v)| (k.as_str(), v.as_str())).collect();

@@ -168,8 +168,9 @@ the same SSD), the same Postgres version on each side, each committing to the di
   because they aren't on the disk yet: with Postgres's default there, commits took 0.20 ms and one
   connection stored 1,416 a second
   ([nuance](../nuances/doctor.md#a-postgres-on-windows-can-acknowledge-commits-its-drive-hasnt-stored-level-4)).
-- **Upgrades** refuse no connection on Linux; on Windows a new version is a short gap of a few
-  seconds until v1.0 ([what protects what](high-availability.md#what-protects-what)).
+- **Upgrades** refuse no connection on either: the new version takes over from the running one, and
+  the server needs memory for two engines while it does. Windows's service adds a small program
+  that stays (1.2 MB of memory of its own, 6 MB resident) ([what protects what](high-availability.md#what-protects-what)).
 
 So choose the system your team runs and patches well, put file-heavy feeds on Linux, and bench
 the server either way.

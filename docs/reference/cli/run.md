@@ -24,5 +24,5 @@ ductus run [OPTIONS]
 | `--env <ENV>` | Environment: variables from environments/<env>.yaml, secrets from secrets/<env>.json. | `dev` | `DUCTUS_ENV` |
 | `--api-listen <API_LISTEN>` | Where the REST API listens (`host:port`, or `off`), instead of `api.listen` in ductus.yaml (default 127.0.0.1:7700). |  | `DUCTUS_API_LISTEN` |
 | `--stop-timeout <DURATION>` | On Ctrl-C or SIGTERM, how long to finish the messages in hand before exiting anyway (they stay pending for the next start). Service managers should wait longer. | `30s` | `DUCTUS_STOP_TIMEOUT` |
-| `--service` | Run as a Windows service, under the service manager (the installer sets this up). |  |  |
+| `--service` | Run as the Windows service's engine: ductus-service.exe, which the installer sets up, starts it this way. Never by hand. |  |  |
 

@@ -22,7 +22,7 @@
 //! reuse (the pre-run: same release, environment, database and Ductus version, within
 //! `DUCTUS_DEPLOY_REUSE_CHECK`, nothing deployed here since); then the handover, asked from inside
 //! the engine as `ductus handover` asks over its socket: to a new process under the package's
-//! systemd unit, else in this process (Windows, containers, a plain `ductus run`). The engine being
+//! systemd unit and the Windows service, else in this process (containers, a plain `ductus run`). The engine being
 //! replaced answers once the new one sends (or failed, and it goes on), with what the new engine
 //! recorded.
 //!

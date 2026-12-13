@@ -1,219 +1,112 @@
-//! `ductus run --service`: the engine as a Windows service (the installer registers it).
+//! `ductus run --service`: the engine as the Windows service runs it.
 //!
-//! The service manager starts the process; this connects to it, runs the engine like `ductus
-//! run`, and turns Stop, Shutdown and Preshutdown into the clean stop a signal asks for on Linux.
-//! While starting or stopping it reports progress, so the manager waits instead of deciding the
-//! service hung (migrations on a big database, or a stop finishing the messages in hand). Logs go
-//! to files, since a service has no console, and what Windows tools watch also to the Event Log
-//! (`eventlog.rs`).
+//! The service manager runs `ductus-service.exe` (the crate `ductus-service`), which starts this
+//! and stays: it keeps the listening sockets between engines, starts the next one beside this one
+//! for a handover (an upgrade, a deploy), and starts one again after a crash. Here it's
+//! `ductus run` connected to it (`ductus_runtime::launcher`), with logs in files, since a service
+//! has no console, and what Windows tools watch also in the Event Log (`eventlog.rs`).
 //!
-//! A Stop from the service manager (a person, `Stop-Service`, the installer) leaves a `stopped`
-//! file in the log folder; the next start removes it. An upgrade that finds it leaves the service
-//! stopped: an engine stopped on purpose stays stopped. Windows shutting down leaves none.
+//! The service manager's Stop, Shutdown and Preshutdown are the clean stop a signal asks for on
+//! Linux. A Stop (a person, `Stop-Service`, the installer) leaves a `stopped` file in the log
+//! folder; the next start removes it. An upgrade that finds it leaves the service stopped: an
+//! engine stopped on purpose stays stopped. Windows shutting down leaves none.
 //!
 //! `paramchange` (`sc.exe control Ductus paramchange`) is a reload, as `systemctl reload` is on
 //! Linux: the project as it is now applied in place where it can (`ductus_runtime::reload`), else
-//! a new engine starts beside the running one in this process, on the project or release as it is
-//! now and ductus.env read again, and takes over (`ductus_runtime::handover`). Control 128
-//! (`sc.exe control Ductus 128`, which `ductus handover` sends) is always that handover. The
-//! service stays Running throughout.
+//! by the handover. Control 128 (`sc.exe control Ductus 128`) is always the handover, without an
+//! answer: `ductus handover` asks over the control pipe and says how it went.
 
 use super::eventlog::{self, EventLogLayer};
 use crate::RunArgs;
 use anyhow::{Context, Result};
-use std::ffi::OsString;
+use ductus_runtime::launcher::{self, Asked};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use tokio_util::sync::CancellationToken;
-use windows_service::service::{
-    ServiceControl, ServiceControlAccept, ServiceExitCode, ServiceState, ServiceStatus, ServiceType,
-};
-use windows_service::service_control_handler::{self, ServiceControlHandlerResult, ServiceStatusHandle};
-use windows_service::{define_windows_service, service_dispatcher};
 
-const NAME: &str = "Ductus";
-/// How long a start or stop may go without a progress report before the manager gives up on us.
-const PROGRESS: Duration = Duration::from_secs(30);
+/// `sc.exe control Ductus paramchange`.
+const PARAM_CHANGE: u32 = 6;
+/// The service's own control code for the full handover (user-defined codes are 128-255).
+const HANDOVER: u32 = 128;
 
-/// Handed to the service's entry point, which the manager calls with no arguments of ours.
-static ARGS: Mutex<Option<RunArgs>> = Mutex::new(None);
-
-const STARTING: u8 = 0;
-const RUNNING: u8 = 1;
-const STOPPING: u8 = 2;
-const DONE: u8 = 3;
-
-/// Connect to the service manager and serve until it stops us.
-pub fn run(args: RunArgs) -> Result<()> {
-    let _logs = log_to_files(context(&args))?;
-    *ARGS.lock().unwrap() = Some(args);
-    service_dispatcher::start(NAME, ffi_service_main).context(
-        "connecting to the service manager: `--service` is for the Windows service itself; \
-         in a terminal use `ductus run` (or `ductus dev`)",
-    )
-}
-
-define_windows_service!(ffi_service_main, service_main);
-
-fn service_main(_arguments: Vec<OsString>) {
-    if let Err(e) = serve() {
-        tracing::error!(error = %format!("{e:#}"), "the service stopped on an error");
-    }
-}
-
-fn serve() -> Result<()> {
-    let args = ARGS.lock().unwrap().take().context("the service started without its settings")?;
-    let stop_timeout = args.stop_timeout;
-    // Cancelled once: every engine in the process heeds it (a handover's new one too).
+/// Run the engine for ductus-service.exe; the process's exit code (0, 1, or 3 for a refused
+/// start), which it passes on to the service manager.
+pub fn run(args: RunArgs) -> Result<i32> {
+    let pipes = std::env::var(launcher::PIPES).ok().context(
+        "`--service` is for the Windows service, which ductus-service.exe runs (`Start-Service Ductus`); in a \
+         terminal use `ductus run` (or `ductus dev`)",
+    )?;
+    let logs = log_to_files(context(&args))?;
+    // Cancelled once: every engine in the process heeds it.
     let stop = CancellationToken::new();
-    let phase = Arc::new(AtomicU8::new(STARTING));
-    let checkpoint = Arc::new(AtomicU32::new(0));
-    let reached_running = Arc::new(AtomicBool::new(false));
-
-    // The handler runs on a thread of the manager's; it only reports and wakes the engine.
-    let handle_cell: Arc<Mutex<Option<ServiceStatusHandle>>> = Arc::default();
-    let handler = {
-        let (stop, phase, checkpoint, handle) = (stop.clone(), phase.clone(), checkpoint.clone(), handle_cell.clone());
-        move |control| match control {
-            ServiceControl::Stop | ServiceControl::Shutdown | ServiceControl::Preshutdown => {
-                if phase.swap(STOPPING, Ordering::SeqCst) != STOPPING {
-                    tracing::info!(?control, "the service manager asked the service to stop");
-                    if control == ServiceControl::Stop {
+    let asked = {
+        let stop = stop.clone();
+        move |asked| match asked {
+            Asked::Stop { on_purpose } => {
+                if !stop.is_cancelled() {
+                    tracing::info!(on_purpose, "the service manager asked the service to stop");
+                    if on_purpose {
                         mark_stopped(true);
-                    }
-                    if let Some(h) = *handle.lock().unwrap() {
-                        let wait = stop_timeout + Duration::from_secs(15);
-                        report(&h, ServiceState::StopPending, &checkpoint, wait, ServiceExitCode::Win32(0));
                     }
                     stop.cancel();
                 }
-                ServiceControlHandlerResult::NoError
             }
-            ServiceControl::ParamChange => {
+            Asked::Control(PARAM_CHANGE) => {
                 ductus_runtime::handover::reload("the service manager (paramchange)");
-                ServiceControlHandlerResult::NoError
             }
-            ServiceControl::UserEvent(code) if code.to_raw() == super::HANDOVER_CONTROL => {
-                ductus_runtime::handover::handover("the service manager (ductus handover)");
-                ServiceControlHandlerResult::NoError
+            Asked::Control(HANDOVER) => {
+                ductus_runtime::handover::handover("the service manager (control 128)");
             }
-            ServiceControl::Interrogate => ServiceControlHandlerResult::NoError,
-            _ => ServiceControlHandlerResult::NotImplemented,
+            Asked::Control(code) => tracing::debug!(code, "a control this version doesn't know"),
         }
     };
-    let status = service_control_handler::register(NAME, handler).context("registering with the service manager")?;
-    *handle_cell.lock().unwrap() = Some(status);
-    mark_stopped(false);
-    report(&status, ServiceState::StartPending, &checkpoint, PROGRESS, ServiceExitCode::Win32(0));
+    let launcher = launcher::connect(&pipes, asked)?;
+    let takeover = launcher.takeover();
+    if !takeover {
+        mark_stopped(false);
+    }
 
+    let reached_running = Arc::new(AtomicBool::new(false));
+    let reached = reached_running.clone();
     let runtime = ductus_runtime::runtime()?;
-    // While starting or stopping, show the manager that we're alive.
-    let ticker = {
-        let (phase, checkpoint) = (phase.clone(), checkpoint.clone());
-        runtime.spawn(async move {
-            loop {
-                tokio::time::sleep(PROGRESS / 3).await;
-                match phase.load(Ordering::SeqCst) {
-                    STARTING => {
-                        report(&status, ServiceState::StartPending, &checkpoint, PROGRESS, ServiceExitCode::Win32(0))
-                    }
-                    STOPPING => {
-                        report(&status, ServiceState::StopPending, &checkpoint, PROGRESS, ServiceExitCode::Win32(0))
-                    }
-                    DONE => break,
-                    _ => {}
-                }
-            }
-        })
-    };
-
     let result = runtime.block_on(async {
         let (root, database_url, mut options) = args.parts()?;
-        options.stop_request = Some(stop.clone());
-        let (started_phase, reached) = (phase.clone(), reached_running.clone());
-        options.on_started = Some(Box::new(move || {
-            reached.store(true, Ordering::SeqCst);
-            // A stop asked for during startup stays a stop.
-            if started_phase.compare_exchange(STARTING, RUNNING, Ordering::SeqCst, Ordering::SeqCst).is_ok() {
-                running(&status);
-            }
-        }));
+        options.stop_request = Some(stop);
+        options.takeover = ductus_runtime::handover::Takeover::launched();
+        options.on_started = Some(Box::new(move || reached.store(true, Ordering::SeqCst)));
         ductus_runtime::run(&root, &database_url, options).await
     });
-
-    phase.store(DONE, Ordering::SeqCst);
     let started = reached_running.load(Ordering::SeqCst);
-    ticker.abort();
     // Said once, with the event it is in the Event Log (`eventlog::map`).
     let failed = if started { eventlog::ENDED_ON_ERROR } else { eventlog::COULD_NOT_START };
     let exit = match &result {
-        Ok(()) => ServiceExitCode::Win32(0),
-        // A refused start (another engine runs these interfaces):
-        // the same code as on Linux. The service's failure actions don't restart it (only a crash
-        // does), so it waits for a person, as it should.
+        Ok(()) => 0,
+        // Another engine runs these interfaces: the same code as on Linux. Not started again, so it
+        // waits for a person, as it should.
         Err(e) if e.is::<ductus_runtime::ownership::Refused>() => {
             tracing::error!(error = %e, "{failed}");
-            ServiceExitCode::ServiceSpecific(ductus_runtime::ownership::REFUSED_EXIT as u32)
+            ductus_runtime::ownership::REFUSED_EXIT
+        }
+        // It never was the service's engine: the one that runs goes on, and says why this one
+        // couldn't take over.
+        Err(e) if takeover && !started => {
+            tracing::warn!(error = %format!("{e:#}"), "this engine couldn't take over: it ends");
+            1
         }
         Err(e) => {
             tracing::error!(error = %format!("{e:#}"), "{failed}");
-            ServiceExitCode::ServiceSpecific(1)
+            1
         }
     };
-    report(&status, ServiceState::Stopped, &checkpoint, Duration::ZERO, exit);
-    // The runtime is dropped after the final report, so a slow teardown can't make the manager wait.
-    Ok(())
-}
-
-fn running(status: &ServiceStatusHandle) {
-    set(
-        status,
-        ServiceState::Running,
-        ServiceControlAccept::STOP
-            | ServiceControlAccept::SHUTDOWN
-            | ServiceControlAccept::PRESHUTDOWN
-            | ServiceControlAccept::PARAM_CHANGE,
-        0,
-        Duration::ZERO,
-        ServiceExitCode::Win32(0),
-    );
-}
-
-/// Tell the manager where we are. Pending states carry a growing checkpoint and how long to wait.
-fn report(
-    status: &ServiceStatusHandle,
-    state: ServiceState,
-    checkpoint: &AtomicU32,
-    wait: Duration,
-    exit: ServiceExitCode,
-) {
-    let pending = matches!(state, ServiceState::StartPending | ServiceState::StopPending);
-    let n = if pending { checkpoint.fetch_add(1, Ordering::SeqCst) + 1 } else { 0 };
-    set(status, state, ServiceControlAccept::empty(), n, wait, exit);
-}
-
-fn set(
-    status: &ServiceStatusHandle,
-    state: ServiceState,
-    accept: ServiceControlAccept,
-    checkpoint: u32,
-    wait: Duration,
-    exit: ServiceExitCode,
-) {
-    let result = status.set_service_status(ServiceStatus {
-        service_type: ServiceType::OWN_PROCESS,
-        current_state: state,
-        controls_accepted: accept,
-        exit_code: exit,
-        checkpoint,
-        wait_hint: wait,
-        process_id: None,
-    });
-    if let Err(e) = result {
-        tracing::warn!(error = %e, ?state, "couldn't report the service's state to the service manager");
+    // Not a crash: the service doesn't start the engine again.
+    if let Err(e) = launcher.notify(&format!("EXIT_STATUS={exit}")) {
+        tracing::debug!(error = %e, "ductus-service.exe is gone");
     }
+    // The last lines written, and no waiting for a thread that won't end.
+    runtime.shutdown_background();
+    drop(logs);
+    Ok(exit)
 }
 
 /// The log folder: `DUCTUS_LOG_DIR`, default `%ProgramData%\Ductus\logs` (where the installer

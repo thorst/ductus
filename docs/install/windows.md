@@ -2,7 +2,7 @@
 
 The MSI installs the engine as a Windows service, `Ductus`, with a settings file, a folder for
 the project and its logs, and an Event Log source. It installs silently for Group Policy, SCCM
-or Intune, and upgrades in place.
+or Intune, and upgrades in place, without a gap for senders.
 
 **Use it** on a Windows server that runs Ductus for real. **Don't** where you can't run an
 installer (then the [`.zip`](archive.md) has the program alone), or to try Ductus on your own
@@ -37,13 +37,15 @@ nothing is configured yet, and without a database it would stop at once.
 
 | Path | What |
 |---|---|
-| `C:\Program Files\Ductus\ductus.exe` | The engine and its command line (the web UI is inside it). The folder is on the system `PATH`. |
+| `C:\Program Files\Ductus\ductus.exe` | The command line (`ductus doctor`, `ductus reload`…). The folder is on the system `PATH`. |
+| `C:\Program Files\Ductus\engines\<version>-<build>\ductus.exe` | The same program: the engine the service runs (the web UI is inside it), in a folder of its own for each version, so the next version can start beside it. |
+| `C:\Program Files\Ductus\ductus-service.exe` | The service's own program: it starts the engine, keeps its listening ports open and, at an upgrade, starts the next one. Small, with a version of its own that rarely changes ([nuance](../nuances/upgrades.md#on-windows-an-upgrade-hands-over-too-the-services-launcher-stays-level-2)). |
 | `C:\Program Files\Ductus\typescript\` | TypeScript 7's compiler (`tsc.exe` and the `lib.*.d.ts` files it reads, Apache-2.0): what `ductus validate` and the deploy gate type-check interface code with. |
 | `C:\ProgramData\Ductus\ductus.env` | Settings (`NAME=value` lines): the database URL, the project, the environment, the secrets key. Written once as a template; never overwritten. |
 | `C:\ProgramData\Ductus\project\` | The project (a Git clone, usually). |
-| `C:\ProgramData\Ductus\logs\` | `ductus.<date>.log`, a file a day, the last 14 kept. |
+| `C:\ProgramData\Ductus\logs\` | `ductus.<date>.log`, a file a day, the last 14 kept; `service.log`, the engines the service started and what they printed if they crashed (set aside as `service.1.log` at 5 MB). |
 | `C:\ProgramData\Ductus\releases\` | Release mode only (`DUCTUS_RELEASES=C:\ProgramData\Ductus\releases`): each deployed release, unpacked from the database ([releases](../operate/releases.md#run-the-engine-in-release-mode)). Empty otherwise. |
-| Service `Ductus` | "Ductus Integration Engine": `ductus.exe run --service --env-file C:\ProgramData\Ductus\ductus.env`, as `NT SERVICE\Ductus` unless you choose another account (below). |
+| Service `Ductus` | "Ductus Integration Engine": `ductus-service.exe --env-file C:\ProgramData\Ductus\ductus.env`, which runs the engine (`ductus.exe run --service …`), both as `NT SERVICE\Ductus` unless you choose another account (below). |
 | Event Log source `Ductus` | In the Application log: what operations teams watch for ([IDs](../reference/event-log.md)). |
 
 `C:\ProgramData\Ductus` can be read by administrators, SYSTEM and the service only: `ductus.env`
@@ -61,7 +63,7 @@ engine logs in with Windows. Three choices
 |---|---|---|
 | `NT SERVICE\Ductus` (the default) | Nothing to do. A virtual account: no password; on the network it is the computer (`HOSPITAL\SERVER01$`). | The engine logs in to nothing with Windows, or a DBA grants the computer's account. |
 | A gMSA (group managed service account) | `msiexec /i ductus-0.9.0-x64.msi /qn SERVICEACCOUNT=HOSPITAL\svc-ductus$` | The engine needs its own identity on the network (a SQL Server Windows login, a share). Windows keeps the password; upgrades keep the account. **The best choice when you need one.** |
-| An account with a password | Install, then `ductus service account HOSPITAL\svc-ductus --start` (it asks for the password; `--password-stdin` in scripts) | Only where a gMSA isn't possible: **after every upgrade** the service waits for the password again ([why](../nuances/windows.md#an-upgrade-cant-keep-an-accounts-password-the-service-waits-for-it-level-2)). |
+| An account with a password | Install, then `ductus service account HOSPITAL\svc-ductus --start` (it asks for the password; `--password-stdin` in scripts) | Only where a gMSA isn't possible: an upgrade that has to stop the service waits for the password again ([when, and why](../nuances/windows.md#an-account-with-a-password-an-upgrade-that-stops-the-service-waits-for-it-level-2)). |
 
 The installer (and `ductus service account`) grants the account "Log on as a service". Where
 Group Policy manages that right, ask for the account to be added to the policy, or the next
@@ -128,25 +130,35 @@ newest one may carry tomorrow's or yesterday's date.
 - **A stop is clean**, whether from the service manager, a Windows shutdown (the service takes
   its preshutdown time, 90 s) or `ductus drain --stop`: the messages in hand are finished and
   saved ([what finishes](../nuances/delivery.md#stopping-the-engine-what-finishes-and-what-waits-level-2)).
-- **A restart is a short gap**: measured 0 refused, a few connections reset, the longest wait
-  for an ACK ~1.1 s ([measured](../nuances/upgrades.md#windows-and-containers-a-restart-is-a-short-gap-level-2)).
-  Senders resend by themselves.
+- **A restart is a short gap**: measured 0 refused, a few connections dropped, longest wait for an ACK ~0.7 s
+  ([measured](../nuances/upgrades.md#windows-and-containers-a-restart-is-a-short-gap-level-2)).
+  Senders resend by themselves. A reload, a handover and an upgrade have none: prefer them.
 - **A reload has no gap**: after changing the project or ductus.env, `ductus reload -m "why"`
-  asks the engine through its API (a token with the `deploy` permission in `DUCTUS_API_TOKEN`)
-  and prints what it did; the service's reload (`sc.exe control Ductus paramchange`, from an
-  elevated shell) does the same, answered only in the log. The project is applied **in place**
-  where it can be: only the interfaces that changed take the change, the others never pause
+  from an elevated shell (or, with a token that has the `deploy` permission in
+  `DUCTUS_API_TOKEN`, from anywhere) asks the running engine and prints what it did. The
+  service's own reload (`sc.exe control Ductus paramchange`) does the same, answered only in the
+  log. The project is applied **in place** where it can be: only the interfaces that changed take
+  the change, the others never pause
   ([applying the folder](../operate/deployments.md#applying-the-folder-ductus-reload)). A change
   only a start reads (ductus.yaml, resources.yaml, a setting in ductus.env) starts a new engine
-  inside the service instead, beside the running one, with ductus.env read again, which takes
-  over once it's ready: nothing refused, and the service stays Running. `ductus handover` from an
-  elevated shell asks the service for that handover whatever changed (`sc.exe control Ductus
-  128`). One that can't start leaves the running engine as it was. The service's log and the
-  Event Log say how it went; the same binary runs on, so a new version is still the MSI's
-  ([nuance](../nuances/upgrades.md#without-a-control-socket-the-handover-runs-in-the-engines-own-process-level-2)).
+  beside the running one, with ductus.env read again, which takes over once it's ready: nothing
+  refused, and the service stays Running. `ductus handover` from an elevated shell hands over
+  whatever changed, and waits for the answer:
+
+  ```text
+  PS> ductus handover
+  started C:\Program Files\Ductus\engines\0.9.0-ci-0bc2f77c\ductus.exe (pid 6376): it reads the project, migrates the database and loads every interface's code while this one runs
+  ductus 0.9.0 (pid 6376) is ready after 194 ms and receives beside this one: stopping this one
+  this engine stopped in 3 ms and let go of its interfaces: the new one takes them
+  handed over to ductus 0.9.0 (pid 6376): receiving never stopped, sending paused 28 ms
+  ```
+
+  One that can't start leaves the running engine as it was, and the command says why (exit 1).
   Deploys of releases apply the same way ([releases](../operate/releases.md#deploy-a-release)).
-- **If it fails** it's started again after a minute, twice, then waits for a person. A start
-  refused because another engine runs these interfaces isn't retried.
+- **If the engine crashes** it's started again after a second, its ports kept open meanwhile: senders
+  wait, none is refused ([nuance](../nuances/windows.md#an-engine-that-crashes-is-started-again-by-the-service-level-2)).
+  A start that fails for a reason it can name (the database, the project, another engine running
+  these interfaces) isn't retried: the service stops and event 1003 says why.
 - **The Event Log** gets what operations watch for: started, stopped, couldn't start (with the
   reason), an interface stopped, a critical alert, and other errors at most once a minute per
   kind ([IDs](../reference/event-log.md), [nuance](../nuances/windows.md#what-goes-to-the-event-log-and-what-only-to-the-files-level-2)).
@@ -156,21 +168,28 @@ newest one may carry tomorrow's or yesterday's date.
 
 Run the new version's `ductus upgrade --check` from its [`.zip`](archive.md#before-an-upgrade)
 first, then the new MSI the same way as the first (`msiexec /i … /qn`; no need to uninstall).
-The installer stops the service cleanly, replaces the program and starts it again; settings,
-project and logs are never touched. The engine is down for **3.1–3.5 s** (measured: a few
-connections refused, nothing lost), so pick a quiet moment
-([measured](../nuances/upgrades.md#windows-and-containers-a-restart-is-a-short-gap-level-2)).
-A sender sending through an upgrade over TLS, on CI's runner: 8 connection attempts refused, the
-slowest message 3.3 s to its ACK, 12,000 of 12,000 received once each and in order
-([the demo's output](../upgrade.md#on-windows-the-same-with-a-gap)).
+The new engine is installed beside the running one, which hands over to it, as on Linux: **the
+service never stops, nothing is refused**, sending pauses for a moment, and settings, project and
+logs are never touched. A sender sending through an upgrade over TLS, on CI's runner: no connection attempt
+refused, the slowest message 0.26 s to its ACK, 12,000 of 12,000 received once each and in order
+([the demo's output](../upgrade.md#on-windows-the-same)).
 
+- **The upgrade from 0.9 is the last with a gap**: 0.9's service is the engine itself, so that
+  one stops it, replaces it and starts the new one (12 connection attempts refused, longest wait 4.6 s; nothing lost). Pick a quiet
+  moment for it. After it, only a release whose notes say it brings a new `ductus-service.exe`
+  does the same ([nuance](../nuances/upgrades.md#on-windows-an-upgrade-hands-over-too-the-services-launcher-stays-level-2)).
+- **A new version that can't take over is undone**: `msiexec` exits 1603, the version that was
+  running runs on, and event 1032 says why. Fix that and run the MSI again.
+- **A large database change** that needs more than 10 minutes (`upgrade --check` says which do):
+  add `HANDOVERTIMEOUT=60m` to the command. The running engine works on meanwhile.
 - A service someone **stopped on purpose** stays stopped after the upgrade
   ([nuance](../nuances/windows.md#an-upgrade-starts-the-service-again-unless-it-was-stopped-on-purpose-level-2)).
-- A **password account** leaves the service stopped, waiting for
-  `ductus service account NAME --start` (Event Log 1005 says so).
-- Where Group Policy turns **Restart Manager** off, msiexec may wait 100–160 s before it stops the
-  service (the engine keeps running meanwhile). Close Event Viewer first, or stop the service
-  yourself first to save the wait ([why](../nuances/windows.md#what-goes-to-the-event-log-and-what-only-to-the-files-level-2)).
+- A **password account** runs on through an upgrade as any other. Only one that stops the service
+  (above) leaves it stopped, waiting for `ductus service account NAME --start` (Event Log 1005
+  says so).
+- Where Group Policy turns **Restart Manager** off, msiexec may wait 100–160 s for a program that
+  holds the installed `ductus.exe`: Event Viewer showing our events, and in the upgrade from 0.9 the
+  service itself. The engine keeps running meanwhile. Close Event Viewer first ([why](../nuances/windows.md#what-goes-to-the-event-log-and-what-only-to-the-files-level-2)).
 - **Rolling back** is uninstalling, then installing the previous MSI: the installer refuses to put
   an older version over a newer one ("A newer version of Ductus is already installed. Uninstall
   it first to go back."). `C:\ProgramData\Ductus` and the database stay; give `SERVICEACCOUNT=`
@@ -180,6 +199,6 @@ slowest message 3.3 s to its ACK, 12,000 of 12,000 received once each and in ord
 
 ## Uninstall
 
-"Apps" in Settings, or `msiexec /x ductus-0.9.0-x64.msi /qn`: removes the service, the program
+"Apps" in Settings, or `msiexec /x ductus-0.9.0-x64.msi /qn`: stops and removes the service, the program
 and the Event Log source. `C:\ProgramData\Ductus` (settings, project, logs) stays, and so does
 everything in the database.
