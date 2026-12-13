@@ -6,7 +6,10 @@ if [ ! -f /ready ]; then
   rm -rf /etc/samba/smb.conf /var/lib/samba/private/* /export
   samba-tool domain provision --server-role=dc --use-rfc2307 --dns-backend=SAMBA_INTERNAL \
     --realm=LAB.DUCTUS.TEST --domain=LAB --adminpass="$AD_PASSWORD" \
-    --option="ldap server require strong auth = no" --option="dns forwarder = 127.0.0.11"
+    --option="ldap server require strong auth = no"
+  # Nothing is asked of other DNS servers: provisioning names this container's (Docker's), which
+  # asks us again, and each name without an IPv6 address took SQL Server 8 s on CI's runner.
+  sed -i '/dns forwarder/d' /etc/samba/smb.conf
   for account in svc-ductus svc-nologin mssql; do
     samba-tool user create "$account" "$AD_PASSWORD"
     samba-tool user setexpiry "$account" --noexpiry

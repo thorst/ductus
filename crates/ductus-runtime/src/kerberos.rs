@@ -3,7 +3,7 @@
 //! no keytab, no joined machine. On Windows the system does all of this (SSPI's Negotiate).
 //!
 //! Each new connection asks for its own ticket: up to four small exchanges with a domain
-//! controller (about 40 ms, 10 ms of it our CPU: `measure_a_kerberos_login`), which a pool does
+//! controller (about 30 ms, 8 ms of it our CPU: `measure_a_kerberos_login`), which a pool does
 //! rarely (nothing is asked while its connections are reused).
 
 use futures_util::future::select_ok;
