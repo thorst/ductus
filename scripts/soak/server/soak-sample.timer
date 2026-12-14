@@ -1,0 +1,11 @@
+[Unit]
+Description=The soak's samples, every 5 minutes
+# Until setup.sh has made the token.
+ConditionPathExists=/etc/soak-sample.env
+
+[Timer]
+OnCalendar=*:0/5
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

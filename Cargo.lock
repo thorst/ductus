@@ -2034,7 +2034,12 @@ dependencies = [
 name = "ductus-mllp"
 version = "0.9.0"
 dependencies = [
+ "anyhow",
  "bytes",
+ "chrono",
+ "clap",
+ "serde",
+ "serde_json",
  "tokio",
  "tokio-util",
  "tracing",

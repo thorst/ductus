@@ -13,7 +13,8 @@ crates/ductus-core     config, yaml (loading project files with places: `Located
                        a message at intake: `Document`, the small XML reader), split (a file's records as a stream);
                        those two read what senders send, so they live here, without V8, for the fuzzers (`fuzz/`)
 crates/ductus-hl7      HL7 paths (`PID-3[.5=MR].4.1`), field lookup + ACKs (ingest)
-crates/ductus-mllp     MLLP framing/listener/client
+crates/ductus-mllp     MLLP framing/listener/client; examples/soak (the soak test's senders, receiver and judge, not part of
+                       `ductus`; scripts/soak/README.md)
 crates/ductus-link     the Ductus link's frames (docs/link-protocol.md): encode/decode, stream ids; no I/O
 crates/ductus-store    Postgres store + migrations (crates/ductus-store/migrations; migrations.rs: what each does, applied vs
                        carried, table sizes for `upgrade --check`); tls.rs (pg_stat_ssl, refusals in words, `connect_url`); testing.rs (`TestUsers`, `PgTls`); retention.rs (tiers, changes, drops, held area); activity.rs (last activity, pauses);

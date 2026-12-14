@@ -1,0 +1,8 @@
+[Unit]
+Description=One line of the soak's samples.csv
+
+[Service]
+Type=oneshot
+# SOAK_OUT, SOAK_API, SOAK_TOKEN, DUCTUS_DATABASE_URL: written by setup.sh.
+EnvironmentFile=/etc/soak-sample.env
+ExecStart=/usr/local/bin/soak-sample

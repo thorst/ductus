@@ -14,3 +14,18 @@ tracing = "0.1.44"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61.2", features = ["Win32_Networking_WinSock", "Win32_System_IO"] }
+
+# The soak test's senders, receiver and judge (scripts/soak/README.md). Here because the framing is
+# all it shares with the engine, so it builds in seconds, on the Windows machine that runs it too.
+[[example]]
+name = "soak"
+path = "examples/soak/main.rs"
+test = true
+
+[dev-dependencies]
+anyhow = "1.0.104"
+chrono = "0.4.45"
+clap = { version = "4.6.7", features = ["derive"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.157"
+tokio = { version = "1.54.1", features = ["full"] }

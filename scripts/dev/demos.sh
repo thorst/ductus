@@ -46,4 +46,5 @@ echo "##### promote";         bash scripts/demo-promote.sh | tail -1
 echo "##### v0.7 release";    bash scripts/demo-v07.sh | tail -1
 echo "##### v0.8 release";    bash scripts/demo-v08.sh | tail -1
 echo "##### reload";          bash scripts/demo-reload.sh | tail -1
+echo "##### soak tooling";  bash scripts/demo-soak.sh 2>/dev/null | tail -1
 echo "##### scale";           SHARED=300 EPIC_SECONDS=10 SAMPLED=50 bash scripts/demo-scale.sh | tail -1

@@ -1,0 +1,49 @@
+# The soak's server: Postgres, and a box with systemd the engine's package is installed in. A
+# project of its own (`ductus-soak`): nothing else on the machine is touched, and
+# `docker compose down --volumes` takes it all away. setup.sh starts it.
+name: ductus-soak
+
+services:
+  postgres:
+    image: postgres:18
+    container_name: soak_postgres
+    restart: unless-stopped
+    # The machine's network, on its loopback only: a published port would pass every query through
+    # Docker's proxy.
+    network_mode: host
+    shm_size: 256m
+    environment:
+      POSTGRES_USER: soak
+      POSTGRES_PASSWORD: ${SOAK_PASSWORD:?run setup.sh, which makes .env}
+      POSTGRES_DB: soak
+    # Durable as it comes (fsync, synchronous_commit). What docs/install/postgres.md has for a
+    # database that shares its server: memory for the cache, and fewer checkpoints.
+    command: >
+      postgres -c listen_addresses=127.0.0.1 -c port=${SOAK_PGPORT:-15432} -c max_connections=100
+      -c shared_buffers=${SOAK_SHARED_BUFFERS:-2GB} -c max_wal_size=8GB -c wal_compression=lz4
+    volumes:
+      - pgdata:/var/lib/postgresql
+
+  server:
+    build: .
+    image: ductus-soak-server
+    container_name: soak_server
+    restart: unless-stopped
+    depends_on: [postgres]
+    # A thousand listening ports: published, each would be a proxy process.
+    network_mode: host
+    # Not privileged. SYS_ADMIN and the two profiles are for systemd's mounts (its cgroups, and
+    # the private /tmp and read-only system the ductus unit asks for). Without NET_ADMIN,
+    # SYS_MODULE, SYS_TIME or devices it can't change the machine's network, kernel or clock.
+    cap_add: [SYS_ADMIN]
+    security_opt: ["seccomp:unconfined", "apparmor:unconfined", "systempaths=unconfined"]
+    cgroup: private
+    tmpfs: [/run, /run/lock, /tmp]
+    stop_grace_period: 60s
+    ulimits: { nofile: 65536 }
+    volumes:
+      # Where setup.sh puts the package and the project, and the samples and events come out.
+      - ./data:/soak
+
+volumes:
+  pgdata:
