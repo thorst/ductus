@@ -54,12 +54,8 @@ those miss are the most valuable ones.
 | Version | Security fixes |
 |---|---|
 | The newest minor (from 1.0) | Yes, as a patch release: fixes only, no database change |
-| The minor before it | For 3 months after the newest one came out |
-| Older ones | No: upgrade |
+| Older minors | No: upgrade, within a major from any version to any later one |
 | Before 1.0 | No: a fix goes into the **next release**, not into older ones |
 
 Each advisory says which releases were affected. When a fix in a library can't wait for a release,
 [build your version with it](docs/operate/vulnerabilities.md#patch-it-yourself).
-
-The Windows files are signed from 1.0. The publisher Windows shows is the project's author,
-**Todd Horst**.

@@ -637,9 +637,10 @@ jobs:
         run: cargo test --release --locked --workspace --lib load_test::tests::the_timer_wakes_each_wait_at_its_deadline
 
   # The Windows build, installer and service, in parallel with the others.
-  # On a tag, ductus.exe, ductus-service.exe and both installers are signed by Microsoft's Artifact
-  # Signing (packaging/README.md "Signing the Windows files"); in a dry run too once the account is
-  # set up, until then with a throwaway certificate, so the steps are rehearsed. The demos below run
+  # With a signing account, a tag's and a dry run's ductus.exe, ductus-service.exe and both installers
+  # are signed by Microsoft's Artifact Signing (packaging/README.md "Signing the Windows files").
+  # Without one, which is allowed, a release is unsigned and says so; a dry run signs with a
+  # throwaway certificate, so the steps stay rehearsed. The demos below run
   # on the signed files: what was tested is what ships. Other runs sign nothing.
   windows:
     runs-on: windows-latest
@@ -690,8 +691,8 @@ jobs:
           if [ -n "${{ vars.SIGNING_ACCOUNT }}" ]; then signing=azure
           elif [ "$RELEASE_KIND" = dry-run ]; then signing=test
           else
-            echo "a release's Windows files are signed, and there's no signing account: set SIGNING_ACCOUNT and the others (packaging/README.md, Signing the Windows files)" >&2
-            exit 1
+            signing=
+            echo "::notice::no signing account: this release's Windows files are unsigned, and its notes say so"
           fi
           echo "SIGNING=$signing" | tee -a "$GITHUB_ENV"
       - name: Sign in to Azure (this run's identity, no stored password)
@@ -929,8 +930,14 @@ jobs:
           fi
           before=$(tail -n 1 <<<"$before")
           python3 scripts/dev/dependency-diff.py "$before" >"$RUNNER_TEMP/libraries.md"
+          # Signed or not, as the installer itself says.
+          if osslsigncode verify -in "release/ductus-$RELEASE_VERSION-x64.msi" 2>&1 | grep "^Signer's certificate" >/dev/null; then
+            signature='The Windows files are code-signed: `Get-AuthenticodeSignature` must say `Valid`.'
+          else
+            signature='The Windows files are not code-signed: SmartScreen says "unknown publisher".'
+          fi
           for f in $notes "$RUNNER_TEMP/libraries.md"; do cat "$f"; echo; done |
-            sed -e "s/@PACKAGE_VERSION@/${RELEASE_VERSION/-/\~}/g" -e "s/@VERSION@/$RELEASE_VERSION/g" >release-notes.md
+            sed -e "s/@SIGNATURE@/$signature/" -e "s/@PACKAGE_VERSION@/${RELEASE_VERSION/-/\~}/g" -e "s/@VERSION@/$RELEASE_VERSION/g" >release-notes.md
           # A tag without its own "What's new" is a release nobody described: say so before it's made.
           if [ "$RELEASE_KIND" = tag ] && [ ! -f "packaging/whats-new/$RELEASE_VERSION.md" ]; then
             echo "no packaging/whats-new/$RELEASE_VERSION.md: write what's new in $RELEASE_VERSION, commit, and tag again" >&2

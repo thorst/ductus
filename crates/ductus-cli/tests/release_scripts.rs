@@ -50,29 +50,23 @@ fn an_image_gets_the_tags_its_version_is_the_newest_of() {
 }
 
 #[test]
-fn the_newest_minor_is_supported_and_the_one_before_it_for_three_months() {
-    let supported = |today: &str, released: &[&str]| {
-        let (ok, out, err) = script(&repo(), "supported-releases.sh", &[today], &(released.join("\n") + "\n"));
+fn the_newest_full_release_is_the_supported_one() {
+    let supported = |released: &[&str]| {
+        let (ok, out, err) = script(&repo(), "supported-releases.sh", &[], &(released.join("\n") + "\n"));
         assert!(ok, "{err}");
-        out.split_whitespace().map(str::to_string).collect::<Vec<_>>().join(" ")
+        out.trim().to_string()
     };
     // Before 1.0, the newest of any kind, whatever the order they're listed in.
     let before = ["v0.9.0 2026-12-09T01:00:00Z", "v0.8.0 2026-11-30T01:00:00Z"];
-    assert_eq!(supported("2026-12-20", &before), "v0.9.0");
-    assert_eq!(supported("2027-01-20", &[&before[..], &["v1.0.0-rc.1 2027-01-10T00:00:00Z"]].concat()), "v1.0.0-rc.1");
-    // From 1.0, only full releases of it.
-    let one = [&before[..], &["v1.0.0-rc.1 2027-01-10T00:00:00Z", "v1.0.0 2027-01-20T00:00:00Z"]].concat();
-    assert_eq!(supported("2027-01-21", &one), "v1.0.0");
-    let two = [&one[..], &["v1.0.1 2027-02-01T00:00:00Z", "v1.1.0 2027-04-10T09:00:00Z"]].concat();
-    assert_eq!(supported("2027-07-09", &two), "v1.1.0 v1.0.1", "the last day");
-    assert_eq!(supported("2027-07-10", &two), "v1.1.0");
-    // The three months run from the minor's first release, not from its newest patch.
-    let patched = [&two[..], &["v1.1.1 2027-07-01T00:00:00Z", "v1.0.2 2027-07-02T00:00:00Z"]].concat();
-    assert_eq!(supported("2027-07-05", &patched), "v1.1.1 v1.0.2");
-    assert_eq!(supported("2027-07-10", &patched), "v1.1.1");
-    // Across a major, the same rule; 1.10 is after 1.9.
-    let major = ["v1.9.0 2028-01-01T00:00:00Z", "v1.10.2 2028-05-01T00:00:00Z", "v2.0.0 2028-06-01T00:00:00Z"];
-    assert_eq!(supported("2028-06-02", &major), "v2.0.0 v1.10.2");
+    assert_eq!(supported(&before), "v0.9.0");
+    let candidate = [&before[..], &["v1.0.0-rc.1 2027-01-10T00:00:00Z"]].concat();
+    assert_eq!(supported(&candidate), "v1.0.0-rc.1");
+    // From 1.0, only full releases; an older minor's late patch isn't the newest; 1.10 is after 1.9.
+    let one = [&candidate[..], &["v1.0.0 2027-01-20T00:00:00Z", "v1.1.0-rc.1 2027-02-01T00:00:00Z"]].concat();
+    assert_eq!(supported(&one), "v1.0.0");
+    let patched = [&one[..], &["v1.1.0 2027-04-10T00:00:00Z", "v1.0.1 2027-05-01T00:00:00Z"]].concat();
+    assert_eq!(supported(&patched), "v1.1.0");
+    assert_eq!(supported(&["v1.9.0 2028-01-01T00:00:00Z", "v1.10.2 2028-05-01T00:00:00Z"]), "v1.10.2");
 }
 
 /// A repository holding what patch-branch.sh and dependency-diff.py read, committed and tagged v1.0.0.

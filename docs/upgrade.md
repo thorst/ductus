@@ -35,8 +35,8 @@ database. Deprecating in minors and removing only at majors means a project that
 without warnings on 4.9 starts on 5.0. A database that only grows within a major is what makes
 going back a matter of installing the older program.
 
-**What's supported:** from 1.0, the newest minor gets fixes, and the one before it for 3 months more,
-so there's time to plan the move ([SECURITY.md](https://github.com/thorst/ductus/blob/main/SECURITY.md)).
+**What's supported:** from 1.0, the newest minor gets fixes; older ones don't, so plan to follow it
+([SECURITY.md](https://github.com/thorst/ductus/blob/main/SECURITY.md)).
 0.9 and earlier get none: the fix is in the next release. When one can't wait,
 [build your version with the fixed library](operate/vulnerabilities.md#patch-it-yourself). Long-term-support
 versions, for sites that stay on one version for a year or more, are planned once clustering

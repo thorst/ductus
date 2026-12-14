@@ -115,12 +115,19 @@ within a day of an advisory.
 
 ### Signing the Windows files
 
+**Optional, and off** (Todd, 2026-12-13): it costs $9.99 a month, and nobody needs it yet. Without the
+account a release goes out unsigned and its notes say so; with it, the next release is signed, with
+nothing else to change but the docs (grep `code-signed` and `code signature`). Files signed once stay
+valid after the account is closed, because they're timestamped. **Turn it on** when a Windows site
+can't run unsigned software.
+
 `ductus.exe`, `ductus-service.exe` and both MSIs are signed in CI's `windows` job with Microsoft's
 [Artifact Signing](https://learn.microsoft.com/azure/artifact-signing/): the programs before the
 installer is built around them, the installers before the demos, so what's tested is what ships.
 `packaging/windows/sign.ps1` checks each signature on Windows, and `release-files.sh` checks again what
-reached the release. A tag without the account fails before it builds anything; a dry run without it
-signs with a throwaway certificate, so the same steps run.
+reached the release. A dry run without the account signs
+with a throwaway certificate, so the steps stay tested. A release is signed whole or not at all:
+`release-files.sh` refuses a mix.
 
 Setting it up, once (an individual must be in the US or Canada; Basic, $9.99 a month in December 2026,
 signs 5,000 files a month):
@@ -224,8 +231,8 @@ Start-Service Ductus                                   # then Restart-Service af
 
 Built by `packaging/windows/build.ps1 -Binary ductus.exe -TypeScript <dir> -Version …` (WiX v5: `dotnet tool install --global wix --version 5.0.2`,
 then `wix extension add --global WixToolset.Util.wixext/5.0.2`) from a release `ductus.exe`
-and the `ductus-service.exe` beside it (`cargo build --release -p ductus -p ductus-service`, MSVC). One you build is unsigned; a
-release's is signed (above).
+and the `ductus-service.exe` beside it (`cargo build --release -p ductus -p ductus-service`, MSVC). Unsigned, as a
+release's is until there's a signing account (above).
 
 | Path | What |
 |---|---|

@@ -29,10 +29,10 @@ sha256sum --check --ignore-missing SHA256SUMS
 gh attestation verify ductus_@PACKAGE_VERSION@_amd64.deb -R thorst/ductus
 ```
 
-On Windows, `Get-AuthenticodeSignature ductus-@VERSION@-x64.msi` must say `Valid`: the installers and
-programs are signed. SmartScreen can still warn about a version few people have downloaded yet. The
-attestation proves GitHub built the file from this repository's tagged source
-([how to check each](https://docs.getductus.com/install/download.html)).
+On Windows, compare `(Get-FileHash ductus-@VERSION@-x64.msi).Hash` with the file's line in
+`SHA256SUMS`. The attestation proves GitHub built the file from this repository's tagged source
+([how](https://docs.getductus.com/install/download.html)).
+@SIGNATURE@
 
 ## Before upgrading
 

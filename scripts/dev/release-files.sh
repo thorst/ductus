@@ -9,7 +9,7 @@
 #
 #   ductus_<v>_amd64.deb  ductus-<v>-1.x86_64.rpm  ductus-<v>-linux-x64.tar.gz      Linux x64
 #   ductus_<v>_arm64.deb  ductus-<v>-1.aarch64.rpm  ductus-<v>-linux-arm64.tar.gz   Linux arm64
-#   ductus-<v>-x64.msi  ductus-<v>-windows-x64.zip                                Windows, signed
+#   ductus-<v>-x64.msi  ductus-<v>-windows-x64.zip                                Windows
 #   ductus-<v>-image-linux-x64.tar.gz  ductus-<v>-image-linux-arm64.tar.gz        the container image,
 #                                  for `docker load`; publishing the release pushes the same (image.yml)
 #   ductus-postgres-<pg>-x64.msi  ductus-postgres-setup.sh   Postgres with Ductus (Windows, Linux);
@@ -126,7 +126,8 @@ check "$msifile installs ductus-service.exe, and ductus.exe twice (the command, 
 check "$msifile installs typescript\\tsc.exe" \
   'msiinfo export "$out/$msifile" File | tr -d "\r" | grep -iE "tsc\.exe" >/dev/null'
 
-# Signed (Authenticode): both installers, the zip's program and each program of ours the installer
+# Signed (Authenticode), when there's a signing account (the installer is the one asked): then all
+# of it, or a release would be half trusted. Without one, none of it. All of it is: both installers, the zip's program and each program of ours the installer
 # installs. Windows has checked the signer's chain (ci.yml's `windows` job, sign.ps1); here, that
 # what reached the release is that file: it has a signature, its digests match its content and it's
 # timestamped, so it stays valid once the certificate (three days long) has ended. Only a dry run may
@@ -137,23 +138,28 @@ signed() { # signed FILE: yes, or what's wrong, on stderr
   current=$(sed -nE 's/^ *Current [A-Za-z ]+: *([0-9A-F]+) *$/\1/p' <<<"$said")
   calculated=$(sed -nE 's/^ *Calculated (message digest|DigitalSignature|MsiDigitalSignatureEx) *: *([0-9A-F]+) *$/\2/p' <<<"$said")
   signer=$(sed -nE "/^Signer's certificate/,/Subject/s/^.*Subject: *//p" <<<"$said" | head -n 1)
-  [ -n "$current" ] && ! grep -q 'No signature found' <<<"$said" || { echo "${1##*/} isn't signed" >&2; return 1; }
+  grep -q "^Signer's certificate" <<<"$said" && [ -n "$current" ] || { echo "${1##*/} isn't signed" >&2; return 1; }
   # The MSI's list can end with a plain digest of its content, which has no "current" beside it.
   [ "$current" = "$(head -n "$(wc -l <<<"$current")" <<<"$calculated")" ] || { echo "${1##*/} changed after it was signed" >&2; return 1; }
   grep -q 'Timestamp time:' <<<"$said" || { echo "${1##*/} has no timestamp" >&2; return 1; }
   if [[ "$said" == *"Ductus dry run"* && "$version" != 0.0.0-dryrun.* ]]; then echo "${1##*/} has the test signature" >&2; return 1; fi
   echo "    ${1##*/}: ${signer:-signer not named}" >&2
 }
-echo "== signatures" >&2
+has_signer() { osslsigncode verify -in "$1" 2>&1 | grep "^Signer's certificate" >/dev/null; }
+if has_signer "$out/$msifile"; then whole=signed; else whole=unsigned; fi
+echo "== signatures ($whole)" >&2
+same() { # same FILE: as the installer, signed or not
+  if [ "$whole" = signed ]; then signed "$1"; else ! has_signer "$1"; fi
+}
 mkdir -p "$work/zip" "$work/msi"
 unzip -q "$out/$zip" "ductus-$version/ductus.exe" -d "$work/zip"
 (cd "$work/msi" && msiextract "$out/$msifile" >/dev/null)
 for f in "$out/$msifile" "$out/$pgmsi" "$work/zip/ductus-$version/ductus.exe"; do
-  check "${f##*/} is signed and timestamped" 'signed "$f"'
+  check "${f##*/} is $whole" 'same "$f"'
 done
 mapfile -t installed < <(find "$work/msi" -type f \( -iname ductus.exe -o -iname ductus-service.exe \))
 check "the programs $msifile installs: ductus.exe twice, ductus-service.exe" '[ "${#installed[@]}" = 3 ]'
-for f in "${installed[@]}"; do check "$msifile's ${f#"$work/msi/"} is signed and timestamped" 'signed "$f"'; done
+for f in "${installed[@]}"; do check "$msifile's ${f#"$work/msi/"} is $whole" 'same "$f"'; done
 
 # The container image, one file for each kind of machine: this version's, under the name a site
 # would pull, so `docker load` and `docker pull` give the same image.

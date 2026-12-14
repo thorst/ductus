@@ -6,7 +6,8 @@ lists of every library inside (SBOMs), and what you need to check that a file is
 project built: its SHA-256 checksum and GitHub's record of the build (an attestation).
 
 **Check before you install**, every time: a file downloaded through a proxy, a mirror or a
-colleague's share could have been changed on the way. **You can skip it** for the
+colleague's share could have been changed on the way, and the Windows installer isn't
+code-signed, so nothing else tells you it's genuine. **You can skip it** for the
 [`ductus dev`](dev.md) laptop setup built from source, where nothing was downloaded.
 
 > **Pre-releases until v1.0.** Every release before 1.0 is marked pre-release: for trying,
@@ -146,8 +147,8 @@ Loaded 1 attestation from GitHub API
   - Build workflow:. .github/workflows/ci.yml@refs/tags/v0.9.0
 ```
 
-The Windows files also carry [a code signature](#windows-the-code-signature), which Windows checks
-by itself. The attestation says more: which commit the file was built from.
+The Windows files carry no code signature, so this is the check that says who made them
+([nuance](../nuances/windows.md#the-windows-files-arent-signed-smartscreen-says-unknown-publisher-level-1)).
 
 **When it fails**, it says so and exits 1. A file changed on the way (here the `.deb` with one
 byte added) has a checksum GitHub has no attestation for:
@@ -175,24 +176,6 @@ for the details as JSON.
 **When to use which:** the checksum always (it needs nothing but the system's own tools); the
 attestation once per release on the machine you download on, before the file is copied to
 servers, or wherever your security policy asks for proof of origin.
-
-## Windows: the code signature
-
-**What:** from 1.0, both installers, `ductus.exe` and `ductus-service.exe` are signed
-(Authenticode), by Microsoft's Artifact Signing service in the release's own build. **Why:**
-Windows, endpoint protection and AppLocker check it by themselves, and an installer without one is
-often blocked. 0.9 and earlier aren't signed.
-
-```powershell
-Get-AuthenticodeSignature .\ductus-1.0.0-x64.msi | Format-List Status, SignerCertificate, TimeStamperCertificate
-```
-
-- **`Status` must be `Valid`.** `HashMismatch` means the file changed after it was signed, and
-  `NotSigned` that it isn't ours: download it again from the release page.
-- **The publisher is a person**, the project's author: there's no company behind Ductus yet. Compare
-  the name with the one in `SECURITY.md`.
-- **The certificate has ended already, and that's fine.** It lives three days. The timestamp proves
-  the file was signed within them, so the signature stays valid for good.
 
 ## The SBOMs: every library inside
 

@@ -105,7 +105,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [A deploy from the Releases page waits for the gate and the handover](releases.md#a-deploy-from-the-releases-page-waits-for-the-gate-and-the-handover-level-1) (Releases)
 - [VS Code keeps each engine's token in your system's keychain, by its URL](releases.md#vs-code-keeps-each-engines-token-in-your-systems-keychain-by-its-url-level-1) (Releases)
 - [Promote… waits for the engine's answer; closing VS Code doesn't stop the deploy](releases.md#promote-waits-for-the-engines-answer-closing-vs-code-doesnt-stop-the-deploy-level-1) (Releases)
-- [A signed installer can still meet a SmartScreen warning](windows.md#a-signed-installer-can-still-meet-a-smartscreen-warning-level-1) (Windows)
+- [The Windows files aren't signed: SmartScreen says "unknown publisher"](windows.md#the-windows-files-arent-signed-smartscreen-says-unknown-publisher-level-1) (Windows)
 - [Certificate files: write the drive](windows.md#certificate-files-write-the-drive-level-1) (Windows)
 
 ## Level 2: Practitioner (150)
