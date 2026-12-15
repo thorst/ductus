@@ -266,7 +266,7 @@ jobs:
       - name: When and keys demo (routing without code, one patient paused and resumed in order, a pause that ends by itself, keys kept out of the log)
         run: BIN=target/release/ductus bash scripts/demo-keys.sh
 
-      - name: Resend demo (a period to one destination: a preview, a new destination backfilled in order, what it filtered, one patient's again)
+      - name: Resend demo (a period to one destination, with a preview, a new destination backfilled in order, what it filtered, one patient's again)
         run: BIN=target/release/ductus bash scripts/demo-resend.sh
 
       - name: Audit demo (a dismissal with its reason, no payload without a log row, a killed engine shows, export)
@@ -293,7 +293,7 @@ jobs:
       - name: Moving demo (export an engine's database without its messages, refused while one is held, sealed, a cut file refused; import into a new database; there the person signs in, the token works, the pauses hold, repeats are found, the audit log has both)
         run: BIN=target/release/ductus bash scripts/demo-move.sh
 
-      - name: Process isolation demo (an interface's code in a child process; killed with a message in it, retried in a new one while a shared-pool interface goes on; in it three times, quarantined; no child left after the engine stops)
+      - name: Process isolation demo (an interface's code in a child process; killed with a message in it, retried in a new one while a shared-pool interface goes on; in it three times, quarantined; two workers, a process each; no child left after the engine stops)
         run: BIN=target/release/ductus bash scripts/demo-process.sh
 
       - name: Who may connect demo (allow lists on MLLP, MLLP over TLS and the API; a refused address is closed before the handshake, logged once a minute; validate, ports, /ports, doctor; TCP keepalive)
