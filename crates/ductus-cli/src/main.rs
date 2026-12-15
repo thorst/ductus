@@ -866,6 +866,44 @@ enum Command {
         #[command(flatten)]
         api: ApiArgs,
     },
+    /// Send a period's messages again to one destination: what it quarantined (the default),
+    /// what it didn't get (--missing: also filtered, and messages from before the destination was
+    /// added, the backfill), or everything (--all: a receiver lost what it got). Prints what would
+    /// go first; --dry-run stops there. Each message keeps its id and goes ahead of what waits in
+    /// its lane; at most 100,000 messages per resend. Through the running engine's REST API
+    /// (operator; --key also needs `payloads`).
+    Resend {
+        /// The interface whose messages to send again.
+        interface: String,
+        /// Which destination (needed when the interface has several).
+        destination: Option<String>,
+        /// From: a duration back from --until (`24h`, `7d`) or a time (`2026-12-14T02:00:00Z`).
+        #[arg(long)]
+        since: String,
+        /// Until this time (exclusive). Default: now.
+        #[arg(long)]
+        until: Option<String>,
+        /// What the destination quarantined (the default).
+        #[arg(long, conflicts_with_all = ["missing", "all"])]
+        quarantined: bool,
+        /// Everything the destination didn't get: quarantined, filtered, or no delivery at all.
+        #[arg(long, conflicts_with = "all")]
+        missing: bool,
+        /// Everything, sent too.
+        #[arg(long)]
+        all: bool,
+        /// Only this ordering key's messages (its value as the engine stores it, such as the MRN).
+        #[arg(long)]
+        key: Option<String>,
+        /// Print what would go and change nothing.
+        #[arg(long)]
+        dry_run: bool,
+        /// Why (kept with each message's actions and in the audit log).
+        #[arg(long)]
+        reason: Option<String>,
+        #[command(flatten)]
+        api: ApiArgs,
+    },
     /// Give one interface a `console` level of its own for a while, to look into something in
     /// production without a deploy: which of its code's `console` lines reach the engine's log. It
     /// ends by itself (--for), and when the engine restarts. At `debug` its errors are logged in
@@ -2009,6 +2047,18 @@ async fn run(cli: Cli) -> Result<()> {
         }
         Command::Resume { interface: Some(interface), destination, api, .. } => {
             admin::unpause(admin::Remote::new(&api.api, api.token)?, &interface, destination.as_deref()).await
+        }
+        Command::Resend { interface, destination, since, until, missing, all, key, dry_run, reason, api, .. } => {
+            let remote = admin::Remote::new(&api.api, api.token)?;
+            let which = match (missing, all) {
+                (true, _) => "missing",
+                (_, true) => "all",
+                _ => "quarantined",
+            };
+            let (since, until) = replay::period(&since, until.as_deref())?;
+            let resend =
+                admin::PeriodResend { since, until, which, key: key.as_deref(), dry_run, reason: reason.as_deref() };
+            admin::resend_period(remote, &interface, destination.as_deref(), resend).await
         }
         Command::Pause { interface, link: true, until, reason, api, .. } => {
             let remote = admin::Remote::new(&api.api, api.token)?;

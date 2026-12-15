@@ -2,6 +2,29 @@
 
 The message browser, the quarantine, and resending or correcting messages.
 
+## `POST /api/v1/interfaces/{name}/destinations/{destination}/resend`
+
+Send a period's messages again to one destination: what it quarantined, what it didn't get (`missing`: also filtered, and messages from before the destination was added), or `all`. Each message keeps its id and goes ahead of what waits in its lane, as a resend; in batches of 500, at most 100,000 messages per request (more is refused with the count: split the period). `dry_run` counts without changing anything. One audit row (`destination.resend`) for the request, a `message_actions` row per delivery. Operator; `key` also needs `payloads`.
+
+**Who may call it:** an operator or admin.
+
+**Parameters**
+
+| | In | Type | |
+|---|---|---|---|
+| `name` (required) | path | text | Interface name. |
+| `destination` (required) | path | text | Destination name. |
+
+**Body** (application/json): [`PeriodResendRequest`](#periodresendrequest)
+
+**Answers**
+
+- `200` (application/json): [`PeriodResendResult`](#periodresendresult)
+- `400` (application/json): [`ErrorBody`](#errorbody)
+- `403` (application/json): [`ErrorBody`](#errorbody)
+- `404` (application/json): [`ErrorBody`](#errorbody)
+- `409` More than 100,000 messages (application/json): [`ErrorBody`](#errorbody)
+
 ## `GET /api/v1/interfaces/{name}/messages`
 
 An interface's messages, newest first, a page at a time.
@@ -294,6 +317,34 @@ When a version was deployed, by whom and why.
 | `status` | text | `pending`, `sent`, `filtered`, `quarantined` or `duplicate`: the overall status (pending until every destination is done). |
 | `updated_at` | time (RFC 3339) |  |
 
+### `PeriodResendRequest`
+
+| Field | Type | |
+|---|---|---|
+| `dry_run` (optional) | true or false | Count what would go, change nothing (the Preview). |
+| `key` (optional) | text or null | Only the messages with this ordering key (needs the `payloads` permission). |
+| `reason` (optional) | text or null | Why (kept with each action and in the audit log). |
+| `since` | time (RFC 3339) | Messages received at or after this time. |
+| `until` (optional) | time (RFC 3339) or null | Received before this time. Default: now. |
+| `which` (optional) | [`ResendWhich`](#resendwhich) | Which deliveries: `quarantined` (default), `missing` or `all`. Pending deliveries and the ones a key pause holds are never touched; duplicates never sent. |
+
+### `PeriodResendResult`
+
+| Field | Type | |
+|---|---|---|
+| `destination` | text |  |
+| `dry_run` | true or false | Nothing was changed: these are what would go. |
+| `filtered` | number |  |
+| `interface` | text |  |
+| `limit` | number | The most one request sends; a dry run over more says so here, a real one is refused. |
+| `messages` | number | Messages sent again (or that would be): one delivery each, counted below by what it was. |
+| `none` | number | Messages with no delivery for the destination (it was added after them): one is made. |
+| `quarantined` | number |  |
+| `sent` | number |  |
+| `since` | time (RFC 3339) |  |
+| `until` | time (RFC 3339) |  |
+| `which` | [`ResendWhich`](#resendwhich) |  |
+
 ### `QuarantinePage`
 
 | Field | Type | |
@@ -323,6 +374,12 @@ When a version was deployed, by whom and why.
 |---|---|---|
 | `destinations` (optional) | list of text or null | Resend to these destinations, whatever their delivery ended as (sent and filtered too: a replay). Without it: every destination that quarantined the message. |
 | `reason` (optional) | text or null | Why (kept with the action). |
+
+### `ResendWhich`
+
+Which of a period's deliveries to send again.
+
+`quarantined`, `missing`, `all`
 
 ### `ResentDelivery`
 

@@ -31,6 +31,7 @@ Use it as `Authorization: Bearer <token>`, or DUCTUS_API_TOKEN for `ductus drain
 |---|---|---|
 | `ductus status` | Counts by interface and status; with a token, health | database; token for health |
 | `ductus pause` / `resume` | Pause or resume one destination (`--key`: one ordering key of it) | operator token (`--key`: with `payloads`) |
+| `ductus resend` | Send a period again to one destination: what it quarantined, didn't get, or everything; counts first | operator token (`--key`: with `payloads`) |
 | `ductus hotspots` | Where a backlog sits, and why | viewer token |
 | `ductus drain` / `resume` | Stop taking messages, deliver what's stored | operator token |
 | `ductus alerts` | What's open; `alerts test` sends a test notification | viewer token; the project for `test` |
@@ -123,6 +124,32 @@ $ ductus resume adt-in lab --key 102001
 - It takes an operator token with the `payloads` permission: a key is usually a patient
   identifier. The engine's log and the interface's history say only that a key was paused; the
   audit log has which, and why.
+
+## Send a period again: `ductus resend`
+
+A receiver lost yesterday, or a destination was just added and should get the last week: send
+that period again to that one destination. The command prints what would go first, by what each
+delivery was; `--dry-run` stops there.
+
+```text
+$ ductus resend resend-adt lab --since 2026-12-15T04:22:00Z --missing --dry-run
+`resend-adt` destination `lab`: 50 messages to send again (missing), received 2026-12-14 23:22 to 2026-12-14 23:22: 50 filtered
+nothing sent (--dry-run)
+$ ductus resend resend-adt lab --since 2026-12-15T04:22:00Z --missing
+`resend-adt` destination `lab`: 50 messages to send again (missing), received 2026-12-14 23:22 to 2026-12-14 23:22: 50 filtered
+sent 50 messages again: each goes ahead of what waits in its lane (50 filtered)
+```
+
+(From `scripts/demo-resend.sh`: the lab took only women at first, then everyone.)
+
+- `--quarantined` (default), `--missing` (also filtered, and messages from before the destination
+  was added) or `--all` (sent too). Waiting and key-paused deliveries are never touched.
+- `--until` ends the period (a time; default now); `--key` narrows it to one ordering key, with a
+  `payloads` token.
+- Each message goes first in its lane, so that destination's new messages wait until the period
+  is through: at most 100,000 per resend
+  ([nuance](../nuances/resend.md#a-period-resend-goes-ahead-of-the-destinations-new-messages-until-its-through-level-3)).
+  More on each choice: [resend a period](resend.md#resend-a-period-to-one-destination).
 
 ## Where a backlog sits: `ductus hotspots`
 

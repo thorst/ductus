@@ -304,6 +304,21 @@ ductus replay --root <ROOT>
 ductus replay --root from DUCTUS_PROJECT
 ductus replay --since <SINCE>
 ductus replay --until <UNTIL>
+ductus resend
+ductus resend --all
+ductus resend --api <API>
+ductus resend --api from DUCTUS_API_URL
+ductus resend --dry-run
+ductus resend --key <KEY>
+ductus resend --missing
+ductus resend --quarantined
+ductus resend --reason <REASON>
+ductus resend --since <SINCE>
+ductus resend --token <TOKEN>
+ductus resend --token from DUCTUS_API_TOKEN
+ductus resend --until <UNTIL>
+ductus resend <DESTINATION>
+ductus resend <INTERFACE>
 ductus resume
 ductus resume --api <API>
 ductus resume --api from DUCTUS_API_URL

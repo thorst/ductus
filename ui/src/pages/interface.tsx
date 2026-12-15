@@ -1,11 +1,12 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
-import { ArrowRight, CirclePause, CirclePlay, Flame, Lock, MessageSquareText } from "lucide-react";
+import { ArrowRight, CirclePause, CirclePlay, Flame, Lock, MessageSquareText, RotateCcw } from "lucide-react";
 import { useState } from "react";
 import {
   endConsole,
   pause,
   pauseKey,
+  resendPeriod,
   pauseLink,
   resume,
   resumeKey,
@@ -414,7 +415,7 @@ function PausedKeys({ interfaceName, destination }: { interfaceName: string; des
  * reason, or resume (the backlog goes in order); pause one key (callers who may read payloads).
  */
 function PauseControls({ interfaceName, d }: { interfaceName: string; d: Schemas["DestinationStatus"] }) {
-  const [dialog, setDialog] = useState<"pause" | "reason" | "resume" | "key" | null>(null);
+  const [dialog, setDialog] = useState<"pause" | "reason" | "resume" | "key" | "period" | null>(null);
   const [key, setKey] = useState("");
   const [quarantine, setQuarantine] = useState(false);
   const [hours, setHours] = useState("");
@@ -448,6 +449,16 @@ function PauseControls({ interfaceName, d }: { interfaceName: string; d: Schemas
           Pause a key<span className="sr-only"> of {d.name}</span>
         </Button>
       )}
+      <Button size="sm" variant="ghost" onClick={() => setDialog("period")}>
+        <RotateCcw aria-hidden />
+        Resend a period<span className="sr-only"> to {d.name}</span>
+      </Button>
+      <ResendPeriod
+        interfaceName={interfaceName}
+        destination={d.name}
+        open={dialog === "period"}
+        onOpenChange={close}
+      />
       <ActionDialog
         open={dialog === "key"}
         onOpenChange={close}
@@ -514,6 +525,155 @@ function PauseControls({ interfaceName, d }: { interfaceName: string; d: Schemas
         }}
       />
     </div>
+  );
+}
+
+/** How far back a period resend reaches, in hours: what its dialog offers. */
+const RESEND_PERIODS: [string, string][] = [
+  ["1", "the last hour"],
+  ["4", "the last 4 hours"],
+  ["24", "the last day"],
+  ["168", "the last 7 days"],
+  ["720", "the last 30 days"],
+];
+
+const RESEND_WHICH: [Schemas["ResendWhich"], string][] = [
+  ["quarantined", "What it quarantined"],
+  ["missing", "Everything it didn't get: quarantined, filtered, or from before it was added"],
+  ["all", "Everything, sent too (the receiver lost what it got)"],
+];
+
+/**
+ * Resending a period to one destination: choose the period, which deliveries and maybe one key,
+ * Preview what would go (nothing changes), then send it. Each message goes ahead of what waits in
+ * its lane, so a large one delays the destination's new messages until it's through.
+ */
+function ResendPeriod({
+  interfaceName,
+  destination,
+  open,
+  onOpenChange,
+}: {
+  interfaceName: string;
+  destination: string;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const [hours, setHours] = useState("24");
+  const [which, setWhich] = useState<Schemas["ResendWhich"]>("quarantined");
+  const [key, setKey] = useState("");
+  const [preview, setPreview] = useState<Schemas["PeriodResendResult"] | null>(null);
+  const [since, setSince] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const canReadPayloads = useCanReadPayloads();
+  const refresh = useRefresh();
+  // Any change asks for a new Preview: what is sent is what was shown.
+  const changed =
+    <T,>(set: (v: T) => void) =>
+    (v: T) => {
+      set(v);
+      setPreview(null);
+    };
+  const request = (dryRun: boolean, at: string, why = "") => ({
+    since: at,
+    which,
+    key: key.trim() || null,
+    dryRun,
+    why,
+  });
+  const doPreview = async () => {
+    setError(null);
+    const at = new Date(Date.now() - Number(hours) * 3_600_000).toISOString();
+    try {
+      setPreview(await resendPeriod(interfaceName, destination, request(true, at)));
+      setSince(at);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "The engine didn't answer.");
+    }
+  };
+  const tooMany = preview != null && preview.messages > preview.limit;
+  const parts = preview
+    ? [
+        [preview.quarantined, "quarantined"],
+        [preview.filtered, "filtered"],
+        [preview.sent, "sent"],
+        [preview.none, "with no delivery yet"],
+      ]
+        .filter(([n]) => Number(n) > 0)
+        .map(([n, what]) => `${count(Number(n))} ${what}`)
+        .join(", ")
+    : "";
+  return (
+    <ActionDialog
+      open={open}
+      onOpenChange={(o) => {
+        if (!o) setPreview(null);
+        onOpenChange(o);
+      }}
+      title={`Resend a period to ${destination}`}
+      description="Each message keeps its id and goes ahead of what waits in its lane, so a large resend delays new messages to this destination until it's through. Waiting and key-paused messages are left alone; duplicates are never sent."
+      confirm={preview ? `Resend ${count(preview.messages)} messages` : "Resend"}
+      disabled={!preview || preview.messages === 0 || tooMany}
+      onConfirm={async (why) => {
+        await resendPeriod(interfaceName, destination, request(false, since, why));
+        setPreview(null);
+        await refresh();
+      }}
+    >
+      <label className="block text-sm">
+        <span className="text-muted">Received in</span>
+        <select
+          className="mt-1 block h-9 w-full rounded-md border bg-panel px-2 text-sm"
+          value={hours}
+          onChange={(e) => changed(setHours)(e.target.value)}
+        >
+          {RESEND_PERIODS.map(([value, label]) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <fieldset className="space-y-1 text-sm">
+        <legend className="text-muted">Which</legend>
+        {RESEND_WHICH.map(([value, label]) => (
+          <label key={value} className="flex items-center gap-2">
+            <input
+              type="radio"
+              name="which"
+              value={value}
+              checked={which === value}
+              onChange={() => changed(setWhich)(value)}
+            />
+            {label}
+          </label>
+        ))}
+      </fieldset>
+      {canReadPayloads && (
+        <label className="block text-sm">
+          <span className="text-muted">Only one key (optional: the value `ordering.key` reads)</span>
+          <Input className="mt-1 font-mono" value={key} onChange={(e) => changed(setKey)(e.target.value)} />
+        </label>
+      )}
+      <div className="flex items-center gap-3">
+        <Button type="button" size="sm" variant="outline" onClick={doPreview}>
+          Preview
+        </Button>
+        {preview && (
+          <p role="status" className="text-sm">
+            {preview.messages === 0
+              ? "Nothing to resend in that period."
+              : `${count(preview.messages)} messages: ${parts}.`}
+            {tooMany && ` At most ${count(preview.limit)} per resend: choose a shorter period.`}
+          </p>
+        )}
+      </div>
+      {error && (
+        <p role="alert" className="text-sm text-bad">
+          {error}
+        </p>
+      )}
+    </ActionDialog>
   );
 }
 

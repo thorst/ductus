@@ -167,6 +167,7 @@ pub const ACCESS: &[(&str, &str, &str)] = &[
     ("DELETE", "/interfaces/{name}/console", "operator"),
     ("POST", "/messages/{id}/resend", "operator"),
     ("POST", "/messages/resend", "operator"),
+    ("POST", "/interfaces/{name}/destinations/{destination}/resend", "operator"),
     ("POST", "/messages/{id}/edit", "operator"),
     ("POST", "/messages/{id}/dismiss", "operator"),
     ("POST", "/messages/dismiss", "operator"),

@@ -1,7 +1,7 @@
 # Resend, replay and correct
 
-Four things can be done with a message that's already been handled, from the message's page in
-the console, the Quarantine page (many at once), or the API. Each is an operator's action,
+Five things can be done with messages that have already been handled, from the message's page in
+the console, the Quarantine page (many at once), a destination's card (a period), the CLI or the API. Each is an operator's action,
 recorded in the audit log with who, when and the reason. A fifth, `ductus replay`, is different:
 it runs a period's messages through code to *compare*, and sends nothing.
 
@@ -10,6 +10,7 @@ it runs a period's messages through code to *compare*, and sends nothing.
 | **Resend** | a quarantined delivery | sends the same message to that destination again | you fixed the cause: the receiver, the code, a code table |
 | **Replay** | a sent or filtered delivery | sends the same message to that destination again | a receiver lost what it got, or a destination was filtering wrongly |
 | **Edit and resend** | a quarantined message | sends a corrected copy; the original's quarantined deliveries are marked replaced | the message itself is wrong and the sender can't send it again |
+| **Resend a period** | one destination, a period (maybe one key) | sends again what it quarantined, what it didn't get, or everything | a receiver was down or lost a day; a destination was added and needs what came before |
 | **Dismiss** | a quarantined delivery | takes it out of the quarantine without sending, with a reason | nobody should get it: a test message, a duplicate already handled by hand |
 
 ## Resend
@@ -49,6 +50,49 @@ $ curl -s -X POST -H "Authorization: Bearer $DUCTUS_API_TOKEN" -H "X-Ductus: 1" 
 The receiver gets a message it already had: tell them, or be sure they dedupe on MSH-10 (or the
 id your code sends). A replay is the same message, not a new one
 ([nuance](../nuances/resend.md#a-replay-is-the-same-message-an-edited-copy-is-a-new-one-level-3)).
+
+## Resend a period to one destination
+
+When a receiver lost a day, came back from a long outage, or a destination was added and should
+get what arrived before it, send a period again to that one destination:
+
+```text
+$ ductus resend resend-adt archive --since 2026-12-15T04:22:00Z --missing --dry-run
+`resend-adt` destination `archive`: 100 messages to send again (missing), received 2026-12-14 23:22 to 2026-12-14 23:22: 100 with no delivery
+nothing sent (--dry-run)
+$ ductus resend resend-adt archive --since 2026-12-15T04:22:00Z --missing --reason "backfill the new archive"
+`resend-adt` destination `archive`: 100 messages to send again (missing), received 2026-12-14 23:22 to 2026-12-14 23:22: 100 with no delivery
+sent 100 messages again: each goes ahead of what waits in its lane (100 with no delivery)
+```
+
+- **Which deliveries**: `--quarantined` (the default: what the destination quarantined),
+  `--missing` (everything it didn't get: quarantined, filtered, and messages that have **no
+  delivery** for it because it was added after them) or `--all` (sent ones too: the receiver lost
+  what it got, so it gets messages it already had). Deliveries still waiting, and the ones a [key
+  pause](../nuances/destinations.md#pausing-one-key-that-patient-waits-in-order-and-everyone-else-goes-on-level-3)
+  holds, are never touched: they'll be sent anyway. Duplicates are never sent.
+- **The period**: `--since` is a duration back from `--until` (`24h`, `7d`) or a time
+  (`2026-12-14T02:00:00Z`); `--until` is a time, default now. `--key K` narrows it to one ordering
+  key (one patient), which needs a token with the `payloads` permission.
+- **It counts first**: the CLI always prints what would go, by what each delivery was; `--dry-run`
+  stops there. In the console, a destination's card has **Resend a period**: choose the period,
+  which, maybe a key, then **Preview** before **Resend**.
+- **Each message goes again in place**, as a resend: same id, first in its key's lane, through the
+  destination's code **as deployed now**. So a filtered message is filtered again unless the
+  code or its `when:` changed, which is what makes `--missing` safe to run after fixing a filter.
+  A backfill arrives in its original order, key by key.
+- **New messages to that destination wait until it's through**, and other destinations go on
+  ([nuance](../nuances/resend.md#a-period-resend-goes-ahead-of-the-destinations-new-messages-until-its-through-level-3)).
+  At most 100,000 messages per resend: a longer period is refused with its count; split it with
+  `--until`.
+- **The API**: `POST /api/v1/interfaces/{name}/destinations/{destination}/resend` with `since`,
+  `until`, `which`, `key`, `dry_run` and `reason`
+  ([reference](../reference/api/messages.md)).
+
+It leaves one audit row for the whole request (`destination.resend`, with what was asked and what
+was done) and a row per message in its **History**, like any resend. Run it again with the same
+period and it sends what's still missing, nothing twice
+([nuance](../nuances/resend.md#a-period-resend-is-done-in-batches-not-all-or-nothing-level-3)).
 
 ## Edit and resend
 
@@ -102,7 +146,8 @@ $ ductus audit export --since 2026-10-31 --action message
 ```
 
 A resend of quarantined deliveries is `message.resend`, a replay of sent ones
-`message.replay`. Each message's page shows the same as its **History**.
+`message.replay`, a period sent again to one destination `destination.resend` (one row for the
+request, however many messages). Each message's page shows the same as its **History**.
 
 ## Replay a period before a change
 

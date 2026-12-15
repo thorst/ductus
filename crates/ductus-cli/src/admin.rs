@@ -581,6 +581,72 @@ pub async fn pause_key(remote: Remote, interface: &str, destination: Option<&str
     Ok(())
 }
 
+/// `ductus resend`'s request.
+pub struct PeriodResend<'a> {
+    pub since: chrono::DateTime<chrono::Utc>,
+    pub until: chrono::DateTime<chrono::Utc>,
+    /// `quarantined`, `missing` or `all`.
+    pub which: &'a str,
+    pub key: Option<&'a str>,
+    pub dry_run: bool,
+    pub reason: Option<&'a str>,
+}
+
+/// What a period resend's counts say, by what each delivery was: `5 quarantined, 2 with no
+/// delivery`.
+fn resend_counts(counts: &Value) -> String {
+    let parts: Vec<String> =
+        [("quarantined", "quarantined"), ("filtered", "filtered"), ("sent", "sent"), ("none", "with no delivery")]
+            .iter()
+            .filter_map(|(field, text)| counts[*field].as_u64().filter(|n| *n > 0).map(|n| format!("{n} {text}")))
+            .collect();
+    parts.join(", ")
+}
+
+/// `ductus resend <interface> [destination] --since ...`: counts first (a dry run), then sends.
+pub async fn resend_period(
+    remote: Remote,
+    interface: &str,
+    destination: Option<&str>,
+    r: PeriodResend<'_>,
+) -> Result<()> {
+    let (path, destination) = pause_path(&remote, interface, destination).await?;
+    let path = format!("{}/resend", path.strip_suffix("/pause").unwrap_or(&path));
+    let body = |dry_run: bool| {
+        serde_json::json!({
+            "since": r.since, "until": r.until, "which": r.which, "key": r.key, "dry_run": dry_run, "reason": r.reason,
+        })
+    };
+    let preview = remote.call(reqwest::Method::POST, &path, Some(body(true))).await?;
+    let messages = preview["messages"].as_u64().unwrap_or(0);
+    let limit = preview["limit"].as_u64().unwrap_or(100_000);
+    let period = format!("received {} to {}", local_time(&preview["since"]), local_time(&preview["until"]));
+    let key = if r.key.is_some() { " of that key" } else { "" };
+    if messages == 0 {
+        println!("`{interface}` destination `{destination}`: nothing to send again ({}){key}, {period}", r.which);
+        return Ok(());
+    }
+    println!(
+        "`{interface}` destination `{destination}`: {messages} messages{key} to send again ({}), {period}: {}",
+        r.which,
+        resend_counts(&preview)
+    );
+    if messages > limit {
+        bail!("at most {limit} messages per resend: split the period with --until (nothing was sent)");
+    }
+    if r.dry_run {
+        println!("nothing sent (--dry-run)");
+        return Ok(());
+    }
+    let done = remote.call(reqwest::Method::POST, &path, Some(body(false))).await?;
+    println!(
+        "sent {} messages again: each goes ahead of what waits in its lane ({})",
+        done["messages"].as_u64().unwrap_or(0),
+        resend_counts(&done)
+    );
+    Ok(())
+}
+
 /// `ductus resume <interface> [destination] --key K`: what the key's pause held is sent first.
 pub async fn resume_key(remote: Remote, interface: &str, destination: Option<&str>, key: &str) -> Result<()> {
     let (path, _) = pause_path(&remote, interface, destination).await?;
@@ -949,6 +1015,13 @@ mod tests {
             super::health_text(&interfaces),
             "adt                  ok\n  ! memory           the heap kept after each full collection rose\n  → lab              ok: 0 waiting\norders               ok\n"
         );
+    }
+
+    /// A period resend's counts name only what it has, by what each delivery was.
+    #[test]
+    fn a_period_resend_says_what_each_delivery_was() {
+        let counts = serde_json::json!({ "quarantined": 5, "filtered": 0, "sent": 1, "none": 2 });
+        assert_eq!(super::resend_counts(&counts), "5 quarantined, 1 sent, 2 with no delivery");
     }
 
     /// A destination with keys paused says how many under its line, never which.

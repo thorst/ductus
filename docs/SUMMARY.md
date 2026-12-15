@@ -151,6 +151,7 @@
     - [ductus drain](reference/cli/drain.md)
     - [ductus resume](reference/cli/resume.md)
     - [ductus pause](reference/cli/pause.md)
+    - [ductus resend](reference/cli/resend.md)
     - [ductus console](reference/cli/console.md)
     - [ductus retention](reference/cli/retention.md)
     - [ductus hotspots](reference/cli/hotspots.md)

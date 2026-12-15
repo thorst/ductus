@@ -31,6 +31,7 @@ The audit log records who did what, to what, from where, and how it ended: on th
 | `destination.resume` | Someone resumed a paused destination. |
 | `destination.pause_key` | Someone paused one ordering key for a destination: its messages held (or quarantined), the rest sent (`detail.key`, `detail.reason`, `detail.until`, `detail.quarantine`). |
 | `destination.resume_key` | Someone resumed a paused key, or the engine did at its `until` (`detail.key`): what it held is sent first, in order. |
+| `destination.resend` | Someone sent a period's messages again to one destination (`ductus resend`): `detail.which` (`quarantined`, `missing` or `all`), `detail.since`, `detail.until`, `detail.key` (one ordering key, or none), `detail.messages` (chosen), `detail.done` (sent again, by what each delivery was: `none` had no delivery), `detail.stopped` (why it stopped early, if it did). |
 | `interface.link_pause` | Someone paused a `source: link` interface's links: its sending engines hold their messages (with a reason and an end, or added later). |
 | `interface.link_resume` | Someone resumed a `source: link` interface's links: its sending engines send again. |
 | `interface.console` | Someone gave an interface a `console` level of its own for a while (`ductus console`): at `debug`, its code's lines and errors go to the engine's log in full, patient data included. |

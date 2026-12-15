@@ -43,7 +43,9 @@ attention**, or pick a documentation field's value.
 ### An interface
 
 **Overview**: who sends and who receives (`about:`), each destination's card (health, waiting,
-quarantined, last sent, its pause and reason, and **Pause** / **Resume**), the interface's open
+quarantined, last sent, its pause and reason, its paused keys; **Pause** / **Resume**, **Pause a
+key** ([one patient](cli.md#pause-one-key)) and **Resend a period**, with a Preview of what would
+go first ([resend a period](resend.md#resend-a-period-to-one-destination))), the interface's open
 alerts, counts and timings since the engine started, and its documentation fields.
 
 **Messages**: the interface's messages, newest first, filtered by status. Each row opens the

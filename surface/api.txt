@@ -779,6 +779,7 @@ POST /engine/reload reload_engine
 POST /interfaces/{name}/console set_console
 POST /interfaces/{name}/destinations/{destination}/keys/pause pause_key
 POST /interfaces/{name}/destinations/{destination}/pause pause_destination
+POST /interfaces/{name}/destinations/{destination}/resend resend_period
 POST /interfaces/{name}/link/pause pause_link
 POST /me/password change_password
 POST /me/second-factor start_my_second_factor
@@ -815,6 +816,24 @@ PauseStatus.destination: text
 PauseStatus.interface: text
 PauseStatus.paused: PauseInfo
 PauseStatus.pending: integer
+PeriodResendRequest.dry_run: boolean
+PeriodResendRequest.key: text
+PeriodResendRequest.reason: text
+PeriodResendRequest.since: text
+PeriodResendRequest.until: text
+PeriodResendRequest.which: ResendWhich
+PeriodResendResult.destination: text
+PeriodResendResult.dry_run: boolean
+PeriodResendResult.filtered: integer
+PeriodResendResult.interface: text
+PeriodResendResult.limit: integer
+PeriodResendResult.messages: integer
+PeriodResendResult.none: integer
+PeriodResendResult.quarantined: integer
+PeriodResendResult.sent: integer
+PeriodResendResult.since: text
+PeriodResendResult.until: text
+PeriodResendResult.which: ResendWhich
 PlaceInfo.at: text
 PlaceInfo.by: text
 PlaceInfo.deployment: integer
@@ -924,6 +943,9 @@ Report.seconds: number
 Report.version: text
 ResendRequest.destinations: list of text
 ResendRequest.reason: text
+ResendWhich = all
+ResendWhich = missing
+ResendWhich = quarantined
 ResentDelivery.destination: text
 ResentDelivery.previous_attempts: integer
 ResentDelivery.previous_error: text
@@ -1402,6 +1424,14 @@ resend_messages answers 200 application/json: BulkResendResult
 resend_messages answers 400 application/json: ErrorBody
 resend_messages answers 403 application/json: ErrorBody
 resend_messages takes application/json: BulkResendRequest
+resend_period answers 200 application/json: PeriodResendResult
+resend_period answers 400 application/json: ErrorBody
+resend_period answers 403 application/json: ErrorBody
+resend_period answers 404 application/json: ErrorBody
+resend_period answers 409 application/json: ErrorBody
+resend_period path destination: text
+resend_period path name: text
+resend_period takes application/json: PeriodResendRequest
 reset_password answers 400 application/json: ErrorBody
 reset_password answers 403 application/json: ErrorBody
 reset_password answers 404 application/json: ErrorBody

@@ -562,6 +562,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/interfaces/{name}/destinations/{destination}/resend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send a period's messages again to one destination: what it quarantined, what it didn't get
+         *     (`missing`: also filtered, and messages from before the destination was added), or `all`.
+         *     Each message keeps its id and goes ahead of what waits in its lane, as a resend; in batches of
+         *     500, at most 100,000 messages per request (more is refused with the count: split the
+         *     period). `dry_run` counts without changing anything. One audit row (`destination.resend`) for
+         *     the request, a `message_actions` row per delivery. Operator; `key` also needs `payloads`.
+         */
+        post: operations["resend_period"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/interfaces/{name}/history": {
         parameters: {
             query?: never;
@@ -3715,6 +3739,58 @@ export interface components {
              */
             pending: number;
         };
+        PeriodResendRequest: {
+            /** @description Count what would go, change nothing (the Preview). */
+            dry_run?: boolean;
+            /** @description Only the messages with this ordering key (needs the `payloads` permission). */
+            key?: string | null;
+            /** @description Why (kept with each action and in the audit log). */
+            reason?: string | null;
+            /**
+             * Format: date-time
+             * @description Messages received at or after this time.
+             */
+            since: string;
+            /**
+             * Format: date-time
+             * @description Received before this time. Default: now.
+             */
+            until?: string | null;
+            /**
+             * @description Which deliveries: `quarantined` (default), `missing` or `all`. Pending deliveries and the
+             *     ones a key pause holds are never touched; duplicates never sent.
+             */
+            which?: components["schemas"]["ResendWhich"];
+        };
+        PeriodResendResult: {
+            destination: string;
+            /** @description Nothing was changed: these are what would go. */
+            dry_run: boolean;
+            /** Format: int64 */
+            filtered: number;
+            interface: string;
+            /** @description The most one request sends; a dry run over more says so here, a real one is refused. */
+            limit: number;
+            /**
+             * Format: int64
+             * @description Messages sent again (or that would be): one delivery each, counted below by what it was.
+             */
+            messages: number;
+            /**
+             * Format: int64
+             * @description Messages with no delivery for the destination (it was added after them): one is made.
+             */
+            none: number;
+            /** Format: int64 */
+            quarantined: number;
+            /** Format: int64 */
+            sent: number;
+            /** Format: date-time */
+            since: string;
+            /** Format: date-time */
+            until: string;
+            which: components["schemas"]["ResendWhich"];
+        };
         /** @description Where a release was deployed: one entry of a release file's record (`deployed`). */
         PlaceInfo: {
             /** Format: date-time */
@@ -4081,6 +4157,11 @@ export interface components {
             /** @description Why (kept with the action). */
             reason?: string | null;
         };
+        /**
+         * @description Which of a period's deliveries to send again.
+         * @enum {string}
+         */
+        ResendWhich: "quarantined" | "missing" | "all";
         ResentDelivery: {
             destination: string;
             /** Format: int32 */
@@ -5782,6 +5863,67 @@ export interface operations {
                 };
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    resend_period: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Interface name */
+                name: string;
+                /** @description Destination name */
+                destination: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PeriodResendRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PeriodResendResult"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description More than 100,000 messages */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

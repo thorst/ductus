@@ -7,6 +7,7 @@ audit alert.unsilence
 audit audit.export
 audit destination.pause
 audit destination.pause_key
+audit destination.resend
 audit destination.resume
 audit destination.resume_key
 audit doctor.run

@@ -550,7 +550,11 @@ fn audit_touches(r: &AuditEntry) -> Touches {
     let subject = row.subject.as_deref().unwrap_or_default();
     let mut touches = Touches::default();
     match row.action.as_str() {
-        "destination.pause" | "destination.resume" | "destination.pause_key" | "destination.resume_key" => {
+        "destination.pause"
+        | "destination.resume"
+        | "destination.pause_key"
+        | "destination.resume_key"
+        | "destination.resend" => {
             if let Some(d) = subject.strip_prefix(interface).and_then(|s| s.strip_prefix('/')) {
                 touches.destinations.push(d.to_string());
             }
@@ -578,9 +582,10 @@ fn audit_entry(entry: AuditEntry) -> Entry {
     let touches = audit_touches(&entry);
     let r = entry.row;
     let mut detail: Option<Value> = r.detail.as_deref().and_then(|d| serde_json::from_str(d).ok());
-    if r.action.ends_with("_key")
-        && let Some(d) = detail.as_mut().and_then(Value::as_object_mut)
-    {
+    // A period resend of one key names it (and its reason may name the patient), as a key pause.
+    let keyed = r.action.ends_with("_key")
+        || (r.action == "destination.resend" && detail.as_ref().is_some_and(|d| !d["key"].is_null()));
+    if keyed && let Some(d) = detail.as_mut().and_then(Value::as_object_mut) {
         d.remove("key");
         d.remove("reason");
     }
@@ -593,6 +598,16 @@ fn audit_entry(entry: AuditEntry) -> Entry {
         // log: the history is for anyone signed in, and keys are for callers with `payloads`.
         "destination.pause_key" => format!("paused a key for {subject}"),
         "destination.resume_key" => format!("resumed a key for {subject}"),
+        "destination.resend" => {
+            let d = detail.as_ref();
+            let which = d.and_then(|d| d["which"].as_str()).unwrap_or("quarantined");
+            let sent: u64 = d
+                .and_then(|d| d["done"].as_object())
+                .map(|done| done.values().filter_map(Value::as_u64).sum())
+                .unwrap_or(0);
+            let key = if keyed { " of one key" } else { "" };
+            format!("sent {sent} messages{key} again to {subject} ({which})")
+        }
         "interface.link_pause" => match detail.as_ref().and_then(|d| d["until"].as_str()) {
             Some(until) => format!("paused {subject}'s links until {until}"),
             None => format!("paused {subject}'s links"),

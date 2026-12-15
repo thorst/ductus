@@ -1,5 +1,5 @@
-// What operators do: resend and correct messages, pause and resume destinations (or one key of
-// one). Each call
+// What operators do: resend and correct messages (one by one, or a period to one destination),
+// pause and resume destinations (or one key of one). Each call
 // returns the engine's answer (or throws its refusal as an `ApiError`); `useRefresh` then
 // fetches again what it changed, so every screen shows it at once.
 
@@ -181,6 +181,36 @@ export async function pauseKey(
     await api.POST("/interfaces/{name}/destinations/{destination}/keys/pause", {
       params: { path: { name, destination } },
       body: { key, reason: reason(why), quarantine, until },
+    }),
+  );
+}
+
+/**
+ * A period's messages again to one destination: `quarantined`, `missing` (also filtered, and
+ * those from before the destination was added) or `all`. `dryRun` counts what would go and changes
+ * nothing (the Preview). A key needs `payloads`.
+ */
+export async function resendPeriod(
+  name: string,
+  destination: string,
+  request: {
+    since: string;
+    which: Schemas["ResendWhich"];
+    key: string | null;
+    dryRun: boolean;
+    why: string;
+  },
+) {
+  return unwrap(
+    await api.POST("/interfaces/{name}/destinations/{destination}/resend", {
+      params: { path: { name, destination } },
+      body: {
+        since: request.since,
+        which: request.which,
+        key: request.key,
+        dry_run: request.dryRun,
+        reason: reason(request.why),
+      },
     }),
   );
 }

@@ -15,7 +15,9 @@ use axum::Json;
 use axum::extract::{Path, Query};
 use axum::http::StatusCode;
 use chrono::{DateTime, Utc};
-use ductus_store::{Actor, DestinationId, Edited, Resend, Resent, Role, Status};
+use ductus_store::{
+    Actor, DestinationId, Edited, MAX_PERIOD_RESEND, PeriodResend, PeriodResent, Resend, Resent, Role, Status, Which,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
@@ -27,6 +29,7 @@ pub fn routes() -> OpenApiRouter<Shared> {
     OpenApiRouter::new()
         .routes(routes!(resend))
         .routes(routes!(resend_many))
+        .routes(routes!(resend_period))
         .routes(routes!(edit))
         .routes(routes!(dismiss))
         .routes(routes!(dismiss_many))
@@ -260,6 +263,151 @@ async fn resend_many(
         "messages resent"
     );
     Ok(Json(BulkResendResult { resent, skipped }))
+}
+
+/// Which of a period's deliveries to send again.
+#[derive(Deserialize, Serialize, ToSchema, Clone, Copy, Default, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum ResendWhich {
+    /// What the destination quarantined.
+    #[default]
+    Quarantined,
+    /// Everything the destination didn't get: quarantined, filtered, or no delivery at all (a
+    /// destination added after the messages: the backfill).
+    Missing,
+    /// Sent too (a receiver lost what it got).
+    All,
+}
+
+impl From<ResendWhich> for Which {
+    fn from(w: ResendWhich) -> Self {
+        match w {
+            ResendWhich::Quarantined => Which::Quarantined,
+            ResendWhich::Missing => Which::Missing,
+            ResendWhich::All => Which::All,
+        }
+    }
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct PeriodResendRequest {
+    /// Messages received at or after this time.
+    since: DateTime<Utc>,
+    /// Received before this time. Default: now.
+    #[serde(default)]
+    until: Option<DateTime<Utc>>,
+    /// Which deliveries: `quarantined` (default), `missing` or `all`. Pending deliveries and the
+    /// ones a key pause holds are never touched; duplicates never sent.
+    #[serde(default)]
+    which: ResendWhich,
+    /// Only the messages with this ordering key (needs the `payloads` permission).
+    #[serde(default)]
+    key: Option<String>,
+    /// Count what would go, change nothing (the Preview).
+    #[serde(default)]
+    dry_run: bool,
+    /// Why (kept with each action and in the audit log).
+    #[serde(default)]
+    reason: Option<String>,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct PeriodResendResult {
+    interface: String,
+    destination: String,
+    which: ResendWhich,
+    since: DateTime<Utc>,
+    until: DateTime<Utc>,
+    /// Nothing was changed: these are what would go.
+    dry_run: bool,
+    /// Messages sent again (or that would be): one delivery each, counted below by what it was.
+    messages: u64,
+    quarantined: u64,
+    filtered: u64,
+    sent: u64,
+    /// Messages with no delivery for the destination (it was added after them): one is made.
+    none: u64,
+    /// The most one request sends; a dry run over more says so here, a real one is refused.
+    limit: usize,
+}
+
+/// Send a period's messages again to one destination: what it quarantined, what it didn't get
+/// (`missing`: also filtered, and messages from before the destination was added), or `all`.
+/// Each message keeps its id and goes ahead of what waits in its lane, as a resend; in batches of
+/// 500, at most 100,000 messages per request (more is refused with the count: split the
+/// period). `dry_run` counts without changing anything. One audit row (`destination.resend`) for
+/// the request, a `message_actions` row per delivery. Operator; `key` also needs `payloads`.
+#[utoipa::path(
+    post, path = "/interfaces/{name}/destinations/{destination}/resend", operation_id = "resend_period", tag = "messages",
+    params(("name" = String, Path, description = "Interface name"), ("destination" = String, Path, description = "Destination name")),
+    request_body(content = PeriodResendRequest, content_type = "application/json"),
+    responses(
+        (status = 200, body = PeriodResendResult), (status = 400, body = super::ErrorBody), (status = 403, body = super::ErrorBody),
+        (status = 404, body = super::ErrorBody), (status = 409, description = "More than 100,000 messages", body = super::ErrorBody)
+    )
+)]
+async fn resend_period(
+    engine: Eng,
+    caller: Caller,
+    Path((name, destination)): Path<(String, String)>,
+    Json(body): Json<PeriodResendRequest>,
+) -> ApiResult<PeriodResendResult> {
+    caller.require(Role::Operator)?;
+    let key = body.key.as_deref().filter(|k| !k.is_empty());
+    if key.is_some() {
+        caller.require_permission("payloads")?;
+    }
+    let (running, id) = engine.destination(&name, &destination).map_err(ApiError::not_found)?;
+    if key.is_some() && running.config.ordering.key.is_none() {
+        return Err(ApiError::bad_request(format!(
+            "`{name}` has no `ordering.key`, so its messages have no key to choose by"
+        )));
+    }
+    let until = body.until.unwrap_or_else(Utc::now);
+    if body.since >= until {
+        return Err(ApiError::bad_request(format!("`since` ({}) must be before `until` ({until})", body.since)));
+    }
+    let r = PeriodResend { interface: &name, destination: id, since: body.since, until, which: body.which.into(), key };
+    let counts = if body.dry_run {
+        engine.store.resend_period_counts(&r).await?
+    } else {
+        let label = format!("{name}/{destination}");
+        let intake = running.intake.clone();
+        let woken = |lanes: &[i32]| {
+            if let Some(intake) = &intake {
+                for lane in lanes {
+                    intake.wake(*lane);
+                }
+            }
+        };
+        match engine.store.resend_period(&r, &label, caller.actor(body.reason.as_deref()), woken).await? {
+            PeriodResent::TooMany(c) => {
+                return Err(conflict(format!(
+                    "the period has {} messages to send again; at most {MAX_PERIOD_RESEND} per resend: split it with `until`",
+                    c.messages()
+                )));
+            }
+            PeriodResent::Done(c) => {
+                // Not the key: it's usually an MRN (the audit log has it).
+                tracing::warn!(interface = %name, %destination, which = r.which.label(), messages = c.messages(), keyed = key.is_some(), by = caller.name(), "a period resent");
+                c
+            }
+        }
+    };
+    Ok(Json(PeriodResendResult {
+        interface: name.clone(),
+        destination,
+        which: body.which,
+        since: body.since,
+        until,
+        dry_run: body.dry_run,
+        messages: counts.messages(),
+        quarantined: counts.quarantined,
+        filtered: counts.filtered,
+        sent: counts.sent,
+        none: counts.none,
+        limit: MAX_PERIOD_RESEND,
+    }))
 }
 
 #[derive(Deserialize, ToSchema)]

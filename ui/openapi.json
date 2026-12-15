@@ -1943,6 +1943,93 @@
         }
       }
     },
+    "/interfaces/{name}/destinations/{destination}/resend": {
+      "post": {
+        "tags": [
+          "messages"
+        ],
+        "summary": "Send a period's messages again to one destination: what it quarantined, what it didn't get\n(`missing`: also filtered, and messages from before the destination was added), or `all`.\nEach message keeps its id and goes ahead of what waits in its lane, as a resend; in batches of\n500, at most 100,000 messages per request (more is refused with the count: split the\nperiod). `dry_run` counts without changing anything. One audit row (`destination.resend`) for\nthe request, a `message_actions` row per delivery. Operator; `key` also needs `payloads`.",
+        "operationId": "resend_period",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Interface name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "destination",
+            "in": "path",
+            "description": "Destination name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PeriodResendRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PeriodResendResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "More than 100,000 messages",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/interfaces/{name}/history": {
       "get": {
         "tags": [
@@ -10379,6 +10466,121 @@
           }
         }
       },
+      "PeriodResendRequest": {
+        "type": "object",
+        "required": [
+          "since"
+        ],
+        "properties": {
+          "dry_run": {
+            "type": "boolean",
+            "description": "Count what would go, change nothing (the Preview)."
+          },
+          "key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Only the messages with this ordering key (needs the `payloads` permission)."
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why (kept with each action and in the audit log)."
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Messages received at or after this time."
+          },
+          "until": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Received before this time. Default: now."
+          },
+          "which": {
+            "$ref": "#/components/schemas/ResendWhich",
+            "description": "Which deliveries: `quarantined` (default), `missing` or `all`. Pending deliveries and the\nones a key pause holds are never touched; duplicates never sent."
+          }
+        }
+      },
+      "PeriodResendResult": {
+        "type": "object",
+        "required": [
+          "interface",
+          "destination",
+          "which",
+          "since",
+          "until",
+          "dry_run",
+          "messages",
+          "quarantined",
+          "filtered",
+          "sent",
+          "none",
+          "limit"
+        ],
+        "properties": {
+          "destination": {
+            "type": "string"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "Nothing was changed: these are what would go."
+          },
+          "filtered": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "interface": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer",
+            "description": "The most one request sends; a dry run over more says so here, a real one is refused.",
+            "minimum": 0
+          },
+          "messages": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Messages sent again (or that would be): one delivery each, counted below by what it was.",
+            "minimum": 0
+          },
+          "none": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Messages with no delivery for the destination (it was added after them): one is made.",
+            "minimum": 0
+          },
+          "quarantined": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "sent": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "until": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "which": {
+            "$ref": "#/components/schemas/ResendWhich"
+          }
+        }
+      },
       "PlaceInfo": {
         "type": "object",
         "description": "Where a release was deployed: one entry of a release file's record (`deployed`).",
@@ -11237,6 +11439,15 @@
             "description": "Why (kept with the action)."
           }
         }
+      },
+      "ResendWhich": {
+        "type": "string",
+        "description": "Which of a period's deliveries to send again.",
+        "enum": [
+          "quarantined",
+          "missing",
+          "all"
+        ]
       },
       "ResentDelivery": {
         "type": "object",

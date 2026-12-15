@@ -2543,15 +2543,36 @@ async fn everything_at_once_without_lock_errors() {
     let resender = {
         let (store, t, stop, resends_done) = (store.clone(), t.clone(), stop.clone(), resends_done.clone());
         tokio::spawn(async move {
-            let mut resent = 0;
+            let (mut resent, mut round, mut period_resent) = (0, 0usize, 0u64);
             while !stop.load(Relaxed) {
                 let page = Browse { interface: &t.name, status: Some(Status::Sent), before: None, limit: 5 };
                 let ids: Vec<i64> = store.browse(&page).await.unwrap().iter().map(|m| m.id).collect();
                 let r = ductus_store::Resend { messages: &ids, destinations: &[t.id("lab")], quarantined_only: false };
                 resent += store.resend(r, OPERATOR).await.unwrap().len();
+                // Every tenth round, the last 5 s again to the lab, whatever it was (1.1's
+                // `ductus resend --all`), in batches beside everything else.
+                if round % 10 == 0 {
+                    let now = chrono::Utc::now();
+                    let p = ductus_store::PeriodResend {
+                        interface: &t.name,
+                        destination: t.id("lab"),
+                        since: now - chrono::Duration::seconds(5),
+                        until: now,
+                        which: ductus_store::Which::All,
+                        key: None,
+                    };
+                    if let ductus_store::PeriodResent::Done(c) =
+                        store.resend_period(&p, "stress/lab", OPERATOR, |_| {}).await.unwrap()
+                    {
+                        resent += c.messages() as usize;
+                        period_resent += c.messages();
+                    }
+                }
+                round += 1;
                 tokio::time::sleep(std::time::Duration::from_millis(15)).await;
             }
             resends_done.store(true, Relaxed);
+            assert!(period_resent > 0, "a period resend sent something");
             resent
         })
     };
@@ -5499,4 +5520,93 @@ async fn a_key_pause_holds_one_key_and_resuming_puts_it_back_in_order() {
     assert!(store.key_pauses(&[lab]).await.unwrap().is_empty());
     assert_eq!(store.settle_finished(std::slice::from_ref(&t.name)).await.unwrap(), 1);
     assert_eq!(status_by_id(&store, e.id).await, Status::Sent);
+}
+
+#[tokio::test]
+async fn a_period_resend_sends_what_was_chosen_and_backfills_a_destination_added_later() {
+    use ductus_store::{Counts, PeriodResend, PeriodResent, Which};
+    let Some(store) = store().await else { return };
+    let t = Iface::new(&store, "period-resend", &["lab", "archive"]).await;
+    let (lab, archive) = (t.id("lab"), t.id("archive"));
+    let since = chrono::Utc::now() - chrono::Duration::minutes(1);
+    // Received before `archive` was added: only `lab` has deliveries.
+    let only_lab = [lab];
+    let lab_only = |key, payload| NewMessage { ordering_key: Some(key), destinations: &only_lab, ..t.msg(2, payload) };
+    let mut ms: Vec<MessageRef> = Vec::new();
+    for (key, payload) in [("p1", b"sent"), ("p2", b"filt"), ("p3", b"quar"), ("p4", b"pend"), ("p1", b"qua2")] {
+        ms.push(store.insert(lab_only(key, payload)).await.unwrap());
+    }
+    let done = |m: MessageRef, status| Done {
+        message: m,
+        status,
+        reason: Some("why".into()),
+        output: None,
+        code_version: None,
+    };
+    store
+        .finish(
+            lab,
+            &[
+                sent(ms[0]),
+                done(ms[1], Status::Filtered),
+                done(ms[2], Status::Quarantined),
+                done(ms[4], Status::Quarantined),
+            ],
+        )
+        .await
+        .unwrap();
+    let until = chrono::Utc::now() + chrono::Duration::seconds(1);
+    let period = |destination, which, key| PeriodResend { interface: &t.name, destination, since, until, which, key };
+
+    let counts = |c: Counts| (c.quarantined, c.filtered, c.sent, c.none);
+    let n = store.resend_period_counts(&period(lab, Which::Quarantined, None)).await.unwrap();
+    assert_eq!(counts(n), (2, 0, 0, 0));
+    let n = store.resend_period_counts(&period(lab, Which::Missing, None)).await.unwrap();
+    assert_eq!(counts(n), (2, 1, 0, 0), "missing: quarantined and filtered; the pending one is left alone");
+    let n = store.resend_period_counts(&period(lab, Which::All, None)).await.unwrap();
+    assert_eq!(counts(n), (2, 1, 1, 0));
+    let n = store.resend_period_counts(&period(lab, Which::Quarantined, Some("p1"))).await.unwrap();
+    assert_eq!(counts(n), (1, 0, 0, 0), "one key");
+    let n = store.resend_period_counts(&period(archive, Which::Missing, None)).await.unwrap();
+    assert_eq!(counts(n), (0, 0, 0, 5), "every message, none with a delivery");
+    let n = store.resend_period_counts(&period(archive, Which::Quarantined, None)).await.unwrap();
+    assert_eq!(n.messages(), 0, "quarantined adds no delivery");
+    let later =
+        PeriodResend { since: until, until: until + chrono::Duration::hours(1), ..period(lab, Which::All, None) };
+    assert_eq!(store.resend_period_counts(&later).await.unwrap().messages(), 0, "outside the period");
+
+    // Sent again: back to pending, recorded with what each was, its lanes handed out to wake.
+    let mut woken = Vec::new();
+    let p = period(lab, Which::Missing, None);
+    let r = store.resend_period(&p, "x/lab", OPERATOR, |l| woken.extend_from_slice(l));
+    let PeriodResent::Done(c) = r.await.unwrap() else { panic!("not too many") };
+    assert_eq!(counts(c), (2, 1, 0, 0));
+    assert!(!woken.is_empty());
+    let queue: Vec<i64> = store.pending(lab, &woken, 10).await.unwrap().iter().map(|p| p.id).collect();
+    assert_eq!(queue, [ms[1].id, ms[2].id, ms[3].id, ms[4].id], "in id order with the one that waited");
+    assert_eq!(delivery_states(&store, ms[0]).await, [("lab".into(), Status::Sent, 0)], "sent is left alone");
+    let actions = store.actions(ms[1].id).await.unwrap();
+    assert_eq!(
+        actions.iter().map(|a| (a.action.as_str(), a.previous_status, a.reason.as_deref())).collect::<Vec<_>>(),
+        [("resend", Some(Status::Filtered as i16), Some("vendor fixed their side"))]
+    );
+
+    // The backfill: each message gets a delivery for the destination added later.
+    let mut woken = Vec::new();
+    let p = period(archive, Which::Missing, None);
+    let r = store.resend_period(&p, "x/archive", OPERATOR, |l| woken.extend_from_slice(l));
+    let PeriodResent::Done(c) = r.await.unwrap() else { panic!("not too many") };
+    assert_eq!(counts(c), (0, 0, 0, 5));
+    assert_eq!(store.pending(archive, &woken, 10).await.unwrap().len(), 5);
+    let actions = store.actions(ms[0].id).await.unwrap();
+    assert_eq!(
+        actions.iter().map(|a| (a.destination.as_str(), a.previous_status)).collect::<Vec<_>>(),
+        [("archive", None)]
+    );
+    assert_eq!(status_by_id(&store, ms[0].id).await, Status::Pending, "pending again until archive has it");
+    // Twice: nothing left to send (all pending).
+    let p = period(archive, Which::Missing, None);
+    let r = store.resend_period(&p, "x/archive", OPERATOR, |_| {});
+    let PeriodResent::Done(c) = r.await.unwrap() else { panic!("not too many") };
+    assert_eq!(c.messages(), 0);
 }

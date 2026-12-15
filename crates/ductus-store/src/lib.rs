@@ -23,6 +23,7 @@ mod link;
 pub mod migrations;
 mod releases;
 mod replay;
+mod resend_period;
 mod retention;
 pub mod scratch;
 mod second_factor;
@@ -55,6 +56,7 @@ pub use releases::{
     ReleaseStored, Run, folder_of,
 };
 pub use replay::{Original, Recorded};
+pub use resend_period::{Counts, MAX_PERIOD_RESEND, PeriodResend, PeriodResent, Which};
 pub use retention::{Expired, HELD, HeldArea, HeldInterface, HeldMonth, Kept, RetentionState, Step, TIERS, Tier};
 pub use second_factor::SecondFactorState;
 pub use users::{

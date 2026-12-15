@@ -23,7 +23,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [Retention](retention.md) (7)
 - [Several destinations](destinations.md) (10)
 - [Order, retries and durability](ordering.md) (12)
-- [Resending and correcting messages](resend.md) (3)
+- [Resending and correcting messages](resend.md) (5)
 - [Routing between interfaces](routes.md) (6)
 - [The Ductus link](link.md) (7)
 - [Writing transforms](transforms.md) (24)
@@ -262,7 +262,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [What goes to the Event Log, and what only to the files](windows.md#what-goes-to-the-event-log-and-what-only-to-the-files-level-2) (Windows)
 - [The Windows service can only touch what you give it](windows.md#the-windows-service-can-only-touch-what-you-give-it-level-2) (Windows)
 
-## Level 3: Professional (127)
+## Level 3: Professional (129)
 
 - [A message can be delivered twice](delivery.md#a-message-can-be-delivered-twice-level-3) (Messages and delivery)
 - [Your transform can run more than once for the same message](delivery.md#your-transform-can-run-more-than-once-for-the-same-message-level-3) (Messages and delivery)
@@ -289,6 +289,8 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [Respond-mode HTTP requests aren't stored](ordering.md#respond-mode-http-requests-arent-stored-level-3) (Order, retries and durability)
 - [A replay is the same message; an edited copy is a new one](resend.md#a-replay-is-the-same-message-an-edited-copy-is-a-new-one-level-3) (Resending and correcting messages)
 - [A message still pending can't be replaced yet](resend.md#a-message-still-pending-cant-be-replaced-yet-level-3) (Resending and correcting messages)
+- [A period resend goes ahead of the destination's new messages until it's through](resend.md#a-period-resend-goes-ahead-of-the-destinations-new-messages-until-its-through-level-3) (Resending and correcting messages)
+- [A period resend is done in batches, not all or nothing](resend.md#a-period-resend-is-done-in-batches-not-all-or-nothing-level-3) (Resending and correcting messages)
 - [A route is exactly once inside the engine, not beyond it](routes.md#a-route-is-exactly-once-inside-the-engine-not-beyond-it-level-3) (Routing between interfaces)
 - [A receiver's pause holds your messages, without counting a failure](link.md#a-receivers-pause-holds-your-messages-without-counting-a-failure-level-3) (The Ductus link)
 - [A link interface paused on purpose isn't silent](link.md#a-link-interface-paused-on-purpose-isnt-silent-level-3) (The Ductus link)

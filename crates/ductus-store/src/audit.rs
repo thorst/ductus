@@ -82,6 +82,10 @@ pub const ACTIONS: &[(&str, &str)] = &[
         "Someone resumed a paused key, or the engine did at its `until` (`detail.key`): what it held is sent first, in order.",
     ),
     (
+        "destination.resend",
+        "Someone sent a period's messages again to one destination (`ductus resend`): `detail.which` (`quarantined`, `missing` or `all`), `detail.since`, `detail.until`, `detail.key` (one ordering key, or none), `detail.messages` (chosen), `detail.done` (sent again, by what each delivery was: `none` had no delivery), `detail.stopped` (why it stopped early, if it did).",
+    ),
+    (
         "interface.link_pause",
         "Someone paused a `source: link` interface's links: its sending engines hold their messages (with a reason and an end, or added later).",
     ),
