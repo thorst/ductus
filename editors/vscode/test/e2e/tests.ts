@@ -109,7 +109,7 @@ suite("Ductus", () => {
   test("finds ductus and activates", async () => {
     const binary = await api.binary.get();
     assert.ok(binary, "ductus found");
-    assert.match(binary.version, /^ductus 0\.\d+\.\d+/);
+    assert.match(binary.version, /^ductus \d+\.\d+\.\d+/);
     console.log(`measure: activation ${api.activationMs} ms`);
     await waitFor("the project", () => api.projects.roots.includes(root));
   });
