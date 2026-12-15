@@ -431,6 +431,16 @@ export async function scheduleDeploy(request: Schemas["DeployRequest"]): Promise
   return unwrap<Schemas["ScheduleReport"]>({ data: undefined, error: error ?? data, response });
 }
 
+/** One message through an interface's code as the engine runs it, sending nothing (1.1.5). */
+export async function tryMessage(name: string, request: Schemas["TryRequest"]): Promise<Schemas["TryAnswer"]> {
+  return unwrap(await api.POST("/interfaces/{name}/try", { params: { path: { name } }, body: request }));
+}
+
+/** A fixture's text. */
+export async function readFixture(name: string, file: string): Promise<string> {
+  return unwrap(await api.GET("/interfaces/{name}/fixtures/{file}", { params: { path: { name, file } } })).text;
+}
+
 /** Cancel a scheduled deploy that still waits. */
 export async function cancelScheduled(id: number): Promise<Schemas["ScheduledInfo"]> {
   return unwrap(await api.DELETE("/deployments/scheduled/{id}", { params: { path: { id } } }));

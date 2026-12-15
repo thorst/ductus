@@ -31,6 +31,7 @@ audit message.edit
 audit message.payload.read
 audit message.replay
 audit message.resend
+audit message.try
 audit password.change
 audit password.reset
 audit release.check

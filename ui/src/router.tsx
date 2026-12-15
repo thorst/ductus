@@ -98,16 +98,22 @@ const interfaces = createRoute({
 });
 
 export interface InterfaceSearch {
-  tab?: "flow" | "messages" | "history";
+  tab?: "flow" | "messages" | "history" | "try";
   status?: MessageStatus;
+  /** The Try tab: a stored message to try (1.1.5, **Try with today's code**). */
+  message?: number;
 }
 
 const iface = createRoute({
   getParentRoute: () => app,
   path: "/interfaces/$name",
   validateSearch: (search: Record<string, unknown>): InterfaceSearch => ({
-    tab: search.tab === "flow" || search.tab === "messages" || search.tab === "history" ? search.tab : undefined,
+    tab:
+      search.tab === "flow" || search.tab === "messages" || search.tab === "history" || search.tab === "try"
+        ? search.tab
+        : undefined,
     status: STATUSES.find((s) => s === search.status),
+    message: typeof search.message === "number" && Number.isInteger(search.message) ? search.message : undefined,
   }),
   component: InterfacePage,
 });

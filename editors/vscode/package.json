@@ -132,6 +132,16 @@
         "category": "Ductus"
       },
       {
+        "command": "ductus.tryMessage",
+        "title": "Try this message",
+        "category": "Ductus"
+      },
+      {
+        "command": "ductus.saveFixture",
+        "title": "Save as fixture",
+        "category": "Ductus"
+      },
+      {
         "command": "ductus.validate",
         "title": "Validate the project",
         "category": "Ductus"
@@ -151,6 +161,14 @@
         {
           "command": "ductus.loadTest",
           "when": "ductus.hasProject"
+        },
+        {
+          "command": "ductus.tryMessage",
+          "when": "ductus.hasProject && editorIsOpen"
+        },
+        {
+          "command": "ductus.saveFixture",
+          "when": "ductus.hasProject && editorIsOpen"
         }
       ],
       "view/title": [

@@ -542,6 +542,13 @@ export const scheduled = queryOptions({
   queryFn: async () => unwrap(await api.GET("/deployments/scheduled")),
 });
 
+/** An interface's fixtures (the release's, in release mode), to try one. */
+export const fixtures = (name: string) =>
+  queryOptions({
+    queryKey: ["interfaces", name, "fixtures"],
+    queryFn: async () => unwrap(await api.GET("/interfaces/{name}/fixtures", { params: { path: { name } } })),
+  });
+
 /** An interface's tests as the gate last ran them for the release running here. */
 export const interfaceTests = (name: string) =>
   queryOptions({

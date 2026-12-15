@@ -198,7 +198,11 @@ A test's messages are files in the interface's `fixtures/` folder:
 
 - **Start from real messages.** Take a few of each kind the sender sends (each event type, the
   odd ones: a merge, a result with 40 OBX, a name with an apostrophe) from the sender's test
-  system or a message the engine has stored.
+  system or a message the engine has stored. Two shortcuts save one: the console's **Try** tab
+  (**Save as fixture** also writes a test that expects what the code just did:
+  [the Try tab](debugging.md#save-as-fixture-keep-it-as-a-test)) and, in VS Code, **Ductus: Save
+  as fixture** ([VS Code](vscode.md#save-as-fixture)). Both save the message as it is: make the
+  patient up before committing it.
 - **Never commit a real patient.** Fixtures live in Git, read by everyone with the repository.
   Replace names, MRNs, dates of birth, addresses and identifiers with made-up ones before saving
   the file; keep the structure (how many repetitions, which fields are empty, the sender's

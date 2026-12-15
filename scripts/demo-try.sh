@@ -9,6 +9,9 @@
 #      the engine's audit log); a token without is refused in words;
 #   4. `--destination billing`: only billing's code runs;
 #   5. nothing was sent: the receiver got the one message, once.
+# 1.1.5, the same in the engine (`POST /interfaces/{name}/try`, the console's Try tab):
+#   6. a pasted message and the stored one, through the folder's code as it is now; a token without
+#      `payloads` refused; both tries in the audit log (`message.try`); the fixtures listed.
 # Each destination's code is a file of its own (0.7.4.1).
 # Each record names the code version that decided it (0.7.3.2): the same as the code tried at first
 # (nothing said), another once the code changed (said under each `then:`, from the database and
@@ -105,6 +108,29 @@ grep "decided by code version" "$P/1.txt" >/dev/null && fail+=" same-code-said-o
 [ "$(grep -c "$OTHER" "$P/2.txt")" = 2 ] || fail+=" changed-code-not-said"
 [ "$(grep -c "$OTHER" "$P/3.txt")" = 2 ] || fail+=" api-code-not-said"
 [ "$(q "SELECT count(*) FROM audit_log WHERE action = 'message.payload.read' AND message_id = $ID AND actor_name = 'try-demo-reader-$SUFFIX'")" = 1 ] || fail+=" read-not-audited"
+
+echo "== in the engine: POST /interfaces/$NAME/try (the console's Try tab)"
+TRY=http://127.0.0.1:7796/api/v1/interfaces/$NAME/try
+A08='MSH|^~\\&|EPIC|HOSP|LAB|HOSP|20261215080000||ADT^A08|T1|P|2.5\rPID|1||100001^^^MRN||JOHNSON^JAMES\r'
+curl -sS -X POST -H "Authorization: Bearer $READER" -H "Content-Type: application/json" \
+  -d "{\"payload\": \"$A08\"}" "$TRY" | tee "$P/6.json"; echo
+curl -sS -X POST -H "Authorization: Bearer $READER" -H "Content-Type: application/json" \
+  -d "{\"message\": $ID}" "$TRY" | tee "$P/7.json"; echo
+curl -sS -X POST -H "Authorization: Bearer $VIEWER" -H "Content-Type: application/json" \
+  -d "{\"message\": $ID}" "$TRY" | tee "$P/8.json"; echo
+curl -sS -X POST -H "Authorization: Bearer $READER" -H "Content-Type: application/json" \
+  -d "{\"message\": $ID, \"payload\": \"x\"}" "$TRY" >"$P/9.json"
+curl -sS -H "Authorization: Bearer $VIEWER" "http://127.0.0.1:7796/api/v1/interfaces/$NAME/fixtures" >"$P/10.json"
+# The pasted A08: lab sends it to LAB; billing (its file changed on disk above) drops it.
+grep -q '"destination":"lab","decision":"sent","output":"MSH|^~\\\\&|EPIC|HOSP|LAB|' "$P/6.json" || fail+=" api-pasted-lab"
+grep -q '"destination":"billing","decision":"filtered"' "$P/6.json" || fail+=" api-pasted-billing"
+grep -q '"function":{"file":"billing.ts","name":"transform"}' "$P/6.json" || fail+=" api-function"
+grep -q "\"message\":$ID," "$P/7.json" && grep -q '"then":{"status":"sent"' "$P/7.json" || fail+=" api-stored"
+grep -q "doesn't have the \`payloads\` permission" "$P/8.json" || fail+=" api-viewer-not-refused"
+grep -q "not both" "$P/9.json" || fail+=" api-both"
+grep -q '^{"fixtures":\[\]}$' "$P/10.json" || fail+=" api-fixtures"
+[ "$(q "SELECT count(*) FROM audit_log WHERE action = 'message.try' AND actor_name = 'try-demo-reader-$SUFFIX'")" = 2 ] || fail+=" try-not-audited"
+[ "$(q "SELECT count(*) FROM audit_log WHERE action = 'message.try' AND message_id = $ID")" = 1 ] || fail+=" try-stored-not-audited"
 kill -INT $SINK && wait $SINK 2>/dev/null || true
 grep -q "final: received 1 | unique 1 " "$P/sink.log" || fail+=" sent-again($(tail -1 "$P/sink.log"))"
 if [ -z "$fail" ]; then echo PASS; else echo "FAIL:$fail"; tail -20 "$P/run.log"; exit 1; fi

@@ -629,6 +629,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/interfaces/{name}/fixtures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The files in an interface's `fixtures/` folder as this engine runs it (the release's, in
+         *     release mode), to try one. Anyone signed in: fixtures are in Git, made-up messages.
+         */
+        get: operations["list_fixtures"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/interfaces/{name}/fixtures/{file}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One of an interface's fixtures, as text. A name with a path in it is refused. */
+        get: operations["read_fixture"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/interfaces/{name}/history": {
         parameters: {
             query?: never;
@@ -710,6 +747,34 @@ export interface paths {
         get: operations["interface_tests"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/interfaces/{name}/try": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * One message through an interface's code as this engine runs it, every destination (or one),
+         *     **sending nothing**: what each would send, filter or quarantine, and why, with what its code
+         *     wrote to `console`. Lookups are made (today's data, said), writes aren't (said). A stored
+         *     message (`message`) comes with what each destination did then. The code is the release that
+         *     runs (release mode), or the project folder's files as they are now (folder mode: what a reload
+         *     would run, so `code_version` can differ from what runs). Runs here, beside the traffic,
+         *     one at a time per engine (429 when another has run 10 s). Needs the `payloads` permission (its
+         *     answers carry what lookups return, and a stored message is a payload read); audited as
+         *     `message.try`. 409 for an interface that answers HTTP requests itself (`respond`); 422 when the
+         *     code couldn't be loaded, saying why.
+         */
+        post: operations["try_message"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2718,6 +2783,20 @@ export interface components {
             /** Format: int32 */
             worker?: number | null;
         };
+        /** @description An interface's fixtures. */
+        FixtureList: {
+            /** @description The files in its `fixtures/` folder, by name (at most 500). */
+            fixtures: string[];
+        };
+        /** @description A fixture's text. */
+        FixtureText: {
+            name: string;
+            text: string;
+        };
+        FunctionInfo: {
+            file: string;
+            name: string;
+        };
         Handover: {
             /**
              * Format: date-time
@@ -4606,6 +4685,15 @@ export interface components {
             channel: string;
             sent: boolean;
         };
+        ThenInfo: {
+            /** @description The code version that decided it (12 hex characters). */
+            code_version?: string | null;
+            error?: string | null;
+            /** @description What it sent, when the destination keeps it (`save_output`). */
+            output?: string | null;
+            /** @description Its delivery's status then: `sent`, `filtered`, `quarantined`, `pending`... */
+            status: string;
+        };
         /**
          * @description How long something took, over every time since the engine started (estimated from histogram
          *     buckets, like Prometheus does: good to a bucket's width).
@@ -4648,6 +4736,69 @@ export interface components {
             tokens: components["schemas"]["TokenInfo"][];
             /** @description Every live token listed here, whatever `q`. */
             total: number;
+        };
+        /** @description One destination's code on the message. */
+        TriedInfo: {
+            /** @description What its call wrote to `console`, a line each. */
+            console: string;
+            /**
+             * @description `sent`, `filtered`, `quarantined`, or `not_decided` (it wrote somewhere, which a try doesn't
+             *     do, or a lookup failed for now: `reason` says which).
+             */
+            decision: string;
+            destination: string;
+            function?: components["schemas"]["FunctionInfo"] | null;
+            /** @description It looked something up: the answer is today's data. */
+            looked_up: boolean;
+            /** @description What it would send. */
+            output?: string | null;
+            /** @description Why it filters (`kill("…")`; absent: it returned null) or quarantines, or why it isn't decided. */
+            reason?: string | null;
+            then?: components["schemas"]["ThenInfo"] | null;
+        };
+        /** @description What each destination's code would do with the message now. */
+        TryAnswer: {
+            /**
+             * @description The code version tried (12 hex characters): the running release's, or in folder mode the
+             *     folder's files as they are now (another version than the interface's `code` when they
+             *     changed since it loaded them).
+             */
+            code_version?: string | null;
+            /** @description In the interface's order. */
+            destinations: components["schemas"]["TriedInfo"][];
+            /** @description The interface's `format` (what a test's `input()` parses the fixture as). */
+            format: string;
+            interface: string;
+            /** @description What the code wrote to `console` while its modules loaded. */
+            loading: string;
+            /**
+             * Format: int64
+             * @description The stored message tried; absent for a pasted one.
+             */
+            message?: number | null;
+            /**
+             * Format: date-time
+             * @description The code's clock: when the message was received (now, for a pasted one).
+             */
+            received_at: string;
+            /**
+             * Format: int64
+             * @description How long it waited for a try before it on this engine.
+             */
+            waited_ms: number;
+            /** @description The environment's databases and APIs couldn't be set up, so the code ran without them, and why. */
+            without_resources?: string | null;
+        };
+        TryRequest: {
+            /** @description Only this destination's code; absent: every destination. */
+            destination?: string | null;
+            /**
+             * Format: int64
+             * @description A message stored here, by its id: tried with what each destination did with it then.
+             */
+            message?: number | null;
+            /** @description The message as its sender sends it (at most 1 MiB). Or `message`. */
+            payload?: string | null;
         };
         UpstreamCheck: {
             /** Format: date-time */
@@ -6177,6 +6328,76 @@ export interface operations {
             };
         };
     };
+    list_fixtures: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Interface name */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FixtureList"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    read_fixture: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Interface name */
+                name: string;
+                /** @description The fixture's file name */
+                file: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FixtureText"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     get_interface_history: {
         parameters: {
             query?: {
@@ -6398,6 +6619,84 @@ export interface operations {
                 };
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    try_message: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Interface name */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TryRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TryAnswer"];
+                };
+            };
+            /** @description No message, both, too big, or no such destination */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The interface answers HTTP requests itself */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The code couldn't be loaded */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Another try runs on this engine */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

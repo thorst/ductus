@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
-import { Bug, Check, CircleX, Copy, Pencil, RotateCcw } from "lucide-react";
+import { Bug, Check, CircleX, Copy, Pencil, Play, RotateCcw } from "lucide-react";
 import { useMemo, useState } from "react";
 import { dismissDelivery, editAndResend, resend, useCanAudit, useCanOperate, useRefresh } from "@/api/actions";
 import type { Schemas } from "@/api/client";
@@ -38,6 +38,17 @@ export function MessagePage() {
             actions={
               m.payload != null && (
                 <>
+                  <Button variant="outline" asChild>
+                    <Link
+                      to="/interfaces/$name"
+                      params={{ name: m.interface }}
+                      search={{ tab: "try", message: m.id }}
+                      title="Runs it through the code the engine runs now, every destination, beside what each did then. Nothing is sent."
+                    >
+                      <Play aria-hidden />
+                      Try with today&rsquo;s code
+                    </Link>
+                  </Button>
                   <DebugButton m={m} />
                   {canOperate && m.deliveries.length > 0 && <EditButton m={m} />}
                 </>

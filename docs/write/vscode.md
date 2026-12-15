@@ -271,6 +271,31 @@ and the message; it opens in the project that has that interface (several: you c
 address, and adds it to your user settings under the name you give
 ([nuance](../nuances/debugging.md#a-debug-in-vs-code-link-opens-only-engines-you-named-level-2)).
 
+## Try this message
+
+A message in an editor (an HL7 file, a message pasted into a new file, or just the lines you
+select) and the question "what would my code do with it?": **Ductus: Try this message** (Command
+Palette) saves it to a temporary file and runs, in the project's folder:
+
+```text
+ductus try orders <the message> --env dev
+```
+
+on the interface whose file you have open (otherwise you pick it). What each destination would do
+appears in **View → Output → Ductus try**, as `ductus try` prints it
+([`ductus try`](debugging.md#one-message-ductus-try)). Nothing is sent; lookups are made in
+`ductus.environment`.
+
+## Save as fixture
+
+**Ductus: Save as fixture** (Command Palette) saves the open message (or the selected lines) into
+the interface's `fixtures/` folder under the name you give ("unknown-patient.hl7"; an existing name
+is refused), opens it, and reminds you: "Fixtures go into Git: replace names, identifiers and
+dates with made-up ones before you commit it"
+([nuance](../nuances/debugging.md#save-as-fixture-saves-the-message-as-it-is-real-patients-included-level-1)).
+Tests then read it with `fixture("unknown-patient.hl7")`, `hl7(…)` or `input(…)`
+([fixtures](testing.md#fixtures-real-messages-without-the-patient)).
+
 ## Load test this interface
 
 With a file of an interface open, **Ductus: Load test this interface** (Command Palette; with no

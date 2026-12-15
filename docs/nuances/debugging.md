@@ -85,3 +85,18 @@ What could surprise you here, why it is so, and what to do. Each entry has a lev
 - **What:** in VS Code's Test Explorer (the [Ductus extension](../write/vscode.md)), **Debug** on a test, an interface or the whole project starts `ductus test --inspect` for one interface at a time, each on a free port, and attaches VS Code's debugger to it; with several interfaces chosen, the next starts when the previous one's tests end. **Run** (no debugger) runs them all in one `ductus test`, at the same time.
 - **Why:** a debugger attaches to one interface's JavaScript runtime ([one interface's tests per debugging run](#one-interfaces-tests-per-debugging-run-level-1)).
 - **What to do:** nothing; to debug one test, use the ▷ beside its `test(...)` (right-click → **Debug Test**) or its row in the Test Explorer.
+
+## The Try tab runs on the engine, one try at a time (level 2)
+- **What:** the console's Try tab (`POST /interfaces/{name}/try`) runs the interface's code on the engine itself, on the engine's own threads, with its environment's databases and APIs. One try runs at a time per engine: the next waits up to 10 seconds, then is refused with 429 "another try runs on this engine (one at a time): try again in a moment". A message over 1 MiB is refused.
+- **Why:** a try loads the interface's code afresh, which takes CPU and memory beside the running interfaces; one at a time keeps a busy console from slowing the feeds.
+- **What to do:** for many messages, big ones, or a loop of edits, use `ductus try` on your machine (with `--from` for a stored message). On a 429, run it again a moment later.
+
+## In folder mode, the Try tab runs the files on disk, not what the engine loaded (level 2)
+- **What:** in release mode a try runs the running release's files. In folder mode (no releases) it runs the project folder's files as they are now, which may have changed since the engine loaded them: the tab then warns "The project folder's files changed since the engine loaded them" and shows both code versions. Each card's "Then" line names the code version that decided the stored message, when it differs.
+- **Why:** in folder mode the engine keeps no copy of what it loaded; the folder is the only copy. What a try shows is then what a reload would run.
+- **What to do:** when the warning shows and you want what the engine does now, reload the interface first (or deploy releases, so a try always runs the running code).
+
+## Save as fixture saves the message as it is, real patients included (level 1)
+- **What:** **Save as fixture** (the console's Try tab, and **Ductus: Save as fixture** in VS Code) saves the message exactly as tried, and the console's test expects the output exactly as sent. Neither removes names, identifiers or dates.
+- **Why:** only you know which fields identify a patient in this feed, and a changed field can change what the code decides; a tool that rewrote them would test a different message.
+- **What to do:** before the fixture goes into Git, replace names, identifiers and dates with made-up ones, in the fixture and in the test's expected output, then run `ductus test` to see it still passes.

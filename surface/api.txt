@@ -382,6 +382,11 @@ FindingInfo.lane: integer
 FindingInfo.share: number
 FindingInfo.text: text
 FindingInfo.worker: integer
+FixtureList.fixtures: list of text
+FixtureText.name: text
+FixtureText.text: text
+FunctionInfo.file: text
+FunctionInfo.name: text
 GET /alerts list_alerts
 GET /alerts/channels list_alert_channels
 GET /alerts/{id} get_alert
@@ -401,6 +406,8 @@ GET /impact get_impact_report
 GET /interfaces list_interfaces
 GET /interfaces/{name} get_interface
 GET /interfaces/{name}/destinations/{destination}/keys get_key_pauses
+GET /interfaces/{name}/fixtures list_fixtures
+GET /interfaces/{name}/fixtures/{file} read_fixture
 GET /interfaces/{name}/history get_interface_history
 GET /interfaces/{name}/messages list_messages
 GET /interfaces/{name}/tests interface_tests
@@ -803,6 +810,7 @@ POST /interfaces/{name}/destinations/{destination}/keys/pause pause_key
 POST /interfaces/{name}/destinations/{destination}/pause pause_destination
 POST /interfaces/{name}/destinations/{destination}/resend resend_period
 POST /interfaces/{name}/link/pause pause_link
+POST /interfaces/{name}/try try_message
 POST /me/password change_password
 POST /me/second-factor start_my_second_factor
 POST /me/second-factor/confirm confirm_my_second_factor
@@ -1081,6 +1089,10 @@ SystemInfo.application: text
 SystemInfo.vendor: text
 TestResult.channel: text
 TestResult.sent: boolean
+ThenInfo.code_version: text
+ThenInfo.error: text
+ThenInfo.output: text
+ThenInfo.status: text
 Timing.count: integer
 Timing.mean_ms: number
 Timing.p50_ms: number
@@ -1096,6 +1108,26 @@ TokenPage.matched: integer
 TokenPage.next_before: text
 TokenPage.tokens: list of TokenInfo
 TokenPage.total: integer
+TriedInfo.console: text
+TriedInfo.decision: text
+TriedInfo.destination: text
+TriedInfo.function: FunctionInfo
+TriedInfo.looked_up: boolean
+TriedInfo.output: text
+TriedInfo.reason: text
+TriedInfo.then: ThenInfo
+TryAnswer.code_version: text
+TryAnswer.destinations: list of TriedInfo
+TryAnswer.format: text
+TryAnswer.interface: text
+TryAnswer.loading: text
+TryAnswer.message: integer
+TryAnswer.received_at: text
+TryAnswer.waited_ms: integer
+TryAnswer.without_resources: text
+TryRequest.destination: text
+TryRequest.message: integer
+TryRequest.payload: text
 UpstreamCheck.at: text
 UpstreamCheck.environment: text
 UpstreamCheck.ok: boolean
@@ -1345,6 +1377,9 @@ list_doctor_runs answers 200 application/json: DoctorRunPage
 list_doctor_runs answers 403 application/json: ErrorBody
 list_doctor_runs query before: text
 list_doctor_runs query limit: integer
+list_fixtures answers 200 application/json: FixtureList
+list_fixtures answers 404 application/json: ErrorBody
+list_fixtures path name: text
 list_interfaces answers 200 application/json: InterfacePage
 list_interfaces answers 400 application/json: ErrorBody
 list_interfaces query attention: boolean
@@ -1453,6 +1488,11 @@ pull_release answers 403 application/json: ErrorBody
 pull_release answers 404 application/json: ErrorBody
 pull_release answers 502 application/json: ErrorBody
 pull_release path id: text
+read_fixture answers 200 application/json: FixtureText
+read_fixture answers 400 application/json: ErrorBody
+read_fixture answers 404 application/json: ErrorBody
+read_fixture path file: text
+read_fixture path name: text
 reload_engine answers 200 application/json: ReloadReport
 reload_engine answers 403 application/json: ErrorBody
 reload_engine answers 409 application/json: ReloadReport
@@ -1555,6 +1595,15 @@ test_alert_channel answers 403 application/json: ErrorBody
 test_alert_channel answers 404 application/json: ErrorBody
 test_alert_channel answers 502 application/json: ErrorBody
 test_alert_channel path name: text
+try_message answers 200 application/json: TryAnswer
+try_message answers 400 application/json: ErrorBody
+try_message answers 403 application/json: ErrorBody
+try_message answers 404 application/json: ErrorBody
+try_message answers 409 application/json: ErrorBody
+try_message answers 422 application/json: ErrorBody
+try_message answers 429 application/json: ErrorBody
+try_message path name: text
+try_message takes application/json: TryRequest
 unlock_user answers 403 application/json: ErrorBody
 unlock_user answers 404 application/json: ErrorBody
 unlock_user path id: integer

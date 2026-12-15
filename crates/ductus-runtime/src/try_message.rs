@@ -103,6 +103,30 @@ pub struct Trial {
     pub without_resources: Option<String>,
 }
 
+/// A message stored in `store`, with what each destination recorded for it then (refused when
+/// it's another interface's).
+pub async fn stored(store: &ductus_store::Store, id: i64, interface: &str) -> Result<Message> {
+    let (row, payload) = store.message(id).await?.with_context(|| format!("no message {id} in the database"))?;
+    if row.interface != interface {
+        bail!("message {id} is `{}`'s, not `{interface}`'s", row.interface);
+    }
+    let reference = MessageRef { id: row.id, received_at: row.received_at };
+    let recorded = store
+        .deliveries(reference)
+        .await?
+        .into_iter()
+        .map(|d| Recorded {
+            destination: d.destination,
+            status: d.status.label().to_string(),
+            error: d.last_error,
+            output: d.output.map(|o| String::from_utf8_lossy(&o).into_owned()),
+            code_version: d.code_version.as_deref().map(crate::code::hex),
+        })
+        .collect();
+    let payload = String::from_utf8_lossy(&payload).into_owned();
+    Ok(Message { id: Some(id), received_at: row.received_at, origin: row.origin_id, payload, recorded })
+}
+
 /// A file as interface `interface`'s source reads it: with `pgp:` on the source, an OpenPGP file
 /// (armored or binary) decrypted and its signature checked with resources.yaml's keys, as the
 /// engine would; anything else as it is (a decrypted copy can be tried too). A file the engine

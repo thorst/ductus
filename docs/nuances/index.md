@@ -27,7 +27,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [Routing between interfaces](routes.md) (6)
 - [The Ductus link](link.md) (7)
 - [Writing transforms](transforms.md) (24)
-- [Debugging](debugging.md) (17)
+- [Debugging](debugging.md) (20)
 - [Shared pool](shared-pool.md) (3)
 - [Runaway scripts](runaway.md) (6)
 - [Databases and APIs](databases-and-apis.md) (7)
@@ -56,7 +56,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [Releases](releases.md) (44)
 - [Windows](windows.md) (11)
 
-## Level 1: Foundations (49)
+## Level 1: Foundations (50)
 
 - [Retention is 1, 3 or 7 weeks, not any number of days](retention.md#retention-is-1-3-or-7-weeks-not-any-number-of-days-level-1) (Retention)
 - [Missing fields read as "" and never throw](transforms.md#missing-fields-read-as--and-never-throw-level-1) (Writing transforms)
@@ -76,6 +76,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [Without the environment's secrets, `ductus try` runs without databases and APIs](debugging.md#without-the-environments-secrets-ductus-try-runs-without-databases-and-apis-level-1) (Debugging)
 - [Debug this message runs your copy of the code, not the engine's](debugging.md#debug-this-message-runs-your-copy-of-the-code-not-the-engines-level-1) (Debugging)
 - [Debugging several interfaces from the Test Explorer runs them one after another](debugging.md#debugging-several-interfaces-from-the-test-explorer-runs-them-one-after-another-level-1) (Debugging)
+- [Save as fixture saves the message as it is, real patients included](debugging.md#save-as-fixture-saves-the-message-as-it-is-real-patients-included-level-1) (Debugging)
 - [A destination's owner is its interface's unless it says otherwise](impact.md#a-destinations-owner-is-its-interfaces-unless-it-says-otherwise-level-1) (Impact and `about:`)
 - [Moving ownership in the web UI is a preview, not a change](impact.md#moving-ownership-in-the-web-ui-is-a-preview-not-a-change-level-1) (Impact and `about:`)
 - [An owner is a person when the text names exactly one account](impact.md#an-owner-is-a-person-when-the-text-names-exactly-one-account-level-1) (Impact and `about:`)
@@ -108,7 +109,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [The Windows files aren't signed: SmartScreen says "unknown publisher"](windows.md#the-windows-files-arent-signed-smartscreen-says-unknown-publisher-level-1) (Windows)
 - [Certificate files: write the drive](windows.md#certificate-files-write-the-drive-level-1) (Windows)
 
-## Level 2: Practitioner (154)
+## Level 2: Practitioner (156)
 
 - [Stopping the engine: what finishes and what waits](delivery.md#stopping-the-engine-what-finishes-and-what-waits-level-2) (Messages and delivery)
 - [A start waits 30 s for a database that refuses, then says why](store.md#a-start-waits-30-s-for-a-database-that-refuses-then-says-why-level-2) (The store (Postgres))
@@ -144,6 +145,8 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [`ductus try` sends nothing; lookups are made, writes aren't](debugging.md#ductus-try-sends-nothing-lookups-are-made-writes-arent-level-2) (Debugging)
 - [A message read with `--from` is in that engine's audit log](debugging.md#a-message-read-with---from-is-in-that-engines-audit-log-level-2) (Debugging)
 - [A Debug in VS Code link opens only engines you named](debugging.md#a-debug-in-vs-code-link-opens-only-engines-you-named-level-2) (Debugging)
+- [The Try tab runs on the engine, one try at a time](debugging.md#the-try-tab-runs-on-the-engine-one-try-at-a-time-level-2) (Debugging)
+- [In folder mode, the Try tab runs the files on disk, not what the engine loaded](debugging.md#in-folder-mode-the-try-tab-runs-the-files-on-disk-not-what-the-engine-loaded-level-2) (Debugging)
 - [Interfaces share a global scope](shared-pool.md#interfaces-share-a-global-scope-level-2) (Shared pool)
 - [Module-level caches live until the engine restarts](shared-pool.md#module-level-caches-live-until-the-engine-restarts-level-2) (Shared pool)
 - [`timeout` counts time without pausing, not total time](runaway.md#timeout-counts-time-without-pausing-not-total-time-level-2) (Runaway scripts)

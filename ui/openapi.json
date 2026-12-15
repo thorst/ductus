@@ -2110,6 +2110,104 @@
         }
       }
     },
+    "/interfaces/{name}/fixtures": {
+      "get": {
+        "tags": [
+          "messages"
+        ],
+        "summary": "The files in an interface's `fixtures/` folder as this engine runs it (the release's, in\nrelease mode), to try one. Anyone signed in: fixtures are in Git, made-up messages.",
+        "operationId": "list_fixtures",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Interface name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FixtureList"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/interfaces/{name}/fixtures/{file}": {
+      "get": {
+        "tags": [
+          "messages"
+        ],
+        "summary": "One of an interface's fixtures, as text. A name with a path in it is refused.",
+        "operationId": "read_fixture",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Interface name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "file",
+            "in": "path",
+            "description": "The fixture's file name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FixtureText"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/interfaces/{name}/history": {
       "get": {
         "tags": [
@@ -2436,6 +2534,105 @@
             }
           },
           "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/interfaces/{name}/try": {
+      "post": {
+        "tags": [
+          "messages"
+        ],
+        "summary": "One message through an interface's code as this engine runs it, every destination (or one),\n**sending nothing**: what each would send, filter or quarantine, and why, with what its code\nwrote to `console`. Lookups are made (today's data, said), writes aren't (said). A stored\nmessage (`message`) comes with what each destination did then. The code is the release that\nruns (release mode), or the project folder's files as they are now (folder mode: what a reload\nwould run, so `code_version` can differ from what runs). Runs here, beside the traffic,\none at a time per engine (429 when another has run 10 s). Needs the `payloads` permission (its\nanswers carry what lookups return, and a stored message is a payload read); audited as\n`message.try`. 409 for an interface that answers HTTP requests itself (`respond`); 422 when the\ncode couldn't be loaded, saying why.",
+        "operationId": "try_message",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Interface name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TryAnswer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No message, both, too big, or no such destination",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The interface answers HTTP requests itself",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The code couldn't be loaded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Another try runs on this engine",
             "content": {
               "application/json": {
                 "schema": {
@@ -7832,6 +8029,53 @@
           }
         }
       },
+      "FixtureList": {
+        "type": "object",
+        "description": "An interface's fixtures.",
+        "required": [
+          "fixtures"
+        ],
+        "properties": {
+          "fixtures": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The files in its `fixtures/` folder, by name (at most 500)."
+          }
+        }
+      },
+      "FixtureText": {
+        "type": "object",
+        "description": "A fixture's text.",
+        "required": [
+          "name",
+          "text"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        }
+      },
+      "FunctionInfo": {
+        "type": "object",
+        "required": [
+          "file",
+          "name"
+        ],
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
       "Handover": {
         "type": "object",
         "required": [
@@ -12559,6 +12803,38 @@
           }
         }
       },
+      "ThenInfo": {
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "code_version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The code version that decided it (12 hex characters)."
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "output": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What it sent, when the destination keeps it (`save_output`)."
+          },
+          "status": {
+            "type": "string",
+            "description": "Its delivery's status then: `sent`, `filtered`, `quarantined`, `pending`..."
+          }
+        }
+      },
       "Timing": {
         "type": "object",
         "description": "How long something took, over every time since the engine started (estimated from histogram\nbuckets, like Prometheus does: good to a bucket's width).",
@@ -12677,6 +12953,161 @@
             "type": "integer",
             "description": "Every live token listed here, whatever `q`.",
             "minimum": 0
+          }
+        }
+      },
+      "TriedInfo": {
+        "type": "object",
+        "description": "One destination's code on the message.",
+        "required": [
+          "destination",
+          "decision",
+          "looked_up",
+          "console"
+        ],
+        "properties": {
+          "console": {
+            "type": "string",
+            "description": "What its call wrote to `console`, a line each."
+          },
+          "decision": {
+            "type": "string",
+            "description": "`sent`, `filtered`, `quarantined`, or `not_decided` (it wrote somewhere, which a try doesn't\ndo, or a lookup failed for now: `reason` says which)."
+          },
+          "destination": {
+            "type": "string"
+          },
+          "function": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FunctionInfo",
+                "description": "The function the engine calls for it: its file (relative to the interface's folder) and\nexport, what a test imports. Absent: no code (it sends the message as received)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "looked_up": {
+            "type": "boolean",
+            "description": "It looked something up: the answer is today's data."
+          },
+          "output": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What it would send."
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it filters (`kill(\"…\")`; absent: it returned null) or quarantines, or why it isn't decided."
+          },
+          "then": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ThenInfo",
+                "description": "For a stored message: what it did then."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "TryAnswer": {
+        "type": "object",
+        "description": "What each destination's code would do with the message now.",
+        "required": [
+          "interface",
+          "format",
+          "received_at",
+          "loading",
+          "waited_ms",
+          "destinations"
+        ],
+        "properties": {
+          "code_version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The code version tried (12 hex characters): the running release's, or in folder mode the\nfolder's files as they are now (another version than the interface's `code` when they\nchanged since it loaded them)."
+          },
+          "destinations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TriedInfo"
+            },
+            "description": "In the interface's order."
+          },
+          "format": {
+            "type": "string",
+            "description": "The interface's `format` (what a test's `input()` parses the fixture as)."
+          },
+          "interface": {
+            "type": "string"
+          },
+          "loading": {
+            "type": "string",
+            "description": "What the code wrote to `console` while its modules loaded."
+          },
+          "message": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The stored message tried; absent for a pasted one."
+          },
+          "received_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "The code's clock: when the message was received (now, for a pasted one)."
+          },
+          "waited_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How long it waited for a try before it on this engine.",
+            "minimum": 0
+          },
+          "without_resources": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The environment's databases and APIs couldn't be set up, so the code ran without them, and why."
+          }
+        }
+      },
+      "TryRequest": {
+        "type": "object",
+        "properties": {
+          "destination": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Only this destination's code; absent: every destination."
+          },
+          "message": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "A message stored here, by its id: tried with what each destination did with it then."
+          },
+          "payload": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The message as its sender sends it (at most 1 MiB). Or `message`."
           }
         }
       },

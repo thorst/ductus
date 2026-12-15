@@ -32,6 +32,7 @@ mod second_factor;
 mod session;
 mod status;
 mod tokens;
+mod trying;
 mod ui;
 mod upstream;
 mod users;
@@ -115,6 +116,7 @@ fn parts() -> (axum::Router<Shared>, utoipa::openapi::OpenApi) {
         .merge(reports::routes())
         .merge(retention::routes())
         .merge(tokens::routes())
+        .merge(trying::routes())
         .split_for_parts()
 }
 
@@ -138,6 +140,9 @@ pub const ACCESS: &[(&str, &str, &str)] = &[
     ("GET", "/interfaces/{name}", "signed"),
     ("GET", "/interfaces/{name}/history", "signed"),
     ("GET", "/interfaces/{name}/tests", "signed"),
+    ("POST", "/interfaces/{name}/try", "signed"),
+    ("GET", "/interfaces/{name}/fixtures", "signed"),
+    ("GET", "/interfaces/{name}/fixtures/{file}", "signed"),
     ("GET", "/interfaces/{name}/messages", "signed"),
     ("GET", "/messages/{id}", "signed"),
     ("GET", "/quarantine", "signed"),

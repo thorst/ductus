@@ -105,25 +105,7 @@ fn from_text(payload: String) -> Message {
 
 async fn from_store(id: i64, interface: &str, url: &str) -> Result<Message> {
     let store = ductus_store::Store::connect_read_only(url).await?;
-    let (row, payload) = store.message(id).await?.with_context(|| format!("no message {id} in the database"))?;
-    if row.interface != interface {
-        bail!("message {id} is `{}`'s, not `{interface}`'s", row.interface);
-    }
-    let reference = ductus_store::MessageRef { id: row.id, received_at: row.received_at };
-    let recorded = store
-        .deliveries(reference)
-        .await?
-        .into_iter()
-        .map(|d| Recorded {
-            destination: d.destination,
-            status: d.status.label().to_string(),
-            error: d.last_error,
-            output: d.output.map(|o| String::from_utf8_lossy(&o).into_owned()),
-            code_version: d.code_version.as_deref().map(ductus_runtime::code::hex),
-        })
-        .collect();
-    let payload = String::from_utf8_lossy(&payload).into_owned();
-    Ok(Message { id: Some(id), received_at: row.received_at, origin: row.origin_id, payload, recorded })
+    try_message::stored(&store, id, interface).await
 }
 
 /// Through the API: the read is audited there, as every payload read is.

@@ -25,6 +25,42 @@ Send a period's messages again to one destination: what it quarantined, what it 
 - `404` (application/json): [`ErrorBody`](#errorbody)
 - `409` More than 100,000 messages (application/json): [`ErrorBody`](#errorbody)
 
+## `GET /api/v1/interfaces/{name}/fixtures`
+
+The files in an interface's `fixtures/` folder as this engine runs it (the release's, in release mode), to try one. Anyone signed in: fixtures are in Git, made-up messages.
+
+**Who may call it:** anyone signed in (a person or a token).
+
+**Parameters**
+
+| | In | Type | |
+|---|---|---|---|
+| `name` (required) | path | text | Interface name. |
+
+**Answers**
+
+- `200` (application/json): [`FixtureList`](#fixturelist)
+- `404` (application/json): [`ErrorBody`](#errorbody)
+
+## `GET /api/v1/interfaces/{name}/fixtures/{file}`
+
+One of an interface's fixtures, as text. A name with a path in it is refused.
+
+**Who may call it:** anyone signed in (a person or a token).
+
+**Parameters**
+
+| | In | Type | |
+|---|---|---|---|
+| `name` (required) | path | text | Interface name. |
+| `file` (required) | path | text | The fixture's file name. |
+
+**Answers**
+
+- `200` (application/json): [`FixtureText`](#fixturetext)
+- `400` (application/json): [`ErrorBody`](#errorbody)
+- `404` (application/json): [`ErrorBody`](#errorbody)
+
 ## `GET /api/v1/interfaces/{name}/messages`
 
 An interface's messages, newest first, a page at a time.
@@ -45,6 +81,30 @@ An interface's messages, newest first, a page at a time.
 - `200` (application/json): [`MessagePage`](#messagepage)
 - `400` (application/json): [`ErrorBody`](#errorbody)
 - `404` (application/json): [`ErrorBody`](#errorbody)
+
+## `POST /api/v1/interfaces/{name}/try`
+
+One message through an interface's code as this engine runs it, every destination (or one), **sending nothing**: what each would send, filter or quarantine, and why, with what its code wrote to `console`. Lookups are made (today's data, said), writes aren't (said). A stored message (`message`) comes with what each destination did then. The code is the release that runs (release mode), or the project folder's files as they are now (folder mode: what a reload would run, so `code_version` can differ from what runs). Runs here, beside the traffic, one at a time per engine (429 when another has run 10 s). Needs the `payloads` permission (its answers carry what lookups return, and a stored message is a payload read); audited as `message.try`. 409 for an interface that answers HTTP requests itself (`respond`); 422 when the code couldn't be loaded, saying why.
+
+**Who may call it:** anyone signed in (a person or a token).
+
+**Parameters**
+
+| | In | Type | |
+|---|---|---|---|
+| `name` (required) | path | text | Interface name. |
+
+**Body** (application/json): [`TryRequest`](#tryrequest)
+
+**Answers**
+
+- `200` (application/json): [`TryAnswer`](#tryanswer)
+- `400` No message, both, too big, or no such destination (application/json): [`ErrorBody`](#errorbody)
+- `403` (application/json): [`ErrorBody`](#errorbody)
+- `404` (application/json): [`ErrorBody`](#errorbody)
+- `409` The interface answers HTTP requests itself (application/json): [`ErrorBody`](#errorbody)
+- `422` The code couldn't be loaded (application/json): [`ErrorBody`](#errorbody)
+- `429` Another try runs on this engine (application/json): [`ErrorBody`](#errorbody)
 
 ## `POST /api/v1/messages/dismiss`
 
@@ -290,6 +350,30 @@ When a version was deployed, by whom and why.
 |---|---|---|
 | `error` | text | What went wrong, in plain words. |
 
+### `FixtureList`
+
+An interface's fixtures.
+
+| Field | Type | |
+|---|---|---|
+| `fixtures` | list of text | The files in its `fixtures/` folder, by name (at most 500). |
+
+### `FixtureText`
+
+A fixture's text.
+
+| Field | Type | |
+|---|---|---|
+| `name` | text |  |
+| `text` | text |  |
+
+### `FunctionInfo`
+
+| Field | Type | |
+|---|---|---|
+| `file` | text |  |
+| `name` | text |  |
+
 ### `MessageDetail`
 
 [`MessageSummary`](#messagesummary) or object
@@ -397,4 +481,52 @@ Which of a period's deliveries to send again.
 | `destinations` | list of [`ResentDelivery`](#resentdelivery) | The deliveries now pending again. |
 | `id` | number |  |
 | `interface` | text |  |
+
+### `ThenInfo`
+
+| Field | Type | |
+|---|---|---|
+| `code_version` (optional) | text or null | The code version that decided it (12 hex characters). |
+| `error` (optional) | text or null |  |
+| `output` (optional) | text or null | What it sent, when the destination keeps it (`save_output`). |
+| `status` | text | Its delivery's status then: `sent`, `filtered`, `quarantined`, `pending`... |
+
+### `TriedInfo`
+
+One destination's code on the message.
+
+| Field | Type | |
+|---|---|---|
+| `console` | text | What its call wrote to `console`, a line each. |
+| `decision` | text | `sent`, `filtered`, `quarantined`, or `not_decided` (it wrote somewhere, which a try doesn't do, or a lookup failed for now: `reason` says which). |
+| `destination` | text |  |
+| `function` (optional) | [`FunctionInfo`](#functioninfo) or null |  |
+| `looked_up` | true or false | It looked something up: the answer is today's data. |
+| `output` (optional) | text or null | What it would send. |
+| `reason` (optional) | text or null | Why it filters (`kill("…")`; absent: it returned null) or quarantines, or why it isn't decided. |
+| `then` (optional) | [`ThenInfo`](#theninfo) or null |  |
+
+### `TryAnswer`
+
+What each destination's code would do with the message now.
+
+| Field | Type | |
+|---|---|---|
+| `code_version` (optional) | text or null | The code version tried (12 hex characters): the running release's, or in folder mode the folder's files as they are now (another version than the interface's `code` when they changed since it loaded them). |
+| `destinations` | list of [`TriedInfo`](#triedinfo) | In the interface's order. |
+| `format` | text | The interface's `format` (what a test's `input()` parses the fixture as). |
+| `interface` | text |  |
+| `loading` | text | What the code wrote to `console` while its modules loaded. |
+| `message` (optional) | number or null | The stored message tried; absent for a pasted one. |
+| `received_at` | time (RFC 3339) | The code's clock: when the message was received (now, for a pasted one). |
+| `waited_ms` | number | How long it waited for a try before it on this engine. |
+| `without_resources` (optional) | text or null | The environment's databases and APIs couldn't be set up, so the code ran without them, and why. |
+
+### `TryRequest`
+
+| Field | Type | |
+|---|---|---|
+| `destination` (optional) | text or null | Only this destination's code; absent: every destination. |
+| `message` (optional) | number or null | A message stored here, by its id: tried with what each destination did with it then. |
+| `payload` (optional) | text or null | The message as its sender sends it (at most 1 MiB). Or `message`. |
 

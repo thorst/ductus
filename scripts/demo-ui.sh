@@ -158,6 +158,10 @@ export function transform(msg: Message) {
   return msg;
 }
 EOF
+# A fixture for the Try tab (1.1.5): the patient the code quarantines.
+mkdir -p "$P/interfaces/orders/fixtures"
+printf 'MSH|^~\\&|EPIC|HOSP|ORD|HOSP|20261215080000||ORM^O01|ORD1|P|2.5\rPID|1||100003^^^MRN||DOE^JANE\r' \
+  >"$P/interfaces/orders/fixtures/unknown-patient.hl7"
 cat >"$P/interfaces/billing/interface.yaml" <<'EOF'
 name: billing
 source: { mllp: { port: 6723 } }

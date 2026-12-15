@@ -56,6 +56,11 @@ quarantined, its in/out per minute, and a bar of its stages (receive, wait, code
 p95 or p99, with the database and API calls code makes below
 ([where the time goes](monitoring.md#where-the-time-goes-the-flow-view)).
 
+**Try**: run a message through the interface's code on the engine and see what each destination
+would do, sending nothing: paste one or start from a fixture, then **Run**. **Save as fixture**
+keeps it as a test. Needs the `payloads` permission; each try is in the audit log
+([the Try tab](../write/debugging.md#from-the-console-the-try-tab)).
+
 **Messages**: the interface's messages, newest first, filtered by status. Each row opens the
 message. Finding a message by its content (an MRN, a name) isn't there yet:
 [the message store and search](messages.md#finding-a-message).
@@ -71,6 +76,9 @@ What was received and what each destination did with it:
   it was sent (recomputed by running its code again, unless it has `save_output: true`).
   **Resend** (a quarantined delivery), **Replay** (a sent or filtered one), **Dismiss**.
 - **Edit and resend**: a corrected copy, sent to the destinations you choose.
+- **Try with today's code** (whoever may read the payload): opens the interface's Try tab on this
+  message, showing what each destination would do with it now beside what it did then
+  ([the Try tab](../write/debugging.md#from-the-console-the-try-tab)).
 - **Debug in VS Code** (whoever may read the payload): opens the message in VS Code with the
   [Ductus extension](../write/vscode.md#debug-this-message), which runs it through *your* copy of
   the interface's code under the debugger, sending nothing (`ductus try --message --from

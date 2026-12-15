@@ -29,6 +29,7 @@ const AXE_PAGES = [
   "/interfaces",
   "/interfaces/adt",
   "/interfaces/adt?tab=flow",
+  "/interfaces/orders?tab=try",
   "/interfaces/orders?tab=messages",
   "/interfaces/billing?tab=history",
   "/quarantine",
@@ -151,6 +152,30 @@ test("an interface's flow: what each destination did, and where the time goes", 
   await expect(destinations.getByRole("columnheader", { name: "Where the time goes (p99)" })).toBeVisible();
   await expect(archive.getByRole("img")).toHaveAccessibleName(/^archive at p99: /);
   await page.screenshot({ path: "test-results/interface-flow.png", fullPage: true });
+});
+
+test("the Try tab runs a fixture through the code, sending nothing, and keeps it as a test", async ({ page }) => {
+  await signIn(page, "/interfaces/orders");
+  await page.getByRole("tab", { name: "Try" }).click();
+  await expect(page).toHaveURL(/tab=try/);
+  await page.getByLabel("Start from a fixture").selectOption("unknown-patient.hl7");
+  const message = page.getByRole("textbox", { name: /^Message/ });
+  await expect(message).toHaveValue(/PID\|1\|\|100003/);
+  await page.getByRole("button", { name: "Run" }).click();
+  const answer = page.getByRole("region", { name: "What it would do" });
+  await expect(answer.getByLabel("archive: Quarantined")).toContainText("unknown patient 100003 in the order system");
+  await expect(answer).toContainText("Nothing was sent.");
+
+  // Another patient: sent, and kept as a fixture with a test expecting that.
+  await message.fill((await message.inputValue()).replace("100003", "100001"));
+  await page.getByRole("button", { name: "Run" }).click();
+  await expect(answer.getByLabel("archive: Sent")).toContainText("PID|1||100001^^^MRN||DOE^JANE");
+  const download = page.waitForEvent("download");
+  await answer.getByRole("button", { name: "Save as fixture" }).click();
+  expect((await download).suggestedFilename()).toMatch(/^tried-\d{4}-\d{2}-\d{2}\.hl7$/);
+  await expect(answer.getByLabel("The test")).toContainText('import { transform as archive } from "./transform.ts";');
+  await expect(answer.getByLabel("The test")).toContainText("expect(String(archive(input(");
+  await page.screenshot({ path: "test-results/interface-try.png", fullPage: true });
 });
 
 test("an interface's history: who changed it, what and why", async ({ page }) => {

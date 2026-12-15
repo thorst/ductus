@@ -1,5 +1,8 @@
 // The parts of the extension that don't need VS Code: run by `npm run check` under plain Node.
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import {
   LineBuffer,
@@ -13,6 +16,8 @@ import {
   scriptPaths,
   type Use,
   firstParagraph,
+  fixtureExtension,
+  fixtureName,
   historyArgs,
   historyPath,
   lacks,
@@ -619,4 +624,21 @@ test("script: values are found as paths, each where it's written", () => {
 test("a failed command's first paragraph, without anyhow's framing", () => {
   assert.equal(firstParagraph("Error: reading message 5\n\nCaused by:\n    404"), "reading message 5");
   assert.equal(firstParagraph(""), "");
+});
+
+test("a saved fixture is named by the day and what the message looks like, never over one there", () => {
+  assert.equal(fixtureExtension("MSH|^~\\&|EPIC"), "hl7");
+  assert.equal(fixtureExtension("ISA*00*"), "x12");
+  assert.equal(fixtureExtension('  {"a": 1}'), "json");
+  assert.equal(fixtureExtension("<Order/>"), "xml");
+  assert.equal(fixtureExtension("a,b,c"), "txt");
+  const dir = mkdtempSync(join(tmpdir(), "ductus-fixtures-"));
+  try {
+    const day = new Date("2026-12-15T12:00:00Z");
+    assert.equal(fixtureName(dir, "MSH|", day), "tried-2026-12-15.hl7");
+    writeFileSync(join(dir, "tried-2026-12-15.hl7"), "");
+    assert.equal(fixtureName(dir, "MSH|", day), "tried-2026-12-15-2.hl7");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

@@ -300,6 +300,83 @@ code, or when the record names none (decided before 0.7.3.2, or by a person).
 - **Not for interfaces that answer HTTP requests themselves** (`respond`): test their function
   with `ductus test`.
 
+## From the console: the Try tab
+
+The same question, asked of the engine instead of your machine: an interface's **Try** tab in the
+web UI runs a message through each destination's code **on the engine**, with the engine's
+project files and its environment's databases and APIs, and shows what each would do. Nothing is
+connected, sent, stored or routed, as with `ductus try`. Use it when you don't have the project on
+your machine, to show an analyst what a change of message would do, or to check a fix on the test
+engine before you write its test.
+
+1. Open the interface, then **Try**. Paste a message into **Message**, or pick one with **Start
+   from a fixture** (the interface's `fixtures/` files) and change it. HL7: one segment per line.
+2. **Destination**: all of them, or one.
+3. **Run**. Under **What it would do**, each destination's card says **Sent** (with what it would
+   send), **Filtered** (with the reason given to `kill()`), **Quarantined** (with the error) or
+   **Not decided** (a write it didn't make: see the nuance below), with what it wrote to `console`
+   and "It looked something up: today's data" when it made a lookup.
+
+A stored message comes from its page: **Try with today's code** opens the Try tab on it, and each
+card adds what the destination did then ("Then: sent, another output").
+
+The API is `POST /interfaces/{name}/try`, with the message (`payload`) or a stored one's id
+(`message`), and an optional `destination`:
+
+```text
+curl -s -X POST https://ductus-test:7700/interfaces/orders/try \
+  -H "Authorization: Bearer $DUCTUS_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"payload": "MSH|^~\\&|LAB|...\rPID|1||100003|..."}'
+```
+
+It answers with the interface's format, the code version it ran, and per destination its
+`decision` (`sent`, `filtered`, `quarantined` or `not_decided`), `output`, `reason`,
+`looked_up`, `console` and the function that decided it.
+
+- **Needs the `payloads` permission**, like reading a message: without it the tab says so and the
+  API answers 403. Every try is in the audit log as **Tried a message** (`message.try`, with
+  whether it was pasted or stored and the stored message's id), since the message is patient data
+  whether or not anything was sent.
+- **One at a time per engine**: a try waits up to 10 seconds for the one before it, then answers
+  429 "another try runs on this engine (one at a time): try again in a moment"
+  ([nuance](../nuances/debugging.md#the-try-tab-runs-on-the-engine-one-try-at-a-time-level-2)).
+  A message over 1 MiB is refused: try it with `ductus try`.
+- **Release mode tries the running release; folder mode tries the files on disk**, which may be
+  newer than what the engine loaded: the tab then warns "The project folder's files changed since
+  the engine loaded them"
+  ([nuance](../nuances/debugging.md#in-folder-mode-the-try-tab-runs-the-files-on-disk-not-what-the-engine-loaded-level-2)).
+- **Lookups are made, writes aren't**, as with `ductus try`
+  ([nuance](../nuances/debugging.md#ductus-try-sends-nothing-lookups-are-made-writes-arent-level-2)).
+- **Not for interfaces that answer HTTP requests themselves** (`respond`): the API answers 409.
+
+### Save as fixture: keep it as a test
+
+After a run on a pasted message (or a fixture you changed), **Save as fixture** downloads the
+message as `tried-<date>.hl7` (`.json`, `.xml`, `.x12`, `.csv` or `.txt` for other formats) and writes, below it, a
+test that expects what each destination just did, calling the function that decided it on the
+fixture:
+
+```text
+import { expect, input, kill, test } from "@ductus/sdk";
+import { transform as lab } from "./transform.ts";
+import { billing as billing_west } from "./billing.ts";
+
+test("lab: tried-2026-12-15.hl7 as tried on 2026-12-15", () => {
+  expect(String(lab(input("tried-2026-12-15.hl7")))).toBe("MSH|^~\\&|LAB|...\rPID|1||100001|...");
+});
+
+test("billing-west: tried-2026-12-15.hl7 as tried on 2026-12-15", () => {
+  expect(billing_west(input("tried-2026-12-15.hl7"))).toEqual(kill("not an admission"));
+});
+```
+
+Put the file in the interface's `fixtures/` folder, the test in its `.test.ts`, and run `ductus
+test`. A filtered destination's test expects `kill(reason)` (or `null`), a quarantined one's
+`toThrow()`; for formats other than HL7 the test checks that it returned something and leaves the
+exact expectation to you. **Never commit a real patient**: replace the names, identifiers and dates
+with made-up ones, in the message and in the expected output, before it goes into Git
+([nuance](../nuances/debugging.md#save-as-fixture-saves-the-message-as-it-is-real-patients-included-level-1)).
+
 ## A running interface: `ductus dev --inspect`
 
 Some problems only show with the real thing: the sender's messages as they come, in their order,

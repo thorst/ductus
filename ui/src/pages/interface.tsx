@@ -34,6 +34,7 @@ import { AlertItem, isCertificate } from "@/components/alerts";
 import { AllowList } from "@/components/allow-list";
 import { DocFields } from "@/components/docs-values";
 import { FlowView } from "@/components/flow";
+import { TryPanel } from "@/components/try-panel";
 import { HealthBadge } from "@/components/health-badge";
 import { HistoryList } from "@/components/history-list";
 import { MessageList } from "@/components/message-list";
@@ -53,7 +54,7 @@ const route = getRouteApi("/app/interfaces/$name");
 
 export function InterfacePage() {
   const { name } = route.useParams();
-  const { tab, status } = route.useSearch();
+  const { tab, status, message } = route.useSearch();
   const navigate = useNavigate({ from: "/interfaces/$name" });
   const query = useQuery(iface(name));
   return (
@@ -76,7 +77,10 @@ export function InterfacePage() {
               void navigate({
                 search: (s) => ({
                   ...s,
-                  tab: value === "messages" || value === "history" || value === "flow" ? value : undefined,
+                  tab:
+                    value === "messages" || value === "history" || value === "flow" || value === "try"
+                      ? value
+                      : undefined,
                 }),
               })
             }
@@ -86,6 +90,7 @@ export function InterfacePage() {
               <TabsTrigger value="flow">Flow</TabsTrigger>
               <TabsTrigger value="messages">Messages</TabsTrigger>
               <TabsTrigger value="history">History</TabsTrigger>
+              <TabsTrigger value="try">Try</TabsTrigger>
             </TabsList>
             <TabsContent value="overview">
               <Overview i={i} />
@@ -102,6 +107,9 @@ export function InterfacePage() {
             </TabsContent>
             <TabsContent value="history">
               <HistoryList name={i.name} destinations={i.destinations.map((d) => d.name)} />
+            </TabsContent>
+            <TabsContent value="try">
+              <TryPanel i={i} message={message} />
             </TabsContent>
           </Tabs>
         </>

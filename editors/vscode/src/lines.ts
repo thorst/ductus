@@ -1,6 +1,9 @@
 // What the extension reads from the `ductus` command line, and what it asks it to run: nothing
 // here touches VS Code, so the unit tests (`test/unit`) run it under plain Node.
 
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+
 /** A place in a file: the file relative to the project with `/`, line and column from 1. */
 export interface Place {
   file: string;
@@ -857,4 +860,24 @@ export function tryMessageArgs(link: DebugLink, environment: string, inspect: st
     "--env",
     environment,
   ];
+}
+
+/** File extensions a fixture keeps, by what the message looks like. */
+export function fixtureExtension(text: string): string {
+  const start = text.trimStart();
+  if (start.startsWith("MSH|")) return "hl7";
+  if (start.startsWith("ISA")) return "x12";
+  if (start.startsWith("{") || start.startsWith("[")) return "json";
+  if (start.startsWith("<")) return "xml";
+  return "txt";
+}
+
+/** A fixture's default name: `tried-2026-12-15.hl7`, numbered when one by that name exists. */
+export function fixtureName(dir: string, text: string, today = new Date()): string {
+  const base = `tried-${today.toISOString().slice(0, 10)}`;
+  const extension = fixtureExtension(text);
+  for (let n = 1; ; n++) {
+    const name = n === 1 ? `${base}.${extension}` : `${base}-${n}.${extension}`;
+    if (!existsSync(join(dir, name))) return name;
+  }
 }
