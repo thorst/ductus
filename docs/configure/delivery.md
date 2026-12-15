@@ -297,8 +297,8 @@ isolation: process
   ([nuance](../nuances/runaway.md#when-an-interfaces-process-ends-the-messages-in-it-run-again-level-3)).
   A message that was in it at three of its ends in a row is quarantined as the likely cause. The
   engine's other interfaces don't notice.
-- **The cost:** a process of about 60 MB, one worker (no `workers`, no `dedicated_pools`), a
-  pipe's round trip on every message, and database connections of its own
+- **The cost:** a process of about 60 MB per worker, a pipe's round trip on every message, and
+  database connections of its own in each (no `dedicated_pools`)
   ([nuance](../nuances/runaway.md#an-interfaces-process-has-its-own-connections-and-its-own-numbers-arent-the-engines-level-4)).
   Not for respond mode: its caller would wait on a process that may be restarting.
 - **Its code is the recorded code:** a new process that finds the files changed on disk isn't
@@ -306,15 +306,21 @@ isolation: process
   ([nuance](../nuances/runaway.md#a-restarted-process-runs-only-the-code-the-engine-recorded-level-4));
   under a debugger it runs in the engine
   ([nuance](../nuances/runaway.md#under-a-debugger-a-process-interface-runs-in-the-engine-level-3)).
+- **Workers:** one by default. `workers: 4` (with an ordering `key`) runs four processes, each
+  taking a share of the lanes as `dedicated`'s workers do, so isolating an interface doesn't cap
+  its throughput. It doesn't raise it either: each JavaScript engine already runs on its own
+  thread in parallel, so `process` with N workers does what `dedicated` with N does, plus the
+  pipe's round trip. A process that ends takes only its own lanes' messages with it.
 - **When:** code you don't trust to stay inside its isolate's limits, such as a vendor's library
   you can't read, while you find out. For everything else `shared` or `dedicated` is cheaper.
 
 What it looks like (`scripts/demo-process.sh`: proc-adt in a process, shared-adt in the shared
-pool; proc-adt's code spins on patient 100099 until its process is killed):
+pool, proc-two in processes with `workers: 2`; proc-adt's code spins on patient 100099 until its
+process is killed):
 
 ```text
 == 1. proc-adt runs in a child of the engine's
-   engine pid 3299, proc-adt's process pid 3325 (57 MB resident)
+   engine pid 20645, proc-adt's process pid 20673 (54 MB resident)
    transformed in the child: 5
    log: INFO ductus_runtime::child: script: transforming 100001 at=interfaces/proc-adt/transform.ts:4:11 interface=proc-adt
 == 2. the child is killed with a message in it: retried in a new one; shared-adt goes on
@@ -326,6 +332,10 @@ pool; proc-adt's code spins on patient 100099 until its process is killed):
 == 3. in it three times in a row: quarantined; the next ones go through
    quarantined: transform failed: its code's process ended 3 times in a row with this message in it (last: signal: 9 (SIGKILL))
    proc-adt delivered 8 in all
-== 4. the engine stops: no child left
+== 4. proc-two has workers: 2: a process each
+   proc-two's process pid 20674 (53 MB resident, parent 20645)
+   proc-two's process pid 20691 (54 MB resident, parent 20645)
+   proc-two delivered 20
+== 5. the engine stops: no child left
    processes left: none
 ```

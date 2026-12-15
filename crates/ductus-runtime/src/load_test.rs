@@ -305,7 +305,7 @@ pub struct Load {
 }
 
 /// The threads the engine gives `config`, and why: one worker in the shared pool, `workers` when
-/// dedicated; and never more than its lanes (one without an ordering key: one message at a time).
+/// dedicated or in processes; and never more than its lanes (one without an ordering key: one message at a time).
 pub fn threads_for(config: &InterfaceConfig) -> (usize, String) {
     if config.responds() {
         // One responder takes the requests; it answers them side by side while they wait.
@@ -316,8 +316,13 @@ pub fn threads_for(config: &InterfaceConfig) -> (usize, String) {
         (_, 1) if slots > 1 => (1, format!("{slots} workers, but no ordering key: one message at a time")),
         (_, 1) => (1, "no ordering key: one message at a time".into()),
         (Isolation::Shared, _) => (1, "the shared pool: one worker per interface".into()),
-        (Isolation::Process, _) => (1, "`isolation: process`: one worker, in a process of its own".into()),
-        (Isolation::Dedicated, _) if slots > lanes => (lanes, format!("{slots} workers, but {lanes} lanes")),
+        _ if slots > lanes => (lanes, format!("{slots} workers, but {lanes} lanes")),
+        (Isolation::Process, _) if slots == 1 => {
+            (1, "`isolation: process`: one worker, in a process of its own".into())
+        }
+        (Isolation::Process, _) => {
+            (slots, format!("`isolation: process`, `workers: {slots}`, each in a process of its own"))
+        }
         (Isolation::Dedicated, _) => (slots, format!("`isolation: dedicated`, `workers: {slots}`")),
     }
 }

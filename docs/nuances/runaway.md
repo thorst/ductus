@@ -37,9 +37,9 @@ What could surprise you here, why it is so, and what to do. Each entry has a lev
 - **What to do:** `ductus reload` (or a deploy) after changing the files; the new code then runs in a new process. In release mode the files never change, so this can't happen.
 
 ## An interface's process has its own connections, and its own numbers aren't the engine's (level 4)
-- **What:** the process has database connections of its own (up to each resources.yaml database's `max_connections`, beside the engine's), and its database and API calls and its memory aren't in the engine's numbers: `/metrics`, the interface page's isolate heap and `GET /engine` count the engine's only. Its log lines are in the engine's log, with `interface=`. Its key functions (`ordering` or `dedupe` with `script:`) still run in the engine.
+- **What:** each of its processes (one per worker: `workers`, default 1) has database connections of its own (up to each resources.yaml database's `max_connections`, beside the engine's), and its database and API calls and its memory aren't in the engine's numbers: `/metrics`, the interface page's isolate heap and `GET /engine` count the engine's only. Its log lines are in the engine's log, with `interface=`. Its key functions (`ordering` or `dedupe` with `script:`) still run in the engine.
 - **Why:** it's a process of its own: sharing those would mean sending them through the pipe on every call.
-- **What to do:** count its connections against the database's limit; watch its memory with the operating system's tools (`ps`, Task Manager; it runs as `ductus isolate`); keep key functions as simple as they are elsewhere.
+- **What to do:** count its connections against the database's limit (times its `workers`); watch its memory with the operating system's tools (`ps`, Task Manager; it runs as `ductus isolate`); keep key functions as simple as they are elsewhere.
 
 ## Under a debugger, a process interface runs in the engine (level 3)
 - **What:** `ductus dev --inspect <interface>` runs an `isolation: process` interface on a thread of the engine's own, as `dedicated` does: the debugger attaches to the engine. What would end its process ends the engine there.

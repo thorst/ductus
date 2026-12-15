@@ -3,4 +3,6 @@ name: vendor-feed
 source: { mllp: { port: 6662 } }
 script: transform.ts
 isolation: process
+workers: 2
+ordering: { key: PID-3.1 }
 destinations: { chart: { transform: transform, file: { dir: out } } }

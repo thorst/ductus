@@ -83,14 +83,17 @@ pub struct InterfaceConfig {
     ///
     /// Use `dedicated` for a busy interface that needs more than one worker (with an ordering
     /// `key`, so there are lanes to share out), or for heavy code. Use `process` only for code
-    /// you don't trust to stay inside its isolate's limits: it costs a process (about 60 MB) and a
-    /// pipe's round trip on every message, has database connections of its own, and runs one
-    /// worker; not with respond mode. Each dedicated worker costs a thread and up to
+    /// you don't trust to stay inside its isolate's limits: each of its `workers` (default 1) is a
+    /// process (about 60 MB) with database connections of its own, and every message costs a
+    /// pipe's round trip; not with respond mode. It adds no speed over `dedicated` with the same
+    /// `workers` (each JavaScript engine already runs on its own thread, in parallel). Each
+    /// dedicated worker costs a thread and up to
     /// `isolates.heap_mb` of memory. Default: `shared`. Example: `isolation: dedicated`.
     #[serde(default)]
     pub isolation: Isolation,
-    /// How many workers a dedicated interface has, each a thread with its own JavaScript engine,
-    /// taking a share of the lanes (`ordering.partitions`). Only with `isolation: dedicated`.
+    /// How many workers a dedicated or process interface has, each a thread with its own
+    /// JavaScript engine (with `isolation: process`, each in a process of its own), taking a share
+    /// of the lanes (`ordering.partitions`). Not with `isolation: shared`.
     ///
     /// More workers help only with an ordering `key` (without one there's a single lane, and
     /// one worker does everything), and only up to the number of lanes (64 by default). How many
@@ -99,7 +102,8 @@ pub struct InterfaceConfig {
     /// each worker waits on its own connection, so N workers deliver about N times one worker's
     /// rate, past the number of cores too (measured with a receiver taking 40 ms: 23 messages a
     /// second with 1 worker, 188 with 8, 1,466 with 64 on 8 cores), at about 6 MB of memory
-    /// each. Default: `4`. Example: `workers: 8`.
+    /// each (about 60 MB each with `isolation: process`). Default: `4` when dedicated, `1` in a
+    /// process. Example: `workers: 8`.
     #[serde(default)]
     pub workers: Option<u32>,
     /// Database connections of the interface's own, by resources.yaml database name: `{
@@ -1604,13 +1608,10 @@ impl InterfaceConfig {
             (Isolation::Shared, Some(_)) => {
                 refuse!(
                     ["workers"],
-                    "workers only applies with `isolation: dedicated` (shared interfaces use the engine's pool)"
+                    "workers only applies with `isolation: dedicated` or `process` (shared interfaces use the engine's pool)"
                 )
             }
-            (Isolation::Dedicated, Some(0)) => refuse!(["workers"], "workers must be at least 1"),
-            (Isolation::Process, Some(_)) => {
-                refuse!(["workers"], "workers only applies with `isolation: dedicated` (a process runs one worker)")
-            }
+            (_, Some(0)) => refuse!(["workers"], "workers must be at least 1"),
             _ => {}
         }
         if self.isolation == Isolation::Process && self.responds() {
@@ -2133,10 +2134,11 @@ impl InterfaceConfig {
     }
 
     /// Number of independent workers (slots) processing this interface's lanes:
-    /// one in the shared pool, `workers` when dedicated.
+    /// one in the shared pool, `workers` when dedicated or in processes (one each).
     pub fn slots(&self) -> u32 {
         match self.isolation {
-            Isolation::Shared | Isolation::Process => 1,
+            Isolation::Shared => 1,
+            Isolation::Process => self.workers.unwrap_or(1),
             Isolation::Dedicated => self.workers.unwrap_or(defaults::workers()),
         }
     }
@@ -2464,7 +2466,7 @@ rate_limit: { per_minute: 100, burst: 500, over_limit: drop }
     }
 
     #[test]
-    fn a_process_interface_runs_one_worker_and_queues() {
+    fn a_process_interface_runs_its_workers_and_queues() {
         let mut c: InterfaceConfig = serde_yaml_ng::from_str(
             "name: x\nsource: { mllp: { port: 1 } }\nisolation: process\nordering: { key: PID-3.1 }\ndestinations: { files: { file: { dir: o } } }\n",
         )
@@ -2473,7 +2475,10 @@ rate_limit: { per_minute: 100, burst: 500, over_limit: drop }
         assert!(c.validate().is_ok());
         assert_eq!(c.slots(), 1);
         c.workers = Some(2);
-        assert!(c.validate().unwrap_err().to_string().contains("a process runs one worker"));
+        assert!(c.validate().is_ok());
+        assert_eq!(c.slots(), 2);
+        c.workers = Some(0);
+        assert!(c.validate().unwrap_err().to_string().contains("at least 1"));
         c.workers = None;
         c.dedicated_pools.insert("patient_db".into(), 2);
         assert!(c.validate().unwrap_err().to_string().contains("dedicated_pools needs"));

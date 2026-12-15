@@ -7,7 +7,8 @@
 #      the engine starts a new child and retries it; meanwhile shared-adt delivers as before.
 #   3. Killed with that message in it three times in a row: the message is quarantined, and the
 #      messages after it go through.
-#   4. The engine stops: no child is left.
+#   4. proc-two has `workers: 2`: two children, each taking half the lanes, all delivered.
+#   5. The engine stops: no child is left.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/dev/db.sh"
 
@@ -28,14 +29,15 @@ cleanup() {
 }
 trap cleanup EXIT
 q() { psql -tA "$DB" -c "$1"; }
-child() { pgrep -f "isolate --root $P" || true; }
+children() { pgrep -f "isolate --root $P .*--interface $1\$" || true; }
+child() { children proc-adt; }
 files() { find "$P/interfaces/$1/out" -type f 2>/dev/null | wc -l; }
 wait_for() { # <seconds> '<condition>'
   for _ in $(seq $(($1 * 5))); do eval "$2" && return 0; sleep 0.2; done
   echo "   timed out waiting for: $2"; tail -20 "$P/engine.log"; return 1
 }
 
-mkdir -p "$P/interfaces/proc-adt" "$P/interfaces/shared-adt"
+mkdir -p "$P/interfaces/proc-adt" "$P/interfaces/shared-adt" "$P/interfaces/proc-two"
 printf 'api: { listen: 127.0.0.1:7803 }\n' >"$P/ductus.yaml"
 cat >"$P/interfaces/proc-adt/interface.yaml" <<'EOF'
 name: proc-adt
@@ -68,6 +70,17 @@ source: { mllp: { port: 6744 } }
 destinations:
   chart: { file: { dir: out } }
 EOF
+cat >"$P/interfaces/proc-two/interface.yaml" <<'EOF2'
+name: proc-two
+source: { mllp: { port: 6745 } }
+script: transform.ts
+isolation: process
+workers: 2
+ordering: { key: PID-3.1, partitions: 8 }
+destinations:
+  chart: { transform: transform, file: { dir: out } }
+EOF2
+cp "$P/interfaces/proc-adt/transform.ts" "$P/interfaces/proc-two/transform.ts"
 cd "$P"
 "$BIN" validate >/dev/null || { "$BIN" validate; echo "FAIL: validation"; exit 1; }
 
@@ -110,12 +123,23 @@ q "SELECT last_error FROM deliveries WHERE status = 3" | sed 's/^/   quarantined
 wait_for 20 '[ "$(files proc-adt)" -ge 8 ]' || fail+=" after"
 echo "   proc-adt delivered $(files proc-adt) in all"
 
-echo "== 4. the engine stops: no child left"
+echo "== 4. proc-two has workers: 2: a process each"
+two=$(children proc-two)
+for c in $two; do
+  echo "   proc-two's process pid $c ($(($(ps -o rss= -p "$c") / 1024)) MB resident, parent $(ps -o ppid= -p "$c" | tr -d ' '))"
+  [ "$(ps -o ppid= -p "$c" | tr -d ' ')" = "$ENGINE" ] || fail+=" parent"
+done
+[ "$(wc -w <<<"$two")" = 2 ] || fail+=" two"
+"$BIN" gen --to 127.0.0.1:6745 --count 20 --patients 20 | tail -1 | sed 's/^/   /'
+wait_for 20 '[ "$(files proc-two)" -ge 20 ]' || fail+=" twenty"
+echo "   proc-two delivered $(files proc-two)"
+
+echo "== 5. the engine stops: no child left"
 kill -INT $ENGINE
 while kill -0 $ENGINE 2>/dev/null; do sleep 0.2; done
 ENGINE=""
 sleep 0.5
-left=$(child)
+left=$(pgrep -f "isolate --root $P" || true)
 echo "   processes left: ${left:-none}"
 [ -z "$left" ] || fail+=" left"
 
