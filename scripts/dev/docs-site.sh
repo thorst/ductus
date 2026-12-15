@@ -7,8 +7,9 @@
 # can't search a page opened from disk. So the site (this script) searches with Pagefind, and the
 # offline docs zip (target/book from docs-check.sh, attached to each release) keeps mdBook's search.
 #
-# Used by docs.yml: every docs change builds it and docs-search-check.cjs tries its search; a release
-# tag or a publish from its docs-X.Y branch uploads it to Pages. Tools: scripts/dev/docs-tools.sh. Takes 7-10 s on
+# Used by docs-versions.sh (once per minor), which docs.yml runs: every docs change builds the site
+# and docs-search-check.cjs tries its search; a release tag or a publish from its docs-X.Y branch
+# uploads it to Pages. Tools: scripts/dev/docs-tools.sh. Takes 7-10 s on
 # WSL's /mnt/d (Pagefind itself under 1 s).
 set -euo pipefail
 cd "$(dirname "$0")/../.."

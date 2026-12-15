@@ -1,6 +1,8 @@
 // Checks the docs' two searches in a real browser:
-//   - the site (target/site, from docs-site.sh), served over HTTP: S opens Pagefind's search, a query
-//     finds pages under their own titles, and ArrowDown + Enter opens the first one;
+//   - the site (target/site, from docs-site.sh or docs-versions.sh), served over HTTP: S opens
+//     Pagefind's search, a query finds pages under their own titles, and ArrowDown + Enter opens the
+//     first one; with versions (/versions.json), the menu lists them, an older minor's pages say so
+//     and search their own version, and the menu opens the same page in another;
 //   - the offline docs zip's pages (target/book, from docs-check.sh), opened from file://: mdBook's
 //     search finds and opens pages, and none of the site's Pagefind search is on them.
 // Exit 1 with what failed. Runs in docs.yml after both builds; by hand:
@@ -94,6 +96,34 @@ const server = http.createServer((req, res) => {
     return Promise.all(r.results.slice(0, 3).map(async (x) => (await x.data()).url));
   }).catch((e) => [String(e)]);
   check(ranked[0] === "/operate/retention.html", `"retention" lists the guide first (${ranked.join(", ")})`);
+
+  // Versions (docs-versions.sh), when the site has them.
+  const versions = await page.evaluate(() => fetch("/versions.json").then((r) => (r.ok ? r.json() : null), () => null));
+  if (versions && versions.versions.length > 1) {
+    const newest = versions.newest;
+    const older = versions.versions.find((v) => v.version !== newest).version;
+    await page.goto(`${base}/operate/retention.html`, { waitUntil: "load" });
+    const menu = page.locator("#menu-bar select.ductus-versions");
+    await menu.waitFor({ timeout: 5000 }).catch(() => {});
+    const listed = await menu.locator("option").evaluateAll((os) => os.map((o) => o.value)).catch(() => []);
+    check(listed.join(",") === versions.versions.map((v) => v.version).join(","), `the menu lists the versions (${listed.join(", ")})`);
+    check((await menu.inputValue().catch(() => "")) === newest, `the root's pages are the newest's (${newest})`);
+    check((await page.locator(".ductus-old-version").count()) === 0, "the newest's pages have no older-version note");
+    await page.goto(`${base}/${older}/operate/retention.html`, { waitUntil: "load" });
+    const note = page.locator("main .ductus-old-version");
+    await note.waitFor({ timeout: 5000 }).catch(() => {});
+    check((await note.textContent().catch(() => "")).includes(`docs for Ductus ${older}`), `an older minor's page says it's ${older}'s`);
+    check((await menu.inputValue().catch(() => "")) === older, `the menu says ${older} there`);
+    const inOlder = await page.evaluate(async () => {
+      const pf = await import(new URL(path_to_root + "pagefind/pagefind.js", location.href).pathname);
+      const r = await pf.search("retention");
+      return r.results.length ? (await r.results[0].data()).url : "";
+    }).catch((e) => String(e));
+    check(inOlder.startsWith(`/${older}/`), `its search finds its own version's pages (${inOlder})`);
+    await menu.selectOption(newest).catch(() => {});
+    await page.waitForURL((u) => !u.pathname.startsWith(`/${older}/`), { timeout: 5000 }).catch(() => {});
+    check(page.url().replace(base, "") === "/operate/retention.html", `the menu opens the same page in ${newest} (at ${page.url().replace(base, "")})`);
+  }
   check(errors.length === 0, `no errors on the site's pages${errors.length ? `: ${errors.join(" | ")}` : ""}`);
 
   if (live) {

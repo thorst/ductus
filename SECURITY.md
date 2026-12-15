@@ -54,6 +54,7 @@ those miss are the most valuable ones.
 | Version | Security fixes |
 |---|---|
 | The newest minor (from 1.0) | Yes, as a patch release: fixes only, no database change |
+| The minor before it | Yes, for 90 days after the newest minor's first release (the release notes give the date): time to plan the upgrade |
 | Older minors | No: upgrade, within a major from any version to any later one |
 | Before 1.0 | No: a fix goes into the **next release**, not into older ones |
 

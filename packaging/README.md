@@ -84,8 +84,11 @@ which runs only after every other job passed on the tagged commit.
    new, `packaging/release-notes.md` (`@VERSION@` filled in) and the libraries changed since the
    release before (`scripts/dev/dependency-diff.py`). Read it on GitHub, then publish it
    (`gh release edit v0.6.0 --draft=false`). Publishing pushes the container image (below).
-5. A minor's first release (`v1.0.0`) starts its patch branch, from the tag:
-   `git push origin v1.0.0^{commit}:refs/heads/v1.0.x`.
+5. A minor's first release (`v1.0.0`) starts its patch branch and its docs branch, from the tag:
+   `git push origin v1.0.0^{commit}:refs/heads/v1.0.x` and `...:refs/heads/docs-1.0`, then
+   swaps the github-pages environment's branch rule to `docs-1.0` (docs.yml's `pages` job says
+   how). The site keeps the minor before at `/X.Y/` (`docs-versions.sh`), and that minor gets
+   security fixes for 90 days more (`SECURITY.md`): give the date in the release notes.
 6. Set `main` to the next development version (`0.7.0-dev`).
 
 What the release holds, and the checks each file passes before it's attached (each package opened
@@ -101,7 +104,8 @@ SHA-256 per platform in `scripts/dev/tsc.sh`. Each is bumped on purpose, in a co
 For a fix that can't wait for the next minor, on a supported version (`SECURITY.md`). Aim: published
 within a day of an advisory.
 
-1. Fix it on `main` first, with its test. Then on the patch branch: `git switch v1.0.x`,
+1. Fix it on `main` first, with its test. Then on each supported minor's patch branch (the
+   newest; the one before, during its 90 days: `supported-releases.sh` names them): `git switch v1.0.x`,
    `git cherry-pick -x <commit>`. For a library, redo `cargo update -p <crate> --precise <version>`
    there instead: a cherry-picked `Cargo.lock` brings `main`'s other versions with it.
 2. Set the version (`1.0.1` in `Cargo.toml`, build once, `editors/vscode/package.json` the same),

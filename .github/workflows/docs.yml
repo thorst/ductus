@@ -8,7 +8,8 @@ name: Docs
 #
 #   - every push and pull request touching the docs: build, then every link inside the site,
 #     offline (pages, files, #anchors). A broken one fails the run. Then the site as published
-#     (docs-site.sh: mdBook's search off, Pagefind's on) and both searches in a browser
+#     (docs-versions.sh: every minor from 1.0, from its docs-X.Y branch, each built by docs-site.sh
+#     with mdBook's search off and Pagefind's on; the version menu) and both searches in a browser
 #     (docs-search-check.cjs: Pagefind on the site over HTTP, mdBook's on the offline pages from
 #     file://, which is what the release's docs zip holds).
 #   - weekly, and by hand (gh workflow run docs.yml -f network=true): also the links to other
@@ -60,8 +61,12 @@ jobs:
         run: bash scripts/dev/docs-tools.sh
       - name: Build the book and check its links (offline)
         run: bash scripts/dev/docs-check.sh
-      - name: Build the site with Pagefind's search
-        run: bash scripts/dev/docs-site.sh
+      # Every minor's docs branch, so the site has each one (docs-versions.sh). Only the branches'
+      # tips: an older minor is built from its own files.
+      - name: Fetch the docs branches
+        run: git fetch --no-tags --depth=1 origin '+refs/heads/docs-*:refs/remotes/origin/docs-*'
+      - name: Build the site with Pagefind's search, every minor from 1.0
+        run: bash scripts/dev/docs-versions.sh
       # playwright-core alone (no browsers downloaded) drives the runner's own Chrome; the version
       # is the web UI's (ui/package-lock.json).
       - name: Check both searches in a browser
@@ -107,9 +112,12 @@ jobs:
   # If no certificate comes (https_certificate stays null for half an hour after DNS answers),
   # clear the domain and set it again (PUT -F cname=null, then -f cname=docs.getductus.com): that
   # started it the first time, approved within minutes.
-  # A v* tag publishes that release's docs; fixes between releases go to that release's
-  # `docs-<major>.<minor>` branch (made from the tag) and are published with, for 0.9:
-  #   gh workflow run docs.yml --ref docs-0.9 -f publish=true
+  # A v* tag publishes that release's docs, with every older minor's from its docs branch at
+  # /X.Y/ (docs-versions.sh, 1.1.9); fixes between releases go to that release's
+  # `docs-<major>.<minor>` branch (made from the tag) and are published with, for 1.1:
+  #   gh workflow run docs.yml --ref docs-1.1 -f publish=true
+  # An older minor's fix goes to its own branch, then the same command from the newest one's
+  # branch publishes it (the environment allows that branch only).
   # Then check the live site's search: DOCS_SITE_URL=https://docs.getductus.com node
   # scripts/dev/docs-search-check.cjs ui/node_modules/playwright
   # At each minor release: make its docs branch from the tag, then swap the environment's branch

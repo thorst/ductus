@@ -12,10 +12,16 @@ fn repo() -> PathBuf {
 
 /// Runs a script with `args`, `input` on stdin: (succeeded, stdout, stderr).
 fn script(root: &Path, name: &str, args: &[&str], input: &str) -> (bool, String, String) {
+    script_with(root, name, args, input, &[])
+}
+
+/// `script` with environment variables set.
+fn script_with(root: &Path, name: &str, args: &[&str], input: &str, env: &[(&str, &str)]) -> (bool, String, String) {
     let program = if name.ends_with(".py") { "python3" } else { "bash" };
     let mut child = Command::new(program)
         .arg(root.join("scripts/dev").join(name))
         .args(args)
+        .envs(env.iter().copied())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -51,22 +57,33 @@ fn an_image_gets_the_tags_its_version_is_the_newest_of() {
 
 #[test]
 fn the_newest_full_release_is_the_supported_one() {
-    let supported = |released: &[&str]| {
-        let (ok, out, err) = script(&repo(), "supported-releases.sh", &[], &(released.join("\n") + "\n"));
+    let on = |today: &str, released: &[&str]| {
+        let input = released.join("\n") + "\n";
+        let (ok, out, err) = script_with(&repo(), "supported-releases.sh", &[], &input, &[("SUPPORTED_TODAY", today)]);
         assert!(ok, "{err}");
-        out.trim().to_string()
+        out.split_whitespace().collect::<Vec<_>>().join(" ")
     };
+    let supported = |released: &[&str]| on("2030-01-01", released);
     // Before 1.0, the newest of any kind, whatever the order they're listed in.
     let before = ["v0.9.0 2026-12-09T01:00:00Z", "v0.8.0 2026-11-30T01:00:00Z"];
     assert_eq!(supported(&before), "v0.9.0");
     let candidate = [&before[..], &["v1.0.0-rc.1 2027-01-10T00:00:00Z"]].concat();
     assert_eq!(supported(&candidate), "v1.0.0-rc.1");
-    // From 1.0, only full releases; an older minor's late patch isn't the newest; 1.10 is after 1.9.
+    // From 1.0, only full releases (0.9 is never the minor before); an older minor's late patch
+    // isn't the newest; 1.10 is after 1.9.
     let one = [&candidate[..], &["v1.0.0 2027-01-20T00:00:00Z", "v1.1.0-rc.1 2027-02-01T00:00:00Z"]].concat();
-    assert_eq!(supported(&one), "v1.0.0");
+    assert_eq!(on("2027-02-02", &one), "v1.0.0");
     let patched = [&one[..], &["v1.1.0 2027-04-10T00:00:00Z", "v1.0.1 2027-05-01T00:00:00Z"]].concat();
     assert_eq!(supported(&patched), "v1.1.0");
     assert_eq!(supported(&["v1.9.0 2028-01-01T00:00:00Z", "v1.10.2 2028-05-01T00:00:00Z"]), "v1.10.2");
+    // The minor before, its newest patch, for 90 days after the newest minor's first release.
+    assert_eq!(on("2027-05-15", &patched), "v1.1.0 v1.0.1");
+    assert_eq!(on("2027-07-08", &patched), "v1.1.0 v1.0.1");
+    assert_eq!(on("2027-07-09", &patched), "v1.1.0");
+    let later = [&patched[..], &["v1.1.1 2027-06-01T00:00:00Z"]].concat();
+    assert_eq!(on("2027-06-02", &later), "v1.1.1 v1.0.1");
+    // Across a major too.
+    assert_eq!(on("2029-02-01", &["v1.4.3 2028-12-01T00:00:00Z", "v2.0.0 2029-01-01T00:00:00Z"]), "v2.0.0 v1.4.3");
 }
 
 /// A repository holding what patch-branch.sh and dependency-diff.py read, committed and tagged v1.0.0.
