@@ -470,7 +470,56 @@ impl Samples {
                 problems.push(format!("memory grew {growth:.2} MB per million messages from {}", time(from)));
             }
         }
+        self.over_time(out, run, plan);
         self.database(out, run, plan);
+    }
+
+    /// The curve the growth figures sum up: the last sample of each hour of the run (each day past
+    /// two days), and the most memory within it. A run or a stretch too short to be judged is read
+    /// from this by eye: a warm-up rises, then levels or falls; a leak keeps climbing.
+    fn over_time(&self, out: &mut String, run: &Run, plan: &Plan) {
+        let at = |row: &[Option<f64>]| self.value(row, "time").unwrap_or(0.0) as i64;
+        let start = plan.started_ms / 1000;
+        let Some(last) = self.rows.last() else { return };
+        let size = if at(last) - start > 48 * 3600 { 24 * 3600 } else { 3600 };
+        let unit = if size == 3600 { "Hour" } else { "Day" };
+        let _ = writeln!(
+            out,
+            "\n| {unit} | At | Messages, millions | Memory, MB (then, most) | Kept by code, MB | Open files | Engine |\n\
+             |---|---|---|---|---|---|---|"
+        );
+        let number = |row: &[Option<f64>], name: &str, scale: f64| {
+            self.value(row, name).map_or("?".into(), |v| format!("{:.0}", v / scale))
+        };
+        let mut engine = None;
+        for chunk in self.rows.chunk_by(|a, b| (at(a) - start).div_euclid(size) == (at(b) - start).div_euclid(size)) {
+            let row = &chunk[chunk.len() - 1];
+            let period = (at(row) - start).div_euclid(size);
+            let most = chunk.iter().filter_map(|r| self.value(r, "rss_kb")).fold(0.0, f64::max) / 1024.0;
+            // Every engine process that ran in it, the first one marked new only if it is.
+            let mut pids: Vec<f64> = chunk.iter().filter_map(|r| self.value(r, "pid")).filter(|p| *p > 0.0).collect();
+            pids.dedup();
+            let started: Vec<String> = pids
+                .iter()
+                .filter(|p| {
+                    let new = engine != Some(**p);
+                    engine = Some(**p);
+                    new
+                })
+                .map(|p| format!("{p:.0}"))
+                .collect();
+            let _ = writeln!(
+                out,
+                "| {} | {} | {:.2} | {} / {most:.0} | {} | {} | {} |",
+                if period < 0 { "before".to_string() } else { (period + 1).to_string() },
+                time(at(row)),
+                run.acked_by(plan, at(row)) as f64 / 1e6,
+                number(row, "rss_kb", 1024.0),
+                number(row, "heap_old_live", 1048576.0),
+                number(row, "fds", 1.0),
+                if started.is_empty() { String::new() } else { format!("new: {}", started.join(", ")) },
+            );
+        }
     }
 
     fn database(&self, out: &mut String, run: &Run, plan: &Plan) {
@@ -537,6 +586,33 @@ mod tests {
         assert_eq!(judge(1024, 99).len(), 1, "24 MB a million messages");
         assert!(judge(1024, 24).is_empty(), "two stretches under a day each");
         assert!(Samples::parse("time,pid,rss_kb\n1,2\n").is_err());
+    }
+
+    #[test]
+    fn memory_over_time_has_a_line_per_hour_then_per_day_and_names_new_engines() {
+        let plan = plan();
+        let run = Run::new(&plan);
+        let table = |hours: i64| {
+            // Every 5 minutes, from 10 minutes before the start; a new engine 2 hours in.
+            let mut text = String::from("time,pid,rss_kb,fds\n");
+            for i in -2..hours * 12 {
+                let pid = if i < 24 { 10 } else { 11 };
+                let _ = writeln!(text, "{},{pid},{},4000", i * 300, 200_000 + i * 1024);
+            }
+            let mut out = String::new();
+            Samples::parse(&text).unwrap().over_time(&mut out, &run, &plan);
+            out
+        };
+        let short = table(3);
+        let lines: Vec<&str> = short.lines().filter(|l| l.starts_with("| ")).skip(1).collect();
+        assert_eq!(lines.len(), 4, "before, then three hours:\n{short}");
+        assert!(lines[0].starts_with("| before |") && lines[0].ends_with("| new: 10 |"), "{short}");
+        assert!(lines[1].ends_with("| 4000 |  |"), "the same engine goes on: {short}");
+        assert!(lines[3].starts_with("| 3 |") && lines[3].ends_with("| new: 11 |"), "{short}");
+        // The last sample of hour 3 (i = 35: 200,000 + 35 × 1,024 KB is 230 MB), the most in it the same.
+        assert!(lines[3].contains("| 230 / 230 |"), "{short}");
+        let long = table(72);
+        assert_eq!(long.lines().filter(|l| l.starts_with("| ")).count(), 1 + 1 + 3, "days:\n{long}");
     }
 
     #[test]

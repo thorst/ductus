@@ -40,7 +40,10 @@ start() {
   if ! $DOCKER container inspect "ductus-sftp-$name" >/dev/null 2>&1; then
     if [ "$image" = build ]; then
       image=ductus-sftp-$name
-      $DOCKER build -q -t "$image" "$HERE/$name" >/dev/null
+      # Twice: a download in it (Maven Central, apt) can fail once on a runner's network, as on
+      # 2026-12-14's dry run after 10 minutes. Docker's cache keeps the second try short.
+      $DOCKER build -q -t "$image" "$HERE/$name" >/dev/null ||
+        { echo "building $image failed; trying once more" >&2; $DOCKER build -q -t "$image" "$HERE/$name" >/dev/null; }
     fi
     $DOCKER run -d --name "ductus-sftp-$name" -e PASSWORD="$PASSWORD" \
       -v "$DIR/lab.pub:/lab.pub:ro" -p "127.0.0.1:$port:22" "$image" "$@" >/dev/null

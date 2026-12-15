@@ -17,10 +17,14 @@ services:
       POSTGRES_PASSWORD: ${SOAK_PASSWORD:?run setup.sh, which makes .env}
       POSTGRES_DB: soak
     # Durable as it comes (fsync, synchronous_commit). What docs/install/postgres.md has for a
-    # database that shares its server: memory for the cache, and fewer checkpoints.
+    # database that shares its server: memory for the cache, and fewer checkpoints. Statements over
+    # a second, lock waits and long autovacuums are logged: the rehearsal had a 75 s stall of
+    # stores in one burst whose cause its log would have named (README step 7 keeps the log).
     command: >
       postgres -c listen_addresses=127.0.0.1 -c port=${SOAK_PGPORT:-15432} -c max_connections=100
       -c shared_buffers=${SOAK_SHARED_BUFFERS:-2GB} -c max_wal_size=8GB -c wal_compression=lz4
+      -c log_min_duration_statement=1000 -c log_lock_waits=on -c log_checkpoints=on
+      -c log_autovacuum_min_duration=10s
     volumes:
       - pgdata:/var/lib/postgresql
 
