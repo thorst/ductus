@@ -88,6 +88,9 @@ What was received and what each destination did with it:
   nothing; the command it stands for is in [debugging](../write/debugging.md#one-message-ductus-try).
 - **Who viewed the payload** and **History**: every read, resend, edit and dismissal, with who,
   when, and the reason.
+- **Came over the Ductus link**, for a message a link brought: the sending engine, its interface
+  and message id, how long the hop took, and where a relayed message was first received
+  ([where a message came from](../configure/link.md#where-a-message-came-from)).
 
 What each action does exactly: [resend, replay and correct](resend.md).
 
@@ -100,8 +103,9 @@ fixing what caused them.
 ### Alerts
 
 What's open (acknowledge it to stop the reminders; silence it for a while), what's silenced,
-the history, and each channel: where it sends, how many were sent or failed, the last error, and
-**Test** ([alerts in practice](alerts.md)).
+the history, and each channel: where it sends (addresses, a webhook's host, PagerDuty, the
+numbers it texts), how many were sent or failed, the last error, and **Test**
+([alerts in practice](alerts.md)).
 
 ### Hotspots
 

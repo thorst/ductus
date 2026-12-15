@@ -2638,8 +2638,8 @@ pub fn api_probe(
     }
 }
 
-/// What alerts connect to (`alerts:` in ductus.yaml): the mail server, each webhook, the
-/// heartbeat. Checked like the rest; a webhook's URL is never shown (it is its secret), only its
+/// What alerts connect to (`alerts:` in ductus.yaml): the mail server, each webhook and
+/// PagerDuty service, the text-message service, the heartbeat. Checked like the rest; a webhook's URL is never shown (it is its secret), only its
 /// server.
 pub fn alert_probes(a: &AlertSettings) -> Vec<Probe> {
     let mut probes = Vec::new();
@@ -2665,6 +2665,25 @@ pub fn alert_probes(a: &AlertSettings) -> Vec<Probe> {
                 resource: Some(format!("alerts.{name}")),
             });
         }
+        if let Some(pd) = &channel.pagerduty {
+            probes.push(Probe {
+                what: format!("PagerDuty {name} (alerts)"),
+                target: Target::Http { url: crate::paging::pagerduty_url(pd).into(), tls: ConnectTls::default() },
+                used_by: vec![format!("alerts → {name}")],
+                resource: Some(format!("alerts.{name}")),
+            });
+        }
+    }
+    if let Some(sms) = &a.sms
+        && a.channels.values().any(|c| !c.sms.is_empty())
+        && let Some((service, url)) = crate::paging::sms_url(sms)
+    {
+        probes.push(Probe {
+            what: format!("text messages: {service} (alerts)"),
+            target: Target::Http { url, tls: ConnectTls::default() },
+            used_by: vec!["alerts".into()],
+            resource: Some("alerts.sms".into()),
+        });
     }
     if let Some(heartbeat) = &a.heartbeat {
         probes.push(Probe {
@@ -3444,6 +3463,8 @@ mod tests {
 channels:
   chat: { webhook: { url: 'https://hooks.example.org/T0/secret', format: slack } }
   plain: { webhook: { url: 'http://10.1.1.1/hook' } }
+  pager: { pagerduty: { routing_key: k }, sms: '+15551234567' }
+sms: { sns: { region: eu-west-1, access_key: a, secret_key: s } }
 heartbeat: { url: 'https://hb.example.org/ping/abc' }",
         )
         .unwrap();
@@ -3457,6 +3478,8 @@ heartbeat: { url: 'https://hb.example.org/ping/abc' }",
             [
                 ("alerts.smtp".into(), Some(("mail.example.org".into(), 587))),
                 ("alerts.chat".into(), Some(("hooks.example.org".into(), 443))),
+                ("alerts.pager".into(), Some(("events.pagerduty.com".into(), 443))),
+                ("alerts.sms".into(), Some(("sns.eu-west-1.amazonaws.com".into(), 443))),
                 ("alerts.heartbeat".into(), Some(("hb.example.org".into(), 443))),
                 ("test".into(), Some(("hie".into(), 7443))),
             ]

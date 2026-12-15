@@ -1425,13 +1425,25 @@
           ],
           "markdownDescription": "The mail server that email channels (and owners' email) go through. Needed only for email; webhooks need none. Default: none. Example: `smtp: { host: smtp.hospital.org, from: ductus@hospital.org }`."
         },
+        "sms": {
+          "description": "The service that sends text messages, for channels with `sms:`: Twilio or AWS SNS (one of them). Default: none. Example: `sms: { twilio: { account: ${TWILIO_ACCOUNT}, token: \"${secret:TWILIO_TOKEN}\", from: \"+15550100\" } }`.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Sms"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "markdownDescription": "The service that sends text messages, for channels with `sms:`: Twilio or AWS SNS (one of them). Default: none. Example: `sms: { twilio: { account: ${TWILIO_ACCOUNT}, token: \"${secret:TWILIO_TOKEN}\", from: \"+15550100\" } }`."
+        },
         "channels": {
-          "description": "Where alerts can go, by a name rules use in `to:`: each an email list, a chat webhook, or both. Send to teams (a mailing list, a chat channel) rather than to one person: people change and sleep; a team's list doesn't. `ductus alerts test <channel>` sends a test from the command line, no engine needed. Default: none. Example: `channels: { oncall: { email: interfaces-oncall@hospital.org }, chat: { webhook: { url: \"${secret:CHAT_WEBHOOK}\", format: teams } } }`.",
+          "description": "Where alerts can go, by a name rules use in `to:`: each an email list, a chat webhook, a PagerDuty service, phone numbers to text, or several of them. Send to teams (a mailing list, a chat channel) rather than to one person: people change and sleep; a team's list doesn't. `ductus alerts test <channel>` sends a test from the command line, no engine needed. Default: none. Example: `channels: { oncall: { email: interfaces-oncall@hospital.org }, chat: { webhook: { url: \"${secret:CHAT_WEBHOOK}\", format: teams } } }`.",
           "type": "object",
           "additionalProperties": {
             "$ref": "#/definitions/Channel"
           },
-          "markdownDescription": "Where alerts can go, by a name rules use in `to:`: each an email list, a chat webhook, or both. Send to teams (a mailing list, a chat channel) rather than to one person: people change and sleep; a team's list doesn't. `ductus alerts test <channel>` sends a test from the command line, no engine needed. Default: none. Example: `channels: { oncall: { email: interfaces-oncall@hospital.org }, chat: { webhook: { url: \"${secret:CHAT_WEBHOOK}\", format: teams } } }`."
+          "markdownDescription": "Where alerts can go, by a name rules use in `to:`: each an email list, a chat webhook, a PagerDuty service, phone numbers to text, or several of them. Send to teams (a mailing list, a chat channel) rather than to one person: people change and sleep; a team's list doesn't. `ductus alerts test <channel>` sends a test from the command line, no engine needed. Default: none. Example: `channels: { oncall: { email: interfaces-oncall@hospital.org }, chat: { webhook: { url: \"${secret:CHAT_WEBHOOK}\", format: teams } } }`."
         },
         "rules": {
           "description": "Which health states alert, how badly, and to whom. Each state is matched by the first rule that names it; a state no rule names doesn't alert (`ductus validate` says which). Default: none (nothing alerts). Example: `rules: [{ when: [error, stalled, stopped], severity: critical, to: [oncall, chat] }, { when: [behind, silent, missed, keyless, certificate], severity: warning, to: [chat] }]`.",
@@ -1665,8 +1677,116 @@
         }
       ]
     },
+    "Sms": {
+      "description": "`alerts.sms`: the service that sends text messages (one of them).",
+      "type": "object",
+      "properties": {
+        "twilio": {
+          "description": "Twilio's Messages API. Default: none. Example: `twilio: { account: ACxxxx, token: \"${secret:TWILIO_TOKEN}\", from: \"+15550100\" }`.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Twilio"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "markdownDescription": "Twilio's Messages API. Default: none. Example: `twilio: { account: ACxxxx, token: \"${secret:TWILIO_TOKEN}\", from: \"+15550100\" }`."
+        },
+        "sns": {
+          "description": "AWS SNS, which texts a phone number directly (no topic). Default: none. Example: `sns: { region: us-east-1, access_key: AKIA…, secret_key: \"${secret:AWS_SECRET}\" }`.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Sns"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "markdownDescription": "AWS SNS, which texts a phone number directly (no topic). Default: none. Example: `sns: { region: us-east-1, access_key: AKIA…, secret_key: \"${secret:AWS_SECRET}\" }`."
+        }
+      },
+      "additionalProperties": false,
+      "markdownDescription": "`alerts.sms`: the service that sends text messages (one of them)."
+    },
+    "Twilio": {
+      "type": "object",
+      "properties": {
+        "account": {
+          "description": "The account's SID (`AC…`). Required. Example: `account: ${TWILIO_ACCOUNT}`.",
+          "type": "string",
+          "markdownDescription": "The account's SID (`AC…`). Required. Example: `account: ${TWILIO_ACCOUNT}`."
+        },
+        "token": {
+          "description": "The account's auth token (or an API key's secret). Keep it in a secret. Required. Example: `token: \"${secret:TWILIO_TOKEN}\"`.",
+          "type": "string",
+          "markdownDescription": "The account's auth token (or an API key's secret). Keep it in a secret. Required. Example: `token: \"${secret:TWILIO_TOKEN}\"`."
+        },
+        "from": {
+          "description": "The number texts come from: one of the account's numbers, in international form. Required. Example: `from: \"+15550100\"`.",
+          "type": "string",
+          "markdownDescription": "The number texts come from: one of the account's numbers, in international form. Required. Example: `from: \"+15550100\"`."
+        },
+        "url": {
+          "description": "Where Twilio's API is, for a stand-in in tests. Default: `https://api.twilio.com`.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "markdownDescription": "Where Twilio's API is, for a stand-in in tests. Default: `https://api.twilio.com`."
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "account",
+        "token",
+        "from"
+      ]
+    },
+    "Sns": {
+      "type": "object",
+      "properties": {
+        "region": {
+          "description": "The AWS region whose SNS sends the texts (one where SMS is offered). Required. Example: `region: us-east-1`.",
+          "type": "string",
+          "markdownDescription": "The AWS region whose SNS sends the texts (one where SMS is offered). Required. Example: `region: us-east-1`."
+        },
+        "access_key": {
+          "description": "An IAM user's access key id, with `sns:Publish`. Required. Example: `access_key: ${AWS_ACCESS_KEY}`.",
+          "type": "string",
+          "markdownDescription": "An IAM user's access key id, with `sns:Publish`. Required. Example: `access_key: ${AWS_ACCESS_KEY}`."
+        },
+        "secret_key": {
+          "description": "Its secret access key. Keep it in a secret. Required. Example: `secret_key: \"${secret:AWS_SECRET_KEY}\"`.",
+          "type": "string",
+          "markdownDescription": "Its secret access key. Keep it in a secret. Required. Example: `secret_key: \"${secret:AWS_SECRET_KEY}\"`."
+        },
+        "session_token": {
+          "description": "A temporary credential's session token, when the key is one. Default: none.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "markdownDescription": "A temporary credential's session token, when the key is one. Default: none."
+        },
+        "url": {
+          "description": "Where SNS is, for a VPC endpoint or a stand-in in tests. Default: `https://sns.<region>.amazonaws.com/`.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "markdownDescription": "Where SNS is, for a VPC endpoint or a stand-in in tests. Default: `https://sns.<region>.amazonaws.com/`."
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "region",
+        "access_key",
+        "secret_key"
+      ]
+    },
     "Channel": {
-      "description": "A place to send to: email addresses, a webhook, or both.",
+      "description": "A place to send to: email addresses, a webhook, a PagerDuty service, phone numbers, or any of them together.",
       "type": "object",
       "properties": {
         "email": {
@@ -1697,10 +1817,39 @@
             }
           ],
           "markdownDescription": "A chat or incident tool's incoming webhook that notifications are posted to (Teams, Slack, or your own tool with `format: json`). Default: none. Example: `webhook: { url: \"${secret:CHAT_WEBHOOK}\", format: teams }`."
+        },
+        "pagerduty": {
+          "description": "A PagerDuty service to open incidents on (Events API v2): an alert opens one when it fires, updates it when it gets worse, and resolves it when it recovers; PagerDuty's own escalation pages the people on call. Default: none. Example: `pagerduty: { routing_key: \"${secret:PAGERDUTY_KEY}\" }`.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/PagerDuty"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "markdownDescription": "A PagerDuty service to open incidents on (Events API v2): an alert opens one when it fires, updates it when it gets worse, and resolves it when it recovers; PagerDuty's own escalation pages the people on call. Default: none. Example: `pagerduty: { routing_key: \"${secret:PAGERDUTY_KEY}\" }`."
+        },
+        "sms": {
+          "description": "Phone numbers that get a text message (the alert's one-line title), in international form (`+` and the country code). Needs `alerts.sms` (Twilio or AWS SNS). Keep it for critical alerts: a text at 3 AM for a warning teaches people to ignore texts. Default: none. Example: `sms: [\"+15551234567\"]`.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          ],
+          "x-type": "text, or a list",
+          "default": [],
+          "markdownDescription": "Phone numbers that get a text message (the alert's one-line title), in international form (`+` and the country code). Needs `alerts.sms` (Twilio or AWS SNS). Keep it for critical alerts: a text at 3 AM for a warning teaches people to ignore texts. Default: none. Example: `sms: [\"+15551234567\"]`."
         }
       },
       "additionalProperties": false,
-      "markdownDescription": "A place to send to: email addresses, a webhook, or both."
+      "markdownDescription": "A place to send to: email addresses, a webhook, a PagerDuty service, phone numbers, or any of them together."
     },
     "Webhook": {
       "type": "object",
@@ -1770,6 +1919,30 @@
           "pattern": "^\\$\\{[^}]+\\}$"
         }
       ]
+    },
+    "PagerDuty": {
+      "description": "A channel's PagerDuty service.",
+      "type": "object",
+      "properties": {
+        "routing_key": {
+          "description": "The service's integration key (an \"Events API v2\" integration on the service in PagerDuty). Anyone with it can open incidents there, so keep it in a secret. Required. Example: `routing_key: \"${secret:PAGERDUTY_KEY}\"`.",
+          "type": "string",
+          "markdownDescription": "The service's integration key (an \"Events API v2\" integration on the service in PagerDuty). Anyone with it can open incidents there, so keep it in a secret. Required. Example: `routing_key: \"${secret:PAGERDUTY_KEY}\"`."
+        },
+        "url": {
+          "description": "Where events are sent, when it isn't PagerDuty's US service: the EU service (`https://events.eu.pagerduty.com/v2/enqueue`), or a stand-in for tests. Default: `https://events.pagerduty.com/v2/enqueue`. Example: `url: https://events.eu.pagerduty.com/v2/enqueue`.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "markdownDescription": "Where events are sent, when it isn't PagerDuty's US service: the EU service (`https://events.eu.pagerduty.com/v2/enqueue`), or a stand-in for tests. Default: `https://events.pagerduty.com/v2/enqueue`. Example: `url: https://events.eu.pagerduty.com/v2/enqueue`."
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "routing_key"
+      ],
+      "markdownDescription": "A channel's PagerDuty service."
     },
     "Rule": {
       "type": "object",

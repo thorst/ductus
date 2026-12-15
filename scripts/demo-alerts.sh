@@ -9,7 +9,10 @@
 #   4. The receiver comes back: the backlog drains, and once it has been fine for `settle` the
 #      recovery goes to the same people. Prometheus shows the open alert, then none.
 #   5. The heartbeat called its URL the whole time (the dead-man's switch).
-# Mail and webhook calls go to `ductus sink --smtp` and `--http`.
+#   6. (1.1.7) The alert also opened a PagerDuty incident and texted two phones (Twilio); the
+#      recovery resolved the incident and texted them again. AWS SNS sends a test text, signed.
+# Mail and webhook calls go to `ductus sink --smtp` and `--http` (PagerDuty, Twilio and SNS too:
+# their URLs point at the sink).
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/dev/db.sh"
 
@@ -32,8 +35,11 @@ alerts:
   channels:
     oncall: { email: [interfaces-oncall@hospital.example] }
     chat: { webhook: { url: "${CHAT_WEBHOOK}", format: slack } }
+    pager: { pagerduty: { routing_key: "${secret:PAGERDUTY_KEY}", url: "http://127.0.0.1:8096/pd" } }
+    phones: { sms: ["+15551234567", "+15557654321"] }
+  sms: { twilio: { account: AC0demo, token: "${secret:TWILIO_TOKEN}", from: "+15550100", url: "http://127.0.0.1:8096" } }
   rules:
-    - { when: [error, stalled, stopped], severity: critical, to: [oncall, chat, owner] }
+    - { when: [error, stalled, stopped], severity: critical, to: [oncall, chat, owner, pager, phones] }
     - { when: [behind, silent, missed], severity: warning, to: [chat] }
   settle: 5s
   heartbeat: { url: "http://127.0.0.1:8096/heartbeat", every: 30s }
@@ -55,6 +61,9 @@ export function transform(msg: Message) {
 }
 EOF
 cd "$P"
+export DUCTUS_SECRET_KEY=$("$BIN" secret init 2>/dev/null)
+echo demo-routing-key | "$BIN" secret set PAGERDUTY_KEY >/dev/null
+echo demo-token | "$BIN" secret set TWILIO_TOKEN >/dev/null
 
 ENGINE="" MAIL="" HOOK="" LAB=""
 cleanup() {
@@ -77,7 +86,7 @@ mails() { grep -c "^mail " "$P/mail.log" || true; }
 
 echo "== ductus validate and ductus alerts test (no engine)"
 "$BIN" validate >"$P/validate.log" 2>&1 || { cat "$P/validate.log"; fail+=" validate"; }
-grep "✓ alerts: 2 channel(s), 2 rule(s)" "$P/validate.log" >/dev/null || fail+=" validate-alerts"
+grep "✓ alerts: 4 channel(s), 2 rule(s)" "$P/validate.log" >/dev/null || fail+=" validate-alerts"
 sed -n '/alerts/p' "$P/validate.log" | sed 's/^/   /'
 wait_for 10 'grep "listening" "$P/hook.log" >/dev/null'
 "$BIN" alerts test chat | sed 's/^/   /'
@@ -105,13 +114,23 @@ sed 's/^/   | /' "$P/mail.log" | grep -v "^   | *$" | head -12
 grep "^mail [12] .*to interfaces-oncall@hospital.example: \[Ductus dev\] CRITICAL alerts-demo → receiver is stalled" "$P/mail.log" >/dev/null || fail+=" oncall-mail"
 grep "^mail [12] .*to lab-systems@hospital.example: \[Ductus dev\] CRITICAL alerts-demo → receiver is stalled" "$P/mail.log" >/dev/null || fail+=" owner-mail"
 wait_for 10 'grep "POST /chat: .*CRITICAL alerts-demo → receiver is stalled" "$P/hook.log" >/dev/null' || fail+=" chat-webhook"
+ID=$(q "SELECT id FROM alert_state WHERE key = 'dest:alerts-demo/receiver'")
+wait_for 10 'grep "POST /pd: .*\"event_action\":\"trigger\"" "$P/hook.log" >/dev/null' || fail+=" pagerduty-trigger"
+grep "POST /pd: .*\"trigger\"" "$P/hook.log" | grep "\"dedup_key\":\"ductus:dev:$ID\"" >/dev/null || fail+=" pagerduty-dedup-key"
+texts() { grep -c "^POST /2010-04-01/Accounts/AC0demo/Messages.json: " "$P/hook.log" || true; }
+wait_for 10 '[ "$(texts)" -ge 2 ]' || fail+=" no-texts($(texts))"
+for to in %2B15551234567 %2B15557654321; do
+  grep "Messages.json: To=$to&From=%2B15550100&Body=%5BDuctus+dev%5D+CRITICAL" "$P/hook.log" >/dev/null || fail+=" text-to-$to"
+done
+echo "   PagerDuty: trigger, $(grep "POST /pd: " "$P/hook.log" | head -1 | grep -o '"dedup_key":"[^"]*"')"
+echo "   texts: $(grep "Messages.json" "$P/hook.log" | head -1 | sed 's/^.*Body=//' | python3 -c 'import sys, urllib.parse; print(urllib.parse.unquote_plus(sys.stdin.read().strip()))')"
 sleep 16 # another judgement: still stalled, nobody is told twice
 [ "$(mails)" = 2 ] || fail+=" told-twice($(mails))"
+[ "$(texts)" = 2 ] || fail+=" texted-twice($(texts))"
 
 echo "== ductus alerts, acknowledge, silence"
 "$BIN" alerts | sed 's/^/   /'
 "$BIN" alerts | grep "CRITICAL  alerts-demo → receiver: stalled" >/dev/null || fail+=" cli-list"
-ID=$(q "SELECT id FROM alert_state WHERE key = 'dest:alerts-demo/receiver'")
 VIEWER=$("$BIN" token create "alerts-demo-viewer-$$" --role viewer 2>/dev/null)
 as_viewer() { curl -s -o /dev/null -w '%{http_code}' -X "$1" -H "Authorization: Bearer $VIEWER" "$DUCTUS_API_URL/api/v1$2"; }
 [ "$(as_viewer GET /alerts)" = 200 ] && [ "$(as_viewer POST "/alerts/$ID/ack")" = 403 ] || fail+=" viewer-acks"
@@ -136,6 +155,10 @@ echo "   recovered and told after $((SECONDS - recovered)) s:"
 grep "^mail [34] " "$P/mail.log" | sed 's/^/   | /'
 [ "$(grep -c "RECOVERED alerts-demo → receiver: no longer stalled" "$P/mail.log")" = 2 ] || fail+=" recovery-mails"
 wait_for 10 'grep "POST /chat: .*RECOVERED alerts-demo" "$P/hook.log" >/dev/null' || fail+=" recovery-webhook"
+wait_for 10 'grep "POST /pd: .*\"resolve\"" "$P/hook.log" | grep "ductus:dev:$ID" >/dev/null' || fail+=" pagerduty-resolve"
+wait_for 10 '[ "$(texts)" -ge 4 ]' || fail+=" no-recovery-texts($(texts))"
+grep "Messages.json: .*RECOVERED" "$P/hook.log" >/dev/null || fail+=" recovery-text"
+echo "   PagerDuty resolved; texts: $(texts) in all"
 events=$(q "SELECT string_agg(kind, ',' ORDER BY id) FROM alert_events WHERE key = 'dest:alerts-demo/receiver'")
 echo "   alert history: $events"
 [ "$events" = "fired,acknowledged,silenced,unsilenced,recovered" ] || fail+=" history($events)"
@@ -146,6 +169,24 @@ echo "   channels: $(js "$channels" "', '.join(f\"{c['name']}: {c['sent']} sent\
 [ "$(js "$channels" "d['owners'][0]['addresses']")" = "['lab-systems@hospital.example']" ] || fail+=" owner-reach"
 grep "GET /heartbeat" "$P/hook.log" >/dev/null || fail+=" heartbeat"
 echo "   heartbeat calls: $(grep -c "GET /heartbeat" "$P/hook.log")"
+
+echo "== ductus alerts test pager: a test incident, opened and resolved at once"
+"$BIN" alerts test pager | sed 's/^/   /'
+wait_for 10 '[ "$(grep -c "POST /pd: .*ductus:dev:test" "$P/hook.log")" = 2 ]' || fail+=" pagerduty-test"
+grep "POST /pd: .*ductus:dev:test" "$P/hook.log" | grep -q '"resolve"' || fail+=" pagerduty-test-resolve"
+
+echo "== AWS SNS instead of Twilio: ductus alerts test sends a signed text (no engine)"
+mkdir -p "$P/sns"
+cat >"$P/sns/ductus.yaml" <<'EOF'
+alerts:
+  sms: { sns: { region: us-east-1, access_key: AKIDEXAMPLE, secret_key: "${secret:AWS_SECRET}", url: "http://127.0.0.1:8096/sns/" } }
+  channels: { phones: { sms: "+15551234567" } }
+EOF
+(cd "$P/sns" && echo demo-aws-secret | "$BIN" secret set AWS_SECRET >/dev/null)
+(cd "$P/sns" && "$BIN" alerts test phones) | sed 's/^/   /' || fail+=" sns-test"
+wait_for 10 'grep "^POST /sns/: Action=Publish&Message=" "$P/hook.log" >/dev/null' || fail+=" sns-not-received"
+grep "^POST /sns/: " "$P/hook.log" | grep -q "PhoneNumber=%2B15551234567&Version=2010-03-31" || fail+=" sns-body"
+echo "   SNS: $(grep "^POST /sns/: " "$P/hook.log" | head -1 | cut -c1-110)…"
 
 "$BIN" token revoke "alerts-demo-ops-$$" >/dev/null 2>&1 || true
 if [ -z "$fail" ]; then echo PASS; else echo "FAIL:$fail"; tail -20 "$P/run.log"; exit 1; fi

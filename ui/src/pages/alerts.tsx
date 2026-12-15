@@ -240,6 +240,8 @@ function Channels() {
                           {ch.webhook} ({ch.webhook_format})
                         </span>
                       )}
+                      {ch.pagerduty && <span className="block">PagerDuty ({ch.pagerduty})</span>}
+                      {ch.sms.length > 0 && <span className="block">texts {ch.sms.join(", ")}</span>}
                     </Td>
                     <Td className="text-right tabular-nums">{count(ch.sent)}</Td>
                     <Td className="text-right tabular-nums">{count(ch.waiting)}</Td>

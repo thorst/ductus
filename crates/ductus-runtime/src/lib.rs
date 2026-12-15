@@ -47,6 +47,7 @@ pub mod mssql;
 pub mod oauth;
 pub mod otlp;
 pub mod ownership;
+pub mod paging;
 pub mod pg_settings;
 pub mod pgp;
 pub mod project;

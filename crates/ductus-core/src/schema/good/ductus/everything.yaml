@@ -58,8 +58,12 @@ alerts:
     chat:
       email: interfaces@hospital.org
       webhook: { url: "https://hooks.example.org/T000/B000", format: teams, ca: hospital-ca, certificate: ductus-client }
+    pager: { pagerduty: { routing_key: "${secret:PAGERDUTY_KEY}", url: "https://events.eu.pagerduty.com" } }
+    phones: { sms: ["+15551234567", "+15557654321"] }
+  sms:
+    twilio: { account: AC0123456789abcdef, token: "${secret:TWILIO_TOKEN}", from: "+15550100", url: "https://api.twilio.com" }
   rules:
-    - { when: [error, stalled, stopped], severity: critical, to: [oncall, chat] }
+    - { when: [error, stalled, stopped], severity: critical, to: [oncall, chat, pager, phones] }
     - { when: [behind, silent, missed, keyless, certificate], severity: warning, to: [chat, owner] }
   repeat: 1h
   recovery: ${STRICT}

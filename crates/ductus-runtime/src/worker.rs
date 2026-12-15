@@ -870,6 +870,31 @@ fn temporary(places: &ductus_script::errors::Root, error: &str) -> String {
 }
 
 impl Worker {
+    /// Where a message this interface got over a Ductus link began its journey, for the next
+    /// link to carry on (a relay): one indexed read, only for interfaces whose source is a link.
+    /// None for any other message (the receiver knows this engine received it first), or when the
+    /// read fails (the message goes on without it: it's for people, not delivery).
+    async fn journey_began(&self, message: i64) -> Option<ductus_link::Origin> {
+        if !matches!(self.config.source, ductus_core::config::Source::Link(_)) {
+            return None;
+        }
+        match self.store.link_origin(message).await {
+            Ok(Some(o)) => {
+                let first = o.first();
+                Some(ductus_link::Origin {
+                    engine: first.engine,
+                    id: first.id as u64,
+                    received_at: first.received_at.timestamp_micros(),
+                })
+            }
+            Ok(None) => None,
+            Err(e) => {
+                tracing::warn!(message, error = %format!("{e:#}"), "reading where a relayed message came from");
+                None
+            }
+        }
+    }
+
     /// The worker for `job`'s destination number `index`.
     #[allow(clippy::too_many_arguments)]
     fn new(
@@ -1265,12 +1290,18 @@ impl Worker {
             }
             // Handed to the link's connection; its answer is taken at `settle_link`, before the
             // next read. Meanwhile this worker goes on with the next message.
+            let meta = ductus_link::Meta {
+                interface: Some(self.config.name.clone()),
+                origin: self.journey_began(reference.id).await,
+                trace: self.trace.as_ref().map(crate::traces::Delivery::traceparent),
+                ..Default::default()
+            };
             let message = ductus_link::Message {
                 id: reference.id as u64,
                 lane: link_id.0 as u32,
                 resend: link_id.1 as u32,
                 received_at: reference.received_at.timestamp_micros(),
-                meta: ductus_link::Meta { interface: Some(self.config.name.clone()), ..Default::default() },
+                meta,
                 payload: payload.clone().into(),
             };
             let answer = link.send(message).await;

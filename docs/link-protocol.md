@@ -57,8 +57,8 @@ body is a JSON object (UTF-8): these are rare, and readable in a capture.
 
 | Type | Name | From | Body |
 |---|---|---|---|
-| 1 | `hello` | sender | `{"versions":[1],"interface":"adt-in","stream":"<id>","engine":"<name>","resume":true}` |
-| 2 | `welcome` | receiver | `{"version":1,"window":256,"engine":"<name>"}`, with `"pause":{...}` (as `pause`'s body) when the receiver is paused; or `refused` with a reason, then close |
+| 1 | `hello` | sender | `{"versions":[1],"interface":"adt-in","stream":"<id>","engine":"<name>","resume":true}`, with `"contract":{...}` (below) since 1.1 |
+| 2 | `welcome` | receiver | `{"version":1,"window":256,"engine":"<name>"}`, with `"pause":{...}` (as `pause`'s body) when the receiver is paused and `"contract":{...}` since 1.1; or `refused` with a reason, then close |
 | 3 | `message` | sender | header + payload (below) |
 | 4 | `ack` | receiver | `{"stored":[[lane, id], ...],"duplicate":[[lane, id], ...]}` |
 | 5 | `nack` | receiver | `{"lane":L,"id":N,"error":"...","retry":"transient"\|"never"}` |
@@ -75,9 +75,27 @@ version is agreed in `hello`/`welcome`.
 **The `message` header** (fixed width, big-endian): `id` (u64: the sending engine's message id),
 `lane` (u32: the sending destination's lane), `resend` (u32: how many times a person has resent
 this delivery; 0 at first), `received_at` (i64, µs since the epoch: when the sending engine
-received it), then a u16 length and that many bytes of JSON for what may grow (`{"key":"MRN123",
-"origin":{...}}`: the ordering key as the sender computed it, and the origin chain of a routed
-message), then the payload.
+received it), then a u16 length and that many bytes of JSON for what may grow, then the payload.
+The JSON part's keys:
+
+- `key`: the ordering key as the sender computed it; `interface`: the sending interface.
+- `origin` (since 1.1): `{"engine":"<name>","id":N,"received_at":µs}`, the engine that first
+  received the message, when the sender had it over a link itself (a relay). Absent when the
+  sender received it first.
+- `trace` (since 1.1): the sender's trace of this delivery as W3C `traceparent`, when its traces
+  sampled it.
+
+`origin` and `trace` are for people, not delivery: a receiver reads one it can't parse as absent.
+Any other key is kept as it came.
+
+**The contract** (since 1.1, `hello`'s and `welcome`'s optional `contract`):
+`{"format":"hl7","key":"PID-3.1","types":["ADT^A01"],"version":"2.5.1"}`: the format the
+sender sends or the receiving interface reads, the ordering key as configured, and, when
+declared, the message types and the HL7 version. The receiver compares the sender's with its
+own on `hello` and may refuse the stream with what differs (`on_mismatch: refuse`); the sender
+compares the receiver's on `welcome` and shows what differs. Format is always compared; the key
+when both have one; types and version when both declare them (a receiver's `ADT` covers every
+ADT event). A peer without `contract` (1.0) gets no comparison.
 
 ## Identity: streams and link ids
 
@@ -205,15 +223,16 @@ source:
 The receiving interface is an ordinary queued interface: its ordering, dedupe, destinations and
 retention work as for any source; its ordering key is its own (`ordering:`), computed from the
 message as usual. The link adds the origin to each message's record (who sent it, its id there,
-when that engine received it), shown in the message browser.
+when that engine received it, and since 1.1 the first engine of a relayed message), shown on the
+message page.
 
 ## What it doesn't do (in version 1)
 
-- No relaying through a third engine, no fan-in of one stream from several senders (each
-  destination is its own stream).
-- No end-to-end status (the receiver's deliveries reported back to the sender) and no trace ids
-  across sites: that's v1.1's "contract check and tracing", which this leaves room for (the
-  header's JSON part).
+- No fan-in of one stream from several senders (each destination is its own stream). A relay
+  (A → B → C) is two streams; since 1.1 it carries the first engine on (`origin`).
+- No end-to-end status (the receiver's deliveries reported back to the sender). Since 1.1 the
+  contract and tracing use the header's JSON part and `hello`/`welcome`'s optional fields,
+  within version 1.
 - No compression in version 1: measure first (most HL7 is small; TLS doesn't compress).
 
 ## Measured before it ships (0.8.10's last part)

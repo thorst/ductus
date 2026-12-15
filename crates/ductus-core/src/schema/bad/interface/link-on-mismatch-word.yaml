@@ -1,0 +1,4 @@
+# A link source's `contract.on_mismatch` is warn or refuse.
+name: adt-from-site-a
+source: { link: { from: ["CN=ductus-a.hospital.org"], contract: { on_mismatch: block } } }
+destinations: { lab: { mllp: { host: lab, port: 7001 } } }

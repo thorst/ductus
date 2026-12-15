@@ -244,6 +244,11 @@ impl Shared {
                     engine: l.tls.certificate.clone().unwrap_or_default(),
                     sending_interface: config.name.clone(),
                     destination: name.to_string(),
+                    contract: crate::link::contract(
+                        config.output_for(d).name(),
+                        config.ordering.key.as_ref(),
+                        &l.contract,
+                    ),
                 };
                 let link = crate::link::Link::new(target, &tokio::runtime::Handle::current());
                 *kept.stats.link.lock().unwrap_or_else(|p| p.into_inner()) = Some(link.watch());

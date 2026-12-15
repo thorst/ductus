@@ -480,11 +480,83 @@ A CA to trust for the mail server besides the ones this server trusts (a `certif
 
 A client certificate to present to the mail server (a `certificates:` entry with its key), for servers that admit senders by certificate. Not with `tls: none`. Default: none. Example: `certificate: ductus-client`.
 
+### `alerts.sms`
+
+**Type:** settings, below
+
+The service that sends text messages, for channels with `sms:`: Twilio or AWS SNS (one of them). Default: none. Example: `sms: { twilio: { account: ${TWILIO_ACCOUNT}, token: "${secret:TWILIO_TOKEN}", from: "+15550100" } }`.
+
+### `alerts.sms.twilio`
+
+**Type:** settings, below
+
+Twilio's Messages API. Default: none. Example: `twilio: { account: ACxxxx, token: "${secret:TWILIO_TOKEN}", from: "+15550100" }`.
+
+### `alerts.sms.twilio.account`
+
+**Type:** text · **Required**
+
+The account's SID (`AC…`). Required. Example: `account: ${TWILIO_ACCOUNT}`.
+
+### `alerts.sms.twilio.token`
+
+**Type:** text · **Required**
+
+The account's auth token (or an API key's secret). Keep it in a secret. Required. Example: `token: "${secret:TWILIO_TOKEN}"`.
+
+### `alerts.sms.twilio.from`
+
+**Type:** text · **Required**
+
+The number texts come from: one of the account's numbers, in international form. Required. Example: `from: "+15550100"`.
+
+### `alerts.sms.twilio.url`
+
+**Type:** text
+
+Where Twilio's API is, for a stand-in in tests. Default: `https://api.twilio.com`.
+
+### `alerts.sms.sns`
+
+**Type:** settings, below
+
+AWS SNS, which texts a phone number directly (no topic). Default: none. Example: `sns: { region: us-east-1, access_key: AKIA…, secret_key: "${secret:AWS_SECRET}" }`.
+
+### `alerts.sms.sns.region`
+
+**Type:** text · **Required**
+
+The AWS region whose SNS sends the texts (one where SMS is offered). Required. Example: `region: us-east-1`.
+
+### `alerts.sms.sns.access_key`
+
+**Type:** text · **Required**
+
+An IAM user's access key id, with `sns:Publish`. Required. Example: `access_key: ${AWS_ACCESS_KEY}`.
+
+### `alerts.sms.sns.secret_key`
+
+**Type:** text · **Required**
+
+Its secret access key. Keep it in a secret. Required. Example: `secret_key: "${secret:AWS_SECRET_KEY}"`.
+
+### `alerts.sms.sns.session_token`
+
+**Type:** text
+
+A temporary credential's session token, when the key is one. Default: none.
+
+### `alerts.sms.sns.url`
+
+**Type:** text
+
+Where SNS is, for a VPC endpoint or a stand-in in tests. Default: `https://sns.<region>.amazonaws.com/`.
+
 ### `alerts.channels`
 
 **Type:** names, each with settings, below
 
-Where alerts can go, by a name rules use in `to:`: each an email list, a chat webhook, or both. Send to teams (a mailing list, a chat channel) rather than to one person: people change and sleep; a team's list doesn't. `ductus alerts test <channel>` sends a test from the command line, no engine needed. Default: none. Example: `channels: { oncall: { email: interfaces-oncall@hospital.org }, chat: { webhook: { url: "${secret:CHAT_WEBHOOK}", format: teams } } }`.
+Where alerts can go, by a name rules use in `to:`: each an email list, a chat webhook, a PagerDuty service, phone numbers to text, or several of them. Send to teams (a mailing list, a chat channel) rather than to one person: people change and sleep; a team's list doesn't. `ductus alerts test <channel>` sends a test from the command line, no engine needed. Default: none. Example: `channels: { oncall: { email: interfaces-oncall@hospital.org }, chat: { webhook: { url: "${secret:CHAT_WEBHOOK}", format: teams } } }`.
 
 ### `alerts.channels.<name>.email`
 
@@ -527,6 +599,30 @@ A CA to trust for the webhook's server besides the ones this server trusts (a `c
 **Type:** text
 
 A client certificate to present to the webhook's server (a `certificates:` entry with its key), for tools that admit callers by certificate. Default: none. Example: `certificate: ductus-client`.
+
+### `alerts.channels.<name>.pagerduty`
+
+**Type:** settings, below
+
+A PagerDuty service to open incidents on (Events API v2): an alert opens one when it fires, updates it when it gets worse, and resolves it when it recovers; PagerDuty's own escalation pages the people on call. Default: none. Example: `pagerduty: { routing_key: "${secret:PAGERDUTY_KEY}" }`.
+
+### `alerts.channels.<name>.pagerduty.routing_key`
+
+**Type:** text · **Required**
+
+The service's integration key (an "Events API v2" integration on the service in PagerDuty). Anyone with it can open incidents there, so keep it in a secret. Required. Example: `routing_key: "${secret:PAGERDUTY_KEY}"`.
+
+### `alerts.channels.<name>.pagerduty.url`
+
+**Type:** text
+
+Where events are sent, when it isn't PagerDuty's US service: the EU service (`https://events.eu.pagerduty.com/v2/enqueue`), or a stand-in for tests. Default: `https://events.pagerduty.com/v2/enqueue`. Example: `url: https://events.eu.pagerduty.com/v2/enqueue`.
+
+### `alerts.channels.<name>.sms`
+
+**Type:** text, or a list
+
+Phone numbers that get a text message (the alert's one-line title), in international form (`+` and the country code). Needs `alerts.sms` (Twilio or AWS SNS). Keep it for critical alerts: a text at 3 AM for a warning teaches people to ignore texts. Default: none. Example: `sms: ["+15551234567"]`.
 
 ### `alerts.rules`
 

@@ -30,7 +30,8 @@ alerts:
 
 ## Channels: where alerts go
 
-A **channel** is a name rules send to: an email list, a chat webhook, or both.
+A **channel** is a name rules send to: an email list, a chat webhook, a PagerDuty service, phone
+numbers to text, or several of them.
 
 - **Send to teams, not people**: a team's mailing list or chat channel. People change jobs, go on
   leave and sleep; a team's list doesn't.
@@ -41,7 +42,32 @@ A **channel** is a name rules send to: an email list, a chat webhook, or both.
   Rocket.Chat), or `json` (every field, for your own incident tool). A webhook's URL is its own
   password, so keep it in a secret
   ([nuance](../nuances/alerts.md#webhook-urls-are-secrets-level-2)).
-- **Try one** without an engine: `ductus alerts test oncall` sends a test notification now.
+- **PagerDuty**: `pagerduty: { routing_key: "${secret:PAGERDUTY_KEY}" }`, the integration key of
+  an "Events API v2" integration on a PagerDuty service. An alert opens an incident when it fires,
+  updates it when it gets worse, and resolves it when it recovers; PagerDuty's own schedules and
+  escalation page the person on call. `url:` sends to the EU service
+  (`https://events.eu.pagerduty.com/v2/enqueue`). Reminders aren't sent there: PagerDuty repeats
+  on its own ([nuance](../nuances/alerts.md#pagerduty-keeps-its-own-incident-acknowledge-it-there-level-2)).
+- **Text messages**: `sms: ["+15551234567"]`, numbers in international form, through the service
+  in `alerts.sms`: Twilio, or AWS SNS. A text carries the alert's one-line title
+  ([nuance](../nuances/alerts.md#a-text-message-carries-the-headline-only-level-1)); send texts for
+  critical rules only.
+
+  ```yaml
+  # ductus.yaml, in part
+  alerts:
+    sms: { twilio: { account: AC0123456789abcdef, token: "${secret:TWILIO_TOKEN}", from: "+15550100" } }
+    # or: sms: { sns: { region: us-east-1, access_key: AKIAIOSFODNN7EXAMPLE, secret_key: "${secret:AWS_SECRET_KEY}" } }
+    channels:
+      pager: { pagerduty: { routing_key: "${secret:PAGERDUTY_KEY}" } }
+      phones: { sms: ["+15551234567", "+15557654321"] }
+  ```
+
+  SNS needs an IAM user's key with `sns:Publish`
+  ([nuance](../nuances/alerts.md#aws-sns-takes-a-key-not-the-servers-role-level-2)). Each number
+  is its own delivery, so a number that fails doesn't text the others twice.
+- **Try one** without an engine: `ductus alerts test oncall` sends a test notification now. To a
+  PagerDuty channel it opens a test incident and resolves it at once.
 
 ## Rules: what alerts, and how badly
 

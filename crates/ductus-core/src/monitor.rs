@@ -532,6 +532,9 @@ pub struct Facts<'a> {
     /// A Ductus link's receiver asked for fewer in flight than the default: `(asked, default)`.
     /// Said on the page; not a problem by itself.
     pub window: Option<(u32, u32)>,
+    /// A Ductus link: how what it sends differs from what the receiving interface takes (the
+    /// contract, compared at connect). Said on the page; the state is the queue's.
+    pub differs: &'a [String],
     /// Its interface was stopped (its code ran away): why.
     pub stopped: Option<&'a str>,
     pub recent: Option<Recent>,
@@ -702,6 +705,10 @@ pub fn diagnose(facts: &Facts, now: DateTime<Utc>) -> Diagnosis {
             0 => "the receiver asked for none in flight: holding".to_string(),
             n => format!("the receiver asked for less: {n} in flight (of {default})"),
         });
+    }
+
+    if !facts.differs.is_empty() {
+        parts.push(format!("the receiving interface's contract differs: {}", facts.differs.join("; ")));
     }
 
     if parts.is_empty() || state == State::Ok {
@@ -1134,6 +1141,19 @@ mod tests {
         assert_eq!(
             (d.state, d.summary.as_str()),
             (State::Ok, "ok, sent 1s ago; the receiver asked for less: 64 in flight (of 256)")
+        );
+
+        // A contract that differs is said, without changing the state.
+        let differs =
+            ["types: the sender may send ORU^R01, which the receiving interface doesn't take (it takes ADT)"
+                .to_string()];
+        let d = diagnose(&Facts { differs: &differs, window: None, ..flowing }, now);
+        assert_eq!(
+            (d.state, d.summary.as_str()),
+            (
+                State::Ok,
+                "ok, sent 1s ago; the receiving interface's contract differs: types: the sender may send ORU^R01, which the receiving interface doesn't take (it takes ADT)"
+            )
         );
     }
 

@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, Td, Th } from "@/components/ui/table";
 import { bytes, timestamp } from "@/lib/format";
+import { journey, lastHop } from "@/lib/link";
 import { fromEditable, isHl7, parseHl7, prettyJson, toEditable, type Hl7Field } from "@/lib/hl7";
 import { cn } from "@/lib/utils";
 import { debugInVsCode } from "@/lib/vscode";
@@ -85,6 +86,14 @@ export function MessagePage() {
                         message {m.origin}
                       </Link>
                     </Field>
+                  )}
+                  {m.link && (
+                    <div className="col-span-2 md:col-span-4">
+                      <Field label="Came over the Ductus link">
+                        {lastHop(m.link, m.received_at)}
+                        {journey(m.link, m.received_at) && <>; {journey(m.link, m.received_at)}</>}
+                      </Field>
+                    </div>
                   )}
                   {/* With destinations, their table has each one's error. */}
                   {m.last_error && m.deliveries.length === 0 && (

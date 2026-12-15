@@ -51,7 +51,7 @@ pub use engines::{EngineLock, EngineRow, NewEngine, Owned};
 pub use history::{AuditEntry, DeploymentEntry, DocsEntry, Page as HistoryPage, Part, VersionFiles};
 pub use key_pauses::{KeyPause, Resumed};
 pub use lanes::{LaneGeneration, LaneWrites, NewGeneration, lane_of};
-pub use link::{LinkId, LinkOrigin, LinkPauseRow, LinkStored};
+pub use link::{LinkFirst, LinkId, LinkOrigin, LinkPauseRow, LinkStored};
 pub use releases::{
     CheckRow, LastDeployed, NewCheck, NewRelease, Place, ProjectRunning, ReleaseContents, ReleaseFile, ReleaseRow,
     ReleaseStored, Run, folder_of,

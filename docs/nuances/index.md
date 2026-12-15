@@ -25,7 +25,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [Order, retries and durability](ordering.md) (12)
 - [Resending and correcting messages](resend.md) (5)
 - [Routing between interfaces](routes.md) (6)
-- [The Ductus link](link.md) (7)
+- [The Ductus link](link.md) (9)
 - [Writing transforms](transforms.md) (24)
 - [Debugging](debugging.md) (20)
 - [Shared pool](shared-pool.md) (3)
@@ -39,7 +39,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [Operations: drain mode and the REST API](drain-and-api.md) (6)
 - [The web UI](web-ui.md) (4)
 - [Monitoring](monitoring.md) (18)
-- [Alerts](alerts.md) (10)
+- [Alerts](alerts.md) (13)
 - [TLS on what the engine listens on](tls-listening.md) (13)
 - [Who may connect (`allow:`)](allow.md) (7)
 - [Listeners' limits](listeners.md) (6)
@@ -56,7 +56,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [Releases](releases.md) (44)
 - [Windows](windows.md) (11)
 
-## Level 1: Foundations (50)
+## Level 1: Foundations (51)
 
 - [Retention is 1, 3 or 7 weeks, not any number of days](retention.md#retention-is-1-3-or-7-weeks-not-any-number-of-days-level-1) (Retention)
 - [Missing fields read as "" and never throw](transforms.md#missing-fields-read-as--and-never-throw-level-1) (Writing transforms)
@@ -84,6 +84,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [Your own colors can be unreadable on purpose](web-ui.md#your-own-colors-can-be-unreadable-on-purpose-level-1) (The web UI)
 - [There's no search by message content yet](monitoring.md#theres-no-search-by-message-content-yet-level-1) (Monitoring)
 - [Silencing is not pausing, and acknowledging is not fixing](alerts.md#silencing-is-not-pausing-and-acknowledging-is-not-fixing-level-1) (Alerts)
+- [A text message carries the headline only](alerts.md#a-text-message-carries-the-headline-only-level-1) (Alerts)
 - [The API on the network needs `tls`](tls-listening.md#the-api-on-the-network-needs-tls-level-1) (TLS on what the engine listens on)
 - [Testing TLS without the real systems](tls-listening.md#testing-tls-without-the-real-systems-level-1) (TLS on what the engine listens on)
 - [Cloud Postgres requires TLS](tls-postgres.md#cloud-postgres-requires-tls-level-1) (TLS to Postgres)
@@ -109,7 +110,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [The Windows files aren't signed: SmartScreen says "unknown publisher"](windows.md#the-windows-files-arent-signed-smartscreen-says-unknown-publisher-level-1) (Windows)
 - [Certificate files: write the drive](windows.md#certificate-files-write-the-drive-level-1) (Windows)
 
-## Level 2: Practitioner (159)
+## Level 2: Practitioner (162)
 
 - [Stopping the engine: what finishes and what waits](delivery.md#stopping-the-engine-what-finishes-and-what-waits-level-2) (Messages and delivery)
 - [A start waits 30 s for a database that refuses, then says why](store.md#a-start-waits-30-s-for-a-database-that-refuses-then-says-why-level-2) (The store (Postgres))
@@ -129,6 +130,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [Resend sends a message again in place: first in its lane, not last](resend.md#resend-sends-a-message-again-in-place-first-in-its-lane-not-last-level-2) (Resending and correcting messages)
 - [The receiving interface's keys, dedupe and destinations apply](routes.md#the-receiving-interfaces-keys-dedupe-and-destinations-apply-level-2) (Routing between interfaces)
 - [Routes are fixed in interface.yaml, and loops are refused](routes.md#routes-are-fixed-in-interfaceyaml-and-loops-are-refused-level-2) (Routing between interfaces)
+- [A contract is what each side declares, not a check of each message](link.md#a-contract-is-what-each-side-declares-not-a-check-of-each-message-level-2) (The Ductus link)
 - [A segment without a definition reads every field as a field](transforms.md#a-segment-without-a-definition-reads-every-field-as-a-field-level-2) (Writing transforms)
 - [XML names match whatever their prefix](transforms.md#xml-names-match-whatever-their-prefix-level-2) (Writing transforms)
 - [Imports used only for their side effects are removed](transforms.md#imports-used-only-for-their-side-effects-are-removed-level-2) (Writing transforms)
@@ -182,6 +184,8 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [Quiet hours hold warnings until morning; critical ones never wait](alerts.md#quiet-hours-hold-warnings-until-morning-critical-ones-never-wait-level-2) (Alerts)
 - [Who "owner" is](alerts.md#who-owner-is-level-2) (Alerts)
 - [Webhook URLs are secrets](alerts.md#webhook-urls-are-secrets-level-2) (Alerts)
+- [PagerDuty keeps its own incident: acknowledge it there](alerts.md#pagerduty-keeps-its-own-incident-acknowledge-it-there-level-2) (Alerts)
+- [AWS SNS takes a key, not the server's role](alerts.md#aws-sns-takes-a-key-not-the-servers-role-level-2) (Alerts)
 - [A certificate the engine can't use stops the start, with the reason](tls-listening.md#a-certificate-the-engine-cant-use-stops-the-start-with-the-reason-level-2) (TLS on what the engine listens on)
 - [Renewing: replace both files, no restart](tls-listening.md#renewing-replace-both-files-no-restart-level-2) (TLS on what the engine listens on)
 - [A certificate from the hospital's CA: request, then show](tls-listening.md#a-certificate-from-the-hospitals-ca-request-then-show-level-2) (TLS on what the engine listens on)
@@ -271,7 +275,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [What goes to the Event Log, and what only to the files](windows.md#what-goes-to-the-event-log-and-what-only-to-the-files-level-2) (Windows)
 - [The Windows service can only touch what you give it](windows.md#the-windows-service-can-only-touch-what-you-give-it-level-2) (Windows)
 
-## Level 3: Professional (132)
+## Level 3: Professional (133)
 
 - [A message can be delivered twice](delivery.md#a-message-can-be-delivered-twice-level-3) (Messages and delivery)
 - [Your transform can run more than once for the same message](delivery.md#your-transform-can-run-more-than-once-for-the-same-message-level-3) (Messages and delivery)
@@ -304,6 +308,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [A receiver's pause holds your messages, without counting a failure](link.md#a-receivers-pause-holds-your-messages-without-counting-a-failure-level-3) (The Ductus link)
 - [A link interface paused on purpose isn't silent](link.md#a-link-interface-paused-on-purpose-isnt-silent-level-3) (The Ductus link)
 - [One sending worker waits one round trip per batch](link.md#one-sending-worker-waits-one-round-trip-per-batch-level-3) (The Ductus link)
+- [A trace crosses the link only when the sender traced it](link.md#a-trace-crosses-the-link-only-when-the-sender-traced-it-level-3) (The Ductus link)
 - [XML nested deeper than 256 elements isn't read](transforms.md#xml-nested-deeper-than-256-elements-isnt-read-level-3) (Writing transforms)
 - [One query for many values, not one query per value](transforms.md#one-query-for-many-values-not-one-query-per-value-level-3) (Writing transforms)
 - [The `--json` outputs only ever gain fields](transforms.md#the---json-outputs-only-ever-gain-fields-level-3) (Writing transforms)

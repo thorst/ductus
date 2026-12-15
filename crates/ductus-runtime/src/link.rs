@@ -18,6 +18,7 @@ use crate::ingest::Intake;
 use anyhow::{Context, Result, anyhow, bail};
 use bytes::BytesMut;
 use chrono::{DateTime, Utc};
+use ductus_core::config::{LinkContract, OnMismatch};
 use ductus_core::tls::{Presented, SubjectPattern};
 use ductus_link::{Ack, Frame, Hello, Message, Nack, Retry, Welcome};
 use std::collections::{HashMap, VecDeque};
@@ -186,16 +187,37 @@ pub struct Inbound {
 struct Receiving {
     intake: Arc<Intake>,
     from: Vec<SubjectPattern>,
+    /// What the interface takes (`welcome`'s contract), and what a sender that differs gets.
+    expects: ductus_link::Contract,
+    on_mismatch: OnMismatch,
+}
+
+/// One side's contract: its format, its ordering key as written, and what it declares.
+pub fn contract(format: &str, key: Option<&ductus_core::keys::Key>, declared: &LinkContract) -> ductus_link::Contract {
+    ductus_link::Contract {
+        format: format.to_string(),
+        key: key.map(ToString::to_string),
+        types: declared.types.clone(),
+        version: declared.version.clone(),
+    }
 }
 
 impl Inbound {
-    /// `name` takes links from the engines `from` names (a source starting, or changed in place).
-    pub fn add(&self, name: &str, intake: Arc<Intake>, from: &[String]) -> Result<()> {
+    /// `name` takes links from the engines `from` names (a source starting, or changed in place),
+    /// expecting what `expects` says.
+    pub fn add(
+        &self,
+        name: &str,
+        intake: Arc<Intake>,
+        from: &[String],
+        expects: ductus_link::Contract,
+        on_mismatch: OnMismatch,
+    ) -> Result<()> {
         let from = from.iter().map(|p| SubjectPattern::parse(p)).collect::<Result<Vec<_>>>()?;
         self.interfaces
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .insert(name.into(), Arc::new(Receiving { intake, from }));
+            .insert(name.into(), Arc::new(Receiving { intake, from, expects, on_mismatch }));
         Ok(())
     }
 
@@ -351,6 +373,19 @@ async fn receive(conn: crate::accepting::Admitted, receiver: &Receiver, stop: &C
             format!("interface `{}`'s `from:` doesn't list this engine's certificate ({engine})", hello.interface);
         return Err(refuse(&mut wire, why).await);
     }
+    // What the sender says it sends against what this interface takes (a 1.0 sender says
+    // nothing: nothing to compare).
+    let differs = hello.contract.as_ref().map(|c| ductus_link::differences(c, &receiving.expects)).unwrap_or_default();
+    if !differs.is_empty() {
+        if receiving.on_mismatch == OnMismatch::Refuse {
+            let why = format!("interface `{}`'s contract differs: {}", hello.interface, differs.join("; "));
+            return Err(refuse(&mut wire, why).await);
+        }
+        tracing::warn!(
+            engine = %engine, interface = %hello.interface, differs = %differs.join("; "),
+            "a sending engine's link contract differs from this interface's (taken: `on_mismatch: warn`)"
+        );
+    }
     let stream = receiver.store.link_stream(&engine, &hello.stream, &hello.interface, None).await?;
     // What it watches to say whether it takes messages (the operator's pause, the interface's
     // drain gate), and what it says now: in `welcome` itself, since a sender starts sending on it
@@ -364,6 +399,7 @@ async fn receive(conn: crate::accepting::Admitted, receiver: &Receiver, stop: &C
         window: ductus_link::DEFAULT_WINDOW,
         engine: receiver.engine.clone(),
         pause: said.clone(),
+        contract: Some(receiving.expects.clone()),
     }))
     .await?;
     tracing::info!(engine = %engine, interface = %hello.interface, resume = hello.resume, paused = said.is_some(), "link connected");
@@ -498,9 +534,15 @@ async fn store(intake: &Intake, stream: i32, batch: &[Message]) -> Result<Ack> {
             id: m.id as i64,
             resend: m.resend as i32,
             sent_received_at: chrono::DateTime::from_timestamp_micros(m.received_at).unwrap_or_default(),
+            first: m.meta.origin.as_ref().map(|o| ductus_store::LinkFirst {
+                engine: o.engine.clone(),
+                id: o.id as i64,
+                received_at: chrono::DateTime::from_timestamp_micros(o.received_at).unwrap_or_default(),
+            }),
         })
         .collect();
-    let stored = intake.accept_link(stream, &payloads, &ids).await?;
+    let traces: Vec<Option<&str>> = batch.iter().map(|m| m.meta.trace.as_deref()).collect();
+    let stored = intake.accept_link(stream, &payloads, &ids, &traces).await?;
     let mut ack = Ack::default();
     for (m, s) in batch.iter().zip(stored) {
         match s {
@@ -549,6 +591,8 @@ pub struct Target {
     pub engine: String,
     pub sending_interface: String,
     pub destination: String,
+    /// What this destination sends (`hello`'s contract).
+    pub contract: ductus_link::Contract,
 }
 
 /// What a `ductus:` destination's receiver last said about taking messages: shown on the
@@ -563,11 +607,14 @@ pub struct Said {
     pub window: u32,
     /// Its pause, while it holds this destination's messages.
     pub paused: Option<Held>,
+    /// How what this destination sends differs from what the receiving interface takes (its
+    /// `welcome`'s contract): empty when they agree, or when the receiver said nothing (1.0).
+    pub differs: Vec<String>,
 }
 
 impl Default for Said {
     fn default() -> Self {
-        Self { connected: false, engine: None, window: ductus_link::DEFAULT_WINDOW, paused: None }
+        Self { connected: false, engine: None, window: ductus_link::DEFAULT_WINDOW, paused: None, differs: Vec::new() }
     }
 }
 
@@ -677,8 +724,21 @@ async fn run(target: Target, mut requests: mpsc::Receiver<Request>, said: Arc<wa
         // The session starts paused when `welcome` says so: nothing is sent before it.
         let before = said.borrow().paused.clone();
         let paused = welcome.pause.as_ref().map(|p| Held::of(p, before.as_ref()));
+        // What the receiving interface takes against what this destination sends: said once per
+        // connection, and shown on the destination's page while it lasts.
+        let differs = welcome
+            .contract
+            .as_ref()
+            .map(|theirs| ductus_link::differences(&target.contract, theirs))
+            .unwrap_or_default();
+        if !differs.is_empty() {
+            tracing::warn!(
+                host = %target.host, interface = %target.interface, differs = %differs.join("; "),
+                "link: what this destination sends differs from what the receiving interface takes"
+            );
+        }
         said.send_modify(|s| {
-            *s = Said { connected: true, engine: Some(welcome.engine.clone()), window: welcome.window, paused }
+            *s = Said { connected: true, engine: Some(welcome.engine.clone()), window: welcome.window, paused, differs }
         });
         let ended = session(&mut wire, &mut waiting, &mut requests, &said, before).await;
         let why = match &ended {
@@ -754,6 +814,7 @@ async fn connect(target: &Target, stream_id: &str) -> Result<(Wire<Stream>, Welc
             stream: stream_id.into(),
             engine: target.engine.clone(),
             resume: true,
+            contract: Some(target.contract.clone()),
         }))
         .await?;
         match wire.next().await? {

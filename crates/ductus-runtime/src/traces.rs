@@ -90,6 +90,15 @@ pub struct Delivery {
     start: u64,
 }
 
+impl Delivery {
+    /// This delivery as W3C `traceparent`: what a Ductus link passes on, so the receiving
+    /// engine's span joins this trace.
+    pub fn traceparent(&self) -> String {
+        let hex = |b: &[u8]| b.iter().map(|x| format!("{x:02x}")).collect::<String>();
+        format!("00-{}-{}-01", hex(&self.trace), hex(&self.id))
+    }
+}
+
 impl Traces {
     pub fn new(sample: f64) -> Arc<Self> {
         let (queue, waiting) = mpsc::channel(QUEUE);
@@ -140,6 +149,29 @@ impl Traces {
                 })
                 .into_iter()
                 .collect(),
+            ..Default::default()
+        });
+    }
+
+    /// A message a Ductus link brought was stored, and the sending engine traced its delivery
+    /// (`traceparent`, from the message's header): a receipt span in the sender's trace, under its
+    /// delivery, so a trace viewer follows the message from one engine to the next. The
+    /// message's own trace here stays derived from its id, as every other message's.
+    pub fn received_from(&self, interface: &str, message: i64, sender: &str, began: Instant) {
+        let Some((trace, parent, true)) = parse_traceparent(sender) else { return };
+        let end = now();
+        self.add(proto::Span {
+            trace_id: trace.to_vec(),
+            span_id: rand::random::<u64>().max(1).to_be_bytes().to_vec(),
+            parent_span_id: parent.to_vec(),
+            name: format!("{interface} receive (link)"),
+            kind: proto::KIND_SERVER,
+            start_time_unix_nano: end.saturating_sub(began.elapsed().as_nanos() as u64),
+            end_time_unix_nano: end,
+            attributes: vec![
+                proto::KeyValue::new("ductus.interface", interface),
+                proto::KeyValue::new("ductus.message.id", &message.to_string()),
+            ],
             ..Default::default()
         });
     }
@@ -348,6 +380,26 @@ mod tests {
         let (other, _rx) = traces(1.0);
         assert_eq!(other.sampled(1, None), Some(7));
         assert_ne!(trace_id(7, 1), trace_id(8, 1), "another database's message 1");
+    }
+
+    /// Over a Ductus link: the sending engine's delivery passes its `traceparent` on, and the
+    /// receiving engine's receipt is a span under it, in the sender's trace.
+    #[test]
+    fn a_linked_message_s_receipt_joins_the_sender_s_trace() {
+        let (sender, _rx) = traces(1.0);
+        let d = sender.delivery(&pending(42, None, 0), 3).unwrap();
+        let parent = d.traceparent();
+        assert_eq!(parse_traceparent(&parent), Some((d.trace, d.id, true)));
+        let (receiver, mut rx) = traces(f64::MIN_POSITIVE); // its own sampling: practically never
+        receiver.received_from("adt-in", 7, &parent, Instant::now());
+        let span = rx.try_recv().unwrap();
+        assert_eq!((span.trace_id, span.parent_span_id), (d.trace.to_vec(), d.id.to_vec()));
+        assert_eq!(span.name, "adt-in receive (link)");
+        // A sender that didn't sample it, or said nothing readable: no span.
+        let unsampled = format!("{}-00", parent.strip_suffix("-01").unwrap());
+        receiver.received_from("adt-in", 8, &unsampled, Instant::now());
+        receiver.received_from("adt-in", 9, "garbage", Instant::now());
+        assert!(rx.try_recv().is_err());
     }
 
     #[test]

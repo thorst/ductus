@@ -1242,6 +1242,7 @@ impl Engine {
             paused,
             held,
             window,
+            differs: said.as_ref().filter(|s| s.connected).map(|s| s.differs.as_slice()).unwrap_or_default(),
             stopped: i.health.stopped(),
             recent,
             behind: i.config.behind_for(config),

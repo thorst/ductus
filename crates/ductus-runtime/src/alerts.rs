@@ -59,6 +59,15 @@ pub struct Alerts {
     failures: Mutex<BTreeMap<String, u64>>,
 }
 
+/// Where one delivery row goes.
+#[derive(Debug, Default)]
+struct Targets<'a> {
+    email: Vec<String>,
+    webhook: Option<&'a alerts::Webhook>,
+    pagerduty: Option<&'a alerts::PagerDuty>,
+    sms: Vec<String>,
+}
+
 impl Alerts {
     pub fn new(
         settings: AlertSettings,
@@ -150,43 +159,72 @@ impl Alerts {
         self.failures.lock().unwrap().clone()
     }
 
-    /// Where a delivery row's channel goes: `email:<address>` (an owner), `<channel>`, or
-    /// `<channel>/email` and `<channel>/webhook` for a channel that has both (each its own row,
-    /// so one failing doesn't send the other twice).
-    fn targets(&self, channel: &str) -> Result<(Vec<String>, Option<&alerts::Webhook>)> {
+    /// Where a delivery row's channel goes: `email:<address>` (an owner), `<channel>` (all of
+    /// it), or one part of a channel with several: `<channel>/email`, `<channel>/webhook`,
+    /// `<channel>/pagerduty`, `<channel>/sms:<number>` (each its own row, so one failing doesn't
+    /// send the others twice).
+    fn targets(&self, channel: &str) -> Result<Targets<'_>> {
         if let Some(address) = channel.strip_prefix("email:") {
-            return Ok((vec![address.to_string()], None));
+            return Ok(Targets { email: vec![address.to_string()], ..Targets::default() });
         }
         let (name, part) = match channel.rsplit_once('/') {
-            Some((name, part @ ("email" | "webhook"))) => (name, Some(part)),
+            Some((name, part)) if matches!(part, "email" | "webhook" | "pagerduty") || part.starts_with("sms:") => {
+                (name, Some(part))
+            }
             _ => (channel, None),
         };
         let c =
             self.settings.channels.get(name).ok_or_else(|| anyhow!("channel `{name}` is no longer in ductus.yaml"))?;
-        let email = if part != Some("webhook") { c.email.clone() } else { Vec::new() };
-        let webhook = if part != Some("email") { c.webhook.as_ref() } else { None };
-        Ok((email, webhook))
+        let all = part.is_none();
+        Ok(Targets {
+            email: if all || part == Some("email") { c.email.clone() } else { Vec::new() },
+            webhook: c.webhook.as_ref().filter(|_| all || part == Some("webhook")),
+            pagerduty: c.pagerduty.as_ref().filter(|_| all || part == Some("pagerduty")),
+            sms: match part.and_then(|p| p.strip_prefix("sms:")) {
+                Some(number) => vec![number.to_string()],
+                None if all => c.sms.clone(),
+                None => Vec::new(),
+            },
+        })
     }
 
-    /// Delivery rows for a channel name (see `targets`).
+    /// Delivery rows for a channel name (see `targets`): the name itself when the channel goes to
+    /// one place, else a row per part.
     fn rows_for(&self, name: &str) -> Vec<String> {
-        match self.settings.channels.get(name) {
-            Some(c) if !c.email.is_empty() && c.webhook.is_some() => {
-                vec![format!("{name}/email"), format!("{name}/webhook")]
-            }
-            Some(_) => vec![name.to_string()],
-            None => Vec::new(),
+        let Some(c) = self.settings.channels.get(name) else { return Vec::new() };
+        let mut parts = Vec::new();
+        if !c.email.is_empty() {
+            parts.push(format!("{name}/email"));
         }
+        if c.webhook.is_some() {
+            parts.push(format!("{name}/webhook"));
+        }
+        if c.pagerduty.is_some() {
+            parts.push(format!("{name}/pagerduty"));
+        }
+        parts.extend(c.sms.iter().map(|n| format!("{name}/sms:{n}")));
+        if parts.len() == 1 { vec![name.to_string()] } else { parts }
     }
 
     /// Send one notification to one channel now.
     pub async fn send(&self, channel: &str, notice: &Notice<'_>) -> Result<()> {
-        let (emails, webhook) = self.targets(channel)?;
-        if !emails.is_empty() {
-            self.mail(&emails, notice).await?;
+        let t = self.targets(channel)?;
+        if !t.email.is_empty() {
+            self.mail(&t.email, notice).await?;
         }
-        if let Some(hook) = webhook {
+        if let Some(hook) = t.webhook {
             self.post(hook, notice).await?;
+        }
+        if let Some(pd) = t.pagerduty {
+            crate::paging::pagerduty(self.http_for(&None, &None), pd, notice).await?;
+        }
+        if !t.sms.is_empty() {
+            let provider =
+                self.settings.sms.as_ref().ok_or_else(|| anyhow!("no `sms:` in alerts (Twilio or AWS SNS)"))?;
+            let text = crate::paging::sms_text(notice);
+            for number in &t.sms {
+                crate::paging::sms(self.http_for(&None, &None), provider, number, &text).await?;
+            }
         }
         Ok(())
     }
@@ -838,6 +876,8 @@ mod tests {
 channels:
   both: { email: [a@example.org], webhook: { url: 'http://127.0.0.1:9/h' } }
   hook: { webhook: { url: 'http://127.0.0.1:9/h', format: teams } }
+  pager: { pagerduty: { routing_key: k, url: 'http://127.0.0.1:9/pd' }, sms: ['+15551234567', '+15557654321'] }
+sms: { twilio: { account: AC1, token: t, from: '+15550100', url: 'http://127.0.0.1:9' } }
 rules: [{ when: [error], severity: critical, to: [both, hook, owner] }]",
         );
         let anna = [Person {
@@ -853,10 +893,16 @@ rules: [{ when: [error], severity: critical, to: [both, hook, owner] }]",
         );
         assert_eq!(a.channels(&[OWNER], "anna", &anna), ["email:anna@example.org"]);
         assert!(a.channels(&[OWNER], "nobody", &anna).is_empty());
-        let (emails, hook) = a.targets("both/email").unwrap();
-        assert_eq!((emails.len(), hook.is_none()), (1, true));
-        let (emails, hook) = a.targets("both/webhook").unwrap();
-        assert_eq!((emails.len(), hook.map(|h| h.format)), (0, Some(WebhookFormat::Json)));
+        let t = a.targets("both/email").unwrap();
+        assert_eq!((t.email.len(), t.webhook.is_none()), (1, true));
+        let t = a.targets("both/webhook").unwrap();
+        assert_eq!((t.email.len(), t.webhook.map(|h| h.format)), (0, Some(WebhookFormat::Json)));
+        // Each number is its own row, so a resend to one doesn't text the other again.
+        assert_eq!(a.rows_for("pager"), ["pager/pagerduty", "pager/sms:+15551234567", "pager/sms:+15557654321"]);
+        let t = a.targets("pager/sms:+15557654321").unwrap();
+        assert_eq!((t.sms, t.pagerduty.is_none()), (vec!["+15557654321".to_string()], true));
+        let t = a.targets("pager").unwrap(); // a row written before 1.1.7 named the whole channel
+        assert_eq!((t.sms.len(), t.pagerduty.is_some()), (2, true));
         assert!(a.targets("gone").unwrap_err().to_string().contains("no longer in ductus.yaml"));
     }
 }

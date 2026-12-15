@@ -42,6 +42,10 @@ pub struct Hello {
     pub engine: String,
     /// Sending again what may have been sent before (after a reconnect or a restart).
     pub resume: bool,
+    /// What the sender will send (since 1.1): the receiver names what differs from what it
+    /// expects. A receiver without it (1.0) ignores it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contract: Option<Contract>,
 }
 
 /// The receiver's answer to `hello` when it takes the stream.
@@ -57,6 +61,79 @@ pub struct Welcome {
     /// on `welcome`: what it sent before reading that `pause` would be stored while paused.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pause: Option<Pause>,
+    /// What the receiving interface expects (since 1.1), for the sender to compare with its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contract: Option<Contract>,
+}
+
+/// What one side of a stream sends or expects (`hello`'s and `welcome`'s `contract`, since 1.1):
+/// compared at connect, so a mismatch is named before any message flows.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Contract {
+    /// The format of the messages: the sender's output, the receiver's input (`hl7`, `json`,
+    /// `x12`, ...).
+    pub format: String,
+    /// The ordering key, as configured (`PID-3.1`); none: one lane, arrival order.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+    /// The message types it sends or takes, when declared (`ADT^A01`; `ADT` alone means any
+    /// event). Empty: not declared, not compared.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub types: Vec<String>,
+    /// The HL7 version, when declared (`2.5.1`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+}
+
+/// A message type's code and event (`ADT^A01^ADT_A01` → `ADT`, `A01`).
+fn code_and_event(t: &str) -> (&str, Option<&str>) {
+    let mut parts = t.split('^').map(str::trim);
+    let code = parts.next().unwrap_or("");
+    (code, parts.next().filter(|e| !e.is_empty()))
+}
+
+/// Whether `taken` (a receiver's entry) covers `sent` (a sender's): the same code, and the same
+/// event unless `taken` names none.
+fn covers(taken: &str, sent: &str) -> bool {
+    let ((tc, te), (sc, se)) = (code_and_event(taken), code_and_event(sent));
+    tc.eq_ignore_ascii_case(sc) && (te.is_none() || te.zip(se).is_some_and(|(a, b)| a.eq_ignore_ascii_case(b)))
+}
+
+/// What differs between what a sender sends and what a receiver expects, each said for a person;
+/// empty when they agree. Format is always compared; the key when both have one (a key on one
+/// side only keeps each key's order either way); types and version when both declare them.
+pub fn differences(sender: &Contract, receiver: &Contract) -> Vec<String> {
+    let mut out = Vec::new();
+    if !sender.format.eq_ignore_ascii_case(&receiver.format) {
+        out.push(format!(
+            "format: the sender sends {}, the receiving interface reads {}",
+            sender.format, receiver.format
+        ));
+    }
+    if let (Some(s), Some(r)) = (&sender.key, &receiver.key)
+        && s.replace(' ', "") != r.replace(' ', "")
+    {
+        out.push(format!(
+            "ordering key: the sender keeps order by {s}, the receiving interface by {r} (one {s}'s messages may be delivered out of order there)"
+        ));
+    }
+    if !sender.types.is_empty() && !receiver.types.is_empty() {
+        let extra: Vec<&str> =
+            sender.types.iter().filter(|t| !receiver.types.iter().any(|r| covers(r, t))).map(String::as_str).collect();
+        if !extra.is_empty() {
+            out.push(format!(
+                "types: the sender may send {}, which the receiving interface doesn't take (it takes {})",
+                extra.join(", "),
+                receiver.types.join(", ")
+            ));
+        }
+    }
+    if let (Some(s), Some(r)) = (&sender.version, &receiver.version)
+        && s.trim() != r.trim()
+    {
+        out.push(format!("HL7 version: the sender sends {s}, the receiving interface expects {r}"));
+    }
+    out
 }
 
 /// A link id on the wire: a message's lane and id in its stream. (The resend count is in the
@@ -112,9 +189,41 @@ pub struct Meta {
     /// The sending interface's name (for the receiver's record of where a message came from).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub interface: Option<String>,
+    /// The engine that first received it, when that isn't the sender (since 1.1): a message the
+    /// sender got over a link itself (a relay) carries its first engine's name, id and
+    /// received-at on, so each hop knows where the journey began.
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "lenient")]
+    pub origin: Option<Origin>,
+    /// The sender's trace of this delivery, as W3C `traceparent` (since 1.1), when its traces
+    /// sampled it: the receiver's receipt span links to it.
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "lenient")]
+    pub trace: Option<String>,
     /// Anything a later version adds.
     #[serde(flatten)]
     pub more: serde_json::Map<String, serde_json::Value>,
+}
+
+/// A key of `meta` that's for people, not delivery: one that doesn't read as this version
+/// expects (another implementation's idea of it) counts as absent rather than failing the
+/// message.
+fn lenient<'de, D, T>(d: D) -> std::result::Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::de::DeserializeOwned,
+{
+    let value = serde_json::Value::deserialize(d)?;
+    Ok(serde_json::from_value(value).ok())
+}
+
+/// Where a relayed message's journey began (`meta.origin`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Origin {
+    /// The first engine's name (its certificate's).
+    pub engine: String,
+    /// The message's id there.
+    pub id: u64,
+    /// When it received it, µs since the Unix epoch.
+    pub received_at: i64,
 }
 
 /// One message, as stored by the sending engine.
@@ -375,7 +484,9 @@ mod tests {
 
     fn message(payload: &[u8]) -> Message {
         let mut meta = Meta { key: Some("MRN123".into()), interface: Some("adt-out".into()), ..Default::default() };
-        meta.more.insert("origin".into(), serde_json::json!({"engine": "a", "id": 7}));
+        meta.more.insert("later".into(), serde_json::json!({"engine": "a", "id": 7}));
+        meta.origin = Some(Origin { engine: "engine-x".into(), id: 812_331, received_at: 1_765_000_000_000_000 });
+        meta.trace = Some("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01".into());
         Message {
             id: u64::MAX - 1,
             lane: 31,
@@ -396,13 +507,26 @@ mod tests {
                 stream: stream_id("engine-a", "adt-out", "site-b"),
                 engine: "engine-a".into(),
                 resume: true,
+                contract: Some(Contract {
+                    format: "hl7".into(),
+                    key: Some("PID-3.1".into()),
+                    types: vec!["ADT^A01".into()],
+                    version: None,
+                }),
             }),
-            Frame::Welcome(Welcome { version: 1, window: DEFAULT_WINDOW, engine: "engine-b".into(), pause: None }),
+            Frame::Welcome(Welcome {
+                version: 1,
+                window: DEFAULT_WINDOW,
+                engine: "engine-b".into(),
+                pause: None,
+                contract: None,
+            }),
             Frame::Welcome(Welcome {
                 version: 1,
                 window: DEFAULT_WINDOW,
                 engine: "engine-b".into(),
                 pause: Some(Pause { until: None, reason: "planned maintenance".into() }),
+                contract: Some(Contract { format: "hl7".into(), ..Default::default() }),
             }),
             Frame::Refused("no interface `adt-in` takes links here".into()),
             Frame::Message(message(b"MSH|^~\\&|A|B\rPID|1||MRN123\r")),
@@ -541,7 +665,12 @@ mod tests {
             decode(&mut buf)
         };
         let hello = r#"{"versions":[1],"interface":"adt-in","stream":"ab","engine":"e","resume":true,"later":1}"#;
-        assert!(matches!(frame(1, hello), Ok(Some(Frame::Hello(h))) if h.interface == "adt-in"));
+        assert!(
+            matches!(frame(1, hello), Ok(Some(Frame::Hello(h))) if h.interface == "adt-in" && h.contract.is_none())
+        );
+        // A 1.0 receiver's welcome has no contract: the sender compares nothing.
+        let welcome = r#"{"version":1,"window":256,"engine":"b"}"#;
+        assert!(matches!(frame(2, welcome), Ok(Some(Frame::Welcome(Welcome { contract: None, .. })))));
         let ack = r#"{"stored":[[0,5],[1,6]],"duplicate":[]}"#;
         assert_eq!(frame(4, ack), Ok(Some(Frame::Ack(Ack { stored: vec![(0, 5), (1, 6)], duplicate: vec![] }))));
         let nack = r#"{"lane":1,"id":2,"error":"x","retry":"never"}"#;
@@ -557,7 +686,11 @@ mod tests {
 
         let mut m = encoded(&[Frame::Message(message(b"x"))]);
         let Some(Frame::Message(m)) = decode(&mut m).unwrap() else { panic!() };
-        assert_eq!(m.meta.more["origin"]["id"], 7, "unknown keys come through");
+        assert_eq!(m.meta.more["later"]["id"], 7, "unknown keys come through");
+        assert_eq!(m.meta.origin.as_ref().map(|o| o.id), Some(812_331));
+        // Another implementation's `origin` or `trace` in another shape: absent, not a failure.
+        let meta: Meta = serde_json::from_str(r#"{"key":"K","origin":"engine-x/7","trace":42}"#).unwrap();
+        assert_eq!((meta.key.as_deref(), meta.origin, meta.trace), (Some("K"), None, None));
     }
 
     #[test]
@@ -569,5 +702,33 @@ mod tests {
         // Pinned: a stream's id must not change between versions (the receiver keys ids by it).
         // FNV-1a 64 of "engine-a\x1fadt-out\x1fsite-b", computed apart from this code (Python).
         assert_eq!(stream_id("engine-a", "adt-out", "site-b"), "9789450df6b5c9c9");
+    }
+
+    #[test]
+    fn a_contract_names_what_differs_and_only_that() {
+        let c = |format: &str, key: Option<&str>, types: &[&str], version: Option<&str>| Contract {
+            format: format.into(),
+            key: key.map(Into::into),
+            types: types.iter().map(|t| t.to_string()).collect(),
+            version: version.map(Into::into),
+        };
+        let same = c("hl7", Some("PID-3.1"), &["ADT^A01", "ADT^A08"], Some("2.5.1"));
+        assert!(differences(&same, &same).is_empty());
+        // A receiver's `ADT` takes every ADT event; a three-part type is its code and event.
+        assert!(differences(&c("hl7", None, &["ADT^A01^ADT_A01"], None), &c("hl7", None, &["ADT"], None)).is_empty());
+        // Undeclared on either side: not compared. A key on one side only: fine.
+        assert!(differences(&c("hl7", Some("PID-3.1"), &[], None), &c("hl7", None, &["ADT"], Some("2.3"))).is_empty());
+        assert_eq!(
+            differences(
+                &c("hl7", Some("PID-3.1"), &["ADT^A01", "ORU^R01"], Some("2.3")),
+                &c("json", Some("PID-3"), &["ADT"], Some("2.5.1"))
+            ),
+            [
+                "format: the sender sends hl7, the receiving interface reads json",
+                "ordering key: the sender keeps order by PID-3.1, the receiving interface by PID-3 (one PID-3.1's messages may be delivered out of order there)",
+                "types: the sender may send ORU^R01, which the receiving interface doesn't take (it takes ADT)",
+                "HL7 version: the sender sends 2.3, the receiving interface expects 2.5.1",
+            ]
+        );
     }
 }

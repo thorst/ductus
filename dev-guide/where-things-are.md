@@ -32,7 +32,8 @@ crates/ductus-runtime  engine: lib.rs (startup, its phases timed), code.rs (code
                        stats.rs (counts and timings in memory: histograms, Prometheus text format),
                        activity.rs (last activity and pauses, kept in the database across restarts),
                        gate.rs (drain gate), retention.rs (applies retention, runs changes, drops partitions),
-                       alerts.rs (judging every 15 s, the outbox sender, SMTP and webhooks, the heartbeat),
+                       alerts.rs (judging every 15 s, the outbox sender, SMTP and webhooks, the heartbeat), paging.rs
+                       (PagerDuty, texts through Twilio or AWS SNS, SigV4),
                        certificates.rs (the engine's own connection checks on `doctor.schedule`, what has a certificate),
                        ldap.rs (directory sign-in: connect, find, bind, groups; the refresh task; tests/ldap.rs against slapd),
                        api/ (REST API: status, messages, actions (resend, edit, quarantine), alerts, reports (impact, owners + reassign

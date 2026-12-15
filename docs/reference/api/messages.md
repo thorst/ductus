@@ -374,6 +374,27 @@ A fixture's text.
 | `file` | text |  |
 | `name` | text |  |
 
+### `LinkFirstInfo`
+
+| Field | Type | |
+|---|---|---|
+| `engine` | text |  |
+| `id` | number |  |
+| `received_at` | time (RFC 3339) |  |
+
+### `LinkFrom`
+
+Where a message a Ductus link brought came from.
+
+| Field | Type | |
+|---|---|---|
+| `engine` | text | The sending engine (its certificate's name). |
+| `first` | [`LinkFirstInfo`](#linkfirstinfo) | The engine that received it first, its id there and when: the sending engine's, unless the sending engine had it over a link too (a relay; since 1.1.7). |
+| `id` | number | The message's id on the sending engine. |
+| `interface` (optional) | text or null | The sending interface, when its messages named it. |
+| `received_at` | time (RFC 3339) | When the sending engine received it: with this message's `received_at`, how long the hop took. |
+| `resend` | number | How many times a person there resent it (0: the first time). |
+
 ### `MessageDetail`
 
 [`MessageSummary`](#messagesummary) or object

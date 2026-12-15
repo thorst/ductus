@@ -1673,7 +1673,7 @@ async fn a_link_stores_each_message_once() {
     let Some(store) = store().await else { return };
     let t = Iface::single(&store, "link").await;
     let sent_at = chrono::Utc::now() - chrono::Duration::seconds(5);
-    let id = |lane, id, resend| LinkId { lane, id, resend, sent_received_at: sent_at };
+    let id = |lane, id, resend| LinkId { lane, id, resend, sent_received_at: sent_at, first: None };
     let stream = store.link_stream("engine-a", "9789450df6b5c9c9", &t.name, Some("adt-out")).await.unwrap();
     assert_eq!(
         store.link_stream("engine-a", "9789450df6b5c9c9", &t.name, None).await.unwrap(),
@@ -1715,7 +1715,17 @@ async fn a_link_stores_each_message_once() {
         ("engine-a", Some("adt-out"), 10, 1)
     );
     assert_eq!(origin.sent_received_at.timestamp_micros(), sent_at.timestamp_micros());
+    assert_eq!(origin.first().engine, "engine-a", "no first engine said: the sender received it first");
     assert_eq!(store.link_origin(i64::MAX).await.unwrap(), None);
+    // A relayed message: where its journey began is kept (1.1.7).
+    let began = sent_at - chrono::Duration::seconds(2);
+    let first = ductus_store::LinkFirst { engine: "engine-x".into(), id: 812_331, received_at: began };
+    let relayed = LinkId { first: Some(first), ..id(2, 15, 0) };
+    let got = store.insert_link_batch(stream, &batch(&t, &[("f", None)], None), &[relayed]).await.unwrap();
+    let LinkStored::Stored(f) = got[0] else { panic!() };
+    let first = store.link_origin(f.id).await.unwrap().unwrap().first();
+    assert_eq!((first.engine.as_str(), first.id), ("engine-x", 812_331));
+    assert_eq!(first.received_at.timestamp_micros(), began.timestamp_micros());
 
     // Two connections of one stream sending the same new messages at once: stored once.
     let race = || {
@@ -2519,7 +2529,13 @@ async fn everything_at_once_without_lock_errors() {
                 let now = chrono::Utc::now();
                 let link_ids: Vec<ductus_store::LinkId> = ids
                     .iter()
-                    .map(|n| ductus_store::LinkId { lane: (n % 8) as i32, id: *n, resend: 0, sent_received_at: now })
+                    .map(|n| ductus_store::LinkId {
+                        lane: (n % 8) as i32,
+                        id: *n,
+                        resend: 0,
+                        sent_received_at: now,
+                        first: None,
+                    })
                     .collect();
                 let stored = store.insert_link_batch(stream, &batch, &link_ids).await.unwrap();
                 queued.fetch_add(

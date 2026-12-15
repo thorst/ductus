@@ -10,9 +10,13 @@
 //!   smtp: { host: smtp.hospital.org, port: 587, tls: starttls, username: ductus,
 //!           password: "${secret:SMTP_PASSWORD}", from: ductus@hospital.org,
 //!           ca: hospital-ca }   # optional, as `certificate:` (mTLS): `certificates:` names in resources.yaml
+//!   sms: { twilio: { account: "${TWILIO_ACCOUNT}", token: "${secret:TWILIO_TOKEN}", from: "+15550100" } }
+//!        # or { sns: { region: us-east-1, access_key: "${AWS_KEY}", secret_key: "${secret:AWS_SECRET}" } }
 //!   channels:                                # teams' lists and chats: who alerts go to
 //!     oncall: { email: [interfaces-oncall@hospital.org] }
 //!     chat:   { webhook: { url: "${secret:CHAT_WEBHOOK}", format: slack } }   # slack | teams | json
+//!     pager:  { pagerduty: { routing_key: "${secret:PAGERDUTY_KEY}" } }       # opens and resolves incidents
+//!     phones: { sms: ["+15551234567"] }                                       # needs `sms:` below
 //!   rules:                                   # first match wins
 //!     - { when: [error, stalled, stopped], severity: critical, to: [oncall, chat] }
 //!     - { when: [behind, silent, missed, keyless], severity: warning, to: [chat] }
@@ -52,8 +56,13 @@ pub struct AlertSettings {
     /// from: ductus@hospital.org }`.
     #[serde(default)]
     pub smtp: Option<Smtp>,
-    /// Where alerts can go, by a name rules use in `to:`: each an email list, a chat webhook, or
-    /// both. Send to teams (a mailing list, a chat channel) rather than to one person: people
+    /// The service that sends text messages, for channels with `sms:`: Twilio or AWS SNS (one of
+    /// them). Default: none. Example: `sms: { twilio: { account: ${TWILIO_ACCOUNT}, token:
+    /// "${secret:TWILIO_TOKEN}", from: "+15550100" } }`.
+    #[serde(default)]
+    pub sms: Option<Sms>,
+    /// Where alerts can go, by a name rules use in `to:`: each an email list, a chat webhook, a
+    /// PagerDuty service, phone numbers to text, or several of them. Send to teams (a mailing list, a chat channel) rather than to one person: people
     /// change and sleep; a team's list doesn't. `ductus alerts test <channel>` sends a test from
     /// the command line, no engine needed. Default: none. Example: `channels: { oncall: { email:
     /// interfaces-oncall@hospital.org }, chat: { webhook: { url: "${secret:CHAT_WEBHOOK}", format:
@@ -276,7 +285,7 @@ pub enum SmtpTls {
     None,
 }
 
-/// A place to send to: email addresses, a webhook, or both.
+/// A place to send to: email addresses, a webhook, a PagerDuty service, phone numbers, or any of them together.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
@@ -292,6 +301,115 @@ pub struct Channel {
     /// "${secret:CHAT_WEBHOOK}", format: teams }`.
     #[serde(default)]
     pub webhook: Option<Webhook>,
+
+    /// A PagerDuty service to open incidents on (Events API v2): an alert opens one when it fires,
+    /// updates it when it gets worse, and resolves it when it recovers; PagerDuty's own escalation
+    /// pages the people on call. Default: none. Example: `pagerduty: { routing_key:
+    /// "${secret:PAGERDUTY_KEY}" }`.
+    #[serde(default)]
+    pub pagerduty: Option<PagerDuty>,
+    /// Phone numbers that get a text message (the alert's one-line title), in international form
+    /// (`+` and the country code). Needs `alerts.sms` (Twilio or AWS SNS). Keep it for critical
+    /// alerts: a text at 3 AM for a warning teaches people to ignore texts. Default: none.
+    /// Example: `sms: ["+15551234567"]`.
+    #[serde(default, deserialize_with = "one_or_many")]
+    #[cfg_attr(test, schemars(with = "crate::schema::shapes::OneOrMany"))]
+    pub sms: Vec<String>,
+}
+
+/// A channel's PagerDuty service.
+#[derive(Clone, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct PagerDuty {
+    /// The service's integration key (an "Events API v2" integration on the service in
+    /// PagerDuty). Anyone with it can open incidents there, so keep it in a secret. Required.
+    /// Example: `routing_key: "${secret:PAGERDUTY_KEY}"`.
+    pub routing_key: String,
+    /// Where events are sent, when it isn't PagerDuty's US service: the EU service
+    /// (`https://events.eu.pagerduty.com/v2/enqueue`), or a stand-in for tests. Default:
+    /// `https://events.pagerduty.com/v2/enqueue`. Example: `url: https://events.eu.pagerduty.com/v2/enqueue`.
+    #[serde(default)]
+    pub url: Option<String>,
+}
+
+impl std::fmt::Debug for PagerDuty {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PagerDuty").field("url", &self.url).finish_non_exhaustive()
+    }
+}
+
+/// `alerts.sms`: the service that sends text messages (one of them).
+#[derive(Debug, Clone, Default, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct Sms {
+    /// Twilio's Messages API. Default: none. Example: `twilio: { account: ACxxxx, token:
+    /// "${secret:TWILIO_TOKEN}", from: "+15550100" }`.
+    #[serde(default)]
+    pub twilio: Option<Twilio>,
+    /// AWS SNS, which texts a phone number directly (no topic). Default: none. Example: `sns: {
+    /// region: us-east-1, access_key: AKIA…, secret_key: "${secret:AWS_SECRET}" }`.
+    #[serde(default)]
+    pub sns: Option<Sns>,
+}
+
+#[derive(Clone, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct Twilio {
+    /// The account's SID (`AC…`). Required. Example: `account: ${TWILIO_ACCOUNT}`.
+    pub account: String,
+    /// The account's auth token (or an API key's secret). Keep it in a secret. Required.
+    /// Example: `token: "${secret:TWILIO_TOKEN}"`.
+    pub token: String,
+    /// The number texts come from: one of the account's numbers, in international form.
+    /// Required. Example: `from: "+15550100"`.
+    pub from: String,
+    /// Where Twilio's API is, for a stand-in in tests. Default: `https://api.twilio.com`.
+    #[serde(default)]
+    pub url: Option<String>,
+}
+
+impl std::fmt::Debug for Twilio {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Twilio").field("account", &self.account).field("from", &self.from).finish_non_exhaustive()
+    }
+}
+
+#[derive(Clone, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct Sns {
+    /// The AWS region whose SNS sends the texts (one where SMS is offered). Required. Example:
+    /// `region: us-east-1`.
+    pub region: String,
+    /// An IAM user's access key id, with `sns:Publish`. Required. Example: `access_key: ${AWS_ACCESS_KEY}`.
+    pub access_key: String,
+    /// Its secret access key. Keep it in a secret. Required. Example: `secret_key: "${secret:AWS_SECRET_KEY}"`.
+    pub secret_key: String,
+    /// A temporary credential's session token, when the key is one. Default: none.
+    #[serde(default)]
+    pub session_token: Option<String>,
+    /// Where SNS is, for a VPC endpoint or a stand-in in tests. Default:
+    /// `https://sns.<region>.amazonaws.com/`.
+    #[serde(default)]
+    pub url: Option<String>,
+}
+
+impl std::fmt::Debug for Sns {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Sns")
+            .field("region", &self.region)
+            .field("access_key", &self.access_key)
+            .finish_non_exhaustive()
+    }
+}
+
+/// A phone number in international (E.164) form: `+`, then 7 to 15 digits, the first not 0.
+pub fn is_phone(text: &str) -> bool {
+    let Some(digits) = text.strip_prefix('+') else { return false };
+    (7..=15).contains(&digits.len()) && digits.bytes().all(|b| b.is_ascii_digit()) && !digits.starts_with('0')
 }
 
 #[derive(Clone, Deserialize)]
@@ -567,6 +685,11 @@ fn one_or_many<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Ve
 }
 
 /// A plausible email address: something@somewhere.
+/// An http(s) URL with a host.
+fn is_http_url(text: &str) -> bool {
+    url::Url::parse(text).is_ok_and(|u| matches!(u.scheme(), "http" | "https") && u.host_str().is_some())
+}
+
 pub fn is_address(text: &str) -> bool {
     let text = text.trim();
     matches!(text.split_once('@'), Some((user, host)) if !user.is_empty() && host.contains('.') && !text.contains(char::is_whitespace))
@@ -580,8 +703,21 @@ impl AlertSettings {
             if name == OWNER {
                 problems.push(format!("channel `{OWNER}` is reserved for whoever owns the interface: rename it"));
             }
-            if c.email.is_empty() && c.webhook.is_none() {
-                problems.push(format!("channel `{name}` needs `email` or `webhook`"));
+            if c.email.is_empty() && c.webhook.is_none() && c.pagerduty.is_none() && c.sms.is_empty() {
+                problems.push(format!("channel `{name}` needs `email`, `webhook`, `pagerduty` or `sms`"));
+            }
+            for number in c.sms.iter().filter(|n| !is_phone(n)) {
+                problems.push(format!(
+                    "channel `{name}`: `{number}` isn't a phone number in international form (`+` and the country code, digits only: +15551234567)"
+                ));
+            }
+            if let Some(pd) = &c.pagerduty {
+                if pd.routing_key.trim().is_empty() {
+                    problems.push(format!("channel `{name}`: pagerduty needs its `routing_key` (the integration key)"));
+                }
+                if pd.url.as_deref().is_some_and(|u| !is_http_url(u)) {
+                    problems.push(format!("channel `{name}`: pagerduty's `url` must be an http(s) URL"));
+                }
             }
             for address in c.email.iter().filter(|a| !is_address(a)) {
                 problems.push(format!("channel `{name}`: `{address}` isn't an email address"));
@@ -595,6 +731,41 @@ impl AlertSettings {
                     _ => problems.push(format!("channel `{name}`: the webhook `url` must be an http(s) URL")),
                 }
             }
+        }
+        let texts = self.channels.values().any(|c| !c.sms.is_empty());
+        match &self.sms {
+            None if texts => problems.push("channels with `sms` need `sms:` in alerts (Twilio or AWS SNS)".into()),
+            Some(s) if s.twilio.is_some() == s.sns.is_some() => {
+                problems.push("sms: name one service, `twilio` or `sns`".into())
+            }
+            Some(s) => {
+                if let Some(t) = &s.twilio {
+                    if !is_phone(&t.from) {
+                        problems
+                            .push(format!("sms.twilio.from `{}` isn't a phone number in international form", t.from));
+                    }
+                    if t.account.trim().is_empty() || t.token.trim().is_empty() {
+                        problems.push("sms.twilio needs `account` and `token`".into());
+                    }
+                    if t.url.as_deref().is_some_and(|u| !is_http_url(u)) {
+                        problems.push("sms.twilio.url must be an http(s) URL".into());
+                    }
+                }
+                if let Some(a) = &s.sns {
+                    if a.region.is_empty()
+                        || !a.region.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+                    {
+                        problems.push(format!("sms.sns.region `{}` isn't an AWS region (like us-east-1)", a.region));
+                    }
+                    if a.access_key.trim().is_empty() || a.secret_key.trim().is_empty() {
+                        problems.push("sms.sns needs `access_key` and `secret_key`".into());
+                    }
+                    if a.url.as_deref().is_some_and(|u| !is_http_url(u)) {
+                        problems.push("sms.sns.url must be an http(s) URL".into());
+                    }
+                }
+            }
+            None => {}
         }
         let emails = self.channels.values().any(|c| !c.email.is_empty())
             || self.rules.iter().any(|r| r.to.iter().any(|t| t == OWNER));
@@ -1220,7 +1391,21 @@ rules:
     #[test]
     fn says_what_is_wrong_with_the_settings() {
         for (yaml, expected) in [
-            ("channels: { a: {} }", "channel `a` needs `email` or `webhook`"),
+            ("channels: { a: {} }", "channel `a` needs `email`, `webhook`, `pagerduty` or `sms`"),
+            ("channels: { a: { sms: '5551234567' } }", "isn't a phone number in international form"),
+            ("channels: { a: { sms: '+15551234567' } }", "channels with `sms` need `sms:` in alerts"),
+            ("channels: { a: { pagerduty: { routing_key: ' ' } } }", "pagerduty needs its `routing_key`"),
+            (
+                "channels: { a: { pagerduty: { routing_key: k, url: 'x' } } }",
+                "pagerduty's `url` must be an http(s) URL",
+            ),
+            ("sms: {}", "sms: name one service"),
+            (
+                "sms: { twilio: { account: a, token: t, from: '+15550100' }, sns: { region: r, access_key: a, secret_key: s } }",
+                "name one service",
+            ),
+            ("sms: { twilio: { account: a, token: t, from: '555-0100' } }", "sms.twilio.from `555-0100`"),
+            ("sms: { sns: { region: US East, access_key: a, secret_key: s } }", "isn't an AWS region"),
             ("channels: { a: { email: nobody } }", "`nobody` isn't an email address"),
             ("channels: { a: { email: a@b.org } }", "email channels and `owner` need `smtp:`"),
             ("channels: { a: { webhook: { url: 'ftp://x' } } }", "must be an http(s) URL"),
@@ -1255,6 +1440,22 @@ rules:
             s.check_interface("lab", &AlertOptions { to: vec!["a".into(), OWNER.into(), "x".into()], mute: false }),
             ["lab: alert.to names `x`, but alerts.channels has no such channel"]
         );
+    }
+
+    #[test]
+    fn reads_pagerduty_and_text_message_channels() {
+        let s = settings(
+            "sms: { sns: { region: eu-west-1, access_key: AKIA1, secret_key: s3cret } }\n\
+             channels: { pager: { pagerduty: { routing_key: abc } }, phones: { sms: ['+15551234567', '+447700900123'] } }",
+        );
+        assert_eq!(s.channels["phones"].sms.len(), 2);
+        assert_eq!(s.channels["pager"].pagerduty.as_ref().unwrap().routing_key, "abc");
+        // Secrets stay out of logs.
+        let shown = format!("{:?} {:?}", s.channels["pager"], s.sms);
+        assert!(!shown.contains("abc") && !shown.contains("s3cret"), "{shown}");
+        for (number, ok) in [("+15551234567", true), ("+1555", false), ("+05551234567", false), ("+1 555 123", false)] {
+            assert_eq!(is_phone(number), ok, "{number}");
+        }
     }
 
     #[test]

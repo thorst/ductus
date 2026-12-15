@@ -209,7 +209,9 @@ The JSON bodies the operations above take and return.
 | `last_error` (optional) | text or null |  |
 | `last_sent_at` (optional) | time (RFC 3339) or null |  |
 | `name` | text |  |
+| `pagerduty` (optional) | text or null | It opens PagerDuty incidents: where events go (scheme and host; the routing key is a secret and never shown). Since 1.1.7. |
 | `sent` | number | Notifications in the last 7 days: sent, still to send, given up on. |
+| `sms` | list of text | The phone numbers it texts (since 1.1.7). |
 | `waiting` | number |  |
 | `webhook` (optional) | text or null | Scheme and host only: the rest of a webhook URL is often its secret. |
 | `webhook_format` (optional) | text or null | `json`, `slack` or `teams`. |

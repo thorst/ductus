@@ -2050,10 +2050,17 @@ export interface components {
             last_sent_at?: string | null;
             name: string;
             /**
+             * @description It opens PagerDuty incidents: where events go (scheme and host; the routing key is a
+             *     secret and never shown). Since 1.1.7.
+             */
+            pagerduty?: string | null;
+            /**
              * Format: int64
              * @description Notifications in the last 7 days: sent, still to send, given up on.
              */
             sent: number;
+            /** @description The phone numbers it texts (since 1.1.7). */
+            sms: string[];
             /** Format: int64 */
             waiting: number;
             /** @description Scheme and host only: the rest of a webhook URL is often its secret. */
@@ -3588,6 +3595,41 @@ export interface components {
              */
             error: string;
         };
+        LinkFirstInfo: {
+            engine: string;
+            /** Format: int64 */
+            id: number;
+            /** Format: date-time */
+            received_at: string;
+        };
+        /** @description Where a message a Ductus link brought came from. */
+        LinkFrom: {
+            /** @description The sending engine (its certificate's name). */
+            engine: string;
+            /**
+             * @description The engine that received it first, its id there and when: the sending engine's, unless the
+             *     sending engine had it over a link too (a relay; since 1.1.7).
+             */
+            first: components["schemas"]["LinkFirstInfo"];
+            /**
+             * Format: int64
+             * @description The message's id on the sending engine.
+             */
+            id: number;
+            /** @description The sending interface, when its messages named it. */
+            interface?: string | null;
+            /**
+             * Format: date-time
+             * @description When the sending engine received it: with this message's `received_at`, how long the hop
+             *     took.
+             */
+            received_at: string;
+            /**
+             * Format: int32
+             * @description How many times a person there resent it (0: the first time).
+             */
+            resend: number;
+        };
         /** @description A link-sourced interface's pause: its sending engines hold their messages. */
         LinkPauseInfo: {
             /** Format: date-time */
@@ -3707,6 +3749,7 @@ export interface components {
              */
             copy_of?: number | null;
             deliveries: components["schemas"]["DeliveryInfo"][];
+            link?: components["schemas"]["LinkFrom"] | null;
             /**
              * @description The message as received (bytes that aren't UTF-8 are replaced). Absent when the caller
              *     doesn't have the `payloads` permission (`payload_hidden` is then true), and so are the

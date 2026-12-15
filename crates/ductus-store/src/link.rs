@@ -7,12 +7,22 @@ use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
 
 /// A message's link id in its stream, and when the sending engine received it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct LinkId {
     pub lane: i32,
     pub id: i64,
     pub resend: i32,
     pub sent_received_at: DateTime<Utc>,
+    /// Where its journey began, when the sending engine had it over a link too (a relay).
+    pub first: Option<LinkFirst>,
+}
+
+/// The engine that first received a relayed message: its name, the message's id there and when.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct LinkFirst {
+    pub engine: String,
+    pub id: i64,
+    pub received_at: DateTime<Utc>,
 }
 
 impl LinkId {
@@ -43,6 +53,22 @@ pub struct LinkOrigin {
     pub sent_received_at: DateTime<Utc>,
     /// How many times a person there had resent it (0: the first time).
     pub resend: i32,
+    /// Where its journey began, when the sending engine had it over a link too (since 1.1.7;
+    /// none: the sending engine received it first).
+    pub first_engine: Option<String>,
+    pub first_id: Option<i64>,
+    pub first_received_at: Option<DateTime<Utc>>,
+}
+
+impl LinkOrigin {
+    /// The engine that received it first, its id there and when: the sending engine's, unless it
+    /// was relayed.
+    pub fn first(&self) -> LinkFirst {
+        match (&self.first_engine, self.first_id, self.first_received_at) {
+            (Some(engine), Some(id), Some(received_at)) => LinkFirst { engine: engine.clone(), id, received_at },
+            _ => LinkFirst { engine: self.engine.clone(), id: self.id, received_at: self.sent_received_at },
+        }
+    }
 }
 
 impl Store {
@@ -124,8 +150,10 @@ impl Store {
             ids.iter().zip(&fresh).filter(|(_, f)| **f).map(|(i, _)| i).zip(stored.iter().map(|(_, m)| m)).collect();
         if !new.is_empty() {
             sqlx::query(
-                "INSERT INTO link_received (stream, lane, id, resend, message_id, received_at, sent_received_at)
-                 SELECT $1, * FROM unnest($2::int[], $3::bigint[], $4::int[], $5::bigint[], $6::timestamptz[], $7::timestamptz[])",
+                "INSERT INTO link_received (stream, lane, id, resend, message_id, received_at, sent_received_at,
+                                            first_engine, first_id, first_received_at)
+                 SELECT $1, * FROM unnest($2::int[], $3::bigint[], $4::int[], $5::bigint[], $6::timestamptz[], $7::timestamptz[],
+                                          $8::text[], $9::bigint[], $10::timestamptz[])",
             )
             .bind(stream)
             .bind(new.iter().map(|(i, _)| i.lane).collect::<Vec<_>>())
@@ -134,6 +162,9 @@ impl Store {
             .bind(new.iter().map(|(_, m)| m.id).collect::<Vec<_>>())
             .bind(new.iter().map(|(_, m)| m.received_at).collect::<Vec<_>>())
             .bind(new.iter().map(|(i, _)| i.sent_received_at).collect::<Vec<_>>())
+            .bind(new.iter().map(|(i, _)| i.first.as_ref().map(|f| f.engine.clone())).collect::<Vec<_>>())
+            .bind(new.iter().map(|(i, _)| i.first.as_ref().map(|f| f.id)).collect::<Vec<_>>())
+            .bind(new.iter().map(|(i, _)| i.first.as_ref().map(|f| f.received_at)).collect::<Vec<_>>())
             .execute(&mut *tx)
             .await
             .context("recording the link's ids")?;
@@ -157,7 +188,8 @@ impl Store {
     /// Where message `message` came from, when a link brought it.
     pub async fn link_origin(&self, message: i64) -> Result<Option<LinkOrigin>> {
         sqlx::query_as(
-            "SELECT s.engine, s.sender_interface AS interface, r.id, r.sent_received_at, r.resend
+            "SELECT s.engine, s.sender_interface AS interface, r.id, r.sent_received_at, r.resend,
+                    r.first_engine, r.first_id, r.first_received_at
              FROM link_received r JOIN link_streams s ON s.key = r.stream
              WHERE r.message_id = $1",
         )

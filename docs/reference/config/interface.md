@@ -324,6 +324,35 @@ Messages from another Ductus engine's `ductus:` destination, over the Ductus lin
 
 The sending engines whose messages this interface takes, by their certificates (issued by `link.tls.clients.ca` in ductus.yaml): patterns as a TLS listener's `clients.subjects` (`CN=...`, `O=..., OU=...`, `DNS=...`, with `*` and `?`). Any other engine is refused at its `hello`, with the reason on its destination. Required. Example: `from: ["CN=ductus-a.hospital.org"]`.
 
+### `source.link.contract`
+
+**Type:** settings, below
+
+What this interface takes, said to each sending engine when it connects: the sender compares it with what it sends and names what differs (format and ordering key always; `types` and `version` when both sides declare them). Default: format and key only, and a difference warns. Example: `contract: { types: [ADT], version: "2.5.1", on_mismatch: refuse }`.
+
+### `source.link.contract.types`
+
+**Type:** list of text
+
+The message types sent (on a destination) or taken (on a link source), as MSH-9 reads: `ADT^A01`, or `ADT` for every ADT event. Default: not declared (not compared). Example: `types: [ADT^A01, ADT^A08]`.
+
+### `source.link.contract.version`
+
+**Type:** text
+
+The HL7 version sent or expected (MSH-12). Default: not declared (not compared). Example: `version: "2.5.1"`.
+
+### `source.link.contract.on_mismatch`
+
+**Type:** `warn`, `refuse`
+
+On a link source only: what a difference does.
+
+- `warn`: the stream is taken; both engines log what differs once per connection, and the sender's destination page lists it.
+- `refuse`: the stream is refused with what differs: the sender's messages wait, its destination stalls with the reason, and its alert fires.
+
+Default: `warn`. Example: `on_mismatch: refuse`.
+
 ### `script`
 
 **Type:** text
@@ -898,6 +927,14 @@ The client certificate to present, for receivers that ask for one (mutual TLS): 
 **Type:** duration
 
 How long connecting (TCP and the TLS handshake) and the receiver's `welcome` may take before the connection is given up and tried again with the destination's back-off. Default: `10s`. Example: `timeout: 30s`.
+
+### `destinations.<name>.ductus.contract`
+
+**Type:** settings, below
+
+What this destination sends, said to the receiving engine when it connects (with the destination's format and the interface's ordering key, always): the receiver compares it with what its interface takes. Default: format and key only. Example: `contract: { types: [ADT^A01, ADT^A08], version: "2.5.1" }`.
+
+Its settings are those of [`source.link.contract`](#sourcelinkcontract).
 
 ### `retry`
 

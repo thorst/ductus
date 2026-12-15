@@ -360,6 +360,11 @@ pub struct ChannelInfo {
     pub webhook: Option<String>,
     /// `json`, `slack` or `teams`.
     pub webhook_format: Option<String>,
+    /// It opens PagerDuty incidents: where events go (scheme and host; the routing key is a
+    /// secret and never shown). Since 1.1.7.
+    pub pagerduty: Option<String>,
+    /// The phone numbers it texts (since 1.1.7).
+    pub sms: Vec<String>,
     /// Notifications in the last 7 days: sent, still to send, given up on.
     pub sent: i64,
     pub waiting: i64,
@@ -446,6 +451,13 @@ async fn channels(engine: Eng, caller: Caller) -> ApiResult<ChannelsOverview> {
                 email: c.email.clone(),
                 webhook: c.webhook.as_ref().map(|w| w.masked_url()),
                 webhook_format: c.webhook.as_ref().map(|w| w.format.label().to_string()),
+                pagerduty: c.pagerduty.as_ref().map(|pd| {
+                    let url = crate::paging::pagerduty_url(pd);
+                    url::Url::parse(url)
+                        .map(|u| format!("{}://{}", u.scheme(), u.host_str().unwrap_or("?")))
+                        .unwrap_or_else(|_| "(not a URL)".into())
+                }),
+                sms: c.sms.clone(),
                 sent,
                 waiting,
                 failed,

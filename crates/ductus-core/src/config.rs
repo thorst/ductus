@@ -382,6 +382,71 @@ pub struct LinkSource {
     /// its `hello`, with the reason on its destination. Required. Example: `from:
     /// ["CN=ductus-a.hospital.org"]`.
     pub from: Vec<String>,
+    /// What this interface takes, said to each sending engine when it connects: the sender
+    /// compares it with what it sends and names what differs (format and ordering key always;
+    /// `types` and `version` when both sides declare them). Default: format and key only, and a
+    /// difference warns. Example: `contract: { types: [ADT], version: "2.5.1", on_mismatch:
+    /// refuse }`.
+    #[serde(default)]
+    pub contract: LinkContract,
+}
+
+/// What one side of a link declares about its messages (`contract:` on a `ductus` destination
+/// and on a `link` source).
+#[derive(Debug, Clone, PartialEq, Default, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct LinkContract {
+    /// The message types sent (on a destination) or taken (on a link source), as MSH-9 reads:
+    /// `ADT^A01`, or `ADT` for every ADT event. Default: not declared (not compared). Example:
+    /// `types: [ADT^A01, ADT^A08]`.
+    #[serde(default)]
+    pub types: Vec<String>,
+    /// The HL7 version sent or expected (MSH-12). Default: not declared (not compared).
+    /// Example: `version: "2.5.1"`.
+    #[serde(default)]
+    pub version: Option<String>,
+    /// On a link source only: what a difference does.
+    ///
+    /// - `warn`: the stream is taken; both engines log what differs once per connection, and the
+    ///   sender's destination page lists it.
+    /// - `refuse`: the stream is refused with what differs: the sender's messages wait, its
+    ///   destination stalls with the reason, and its alert fires.
+    ///
+    /// Default: `warn`. Example: `on_mismatch: refuse`.
+    #[serde(default)]
+    pub on_mismatch: OnMismatch,
+}
+
+impl LinkContract {
+    /// What's wrong with it, if anything: an empty type, or a type that isn't a message code
+    /// with an optional event (`ADT`, `ADT^A01`).
+    pub fn problem(&self) -> Option<String> {
+        for t in &self.types {
+            let mut parts = t.split('^');
+            let code = parts.next().unwrap_or("").trim();
+            let event = parts.next().map(str::trim);
+            let word = |w: &str| !w.is_empty() && w.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
+            if !word(code) || event.is_some_and(|e| !word(e)) {
+                return Some(format!("`{t}` isn't a message type (like ADT^A01, or ADT for every ADT event)"));
+            }
+        }
+        if self.version.as_deref().is_some_and(|v| v.trim().is_empty()) {
+            return Some("`version` is empty".into());
+        }
+        None
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(rename_all = "lowercase")]
+pub enum OnMismatch {
+    /// Take the stream; log and show what differs.
+    #[default]
+    Warn,
+    /// Refuse the stream, saying what differs.
+    Refuse,
 }
 
 impl Source {
@@ -1160,6 +1225,12 @@ pub struct DuctusDestination {
     #[serde(default = "defaults::send_timeout", deserialize_with = "duration")]
     #[cfg_attr(test, schemars(with = "crate::schema::shapes::Duration"))]
     pub timeout: Duration,
+    /// What this destination sends, said to the receiving engine when it connects (with the
+    /// destination's format and the interface's ordering key, always): the receiver compares it
+    /// with what its interface takes. Default: format and key only. Example: `contract: { types:
+    /// [ADT^A01, ADT^A08], version: "2.5.1" }`.
+    #[serde(default)]
+    pub contract: LinkContract,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Deserialize)]
@@ -1668,6 +1739,16 @@ impl InterfaceConfig {
                         what()
                     );
                 }
+                if link.contract.on_mismatch != OnMismatch::Warn {
+                    refuse!(
+                        key(&["ductus", "contract", "on_mismatch"]),
+                        "{}: `on_mismatch` is the receiving interface's to decide: set it on its `source: {{ link }}`",
+                        what()
+                    );
+                }
+                if let Some(problem) = link.contract.problem() {
+                    refuse!(key(&["ductus", "contract"]), "{}: contract: {problem}", what());
+                }
             }
             if let Destination::Sftp { server, .. } = &d.connector
                 && server.trim().is_empty()
@@ -1832,6 +1913,9 @@ impl InterfaceConfig {
                 }
                 for pattern in &l.from {
                     at(&["source", "link", "from"], crate::tls::SubjectPattern::parse(pattern).map(|_| ()))?;
+                }
+                if let Some(problem) = l.contract.problem() {
+                    refuse!(["source", "link", "contract"], "contract: {problem}");
                 }
             }
             Source::Mllp { .. } | Source::Http { .. } | Source::Internal => {}
@@ -2083,6 +2167,27 @@ retry: { max_attempts: 3 }
         for bad in ["timeout: 5ms", "timeout: 1h"] {
             assert!(load(bad).validate().unwrap_err().to_string().contains("between 10ms and 10m"), "{bad}");
         }
+    }
+
+    #[test]
+    fn a_link_s_contract_is_checked_where_it_is_written() {
+        let check = |source: &str, contract: &str| {
+            let yaml = format!(
+                "name: a\nsource: {source}\ndestinations: {{ b: {{ ductus: {{ host: h, port: 7701, interface: i, tls: {{ certificate: c }}{contract} }} }} }}\n"
+            );
+            let c: InterfaceConfig = serde_yaml_ng::from_str(&yaml).unwrap();
+            c.validate().map_err(|e| e.to_string())
+        };
+        let mllp = "{ mllp: { port: 6661 } }";
+        assert!(check(mllp, ", contract: { types: [ADT^A01, ORU], version: '2.5.1' }").is_ok());
+        let err = check(mllp, ", contract: { on_mismatch: refuse }").unwrap_err();
+        assert!(err.contains("`on_mismatch` is the receiving interface's to decide"), "{err}");
+        let err = check(mllp, ", contract: { types: ['ADT A01'] }").unwrap_err();
+        assert!(err.contains("`ADT A01` isn't a message type"), "{err}");
+        let link = "{ link: { from: ['CN=a'], contract: { types: [ADT], on_mismatch: refuse } } }";
+        assert!(check(link, "").is_ok());
+        let err = check("{ link: { from: ['CN=a'], contract: { types: ['^A01'] } } }", "").unwrap_err();
+        assert!(err.contains("`^A01` isn't a message type"), "{err}");
     }
 
     #[test]

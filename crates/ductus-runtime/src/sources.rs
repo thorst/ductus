@@ -183,7 +183,8 @@ impl Sources {
             // No listener of its own: the engine's link listener takes its messages while it's
             // registered, from now until its stop.
             Source::Link(l) => {
-                self.links.add(name, intake()?, &l.from)?;
+                let expects = crate::link::contract(config.format.name(), config.ordering.key.as_ref(), &l.contract);
+                self.links.add(name, intake()?, &l.from, expects, l.contract.on_mismatch)?;
                 let (links, name, stopped) = (self.links.clone(), name.clone(), stop.clone());
                 (
                     tokio::spawn(async move {

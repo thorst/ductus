@@ -6,8 +6,9 @@
 # message is stored at B exactly once, and each patient's messages arrive at the sink in order.
 # B's operator pauses its links, then B drains: each time A holds its messages, says why on its
 # destination, and counts no failure; it sends them once B takes messages again. A's doctor
-# checks B's link port. A sender whose certificate B's interface doesn't list is refused, with
-# why on its destination.
+# checks B's link port. The two sides' contracts are compared at connect: what differs is said
+# (warn) or refuses the stream (on_mismatch: refuse). A sender whose certificate B's interface
+# doesn't list is refused, with why on its destination.
 # Needs openssl.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/dev/db.sh"
@@ -155,7 +156,8 @@ grep "out of order 0" <(tail -1 sink.log) >/dev/null || fail+=" order($(tail -1 
 OPS=$("$BIN" token create "link-demo-ops-$$" --role operator 2>/dev/null)
 on_a=(--api http://127.0.0.1:7790 --token "$OPS")
 on_b=(--api http://127.0.0.1:7791 --token "$OPS")
-site_b() { "$BIN" status "${on_a[@]}" 2>/dev/null | grep -- "→ site-b" | sed 's/^ *//'; }
+# Never fails (a failing substitution in `|| fail+="...$(site_b)"` would end the script).
+site_b() { "$BIN" status "${on_a[@]}" 2>/dev/null | grep -- "→ site-b" | sed 's/^ *//' || true; }
 failed_since() { q "SELECT count(*) FROM deliveries d JOIN messages m ON m.id = d.message_id AND m.received_at = d.received_at WHERE m.interface = '$OUT' AND m.received_at >= '$1' AND d.attempts > 0"; }
 
 echo "== B's operator pauses its links (planned maintenance): A holds, says why, counts no failure"
@@ -185,6 +187,76 @@ echo "   A: $(site_b)"
 wait_for 30 '[ "$(stored_at_b)" = $((before + 200)) ]' || fail+=" after-drain($(stored_at_b))"
 echo "   B: $(($(stored_at_b) - before)) stored after the drain ended; A: $(failed_since "$T") failed attempts"
 [ "$(failed_since "$T")" = 0 ] || fail+=" drain-counted-failures($(failed_since "$T"))"
+
+# 1.1.7: each side says what it sends or takes when it connects; what differs is named.
+restart() { # a|b: after its interface.yaml changed
+  local pid; [ "$1" = a ] && pid=$A || pid=$B
+  kill -INT "$pid"
+  # Started in a command substitution, so not this shell's child: `wait` can't wait for it.
+  while kill -0 "$pid" 2>/dev/null; do sleep 0.1; done
+  if [ "$1" = a ]; then A=$(start a); else B=$(start b); fi
+}
+b_takes() { # contract
+  cat >b/interfaces/$IN/interface.yaml <<EOF
+name: $IN
+source: { link: { from: ["CN=engine-a.demo.org"], contract: $1 } }
+ordering: { key: PID-3.1 }
+retry: { initial_backoff: 200ms, max_backoff: 1s }
+destinations: { lab: { mllp: { host: 127.0.0.1, port: 6752 } } }
+EOF
+}
+cat >a/interfaces/$OUT/interface.yaml <<EOF
+name: $OUT
+source: { mllp: { port: 6751 } }
+ordering: { key: PID-3.1 }
+retry: { initial_backoff: 200ms, max_backoff: 1s }
+destinations:
+  site-b:
+    ductus:
+      host: localhost
+      port: 7701
+      interface: $IN
+      tls: { ca: demo-ca, certificate: engine-a }
+      contract: { types: [ADT^A01, ORU^R01], version: "2.5.1" }
+EOF
+echo "== the contract: A may send ORU^R01, B's interface takes only ADT (warn): taken, said on both sides"
+b_takes "{ types: [ADT], version: '2.5.1' }"
+restart b
+restart a
+before=$(stored_at_b)
+"$BIN" gen --to 127.0.0.1:6751 --count 5 --patients 5 --offset 600000 >gen7.log 2>&1 || fail+=" gen7"
+wait_for 20 '[ "$(stored_at_b)" = $((before + 5)) ]' || fail+=" contract-warn-not-taken($(stored_at_b))"
+wait_for 10 'site_b | grep -q "contract differs: types: the sender may send ORU^R01"' || fail+=" contract-not-shown($(site_b))"
+echo "   A: $(site_b)"
+grep -q "link contract differs.*ORU^R01" b/run.log || fail+=" contract-not-logged-at-b"
+grep "link contract differs" b/run.log | tail -1 | sed 's/^.*WARN /   B: /'
+
+echo "== the same with on_mismatch: refuse: B refuses the stream, A says why and waits"
+b_takes "{ types: [ADT], on_mismatch: refuse }"
+restart b
+before=$(stored_at_b)
+"$BIN" gen --to 127.0.0.1:6751 --count 1 --patients 1 --offset 700000 >gen8.log 2>&1 || fail+=" gen8"
+wait_for 20 'grep -q "refused: interface .$IN..s contract differs: types: the sender may send ORU^R01" a/run.log' || fail+=" contract-not-refused"
+grep "contract differs" a/run.log | grep refused | tail -1 | sed 's/^.*WARN /   A: /'
+[ "$(stored_at_b)" = "$before" ] || fail+=" stored-though-refused"
+b_takes "{ types: [ADT, ORU] }"
+restart b
+wait_for 30 '[ "$(stored_at_b)" = $((before + 1)) ]' || fail+=" after-contract-fixed($(stored_at_b))"
+echo "   B takes ORU too: the waiting message is stored; A: $(site_b)"
+site_b | grep -q "contract differs" && fail+=" contract-still-shown"
+
+echo "== where a message came from: B's message says A's engine, interface, id and the hop's time"
+last_b=$(q "SELECT id FROM messages WHERE interface = '$IN' AND received_at >= '$SINCE' ORDER BY id DESC LIMIT 1")
+curl -sf -H "Authorization: Bearer $OPS" "http://127.0.0.1:7791/api/v1/messages/$last_b" >msg.json || fail+=" message-api"
+python3 - msg.json <<'PY' || fail+=" no-link-origin"
+import json, sys
+m = json.load(open(sys.argv[1]))
+l = m["link"]
+assert l["engine"] == "engine-a.demo.org" and l["interface"] == "link-demo-out", l
+assert l["first"]["engine"] == l["engine"] and l["first"]["id"] == l["id"], l
+print(f"   B: message {m['id']} came from {l['engine']} ({l['interface']}, message {l['id']}), received there at {l['received_at']}")
+PY
+
 "$BIN" token revoke "link-demo-ops-$$" >/dev/null 2>&1 || true
 
 echo "== doctor on A: B's link port speaks the link"

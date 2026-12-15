@@ -103,6 +103,9 @@ The link id of every message a stream brought (since 0.8.10), written in the sam
 | `message_id` | bigint | The message here. |
 | `received_at` | timestamptz | When it was stored here (with `message_id`, its partition). |
 | `sent_received_at` | timestamptz | When the sending engine received it. |
+| `first_engine` | text | The engine that first received it, when the sending engine had it over a link too (a relay; migration 0046, 1.1.7). Null when the sending engine received it first. |
+| `first_id` | bigint | Its id there. |
+| `first_received_at` | timestamptz | When that engine received it. |
 
 Indexes: primary key `(stream, lane, id, resend)`; `message_id` (where a message came from); `received_at` (for the hourly cleanup).
 

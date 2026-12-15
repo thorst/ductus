@@ -126,7 +126,9 @@ ChannelInfo.failed: integer
 ChannelInfo.last_error: text
 ChannelInfo.last_sent_at: text
 ChannelInfo.name: text
+ChannelInfo.pagerduty: text
 ChannelInfo.sent: integer
+ChannelInfo.sms: list of text
 ChannelInfo.waiting: integer
 ChannelInfo.webhook: text
 ChannelInfo.webhook_format: text
@@ -675,6 +677,15 @@ LanesInfo.lanes: integer
 LanesInfo.old: list of OldLanes
 LastError.at: text
 LastError.error: text
+LinkFirstInfo.engine: text
+LinkFirstInfo.id: integer
+LinkFirstInfo.received_at: text
+LinkFrom.engine: text
+LinkFrom.first: LinkFirstInfo
+LinkFrom.id: integer
+LinkFrom.interface: text
+LinkFrom.received_at: text
+LinkFrom.resend: integer
 LinkPauseInfo.at: text
 LinkPauseInfo.by: text
 LinkPauseInfo.reason: text
@@ -718,6 +729,7 @@ MadeTests.ran: boolean
 MessageDetail.actions: list of ActionInfo
 MessageDetail.copy_of: integer
 MessageDetail.deliveries: list of DeliveryInfo
+MessageDetail.link: LinkFrom
 MessageDetail.payload: text
 MessageDetail.payload_hidden: boolean
 MessagePage.keys_hidden: boolean

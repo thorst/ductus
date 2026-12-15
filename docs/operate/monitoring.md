@@ -301,8 +301,12 @@ adt-in → lab          ▏█████████████████�
 - **What it costs:** a traced message never waits for the collector. Measured, recording takes 3
   billionths of a second for a message not traced and 1.6 millionths for one that is (processing one
   takes about 75 millionths). Off, there's no task and no timer.
+- **Over a Ductus link** (1.1.7): a delivery the sender traced carries its trace to the receiving
+  engine, which adds its receipt (`adt-in receive (link)`) under the sender's delivery, when traces
+  are on there too ([nuance](../nuances/link.md#a-trace-crosses-the-link-only-when-the-sender-traced-it-level-3)).
 - **What you won't see:** the database and API calls inside a transform (each resource's times are in
-  the metrics), and a message's further journey on another engine over a Ductus link
+  the metrics), and the receiving engine's deliveries of a linked message: they're in its own trace,
+  sampled by its own `sample`
   ([nuance](../nuances/monitoring.md#some-traces-have-missing-pieces-level-3)).
 
 ## In the API

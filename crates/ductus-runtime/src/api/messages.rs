@@ -168,6 +168,34 @@ pub struct MessageDetail {
     actions: Vec<ActionInfo>,
     /// An edited copy: the message it corrects.
     copy_of: Option<i64>,
+    /// Brought by a Ductus link: where it came from, and where its journey began.
+    link: Option<LinkFrom>,
+}
+
+/// Where a message a Ductus link brought came from.
+#[derive(Serialize, ToSchema)]
+pub struct LinkFrom {
+    /// The sending engine (its certificate's name).
+    engine: String,
+    /// The sending interface, when its messages named it.
+    interface: Option<String>,
+    /// The message's id on the sending engine.
+    id: i64,
+    /// When the sending engine received it: with this message's `received_at`, how long the hop
+    /// took.
+    received_at: DateTime<Utc>,
+    /// How many times a person there resent it (0: the first time).
+    resend: i32,
+    /// The engine that received it first, its id there and when: the sending engine's, unless the
+    /// sending engine had it over a link too (a relay; since 1.1.7).
+    first: LinkFirstInfo,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct LinkFirstInfo {
+    engine: String,
+    id: i64,
+    received_at: DateTime<Utc>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -255,7 +283,18 @@ async fn message(engine: Eng, caller: Caller, Path(id): Path<i64>) -> ApiResult<
         })
         .collect();
     let copy_of = made_by.first().map(|a| a.message_id);
+    let link = engine.store.link_origin(id).await?.map(|o| {
+        let first = o.first();
+        LinkFrom {
+            first: LinkFirstInfo { engine: first.engine, id: first.id, received_at: first.received_at },
+            engine: o.engine,
+            interface: o.interface,
+            id: o.id,
+            received_at: o.sent_received_at,
+            resend: o.resend,
+        }
+    });
     let payload = may_read.then(|| String::from_utf8_lossy(&payload).into_owned());
     let message = MessageSummary::for_caller(row, &caller);
-    Ok(Json(MessageDetail { message, payload, payload_hidden: !may_read, deliveries, actions, copy_of }))
+    Ok(Json(MessageDetail { message, payload, payload_hidden: !may_read, deliveries, actions, copy_of, link }))
 }

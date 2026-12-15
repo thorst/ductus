@@ -39,6 +39,18 @@ What could surprise you here, why it is so, and what to do. Each entry has a lev
 - **What:** a chat webhook URL is its own password: anyone with it can post to the channel. The engine shows only its scheme and host (`https://hooks.slack.com/…`), in the UI, the API, logs and errors.
 - **What to do:** write it as `${secret:CHAT_WEBHOOK}` (`ductus secret set`); `alerts:` may use `${...}` like resources.yaml, filled in per environment. Formats: `slack` (also Mattermost and Rocket.Chat), `teams` (a Workflows webhook: the old Office 365 connectors are being retired), `json` (everything, for your own tools).
 
+## A text message carries the headline only (level 1)
+- **What:** a text is the alert's title, such as `[Ductus prod] CRITICAL adt → lab is stalled`, cut at 300 characters. It doesn't carry the summary (the waiting count, the error), because a long text arrives in pieces or costs several messages. A recovery is texted too, when `recovery` is on.
+- **What to do:** text critical rules only (`to: [phones]` on the critical rule), and send the same rule to a channel with the details (email, chat, PagerDuty). The texted number gets what the rule sends: give each team its own channel.
+
+## PagerDuty keeps its own incident: acknowledge it there (level 2)
+- **What:** an alert is one PagerDuty incident, from firing to recovery (`dedup_key` `ductus:<environment>:<alert id>`, so two engines on one database or a resend don't open a second). A Ductus reminder sends nothing to PagerDuty, because PagerDuty repeats and escalates on its own. Acknowledging in Ductus doesn't acknowledge in PagerDuty, and the other way round. The recovery resolves the incident.
+- **What to do:** acknowledge in PagerDuty, where the person on call already is. Leave `repeat` as it is for your other channels. A PagerDuty channel's test opens and resolves an incident at once (`ductus:<environment>:test`): tell the service's on-call people before you try it.
+
+## AWS SNS takes a key, not the server's role (level 2)
+- **What:** `alerts.sms.sns` signs each request (AWS Signature Version 4) with the `access_key` and `secret_key` written there (and a `session_token` for a temporary key). It doesn't read an EC2 instance role, ECS task role or `~/.aws` profile. SNS texts a phone number directly (no topic), as a transactional message, and only from regions that offer SMS. A new AWS account is in the SMS sandbox: it texts only verified numbers until AWS lets it out.
+- **What to do:** make an IAM user whose only permission is `sns:Publish`, and keep its secret in `${secret:...}`. Check the account's SMS sandbox status in the SNS console before going live, and try it with `ductus alerts test <channel> --env prod`. If you need an instance role, tell us: it's a small addition.
+
 ## Judging alerts costs little, and runs all the time (level 4)
 - **What:** every 15 s the engine counts its queues (as live updates do) and compares each state with its stored alert, writing only what changed. Measured with 1,001 interfaces (2,002 alerts, WSL): 35 ms a round, about 0.1% of one core in all, and 7 MB of memory.
 - **What to do:** nothing at that size. Each round's time is in the log at debug level (`RUST_LOG=ductus_runtime::alerts=debug`, "alerts judged").

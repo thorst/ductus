@@ -113,6 +113,61 @@ engine's certificate comes from a CA this server doesn't already trust. `timeout
   from a message that wasn't stored): [keep `retry.max_attempts` at 5 or more](../nuances/link.md#a-lost-acknowledgement-counts-as-a-failed-attempt-level-4).
   A message the receiver calls transient forever [blocks its lanes until `max_attempts`](../nuances/link.md#a-message-the-receiver-cant-store-but-doesnt-refuse-blocks-its-lanes-level-4).
 
+## What each side expects: the contract
+
+When it connects, the sending destination says what it sends and the receiving interface says what
+it takes. **What differs is named before any message flows**: an ORU feed pointed at an ADT
+interface, or 2.3 against 2.5.1.
+
+```yaml
+# interfaces/adt-out/interface.yaml, in part (sending engine)
+destinations:
+  site-b:
+    ductus:
+      host: ductus-b.hospital.org
+      port: 7701
+      interface: adt-in
+      tls: { ca: site-b-ca, certificate: engine-a }
+      contract: { types: [ADT^A01, ADT^A08], version: "2.5.1" }
+```
+
+```yaml
+# interfaces/adt-in/interface.yaml, in part (receiving engine)
+source:
+  link:
+    from: ["CN=ductus-a.hospital.org"]
+    contract: { types: [ADT], version: "2.5.1", on_mismatch: refuse }
+```
+
+- **Always compared**: the format (the destination's output against the interface's `format`)
+  and the ordering key, when both sides have one.
+- **Compared when both declare them**: `types` (MSH-9; `ADT` takes every ADT event) and `version`
+  (MSH-12). Undeclared on either side: not compared.
+- **A difference warns** by default: the stream is taken, both engines log it once per
+  connection, and the sending destination's page and `ductus status` say it ("the receiving
+  interface's contract differs: types: the sender may send ORU^R01, which the receiving
+  interface doesn't take (it takes ADT)"). **`on_mismatch: refuse`** on the link source refuses
+  the stream instead: the sender's messages wait, its destination stalls with the reason, and its
+  alert fires. Fix either side's `contract` (or what it sends), and the next connection flows.
+- The contract is what each side declares, not a check of each message
+  ([nuance](../nuances/link.md#a-contract-is-what-each-side-declares-not-a-check-of-each-message-level-2)).
+  An engine before 1.1 says nothing, and nothing is compared.
+
+## Where a message came from
+
+The receiving engine's message page says where a linked message came from: the sending engine,
+its interface, the message's id there, and how long the hop took ("from engine-a.demo.org
+(link-demo-out, message 61249096), 40 ms on the way"). The API has it as the message's `link`.
+
+- **Through more than one engine** (A → B → C, each a link), each hop carries the first engine's
+  name, id and received-at on, so C's message page also says "first received by engine-a (message
+  812331), 4.10 s before here". The relaying engine reads it once per message, only for
+  interfaces whose source is a link.
+- **With traces on** (`telemetry.otlp.traces`), a delivery the sender traced carries its trace
+  on: the receiving engine adds its receipt to the sender's trace, so the trace viewer follows the
+  message from one engine to the next
+  ([nuance](../nuances/link.md#a-trace-crosses-the-link-only-when-the-sender-traced-it-level-3)).
+
 ## Planned maintenance, drains and a slow receiver
 
 The receiving engine tells its senders when it can't take messages, and for how long, so they

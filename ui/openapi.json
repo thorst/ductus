@@ -6241,6 +6241,7 @@
         "required": [
           "name",
           "email",
+          "sms",
           "sent",
           "waiting",
           "failed"
@@ -6272,10 +6273,24 @@
           "name": {
             "type": "string"
           },
+          "pagerduty": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "It opens PagerDuty incidents: where events go (scheme and host; the routing key is a\nsecret and never shown). Since 1.1.7."
+          },
           "sent": {
             "type": "integer",
             "format": "int64",
             "description": "Notifications in the last 7 days: sent, still to send, given up on."
+          },
+          "sms": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The phone numbers it texts (since 1.1.7)."
           },
           "waiting": {
             "type": "integer",
@@ -9969,6 +9984,70 @@
           }
         }
       },
+      "LinkFirstInfo": {
+        "type": "object",
+        "required": [
+          "engine",
+          "id",
+          "received_at"
+        ],
+        "properties": {
+          "engine": {
+            "type": "string"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "received_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "LinkFrom": {
+        "type": "object",
+        "description": "Where a message a Ductus link brought came from.",
+        "required": [
+          "engine",
+          "id",
+          "received_at",
+          "resend",
+          "first"
+        ],
+        "properties": {
+          "engine": {
+            "type": "string",
+            "description": "The sending engine (its certificate's name)."
+          },
+          "first": {
+            "$ref": "#/components/schemas/LinkFirstInfo",
+            "description": "The engine that received it first, its id there and when: the sending engine's, unless the\nsending engine had it over a link too (a relay; since 1.1.7)."
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The message's id on the sending engine."
+          },
+          "interface": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The sending interface, when its messages named it."
+          },
+          "received_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the sending engine received it: with this message's `received_at`, how long the hop\ntook."
+          },
+          "resend": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many times a person there resent it (0: the first time)."
+          }
+        }
+      },
       "LinkPauseInfo": {
         "type": "object",
         "description": "A link-sourced interface's pause: its sending engines hold their messages.",
@@ -10302,6 +10381,17 @@
                 "items": {
                   "$ref": "#/components/schemas/DeliveryInfo"
                 }
+              },
+              "link": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/LinkFrom",
+                    "description": "Brought by a Ductus link: where it came from, and where its journey began."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "payload": {
                 "type": [

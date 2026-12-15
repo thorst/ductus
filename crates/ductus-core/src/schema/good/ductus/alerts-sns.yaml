@@ -1,0 +1,13 @@
+# Texts through AWS SNS instead of Twilio (`alerts.sms` names exactly one service).
+alerts:
+  sms:
+    sns:
+      region: us-east-1
+      access_key: AKIAIOSFODNN7EXAMPLE
+      secret_key: "${secret:AWS_SECRET_KEY}"
+      session_token: "${secret:AWS_SESSION_TOKEN}"
+      url: "https://sns.us-east-1.amazonaws.com"
+  channels:
+    phones: { sms: "+15551234567" }
+  rules:
+    - { when: [error, stalled, stopped], severity: critical, to: [phones] }

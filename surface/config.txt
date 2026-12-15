@@ -16,6 +16,10 @@ docs-schema.yaml fields: map of Field
 ductus.yaml alerts.certificates.warn_before: list of duration
 ductus.yaml alerts.certificates: CertificateSettings
 ductus.yaml alerts.channels.<name>.email: text, or a list
+ductus.yaml alerts.channels.<name>.pagerduty.routing_key: text
+ductus.yaml alerts.channels.<name>.pagerduty.url: text
+ductus.yaml alerts.channels.<name>.pagerduty: PagerDuty
+ductus.yaml alerts.channels.<name>.sms: text, or a list
 ductus.yaml alerts.channels.<name>.webhook.ca: text
 ductus.yaml alerts.channels.<name>.webhook.certificate: text
 ductus.yaml alerts.channels.<name>.webhook.format = json
@@ -45,6 +49,18 @@ ductus.yaml alerts.rules[].to: list of text
 ductus.yaml alerts.rules[].when: list of choice
 ductus.yaml alerts.settle = 0
 ductus.yaml alerts.settle: duration, or 0
+ductus.yaml alerts.sms.sns.access_key: text
+ductus.yaml alerts.sms.sns.region: text
+ductus.yaml alerts.sms.sns.secret_key: text
+ductus.yaml alerts.sms.sns.session_token: text
+ductus.yaml alerts.sms.sns.url: text
+ductus.yaml alerts.sms.sns: Sns
+ductus.yaml alerts.sms.twilio.account: text
+ductus.yaml alerts.sms.twilio.from: text
+ductus.yaml alerts.sms.twilio.token: text
+ductus.yaml alerts.sms.twilio.url: text
+ductus.yaml alerts.sms.twilio: Twilio
+ductus.yaml alerts.sms: Sms
 ductus.yaml alerts.smtp.ca: text
 ductus.yaml alerts.smtp.certificate: text
 ductus.yaml alerts.smtp.from: text
@@ -775,6 +791,12 @@ interfaces/**/interface.yaml dedupe.window: duration
 interfaces/**/interface.yaml dedupe: Dedupe
 interfaces/**/interface.yaml destinations.<name>.application: text
 interfaces/**/interface.yaml destinations.<name>.custom: object
+interfaces/**/interface.yaml destinations.<name>.ductus.contract.on_mismatch = refuse
+interfaces/**/interface.yaml destinations.<name>.ductus.contract.on_mismatch = warn
+interfaces/**/interface.yaml destinations.<name>.ductus.contract.on_mismatch: choice
+interfaces/**/interface.yaml destinations.<name>.ductus.contract.types: list of text
+interfaces/**/interface.yaml destinations.<name>.ductus.contract.version: text
+interfaces/**/interface.yaml destinations.<name>.ductus.contract: LinkContract
 interfaces/**/interface.yaml destinations.<name>.ductus.host: text
 interfaces/**/interface.yaml destinations.<name>.ductus.interface: text
 interfaces/**/interface.yaml destinations.<name>.ductus.port: number
@@ -986,6 +1008,12 @@ interfaces/**/interface.yaml source.http.tls.clients.subjects: list of text
 interfaces/**/interface.yaml source.http.tls.clients: Clients
 interfaces/**/interface.yaml source.http.tls: ListenTls
 interfaces/**/interface.yaml source.http: object
+interfaces/**/interface.yaml source.link.contract.on_mismatch = refuse
+interfaces/**/interface.yaml source.link.contract.on_mismatch = warn
+interfaces/**/interface.yaml source.link.contract.on_mismatch: choice
+interfaces/**/interface.yaml source.link.contract.types: list of text
+interfaces/**/interface.yaml source.link.contract.version: text
+interfaces/**/interface.yaml source.link.contract: LinkContract
 interfaces/**/interface.yaml source.link.from: list of text
 interfaces/**/interface.yaml source.link: LinkSource
 interfaces/**/interface.yaml source.mllp.allow: list of text

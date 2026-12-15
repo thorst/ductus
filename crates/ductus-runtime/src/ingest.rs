@@ -533,6 +533,7 @@ impl Intake {
         stream: i32,
         payloads: &[&[u8]],
         ids: &[ductus_store::LinkId],
+        senders_traces: &[Option<&str>],
     ) -> Result<Vec<ductus_store::LinkStored>> {
         let began = std::time::Instant::now();
         let result = async {
@@ -567,6 +568,13 @@ impl Intake {
                 ductus_store::LinkStored::Known => None,
             });
             traces::received_all(self.stats.traces.as_ref(), &self.name, new, began);
+            if let Some(t) = self.stats.traces.as_ref() {
+                for (s, sender) in stored.iter().zip(senders_traces) {
+                    if let (ductus_store::LinkStored::Stored(m), Some(sender)) = (s, sender) {
+                        t.received_from(&self.name, m.id, sender, began);
+                    }
+                }
+            }
             let fresh = || {
                 keys.iter()
                     .zip(&stored)
