@@ -98,7 +98,7 @@ const interfaces = createRoute({
 });
 
 export interface InterfaceSearch {
-  tab?: "messages" | "history";
+  tab?: "flow" | "messages" | "history";
   status?: MessageStatus;
 }
 
@@ -106,7 +106,7 @@ const iface = createRoute({
   getParentRoute: () => app,
   path: "/interfaces/$name",
   validateSearch: (search: Record<string, unknown>): InterfaceSearch => ({
-    tab: search.tab === "messages" || search.tab === "history" ? search.tab : undefined,
+    tab: search.tab === "flow" || search.tab === "messages" || search.tab === "history" ? search.tab : undefined,
     status: STATUSES.find((s) => s === search.status),
   }),
   component: InterfacePage,

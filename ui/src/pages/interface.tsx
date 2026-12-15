@@ -22,6 +22,7 @@ import { ActionDialog } from "@/components/action-dialog";
 import { AlertItem, isCertificate } from "@/components/alerts";
 import { AllowList } from "@/components/allow-list";
 import { DocFields } from "@/components/docs-values";
+import { FlowView } from "@/components/flow";
 import { HealthBadge } from "@/components/health-badge";
 import { HistoryList } from "@/components/history-list";
 import { MessageList } from "@/components/message-list";
@@ -62,17 +63,24 @@ export function InterfacePage() {
             value={tab ?? "overview"}
             onValueChange={(value) =>
               void navigate({
-                search: (s) => ({ ...s, tab: value === "messages" || value === "history" ? value : undefined }),
+                search: (s) => ({
+                  ...s,
+                  tab: value === "messages" || value === "history" || value === "flow" ? value : undefined,
+                }),
               })
             }
           >
             <TabsList className="mb-6">
               <TabsTrigger value="overview">Overview</TabsTrigger>
+              <TabsTrigger value="flow">Flow</TabsTrigger>
               <TabsTrigger value="messages">Messages</TabsTrigger>
               <TabsTrigger value="history">History</TabsTrigger>
             </TabsList>
             <TabsContent value="overview">
               <Overview i={i} />
+            </TabsContent>
+            <TabsContent value="flow">
+              <FlowView i={i} />
             </TabsContent>
             <TabsContent value="messages">
               <MessageList

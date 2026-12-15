@@ -48,6 +48,12 @@ key** ([one patient](cli.md#pause-one-key)) and **Resend a period**, with a Prev
 go first ([resend a period](resend.md#resend-a-period-to-one-destination))), the interface's open
 alerts, counts and timings since the engine started, and its documentation fields.
 
+**Flow**: where the interface's messages go and where their time goes, since the engine
+started: what it received, and per destination what's waiting, what it sent, filtered and
+quarantined, its in/out per minute, and a bar of its stages (receive, wait, code, send) at p50,
+p95 or p99, with the database and API calls code makes below
+([where the time goes](monitoring.md#where-the-time-goes-the-flow-view)).
+
 **Messages**: the interface's messages, newest first, filtered by status. Each row opens the
 message. Finding a message by its content (an MRN, a name) isn't there yet:
 [the message store and search](messages.md#finding-a-message).

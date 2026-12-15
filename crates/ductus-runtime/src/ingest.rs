@@ -389,6 +389,9 @@ impl Intake {
         if let (Some(traces), Ok(Accepted::Queued(m) | Accepted::Quarantined(m))) = (&self.stats.traces, &result) {
             traces.received(&self.name, m.id, None, began);
         }
+        if result.is_ok() {
+            self.stats.receive.observe(began.elapsed());
+        }
         self.count(&result, |a| if matches!(a, Accepted::Duplicate) { (0, 1) } else { (1, 0) });
         result
     }
@@ -432,7 +435,11 @@ impl Intake {
     /// Returns how many were stored to be seen to (queued, or quarantined for their key): the
     /// rest were duplicates.
     pub async fn accept_batch(&self, payloads: &[Vec<u8>], state: Option<(&str, &str)>) -> Result<usize> {
+        let began = std::time::Instant::now();
         let result = self.accept_many(payloads, state).await;
+        if result.is_ok() {
+            self.stats.receive.observe_many(began.elapsed(), payloads.len() as u64);
+        }
         self.count(&result, |&queued| (queued as u64, (payloads.len() - queued) as u64));
         result
     }

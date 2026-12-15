@@ -24,6 +24,13 @@
   --bad: light-dark(#b8232a, #ff7272);
   --paused: light-dark(#5450c4, #a9a6ff);
 
+  /* The flow view's stages, categorical slots 1-4 (validated against --panel in both modes;
+     every value is printed beside its bar, which the light mode's contrast needs). */
+  --stage-1: light-dark(#257de0, #338ced);
+  --stage-2: light-dark(#f47230, #e76624);
+  --stage-3: light-dark(#00b894, #00a888);
+  --stage-4: light-dark(#f2a600, #d28e05);
+
   --muted: color-mix(in oklch, var(--text) 66%, var(--panel));
   --border: color-mix(in oklch, var(--text) 14%, var(--panel));
   --hover: color-mix(in oklch, var(--text) 5%, var(--panel));

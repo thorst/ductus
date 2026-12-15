@@ -6751,6 +6751,7 @@
           "quarantined",
           "retries",
           "latency",
+          "wait",
           "send",
           "transform"
         ],
@@ -6787,6 +6788,10 @@
           "transform": {
             "$ref": "#/components/schemas/Timing",
             "description": "The destination's function."
+          },
+          "wait": {
+            "$ref": "#/components/schemas/Timing",
+            "description": "From stored to its worker's first pick-up (the backlog, a pause, its key's order): first\ntries only."
           }
         }
       },
@@ -8657,6 +8662,17 @@
             "format": "int64",
             "description": "Stored as duplicates, not queued.",
             "minimum": 0
+          },
+          "receive": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Timing",
+                "description": "Each message's receipt: from read to stored and acknowledged (keys and dedupe included).\nNot in respond mode (`requests` is)."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "received": {
             "type": "integer",
@@ -12188,6 +12204,13 @@
             "format": "double"
           },
           "p95_ms": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "p99_ms": {
             "type": [
               "number",
               "null"

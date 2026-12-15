@@ -696,6 +696,10 @@ pub struct InterfaceCounts {
     requests: Option<Timing>,
     #[serde(skip_serializing_if = "Option::is_none")]
     request_errors: Option<u64>,
+    /// Each message's receipt: from read to stored and acknowledged (keys and dedupe included).
+    /// Not in respond mode (`requests` is).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    receive: Option<Timing>,
 }
 
 /// How long something took, over every time since the engine started (estimated from histogram
@@ -706,12 +710,19 @@ pub struct Timing {
     mean_ms: Option<f64>,
     p50_ms: Option<f64>,
     p95_ms: Option<f64>,
+    p99_ms: Option<f64>,
 }
 
 impl Timing {
     fn of(h: &Histogram) -> Self {
         let ms = |d: Option<std::time::Duration>| d.map(|d| (d.as_secs_f64() * 1e4).round() / 10.0);
-        Self { count: h.count(), mean_ms: ms(h.mean()), p50_ms: ms(h.quantile(0.5)), p95_ms: ms(h.quantile(0.95)) }
+        Self {
+            count: h.count(),
+            mean_ms: ms(h.mean()),
+            p50_ms: ms(h.quantile(0.5)),
+            p95_ms: ms(h.quantile(0.95)),
+            p99_ms: ms(h.quantile(0.99)),
+        }
     }
 }
 
@@ -724,6 +735,9 @@ pub struct DestinationCounts {
     retries: u64,
     /// From receipt to sent, waiting in the queue included.
     latency: Timing,
+    /// From stored to its worker's first pick-up (the backlog, a pause, its key's order): first
+    /// tries only.
+    wait: Timing,
     /// Each successful send (the receiver's time).
     send: Timing,
     /// The destination's function.
@@ -737,6 +751,7 @@ fn interface_counts(s: &InterfaceStats, responds: bool) -> InterfaceCounts {
         store_failures: stats::get(&s.store_failures),
         requests: responds.then(|| Timing::of(&s.requests)),
         request_errors: responds.then(|| stats::get(&s.request_errors)),
+        receive: (!responds).then(|| Timing::of(&s.receive)),
     }
 }
 
@@ -747,6 +762,7 @@ fn destination_counts(s: &DestinationStats) -> DestinationCounts {
         quarantined: stats::get(&s.quarantined),
         retries: stats::get(&s.retries),
         latency: Timing::of(&s.latency),
+        wait: Timing::of(&s.wait),
         send: Timing::of(&s.send),
         transform: Timing::of(&s.transform),
     }

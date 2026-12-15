@@ -9,6 +9,7 @@
 #            then, resumed, that patient's in order; another (100005) paused until a time ends by
 #            itself; a third (100007) paused to quarantine. Naming a key takes `payloads`, and the
 #            key reaches neither the engine's log nor the interface's history.
+# And 1.1.3's stage timings: every receipt counted, each first try's wait, in /metrics and the API.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/dev/db.sh"
 
@@ -108,6 +109,14 @@ quarantine_why=$(q "SELECT DISTINCT d.last_error FROM $D WHERE t.interface = '$I
 ended=$(q "SELECT count(*) FROM audit_log WHERE action = 'destination.resume_key' AND actor_kind = 'system' AND interface = '$I' AND at > '$STARTED'")
 echo "   lab $(files lab); quarantined $lab_quarantined: $quarantine_why; ended by the engine at its time: $ended"
 "$BIN" resume $I lab --key 100007 >/dev/null
+# 1.1.3's stages: every message's receipt, and each lab delivery's first pick-up (the quarantined
+# key's never reach the code: not counted). Prometheus series of one destination, as the docs say.
+metrics=$(api "$viewer" "/metrics")
+received_count=$(sed -n "s/^ductus_receive_seconds_count{interface=\"$I\"} //p" <<<"$metrics")
+wait_count=$(sed -n "s/^ductus_wait_seconds_count{interface=\"$I\",destination=\"lab\"} //p" <<<"$metrics")
+series=$(grep -c "interface=\"$I\",destination=\"lab\"" <<<"$metrics" || true)
+flow=$(api "$viewer" "/interfaces/$I")
+echo "   stages: received $received_count, lab's first tries $wait_count; $series Prometheus series for lab"
 
 fail=""
 grep "doesn't have the \`payloads\` permission" <<<"$refused" >/dev/null || fail+=" key-without-payloads"
@@ -127,6 +136,8 @@ grep "sending the $held it held first, in order" <<<"$resumed" >/dev/null || fai
 grep "key \`100007\` is paused to quarantine its messages: check each at the lab" <<<"$quarantine_why" >/dev/null || fail+=" quarantine-why"
 [ "$ended" = 1 ] || fail+=" until-not-ended=$ended"
 [ "$(files lab)" = $((COUNT + 40 - quarantined)) ] || fail+=" lab=$(files lab)"
+[ "$received_count" = $((COUNT + 40)) ] && [ "$wait_count" = $((COUNT + 40 - quarantined)) ] || fail+=" stages=$received_count/$wait_count"
+grep -q '"wait":{"count":[1-9][0-9]*,"mean_ms":[0-9.]*,"p50_ms":[0-9.]*,"p95_ms":[0-9.]*,"p99_ms"' <<<"$flow" || fail+=" flow-api"
 for k in 100003 100005 100007; do grep -q "$k" "$P/run.log" && fail+=" $k-in-log"; done
 grep "\"action\":\"destination.pause_key\"" <(api "$DUCTUS_API_TOKEN" "/audit?interface=$I") >/dev/null || fail+=" audit"
 if [ -z "$fail" ]; then echo PASS; else echo "FAIL:$fail"; tail -20 "$P/run.log"; exit 1; fi

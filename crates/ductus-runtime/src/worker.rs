@@ -1140,6 +1140,10 @@ impl Worker {
     /// the message is delivered, filtered or quarantined: that's the price of ordering.
     async fn handle(&mut self, message: Pending) {
         let reference = message.reference();
+        if message.attempts == 0 && message.resends == 0 {
+            let waited = chrono::Utc::now() - message.received_at;
+            self.stats.wait.observe(waited.to_std().unwrap_or_default());
+        }
         let link_id = (message.lane, message.resends);
         self.trace = self.stats.traces.as_ref().and_then(|t| t.delivery(&message, self.destination_id));
         let input = String::from_utf8_lossy(&message.payload);

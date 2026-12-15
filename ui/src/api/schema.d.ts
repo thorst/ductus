@@ -2261,6 +2261,11 @@ export interface components {
             sent: number;
             /** @description The destination's function. */
             transform: components["schemas"]["Timing"];
+            /**
+             * @description From stored to its worker's first pick-up (the backlog, a pause, its key's order): first
+             *     tries only.
+             */
+            wait: components["schemas"]["Timing"];
         };
         DestinationHealth: {
             /** @description Which `behind` limit is past: `messages` or `age`. */
@@ -3039,6 +3044,7 @@ export interface components {
              * @description Stored as duplicates, not queued.
              */
             duplicates: number;
+            receive?: components["schemas"]["Timing"] | null;
             /**
              * Format: int64
              * @description Stored and queued.
@@ -4443,6 +4449,8 @@ export interface components {
             p50_ms?: number | null;
             /** Format: double */
             p95_ms?: number | null;
+            /** Format: double */
+            p99_ms?: number | null;
         };
         TokenInfo: {
             /** Format: date-time */

@@ -28,6 +28,7 @@ const AXE_PAGES = [
   "/",
   "/interfaces",
   "/interfaces/adt",
+  "/interfaces/adt?tab=flow",
   "/interfaces/orders?tab=messages",
   "/interfaces/billing?tab=history",
   "/quarantine",
@@ -135,6 +136,21 @@ test("a destination's state, its last error and a pause with its reason", async 
 
   await page.goto("/interfaces/billing");
   await expect(page.getByText("invoice system upgrade tonight")).toBeVisible();
+});
+
+test("an interface's flow: what each destination did, and where the time goes", async ({ page }) => {
+  await signIn(page, "/interfaces/adt");
+  await page.getByRole("tab", { name: "Flow" }).click();
+  await expect(page).toHaveURL(/tab=flow/);
+  await expect(page.getByRole("tabpanel", { name: "Flow" })).toContainText(/Received [\d,]+ since the engine started/);
+  const destinations = page.getByRole("region", { name: "Destinations" });
+  const archive = destinations.getByRole("row").filter({ has: page.getByRole("rowheader", { name: "archive" }) });
+  // The bar says every stage it shows, at the chosen quantile, for screen readers too.
+  await expect(archive.getByRole("img")).toHaveAccessibleName(/^archive at p95: Receive [\d.]+ ms, Wait /);
+  await page.getByRole("radio", { name: "p99" }).click();
+  await expect(destinations.getByRole("columnheader", { name: "Where the time goes (p99)" })).toBeVisible();
+  await expect(archive.getByRole("img")).toHaveAccessibleName(/^archive at p99: /);
+  await page.screenshot({ path: "test-results/interface-flow.png", fullPage: true });
 });
 
 test("an interface's history: who changed it, what and why", async ({ page }) => {

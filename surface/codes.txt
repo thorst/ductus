@@ -163,6 +163,8 @@ metric ductus_queue_pending: gauge
 metric ductus_queue_quarantined label destination
 metric ductus_queue_quarantined label interface
 metric ductus_queue_quarantined: gauge
+metric ductus_receive_seconds label interface
+metric ductus_receive_seconds: histogram
 metric ductus_resource_call_errors_total label kind
 metric ductus_resource_call_errors_total label resource
 metric ductus_resource_call_errors_total: counter
@@ -178,6 +180,9 @@ metric ductus_trace_spans_total: counter
 metric ductus_transform_seconds label destination
 metric ductus_transform_seconds label interface
 metric ductus_transform_seconds: histogram
+metric ductus_wait_seconds label destination
+metric ductus_wait_seconds label interface
+metric ductus_wait_seconds: histogram
 validate DUC100
 validate DUC102
 validate DUC104

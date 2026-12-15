@@ -260,6 +260,7 @@ DestinationCounts.retries: integer
 DestinationCounts.send: Timing
 DestinationCounts.sent: integer
 DestinationCounts.transform: Timing
+DestinationCounts.wait: Timing
 DestinationHealth.behind: text
 DestinationHealth.catch_up_seconds: integer
 DestinationHealth.causes: list of text
@@ -550,6 +551,7 @@ ImpactReport.next_before: text
 ImpactReport.query: text
 ImpactReport.total: integer
 InterfaceCounts.duplicates: integer
+InterfaceCounts.receive: Timing
 InterfaceCounts.received: integer
 InterfaceCounts.request_errors: integer
 InterfaceCounts.requests: Timing
@@ -1046,6 +1048,7 @@ Timing.count: integer
 Timing.mean_ms: number
 Timing.p50_ms: number
 Timing.p95_ms: number
+Timing.p99_ms: number
 TokenInfo.created_at: text
 TokenInfo.last_used_at: text
 TokenInfo.name: text

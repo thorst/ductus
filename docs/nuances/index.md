@@ -38,7 +38,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [Files, SFTP and schedules](files.md) (11)
 - [Operations: drain mode and the REST API](drain-and-api.md) (6)
 - [The web UI](web-ui.md) (4)
-- [Monitoring](monitoring.md) (17)
+- [Monitoring](monitoring.md) (18)
 - [Alerts](alerts.md) (10)
 - [TLS on what the engine listens on](tls-listening.md) (13)
 - [Who may connect (`allow:`)](allow.md) (7)
@@ -262,7 +262,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [What goes to the Event Log, and what only to the files](windows.md#what-goes-to-the-event-log-and-what-only-to-the-files-level-2) (Windows)
 - [The Windows service can only touch what you give it](windows.md#the-windows-service-can-only-touch-what-you-give-it-level-2) (Windows)
 
-## Level 3: Professional (129)
+## Level 3: Professional (130)
 
 - [A message can be delivered twice](delivery.md#a-message-can-be-delivered-twice-level-3) (Messages and delivery)
 - [Your transform can run more than once for the same message](delivery.md#your-transform-can-run-more-than-once-for-the-same-message-level-3) (Messages and delivery)
@@ -326,6 +326,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [Counts and timings start at zero when the engine starts](monitoring.md#counts-and-timings-start-at-zero-when-the-engine-starts-level-3) (Monitoring)
 - [A list ordered by health or backlog can move while you page it](monitoring.md#a-list-ordered-by-health-or-backlog-can-move-while-you-page-it-level-3) (Monitoring)
 - [Live updates after the first carry only what changed](monitoring.md#live-updates-after-the-first-carry-only-what-changed-level-3) (Monitoring)
+- [The flow view's stages don't add up to a message's time](monitoring.md#the-flow-views-stages-dont-add-up-to-a-messages-time-level-3) (Monitoring)
 - [Heap numbers are as of the last collection](monitoring.md#heap-numbers-are-as-of-the-last-collection-level-3) (Monitoring)
 - [A failed OTLP push isn't sent again](monitoring.md#a-failed-otlp-push-isnt-sent-again-level-3) (Monitoring)
 - [Some traces have missing pieces](monitoring.md#some-traces-have-missing-pieces-level-3) (Monitoring)

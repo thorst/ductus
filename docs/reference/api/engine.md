@@ -408,6 +408,7 @@ An interface's own `console` level for a while.
 | `send` | [`Timing`](#timing) | Each successful send (the receiver's time). |
 | `sent` | number |  |
 | `transform` | [`Timing`](#timing) | The destination's function. |
+| `wait` | [`Timing`](#timing) | From stored to its worker's first pick-up (the backlog, a pause, its key's order): first tries only. |
 
 ### `DestinationHealth`
 
@@ -706,6 +707,7 @@ One page of destinations with a backlog.
 | Field | Type | |
 |---|---|---|
 | `duplicates` | number | Stored as duplicates, not queued. |
+| `receive` (optional) | [`Timing`](#timing) or null |  |
 | `received` | number | Stored and queued. |
 | `request_errors` (optional) | number or null |  |
 | `requests` (optional) | [`Timing`](#timing) or null |  |
@@ -1084,6 +1086,7 @@ How long something took, over every time since the engine started (estimated fro
 | `mean_ms` (optional) | number or null |  |
 | `p50_ms` (optional) | number or null |  |
 | `p95_ms` (optional) | number or null |  |
+| `p99_ms` (optional) | number or null |  |
 
 ### `WorkerInfo`
 

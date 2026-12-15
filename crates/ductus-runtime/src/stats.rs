@@ -27,10 +27,15 @@ pub struct Histogram {
 
 impl Histogram {
     pub fn observe(&self, took: Duration) {
+        self.observe_many(took, 1);
+    }
+
+    /// `n` things that each took `took` (a batch stored at once: each message waited for all).
+    pub fn observe_many(&self, took: Duration, n: u64) {
         let seconds = took.as_secs_f64();
         let bucket = BUCKETS.iter().position(|&b| seconds <= b).unwrap_or(BUCKETS.len());
-        self.counts[bucket].fetch_add(1, Relaxed);
-        self.sum_micros.fetch_add(took.as_micros() as u64, Relaxed);
+        self.counts[bucket].fetch_add(n, Relaxed);
+        self.sum_micros.fetch_add(took.as_micros() as u64 * n, Relaxed);
     }
 
     pub fn count(&self) -> u64 {
@@ -112,6 +117,9 @@ pub struct InterfaceStats {
     /// answer (the HTTP server adds microseconds).
     pub requests: Histogram,
     pub request_errors: AtomicU64,
+    /// Each message's receipt: from read to stored (and so acknowledged), keys and dedupe
+    /// included; a batch's time for each message in it (1.1.3).
+    pub receive: Histogram,
     /// When a message (or a duplicate) last arrived.
     pub last_received: Moment,
     /// Messages stored whose `ordering.key` read empty (`ductus_empty_keys_total{key="ordering"}`).
@@ -131,6 +139,7 @@ impl InterfaceStats {
             store_failures: AtomicU64::new(0),
             requests: Histogram::default(),
             request_errors: AtomicU64::new(0),
+            receive: Histogram::default(),
             last_received: Moment::default(),
             ordering_keys_empty: AtomicU64::new(0),
             dedupe_keys_empty: AtomicU64::new(0),
@@ -195,6 +204,9 @@ pub struct DestinationStats {
     pub send: Histogram,
     /// From receipt to sent: what a message's journey through the engine took, backlog included.
     pub latency: Histogram,
+    /// From stored to its worker's first pick-up: the backlog, a pause, the key's order (1.1.3).
+    /// A message's first try only (not a retry, not a resend).
+    pub wait: Histogram,
     /// When a message was last delivered (or routed).
     pub last_sent: Moment,
     /// The last failure (a retry or a quarantine) and when.
@@ -237,6 +249,7 @@ impl DestinationStats {
             transform: Histogram::default(),
             send: Histogram::default(),
             latency: Histogram::default(),
+            wait: Histogram::default(),
             last_sent: Moment::default(),
             last_error: Default::default(),
             link: Default::default(),
@@ -609,6 +622,17 @@ mod tests {
         drop(new);
         assert_eq!(read(), [("pool-0".to_string(), None)]);
         assert!(running("adt").is_empty());
+    }
+
+    /// A batch counts once per message, each with the batch's time.
+    #[test]
+    fn a_batch_counts_each_message() {
+        let h = Histogram::default();
+        h.observe_many(Duration::from_millis(3), 4);
+        h.observe(Duration::from_millis(30));
+        assert_eq!(h.count(), 5);
+        assert_eq!(h.sum(), Duration::from_millis(42));
+        assert!(h.quantile(0.5).unwrap() <= Duration::from_millis(5), "the median is a batch message's");
     }
 
     #[test]

@@ -19,8 +19,10 @@ Counters and histograms count from when the engine started (`rate()` and `increa
 | `ductus_deliveries_total` | counter | `interface`, `destination`, `outcome` | Messages a destination finished, by outcome (sent, filtered, quarantined). |
 | `ductus_delivery_retries_total` | counter | `interface`, `destination` | Temporary failures (each retry counts). |
 | `ductus_delivery_latency_seconds` | histogram | `interface`, `destination` | From receipt to sent, waiting in the queue included. |
+| `ductus_wait_seconds` | histogram | `interface`, `destination` | From stored to the destination's worker picking the message up, its first try: the backlog, a pause, its key's order (1.1.3). |
 | `ductus_send_seconds` | histogram | `interface`, `destination` | Each successful send: the receiver's time. |
 | `ductus_transform_seconds` | histogram | `interface`, `destination` | The destination's function, per message. |
+| `ductus_receive_seconds` | histogram | `interface` | Each message's receipt, from read to stored and acknowledged: keys, dedupe, the insert (a batch's time for each message in it, 1.1.3). |
 | `ductus_queue_pending` | gauge | `interface`, `destination` | Messages waiting for a destination. |
 | `ductus_queue_quarantined` | gauge | `interface`, `destination` | Messages quarantined by a destination (needing a person). |
 | `ductus_queue_oldest_seconds` | gauge | `interface`, `destination` | How long the oldest message waiting for a destination has waited. |

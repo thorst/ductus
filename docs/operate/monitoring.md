@@ -73,6 +73,31 @@ doubles up to `retry.max_backoff` (60 s by default), so a destination can show *
 to a minute after the receiver is back, then drains in order
 ([nuance](../nuances/monitoring.md#a-receiver-thats-back-can-stay-stalled-for-up-to-a-minute-level-2)).
 
+## Where the time goes: the flow view
+
+An interface's **Flow** tab in the console puts what it received beside what each destination
+did, and splits a message's time into its stages, since the engine started:
+
+| Stage | From → to | Grows when |
+|---|---|---|
+| **Receive** | the message read → stored and acknowledged (keys, dedupe, the insert) | the database is slow or busy (a batch's time counts for each message in it) |
+| **Wait** | stored → this destination's worker picks it up, first try | a backlog, a pause, a key held up behind its own earlier message |
+| **Code** | the destination's function, its lookups included | the code, or a database or API it calls (timed per resource below the table) |
+| **Send** | handed to the receiver → it answered | the receiver |
+
+**Receipt → sent** is the whole way, retries and their waits included. Pick **p50** for the
+usual message, **p95** or **p99** for the slow ones. Respond-mode interfaces show `requests`
+instead of a receive and have no queue.
+
+- **The stages don't add up to Receipt → sent**: each one's p95 is its own, of different
+  messages ([nuance](../nuances/monitoring.md#the-flow-views-stages-dont-add-up-to-a-messages-time-level-3)).
+- **Which part of the code is slow**: lookups are timed per resource (every interface's calls
+  to it); parse versus your own code is `ductus bench interface`, which stamps both
+  ([measuring](bench.md)).
+- The same numbers: `since_start` of `GET /api/v1/interfaces/{name}` (`receive`, and per
+  destination `wait`, `transform`, `send`, `latency`, each with `p50_ms`, `p95_ms`, `p99_ms`),
+  and `ductus_receive_seconds`, `ductus_wait_seconds` in [Prometheus](#prometheus).
+
 ## Memory: what interface code keeps
 
 Interface code runs in V8, which frees what the code drops by itself. What the code *keeps*
@@ -148,6 +173,8 @@ Every metric, with its labels: [Prometheus metrics](../reference/metrics.md).
 | Messages in, per second | `rate(ductus_messages_received_total[5m])` |
 | Sent, filtered, quarantined, per second | `rate(ductus_deliveries_total[5m])` by `outcome` |
 | How long from receipt to sent (95% faster than) | `histogram_quantile(0.95, rate(ductus_delivery_latency_seconds_bucket[5m]))` |
+| How long a message waits for its destination's worker (a backlog, a pause) | `histogram_quantile(0.95, rate(ductus_wait_seconds_bucket[5m]))` |
+| How long receiving takes, until the ACK | `histogram_quantile(0.95, rate(ductus_receive_seconds_bucket[5m]))` |
 | The receiver's time per send | `histogram_quantile(0.95, rate(ductus_send_seconds_bucket[5m]))` |
 | Your code's time per message | `histogram_quantile(0.95, rate(ductus_transform_seconds_bucket[5m]))` |
 | What's waiting, and for how long | `ductus_queue_pending`, `ductus_queue_oldest_seconds` |
@@ -162,7 +189,7 @@ Every metric, with its labels: [Prometheus metrics](../reference/metrics.md).
   Queue sizes come from the database at each scrape and are always current.
 - **Timings are histogram buckets**: a p95 is good to about a bucket's width
   ([nuance](../nuances/monitoring.md#timings-are-estimates-to-a-bucket-averages-are-exact-level-4)).
-- **About 65 series per destination**: on a hosted service that bills per series, drop what you
+- **About 90 series per destination**: on a hosted service that bills per series, drop what you
   don't graph with `metric_relabel_configs` ([nuance](../nuances/monitoring.md#prometheus-series-grow-with-destinations-level-4)).
 
 ### Alerting from Prometheus

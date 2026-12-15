@@ -114,6 +114,12 @@ pub const METRICS: &[Metric] = &[
         help: "From receipt to sent, waiting in the queue included.",
     },
     Metric {
+        name: "ductus_wait_seconds",
+        kind: "histogram",
+        labels: "interface, destination",
+        help: "From stored to the destination's worker picking the message up, its first try: the backlog, a pause, its key's order (1.1.3).",
+    },
+    Metric {
         name: "ductus_send_seconds",
         kind: "histogram",
         labels: "interface, destination",
@@ -124,6 +130,12 @@ pub const METRICS: &[Metric] = &[
         kind: "histogram",
         labels: "interface, destination",
         help: "The destination's function, per message.",
+    },
+    Metric {
+        name: "ductus_receive_seconds",
+        kind: "histogram",
+        labels: "interface",
+        help: "Each message's receipt, from read to stored and acknowledged: keys, dedupe, the insert (a batch's time for each message in it, 1.1.3).",
     },
     Metric {
         name: "ductus_queue_pending",
@@ -375,6 +387,7 @@ pub(crate) async fn collect(engine: &Shared, out: &mut (impl Sink + Send)) -> an
             "ductus_delivery_latency_seconds",
             (|d: &stats::DestinationStats| &d.latency) as fn(&stats::DestinationStats) -> &stats::Histogram,
         ),
+        ("ductus_wait_seconds", |d| &d.wait),
         ("ductus_send_seconds", |d| &d.send),
         ("ductus_transform_seconds", |d| &d.transform),
     ] {
@@ -433,6 +446,11 @@ pub(crate) async fn collect(engine: &Shared, out: &mut (impl Sink + Send)) -> an
     family(out, "ductus_http_request_errors_total");
     for i in responding() {
         out.sample(&[("interface", &i.config.name)], stats::get(&i.stats.request_errors).into());
+    }
+
+    family(out, "ductus_receive_seconds");
+    for i in interfaces.iter().filter(|i| !i.config.responds()) {
+        out.histogram(&[("interface", &i.config.name)], &i.stats.receive);
     }
 
     family(out, "ductus_resource_call_seconds");
