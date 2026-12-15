@@ -859,6 +859,8 @@ interfaces/**/interface.yaml destinations.<name>.sftp.server: text
 interfaces/**/interface.yaml destinations.<name>.sftp: object
 interfaces/**/interface.yaml destinations.<name>.transform: text
 interfaces/**/interface.yaml destinations.<name>.vendor: text
+interfaces/**/interface.yaml destinations.<name>.when.<name>.not: list of string or number or boolean or string or number or boolean
+interfaces/**/interface.yaml destinations.<name>.when: paths to values
 interfaces/**/interface.yaml destinations: map of a connector (mllp, file, sftp, http, interface) and options
 interfaces/**/interface.yaml durability = relaxed
 interfaces/**/interface.yaml durability = strict

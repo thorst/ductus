@@ -813,7 +813,8 @@ enum Command {
         api: ApiArgs,
     },
     /// Take new messages again after `ductus drain`; or, with an interface, resume its paused
-    /// destination (it sends its backlog in order), or with --link its paused links.
+    /// destination (it sends its backlog in order), with --key one paused key (what it held is
+    /// sent first, in order), or with --link its paused links.
     Resume {
         /// Resume this interface's paused destination (instead of ending a drain).
         interface: Option<String>,
@@ -822,6 +823,9 @@ enum Command {
         /// Resume the interface's links (`source: link`) instead: its sending engines send again.
         #[arg(long, requires = "interface", conflicts_with = "destination")]
         link: bool,
+        /// Resume only this ordering key's pause (`ductus pause --key`).
+        #[arg(long, requires = "interface", conflicts_with = "link")]
+        key: Option<String>,
         #[command(flatten)]
         api: ApiArgs,
     },
@@ -829,8 +833,10 @@ enum Command {
     /// [destination]`; messages keep queueing. Act first, explain after: the reason is optional,
     /// and running it again with --reason adds one. With --link, pause a `source: link`
     /// interface's links instead: its sending engines hold their messages (planned maintenance
-    /// here) until --until or `ductus resume <interface> --link`. Through the running engine's
-    /// REST API.
+    /// here) until --until or `ductus resume <interface> --link`. With --key, pause one ordering
+    /// key for the destination instead (one patient's or one order's messages held, or
+    /// quarantined with --quarantine, while every other key's are sent) until --until or
+    /// `ductus resume <interface> [destination] --key`. Through the running engine's REST API.
     Pause {
         /// The interface whose destination to pause (with --link: whose links).
         interface: String,
@@ -845,9 +851,16 @@ enum Command {
         /// Messages already on their way are stored; its destinations and other interfaces go on.
         #[arg(long, conflicts_with = "destination")]
         link: bool,
-        /// With --link: when the pause ends by itself, as a duration from now (`2h`) or a time
-        /// (`2026-12-03T02:30:00Z`). Without it, the pause lasts until `ductus resume <interface>
-        /// --link`.
+        /// Pause only this ordering key's messages (its value as the engine stores it: what the
+        /// interface's `ordering.key` reads, such as the MRN), not the whole destination.
+        #[arg(long, conflicts_with = "link")]
+        key: Option<String>,
+        /// With --key: quarantine the key's messages for a person to look at, instead of holding
+        /// them to send in order when the key is resumed.
+        #[arg(long, requires = "key")]
+        quarantine: bool,
+        /// With --link or --key: when the pause ends by itself, as a duration from now (`2h`) or a
+        /// time (`2026-12-03T02:30:00Z`). Without it, the pause lasts until `ductus resume`.
         #[arg(long)]
         until: Option<String>,
         #[command(flatten)]
@@ -1991,6 +2004,9 @@ async fn run(cli: Cli) -> Result<()> {
         Command::Resume { interface: Some(interface), link: true, api, .. } => {
             admin::resume_link(admin::Remote::new(&api.api, api.token)?, &interface).await
         }
+        Command::Resume { interface: Some(interface), destination, key: Some(key), api, .. } => {
+            admin::resume_key(admin::Remote::new(&api.api, api.token)?, &interface, destination.as_deref(), &key).await
+        }
         Command::Resume { interface: Some(interface), destination, api, .. } => {
             admin::unpause(admin::Remote::new(&api.api, api.token)?, &interface, destination.as_deref()).await
         }
@@ -1998,10 +2014,15 @@ async fn run(cli: Cli) -> Result<()> {
             let remote = admin::Remote::new(&api.api, api.token)?;
             admin::pause_link(remote, &interface, until.as_deref(), reason.as_deref()).await
         }
+        Command::Pause { interface, destination, key: Some(key), quarantine, reason, until, api, .. } => {
+            let remote = admin::Remote::new(&api.api, api.token)?;
+            let pause = admin::KeyPause { key: &key, quarantine, reason: reason.as_deref(), until: until.as_deref() };
+            admin::pause_key(remote, &interface, destination.as_deref(), pause).await
+        }
         Command::Pause { interface, destination, reason, until, api, .. } => {
             if until.is_some() {
                 anyhow::bail!(
-                    "--until goes with --link (a link's pause); a destination's pause lasts until `ductus resume`"
+                    "--until goes with --link (a link's pause) or --key (a key's); a destination's pause lasts until `ductus resume`"
                 );
             }
             let remote = admin::Remote::new(&api.api, api.token)?;

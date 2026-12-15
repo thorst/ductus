@@ -791,7 +791,7 @@ fn recorded(r: &ductus_store::Recorded) -> Option<Recorded> {
             Some(e) if receiver_refused(e) => Some(Recorded::Sent),
             e => Some(Recorded::Quarantined(reason_alone(e.unwrap_or("")).to_string())),
         },
-        Status::Pending | Status::Duplicate => None,
+        Status::Pending | Status::Duplicate | Status::Paused => None,
     }
 }
 

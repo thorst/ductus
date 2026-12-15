@@ -5,8 +5,10 @@ import { useState } from "react";
 import {
   endConsole,
   pause,
+  pauseKey,
   pauseLink,
   resume,
+  resumeKey,
   resumeLink,
   setConsole,
   useCanOperate,
@@ -14,7 +16,7 @@ import {
   useRefresh,
 } from "@/api/actions";
 import type { Schemas } from "@/api/client";
-import { alerts, docsOf, iface, loaded, ownersOf } from "@/api/queries";
+import { alerts, docsOf, iface, keyPauses, loaded, ownersOf } from "@/api/queries";
 import { ActionDialog } from "@/components/action-dialog";
 import { AlertItem, isCertificate } from "@/components/alerts";
 import { AllowList } from "@/components/allow-list";
@@ -26,6 +28,7 @@ import { OwnerReach, ownerGroup } from "@/components/owner";
 import { Field, Loaded, PageHeader } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { entryNamed, fieldsFor } from "@/lib/docs";
 import { ago, count, duration, ms, perMinute, timestamp } from "@/lib/format";
@@ -274,6 +277,7 @@ function DestinationCard({ interfaceName, d }: { interfaceName: string; d: Schem
           {d.paused && <CirclePause aria-hidden className="mt-0.5 size-4 shrink-0 text-paused" />}
           {h.summary}
         </p>
+        {d.paused_keys > 0 && <PausedKeys interfaceName={interfaceName} destination={d.name} />}
         <dl className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-4">
           <Field label="Waiting">{count(d.pending)}</Field>
           <Field label="Oldest waiting">{duration(h.oldest_waiting_seconds)}</Field>
@@ -346,11 +350,75 @@ function DestinationCard({ interfaceName, d }: { interfaceName: string; d: Schem
 }
 
 /**
+ * A destination's paused keys: what each holds, and resuming one (what it held goes first, in
+ * order). Which key, and why, only for callers who may read payloads: keys are usually MRNs.
+ */
+function PausedKeys({ interfaceName, destination }: { interfaceName: string; destination: string }) {
+  const { data } = useQuery(keyPauses(interfaceName, destination));
+  const canOperate = useCanOperate();
+  const canReadPayloads = useCanReadPayloads();
+  const refresh = useRefresh();
+  const [resuming, setResuming] = useState<string | null>(null);
+  if (!data || data.keys.length === 0) return null;
+  return (
+    <section aria-label="Paused keys" className="rounded-md border border-paused/40 bg-paused/10 p-3 text-sm">
+      <p className="flex items-center gap-2 font-medium">
+        <CirclePause aria-hidden className="size-4 shrink-0 text-paused" />
+        {data.keys.length === 1 ? "1 key paused" : `${count(data.keys.length)} keys paused`}: the other keys go on
+      </p>
+      {data.keys_hidden && (
+        <p className="mt-1 text-muted">
+          Which keys, and why, need the payloads permission: keys are usually patient identifiers.
+        </p>
+      )}
+      <ul className="mt-2 space-y-2">
+        {data.keys.map((k, n) => {
+          const key = k.key;
+          return (
+            <li key={key ?? n} className="flex flex-wrap items-center justify-between gap-2">
+              <span>
+                {key ? <span className="font-mono">{key}</span> : "A key"}:{" "}
+                {k.quarantine ? "its messages are quarantined" : `holding ${count(k.held)}`}, by {k.by} at{" "}
+                {timestamp(k.at)}
+                {k.until ? `, until ${timestamp(k.until)}` : ""}
+                {k.reason ? `: ${k.reason}` : ""}
+              </span>
+              {canOperate && canReadPayloads && key && (
+                <Button size="sm" variant="outline" onClick={() => setResuming(key)}>
+                  <CirclePlay aria-hidden />
+                  Resume<span className="sr-only"> key {key}</span>
+                </Button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      <ActionDialog
+        open={resuming !== null}
+        onOpenChange={(open) => !open && setResuming(null)}
+        reason={false}
+        title={`Resume key ${resuming ?? ""}`}
+        description="What it held is sent first, in order, then the key's new messages."
+        confirm="Resume"
+        onConfirm={async () => {
+          if (resuming) await resumeKey(interfaceName, destination, resuming);
+          await refresh();
+        }}
+      />
+    </section>
+  );
+}
+
+/**
  * Pause at once (a reason is optional and can come later: act first, explain after), add the
- * reason, or resume (the backlog goes in order).
+ * reason, or resume (the backlog goes in order); pause one key (callers who may read payloads).
  */
 function PauseControls({ interfaceName, d }: { interfaceName: string; d: Schemas["DestinationStatus"] }) {
-  const [dialog, setDialog] = useState<"pause" | "reason" | "resume" | null>(null);
+  const [dialog, setDialog] = useState<"pause" | "reason" | "resume" | "key" | null>(null);
+  const [key, setKey] = useState("");
+  const [quarantine, setQuarantine] = useState(false);
+  const [hours, setHours] = useState("");
+  const canReadPayloads = useCanReadPayloads();
   const refresh = useRefresh();
   const close = (open: boolean) => !open && setDialog(null);
   return (
@@ -374,6 +442,50 @@ function PauseControls({ interfaceName, d }: { interfaceName: string; d: Schemas
           Pause<span className="sr-only"> {d.name}</span>
         </Button>
       )}
+      {canReadPayloads && (
+        <Button size="sm" variant="ghost" onClick={() => setDialog("key")}>
+          <CirclePause aria-hidden />
+          Pause a key<span className="sr-only"> of {d.name}</span>
+        </Button>
+      )}
+      <ActionDialog
+        open={dialog === "key"}
+        onOpenChange={close}
+        title={`Pause a key of ${d.name}`}
+        description="One ordering key's messages (a patient's, an order's) are held, in order, while every other key's are sent. Resuming sends what was held first. The pause holds across restarts."
+        confirm={quarantine ? "Pause and quarantine" : "Pause the key"}
+        disabled={!key.trim()}
+        onConfirm={async (why) => {
+          const until = hours ? new Date(Date.now() + Number(hours) * 3_600_000).toISOString() : null;
+          await pauseKey(interfaceName, d.name, key.trim(), why, quarantine, until);
+          setKey("");
+          setQuarantine(false);
+          await refresh();
+        }}
+      >
+        <label className="block text-sm">
+          <span className="text-muted">Key (the value `ordering.key` reads, such as the MRN)</span>
+          <Input className="mt-1 font-mono" value={key} onChange={(e) => setKey(e.target.value)} />
+        </label>
+        <label className="block text-sm">
+          <span className="text-muted">For</span>
+          <select
+            className="mt-1 block h-9 w-full rounded-md border bg-panel px-2 text-sm"
+            value={hours}
+            onChange={(e) => setHours(e.target.value)}
+          >
+            {LINK_PAUSES.map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={quarantine} onChange={(e) => setQuarantine(e.target.checked)} />
+          Quarantine its messages instead, for someone to resend, correct or dismiss one by one
+        </label>
+      </ActionDialog>
       <ActionDialog
         open={dialog === "pause" || dialog === "reason"}
         onOpenChange={close}

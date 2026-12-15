@@ -32,6 +32,8 @@ export const ACTIONS: Record<string, string> = {
   "message.dismiss": "Dismissed a quarantined message",
   "destination.pause": "Paused a destination",
   "destination.resume": "Resumed a destination",
+  "destination.pause_key": "Paused a key",
+  "destination.resume_key": "Resumed a key",
   "interface.link_pause": "Paused an interface's links",
   "interface.link_resume": "Resumed an interface's links",
   "interface.console": "Changed a console level",

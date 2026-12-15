@@ -77,6 +77,22 @@ export const iface = (name: string) =>
     refetchInterval: HEALTH_REFRESH_MS,
   });
 
+/**
+ * A destination's paused keys and how many messages each holds (which key, and why, only for callers
+ * with `payloads`). Under `interfaces`, so an action's refresh fetches it again.
+ */
+export const keyPauses = (name: string, destination: string) =>
+  queryOptions({
+    queryKey: ["interfaces", name, "keys", destination],
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/interfaces/{name}/destinations/{destination}/keys", {
+          params: { path: { name, destination } },
+        }),
+      ),
+    refetchInterval: HEALTH_REFRESH_MS,
+  });
+
 /** Which part of an interface a history shows: all of it, its source, or one destination. */
 export type HistoryPart = { kind: "whole" } | { kind: "source" } | { kind: "destination"; name: string };
 

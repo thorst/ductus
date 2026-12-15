@@ -2437,7 +2437,9 @@ async fn everything_at_once_without_lock_errors() {
             while !stop.load(Relaxed) {
                 let key = format!("k{}", (i * 4 + writer) / 2); // pairs of writers share each key
                 let payload = format!("single-{writer}-{i}");
-                let m = t.msg((i % 8) as i32, payload.as_bytes());
+                // One of 20 patients: what the key pauses below hold.
+                let patient = format!("p{}", i % 20);
+                let m = NewMessage { ordering_key: Some(&patient), ..t.msg((i % 8) as i32, payload.as_bytes()) };
                 let stored = store.insert_deduped(m, DedupeKey { key: &key, window }).await.unwrap();
                 if !stored.duplicate {
                     queued.fetch_add(1, Relaxed);
@@ -2451,14 +2453,15 @@ async fn everything_at_once_without_lock_errors() {
         tasks.push(tokio::spawn(async move {
             let mut round = 0usize;
             while !stop.load(Relaxed) {
-                let texts: Vec<(String, String)> =
-                    (0..50).map(|n| (format!("batch-{round}-{n}"), format!("k{}", round * 50 + n))).collect();
+                let texts: Vec<(String, String, String)> = (0..50)
+                    .map(|n| (format!("batch-{round}-{n}"), format!("k{}", round * 50 + n), format!("p{}", n % 20)))
+                    .collect();
                 let messages = texts
                     .iter()
                     .enumerate()
-                    .map(|(n, (payload, key))| BatchMessage {
+                    .map(|(n, (payload, key, patient))| BatchMessage {
                         partition_key: (n % 8) as i32,
-                        ordering_key: None,
+                        ordering_key: Some(patient),
                         control_id: None,
                         payload: payload.as_bytes(),
                         dedupe_key: Some(key),
@@ -2552,6 +2555,33 @@ async fn everything_at_once_without_lock_errors() {
             resent
         })
     };
+    // Someone pausing and resuming patients for billing the whole time (1.1), and resuming every
+    // paused key at the end: billing's drain holds their messages meanwhile, as a worker does.
+    let pauses_done = Arc::new(AtomicBool::new(false));
+    let pauser = {
+        let (store, t, stop, pauses_done) = (store.clone(), t.clone(), stop.clone(), pauses_done.clone());
+        tokio::spawn(async move {
+            let billing = t.id("billing");
+            let (mut round, mut resumed) = (0usize, 0u64);
+            while !stop.load(Relaxed) {
+                // Half the patients for 100 ms, then the other half.
+                let keys: Vec<String> = (0..10).map(|j| format!("p{}", (round % 2) * 10 + j)).collect();
+                for key in &keys {
+                    store.pause_key(billing, key, false, Some("stress"), "stress", None).await.unwrap();
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                for key in &keys {
+                    resumed += store.resume_key(billing, key).await.unwrap().deliveries;
+                }
+                round += 1;
+            }
+            for pause in store.key_pauses(&[billing]).await.unwrap() {
+                resumed += store.resume_key(billing, &pause.key).await.unwrap().deliveries;
+            }
+            pauses_done.store(true, Relaxed);
+            resumed
+        })
+    };
     // (destination, where it routes to, whether it's the routed interface's own drain)
     let drains = [
         (t.id("lab"), None, false),
@@ -2561,7 +2591,8 @@ async fn everything_at_once_without_lock_errors() {
     ];
     for (n, (destination, route, is_route_target)) in drains.into_iter().enumerate() {
         let (store, stop, lanes, sources_done) = (store.clone(), stop.clone(), lanes.clone(), sources_done.clone());
-        let resends_done = resends_done.clone();
+        let (resends_done, pauses_done) = (resends_done.clone(), pauses_done.clone());
+        let holds_keys = destination == t.id("billing");
         tasks.push(tokio::spawn(async move {
             // A source drain counts as done however it ends: one that panics must fail the test,
             // not leave the routed drain waiting for it forever.
@@ -2579,9 +2610,29 @@ async fn everything_at_once_without_lock_errors() {
                 let stopped = if is_route_target {
                     sources_done.load(Relaxed) == 3
                 } else {
-                    stop.load(Relaxed) && resends_done.load(Relaxed)
+                    stop.load(Relaxed) && resends_done.load(Relaxed) && (!holds_keys || pauses_done.load(Relaxed))
                 };
-                let pending = store.pending(destination, &lanes, 50).await.unwrap();
+                let mut pending = store.pending(destination, &lanes, 50).await.unwrap();
+                if holds_keys && !pending.is_empty() {
+                    // As a worker: a paused key's messages are held; a hold that finds the pause
+                    // gone (resumed meanwhile) stops the batch, and the lanes are read again.
+                    let paused: std::collections::HashSet<String> =
+                        store.key_pauses(&[destination]).await.unwrap().into_iter().map(|p| p.key).collect();
+                    let mut sending = Vec::new();
+                    for p in pending {
+                        if let Some(key) = p.ordering_key.as_deref().filter(|k| paused.contains(*k)) {
+                            if store.hold_for_key(destination, key, p.reference()).await.unwrap() {
+                                continue;
+                            }
+                            break;
+                        }
+                        sending.push(p);
+                    }
+                    if sending.is_empty() {
+                        continue;
+                    }
+                    pending = sending;
+                }
                 if pending.is_empty() {
                     if stopped {
                         break; // everything stored before the stop has been drained
@@ -2842,6 +2893,7 @@ async fn everything_at_once_without_lock_errors() {
     let moved = mover.await;
     let held = holder.await;
     let resent = resender.await;
+    let resumed = pauser.await;
     let engines = engines.await;
     let deployed = deployer.await;
     forget_deployments(&pool, &deploy_env).await;
@@ -2854,6 +2906,8 @@ async fn everything_at_once_without_lock_errors() {
     }
     let resent = resent.expect("resending failed");
     assert!(resent > 0, "something was resent");
+    let resumed = resumed.expect("pausing keys failed");
+    assert!(resumed > 0, "a key pause held something");
     let days = days.expect("maintenance failed");
     let moved = moved.expect("moving to another tier failed");
     assert!(moved > 0, "the retention change moved something");
@@ -2897,7 +2951,7 @@ async fn everything_at_once_without_lock_errors() {
     assert!(store.payloads(&routed.name, Status::Pending).await.unwrap().is_empty(), "routed: nothing left pending");
     assert_eq!(store.payloads(&routed.name, Status::Sent).await.unwrap().len(), queued, "each routed exactly once");
     println!(
-        "stress: {} messages stored ({queued} queued, {duplicates} duplicates), 3 destinations (one routing {queued} to another interface), {resent} resent, {moved} moved to another tier and {held} to the held area meanwhile, {claims} engine starts racing for the interfaces, {days} maintenance rounds, {seconds}s",
+        "stress: {} messages stored ({queued} queued, {duplicates} duplicates), 3 destinations (one routing {queued} to another interface), {resent} resent, {resumed} held by a key pause, {moved} moved to another tier and {held} to the held area meanwhile, {claims} engine starts racing for the interfaces, {days} maintenance rounds, {seconds}s",
         queued + duplicates
     );
 }
@@ -5365,4 +5419,84 @@ fn deploy_is_for_operators_and_admins() {
     assert!(who(Role::Operator).can("deploy"));
     assert!(ductus_store::Principal { permissions: vec![], ..who(Role::Admin) }.can("deploy"));
     assert!(!ductus_store::Principal { permissions: vec![], ..who(Role::Operator) }.can("deploy"));
+}
+
+/// A key pause (1.1): a worker holds the key's deliveries (status 5, its messages stay pending),
+/// the other keys' go on; resuming puts them back in place, ahead of the key's newer ones; a hold
+/// after the resume finds no pause; a removed destination filters what its pauses held.
+#[tokio::test]
+async fn a_key_pause_holds_one_key_and_resuming_puts_it_back_in_order() {
+    use ductus_store::Resend;
+    let Some(store) = store().await else { return };
+    let t = Iface::new(&store, "key-pause", &["billing", "lab"]).await;
+    let (lab, billing) = (t.id("lab"), t.id("billing"));
+    let keyed = |key, payload| NewMessage { ordering_key: Some(key), ..t.msg(3, payload) };
+    let a = store.insert(keyed("p1", b"a")).await.unwrap();
+    let b = store.insert(keyed("p2", b"b")).await.unwrap();
+    let c = store.insert(keyed("p1", b"c")).await.unwrap();
+
+    let first = store.pause_key(lab, "p1", false, Some("merging"), "ops", None).await.unwrap();
+    assert_eq!((first.key.as_str(), first.quarantine, first.reason.as_deref()), ("p1", false, Some("merging")));
+    // Pausing again changes how, keeps who and when, and keeps the reason when none is given.
+    let until = chrono::Utc::now() + chrono::Duration::hours(2);
+    let again = store.pause_key(lab, "p1", true, None, "someone-else", Some(until)).await.unwrap();
+    assert_eq!((again.quarantine, again.paused_by.as_str(), again.paused_at), (true, "ops", first.paused_at));
+    assert_eq!(
+        (again.reason.as_deref(), again.until.map(|u| u.timestamp())),
+        (Some("merging"), Some(until.timestamp()))
+    );
+    // To quarantine, the worker quarantines: nothing is held.
+    assert!(!store.hold_for_key(lab, "p1", a).await.unwrap(), "a quarantining pause holds nothing");
+    store.pause_key(lab, "p1", false, None, "ops", None).await.unwrap();
+    assert_eq!(store.key_pauses(&[lab]).await.unwrap().len(), 1);
+    assert!(store.key_pauses(&[billing]).await.unwrap().is_empty());
+
+    // The worker reads the key with each message, holds p1's and sends p2's.
+    let queue = store.pending(lab, &[3], 10).await.unwrap();
+    let keys: Vec<_> = queue.iter().map(|p| (p.id, p.ordering_key.as_deref())).collect();
+    assert_eq!(keys, [(a.id, Some("p1")), (b.id, Some("p2")), (c.id, Some("p1"))]);
+    assert!(store.hold_for_key(lab, "p1", a).await.unwrap());
+    store.finish(lab, &[sent(b)]).await.unwrap();
+    assert!(store.hold_for_key(lab, "p1", c).await.unwrap());
+    assert!(!store.hold_for_key(lab, "p1", c).await.unwrap(), "held already: not pending");
+    assert!(store.pending(lab, &[3], 10).await.unwrap().is_empty(), "held deliveries aren't read");
+    assert_eq!(store.paused_counts(&[lab]).await.unwrap(), [(lab, "p1".to_string(), 2)]);
+    store.finish(billing, &[sent(a), sent(b), sent(c)]).await.unwrap();
+    assert_eq!(
+        delivery_states(&store, a).await,
+        [("billing".into(), Status::Sent, 0), ("lab".into(), Status::Paused, 0)]
+    );
+    assert_eq!(status_by_id(&store, a.id).await, Status::Pending, "a held delivery keeps its message pending");
+    assert_eq!(status_by_id(&store, b.id).await, Status::Sent);
+    assert_eq!(store.settle_finished(std::slice::from_ref(&t.name)).await.unwrap(), 0, "nothing to settle: a is held");
+    // A replay leaves what a pause holds alone: resuming the key sends it.
+    let replay = Resend { messages: &[a.id], destinations: &[lab], quarantined_only: false };
+    assert!(store.resend(replay, OPERATOR).await.unwrap().is_empty());
+
+    // Resumed: back in place, in order, ahead of the key's newer message.
+    let d = store.insert(keyed("p1", b"d")).await.unwrap();
+    let resumed = store.resume_key(lab, "p1").await.unwrap();
+    assert_eq!((resumed.pause.map(|p| p.key), resumed.deliveries), (Some("p1".into()), 2));
+    let queue: Vec<_> = store.pending(lab, &[3], 10).await.unwrap().iter().map(|p| p.id).collect();
+    assert_eq!(queue, [a.id, c.id, d.id]);
+    assert!(!store.hold_for_key(lab, "p1", d).await.unwrap(), "a hold after the resume finds no pause");
+    assert!(store.paused_counts(&[lab]).await.unwrap().is_empty());
+    let nothing = store.resume_key(lab, "p1").await.unwrap();
+    assert!(nothing.pause.is_none() && nothing.deliveries == 0, "resuming twice does nothing");
+    store.finish(lab, &[sent(a), sent(c), sent(d)]).await.unwrap();
+    store.finish(billing, &[sent(d)]).await.unwrap();
+    assert_eq!(status_by_id(&store, a.id).await, Status::Sent);
+
+    // A destination removed from interface.yaml: what its pauses held is filtered, the pauses go.
+    let e = store.insert(keyed("p9", b"e")).await.unwrap();
+    store.pause_key(lab, "p9", false, None, "ops", None).await.unwrap();
+    assert!(store.hold_for_key(lab, "p9", e).await.unwrap());
+    store.finish(billing, &[sent(e)]).await.unwrap();
+    let only_billing = t.config(&["billing"]);
+    let ids = store.destination_ids(&only_billing).await.unwrap();
+    let changes = store.reconcile(&only_billing, &ids).await.unwrap();
+    assert_eq!(changes.removed, [(t.name.clone(), "lab".into(), 1)]);
+    assert!(store.key_pauses(&[lab]).await.unwrap().is_empty());
+    assert_eq!(store.settle_finished(std::slice::from_ref(&t.name)).await.unwrap(), 1);
+    assert_eq!(status_by_id(&store, e.id).await, Status::Sent);
 }

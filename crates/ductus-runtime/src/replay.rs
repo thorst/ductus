@@ -222,6 +222,8 @@ impl Replay {
                 Event::Interface { interface: interface.clone(), skipped: None, outputs, code_version };
             self.send(started_interface).await?;
             let destinations: Vec<&str> = config.destinations().map(|(name, _)| name).collect();
+            // Each destination's `when:`, as its worker checks it before its code.
+            let whens = config.whens();
             let (mut after, mut count) = (0i64, 0u64);
             loop {
                 let take = match self.options.limit {
@@ -253,7 +255,9 @@ impl Replay {
                     // In the config's order, as the engine's workers are made: module state a
                     // function keeps sees the same sequence in both versions.
                     for (i, destination) in destinations.iter().enumerate() {
+                        let refused = whens[i].as_ref().and_then(|w| w.refuses_text(&config.format, &input));
                         let (decision, looked_up) = match functions.as_ref().and_then(|ids| ids[i]) {
+                            _ if refused.is_some() => (Decision::Filtered { reason: refused }, false),
                             None => (Decision::Sent { output: input.to_string() }, false),
                             Some(id) => {
                                 isolate

@@ -182,6 +182,7 @@ CreatedToken.token: TokenInfo
 DELETE /alerts/{id}/silence unsilence_alert
 DELETE /drain end_drain
 DELETE /interfaces/{name}/console end_console
+DELETE /interfaces/{name}/destinations/{destination}/keys/pause resume_key
 DELETE /interfaces/{name}/destinations/{destination}/pause resume_destination
 DELETE /interfaces/{name}/link/pause resume_link
 DELETE /me/second-factor remove_my_second_factor
@@ -285,6 +286,7 @@ DestinationStatus.health: DestinationHealth
 DestinationStatus.name: text
 DestinationStatus.owner: text
 DestinationStatus.paused: PauseInfo
+DestinationStatus.paused_keys: integer
 DestinationStatus.pending: integer
 DestinationStatus.quarantined: integer
 DestinationStatus.since_start: DestinationCounts
@@ -386,6 +388,7 @@ GET /hotspots get_hotspots
 GET /impact get_impact_report
 GET /interfaces list_interfaces
 GET /interfaces/{name} get_interface
+GET /interfaces/{name}/destinations/{destination}/keys get_key_pauses
 GET /interfaces/{name}/history get_interface_history
 GET /interfaces/{name}/messages list_messages
 GET /me get_me
@@ -445,6 +448,13 @@ Held.quarantined: integer
 HeldInterface.name: text
 HeldInterface.pending: integer
 HeldInterface.quarantined: integer
+HeldKey.at: text
+HeldKey.by: text
+HeldKey.held: integer
+HeldKey.key: text
+HeldKey.quarantine: boolean
+HeldKey.reason: text
+HeldKey.until: text
 HeldMonth.bytes: integer
 HeldMonth.messages: integer
 HeldMonth.month: text
@@ -606,6 +616,24 @@ KeptPartition.partition: text
 KeptPartition.pending: integer
 KeptPartition.quarantined: integer
 KeptPartition.tier: integer
+KeyPauseInfo.at: text
+KeyPauseInfo.by: text
+KeyPauseInfo.key: text
+KeyPauseInfo.quarantine: boolean
+KeyPauseInfo.reason: text
+KeyPauseInfo.until: text
+KeyPauseRequest.key: text
+KeyPauseRequest.quarantine: boolean
+KeyPauseRequest.reason: text
+KeyPauseRequest.until: text
+KeyPauseStatus.destination: text
+KeyPauseStatus.interface: text
+KeyPauseStatus.paused: KeyPauseInfo
+KeyPauseStatus.resumed: integer
+KeyPauses.destination: text
+KeyPauses.interface: text
+KeyPauses.keys: list of HeldKey
+KeyPauses.keys_hidden: boolean
 LaneInfo.head: HeadInfo
 LaneInfo.held: text
 LaneInfo.held_by: list of integer
@@ -749,6 +777,7 @@ POST /doctor run_doctor
 POST /drain start_drain
 POST /engine/reload reload_engine
 POST /interfaces/{name}/console set_console
+POST /interfaces/{name}/destinations/{destination}/keys/pause pause_key
 POST /interfaces/{name}/destinations/{destination}/pause pause_destination
 POST /interfaces/{name}/link/pause pause_link
 POST /me/password change_password
@@ -1180,6 +1209,10 @@ get_interface_history query before: text
 get_interface_history query destination: text
 get_interface_history query limit: integer
 get_interface_history query source: boolean
+get_key_pauses answers 200 application/json: KeyPauses
+get_key_pauses answers 404 application/json: ErrorBody
+get_key_pauses path destination: text
+get_key_pauses path name: text
 get_me answers 200 application/json: UserInfo
 get_me answers 403 application/json: ErrorBody
 get_message answers 200 application/json: MessageDetail
@@ -1326,6 +1359,13 @@ pause_destination answers 404 application/json: ErrorBody
 pause_destination path destination: text
 pause_destination path name: text
 pause_destination takes application/json: PauseRequest
+pause_key answers 200 application/json: KeyPauseStatus
+pause_key answers 400 application/json: ErrorBody
+pause_key answers 403 application/json: ErrorBody
+pause_key answers 404 application/json: ErrorBody
+pause_key path destination: text
+pause_key path name: text
+pause_key takes application/json: KeyPauseRequest
 pause_link answers 200 application/json: LinkPauseStatus
 pause_link answers 400 application/json: ErrorBody
 pause_link answers 403 application/json: ErrorBody
@@ -1375,6 +1415,12 @@ resume_destination answers 403 application/json: ErrorBody
 resume_destination answers 404 application/json: ErrorBody
 resume_destination path destination: text
 resume_destination path name: text
+resume_key answers 200 application/json: KeyPauseStatus
+resume_key answers 403 application/json: ErrorBody
+resume_key answers 404 application/json: ErrorBody
+resume_key path destination: text
+resume_key path name: text
+resume_key query key: text
 resume_link answers 200 application/json: LinkPauseStatus
 resume_link answers 400 application/json: ErrorBody
 resume_link answers 403 application/json: ErrorBody

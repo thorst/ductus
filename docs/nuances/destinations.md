@@ -7,6 +7,11 @@ What could surprise you here, why it is so, and what to do. Each entry has a lev
 - **Why:** each destination works through its own queue at its own pace (one can be hours behind), and outputs aren't stored, so nothing can be handed from one to the other.
 - **What to do:** put shared preparation in a helper the destinations' files import. Keep lookups in the code that needs them.
 
+## `when` reads the message as received, and filters with a reason (level 2)
+- **What:** a destination's `when:` is checked on the message as it arrived (for a routed message: as this interface received it, in its `format`), before the destination's code runs. A message it refuses is filtered for that destination only, with the reason on the message's page and in `ductus try`: `when: MSH-9.2 is "A08", not A01 or A03`. A missing field reads empty, so a condition on it fails unless it lists `""` (or says `{ not: … }` without it). A message that isn't of the interface's format at all reads empty everywhere.
+- **Why:** checked in the engine, before the code, a filtered message costs no call into V8, and what a destination gets can be read in interface.yaml without opening its code. Reading the original message keeps destinations independent, as their code is.
+- **What to do:** keep `when` to what a reader should see at a glance (event types, facilities, a patient class). Anything with "or" between conditions, comparisons or lookups goes in the destination's code: `when` has none, on purpose. Put a fixture of each kind of message in `fixtures/`: `ductus validate` warns (DUC217) when a destination's `when` lets none of them through.
+
 ## A destination's own file has its own module-level values (level 3)
 - **What:** each file is loaded once per engine thread, and its top-level `let`/`const` belong to it. A cache declared in `lab.ts` is the lab's alone; one declared in a file `lab.ts` and `billing.ts` both import (`shared.ts`) is shared by both, and by any other interface on the thread that imports that file. Destinations that share one file (the interface's `script` with `transform:` names) share its values, as before 0.7.4.
 - **Why:** a module's values live in the module, and the engine loads each file once per thread ([shared library files](shared-pool.md#a-shared-library-file-is-one-copy-per-thread-not-one-per-project-level-4)).
@@ -23,6 +28,21 @@ What could surprise you here, why it is so, and what to do. Each entry has a lev
   - Down for minutes to hours: do nothing; it retries.
   - Cut off on purpose, or down for days to weeks: pause it, so it stops retrying and shows as *paused*, not *stalled*. Add the reason.
   - Longer than the interface's retention window: the waiting messages move to the held area as their partitions expire, and the rest of the history goes on schedule, so the disk holds the normal window plus the backlog (not the whole period it spans). Watch the held area's size (`ductus retention`). Agree a release plan with the vendor before they're back: the backlog goes in order, at the destination's rate limit (90M at 200/s is about 5 days).
+
+## Pausing one key: that patient waits, in order, and everyone else goes on (level 3)
+- **What:** `ductus pause <interface> [destination] --key 102001` (or the API) holds one ordering key's messages for one destination: the value the interface's `ordering.key` reads, such as an MRN. Every other key's messages are sent as usual. Nothing changes at the moment of the pause. The destination's worker holds each of the key's messages when it reaches it: a send already under way finishes. A held delivery's status is *paused* while its message stays *pending*. The pause is stored, so a restart or a failover keeps it. `ductus resume <interface> [destination] --key 102001` sends what it held first, in arrival order, then the key's newer messages. `--until 2h` (or a time) ends it by itself, within 30 seconds of then (the engine's queue check, which costs no statement unless a pause is due). `--quarantine` quarantines the key's messages instead of holding them, for a person to look at one by one.
+- **Why:** one patient's record is being merged, or one order is wrong at the receiver: holding the whole destination would delay everyone. Ordering means a key's messages can wait without blocking other keys. A key pause lets you hold that one key on purpose, and resuming it keeps the key's order.
+- **Watch for:**
+  - Held messages don't count as *waiting*, and they don't make the destination look stalled or alert: they are on purpose. The destination's page lists its paused keys with how many messages each holds (`GET /interfaces/{name}/destinations/{destination}/keys`).
+  - It needs `ordering.key`. Without one, the whole interface is one key, so pause the destination instead (the API says so).
+  - A key is usually a patient identifier, so pausing, resuming and listing keys take the `payloads` permission besides the operator role. Without it the destination's page shows how many messages each paused key holds, not which key or why. The engine's log and the interface's history say only that *a* key was paused; the audit log has which and why.
+  - The key is matched exactly as stored. A key of several parts (`key: [MSH-4, PID-3.1]`) is stored as one value, and the message page shows it.
+  - Held messages are kept past the interface's retention window, as pending ones are (the held area, `ductus retention`). A key paused for weeks keeps its messages that long.
+  - An engine older than 1.1 started over the same database leaves held messages where they are until a 1.1 engine resumes the key.
+- **What to do:**
+  - One patient or order to sort out at the receiver: pause the key, fix it, resume it, and the receiver gets the key's messages in order.
+  - Messages that must be looked at one by one (say, to edit and send a corrected copy): pause with `--quarantine`, then resend or dismiss them from the quarantine.
+  - Many keys at once, or every key: pause the destination instead.
 
 ## Filtering and quarantine are per destination (level 2)
 - **What:** `return null`, `kill()` and `quarantine()` in a destination's function apply to that destination only. The message still goes to the others.

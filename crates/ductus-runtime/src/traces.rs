@@ -301,7 +301,16 @@ mod tests {
     }
 
     fn pending(id: i64, origin: Option<i64>, resends: i32) -> Pending {
-        Pending { id, received_at: chrono::Utc::now(), payload: vec![], attempts: 0, origin, lane: 0, resends }
+        Pending {
+            id,
+            received_at: chrono::Utc::now(),
+            payload: vec![],
+            attempts: 0,
+            origin,
+            lane: 0,
+            resends,
+            ordering_key: None,
+        }
     }
 
     #[test]

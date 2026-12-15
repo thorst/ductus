@@ -1,4 +1,5 @@
-// What operators do: resend and correct messages, pause and resume destinations. Each call
+// What operators do: resend and correct messages, pause and resume destinations (or one key of
+// one). Each call
 // returns the engine's answer (or throws its refusal as an `ApiError`); `useRefresh` then
 // fetches again what it changed, so every screen shows it at once.
 
@@ -160,6 +161,35 @@ export async function resume(name: string, destination: string) {
   return unwrap(
     await api.DELETE("/interfaces/{name}/destinations/{destination}/pause", {
       params: { path: { name, destination } },
+    }),
+  );
+}
+
+/**
+ * Hold one ordering key's messages for a destination (or quarantine them), until `until` (an ISO
+ * time; none: until resumed). Needs `payloads`.
+ */
+export async function pauseKey(
+  name: string,
+  destination: string,
+  key: string,
+  why: string,
+  quarantine: boolean,
+  until: string | null,
+) {
+  return unwrap(
+    await api.POST("/interfaces/{name}/destinations/{destination}/keys/pause", {
+      params: { path: { name, destination } },
+      body: { key, reason: reason(why), quarantine, until },
+    }),
+  );
+}
+
+/** What the key's pause held is sent first, in order. */
+export async function resumeKey(name: string, destination: string, key: string) {
+  return unwrap(
+    await api.DELETE("/interfaces/{name}/destinations/{destination}/keys/pause", {
+      params: { path: { name, destination }, query: { key } },
     }),
   );
 }

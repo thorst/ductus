@@ -1,9 +1,10 @@
 # Routes and filters
 
 Which messages go where. In Ductus a route isn't a separate rule table: **every destination gets
-every message, and its own code decides** whether to send it, change it, or drop it. One
-interface with three destinations is three independent decisions on the same message, each in
-the destination's own file.
+every message, and decides for itself** whether to send it, change it, or drop it: with a
+[`when:`](#routing-without-code-when) in interface.yaml for the simple cases, and in its own
+code for the rest. One interface with three destinations is three independent decisions on the
+same message.
 
 ## Filtering: `null` and `kill`
 
@@ -78,6 +79,42 @@ What each destination has of its own, and why that's the point of routing this w
 different teams who change them on different days, give each receiver an interface of its own
 and route to it ([below](#to-another-interface)): each then has its own code, owner, tests and
 deploys ([when to split](../nuances/destinations.md#many-destinations-on-one-interface-when-to-split-level-3)).
+
+## Routing without code: `when`
+
+The routing above, admissions and discharges to billing, needs no code at all:
+
+```yaml
+# interfaces/adt-in/interface.yaml, in part
+destinations:
+  lab:
+    mllp: { host: ${LAB_HOST}, port: ${LAB_PORT} }
+    when:
+      MSH-9.2: [A01, A03, A04, A08]   # one of these event types
+  billing:
+    interface: adt-to-billing
+    when:
+      MSH-9.2: [A01, A03]
+      PID-3[.5=MR].1: { not: "" }     # and only patients with an MRN
+```
+
+- **Each key is a path** in the interface's `format`, the same paths as
+  [`ordering.key`](../configure/delivery.md) (filters like `[.5=MR]` included): `MSH-4` for the
+  facility, `PV1-2` for the patient class, `identifier[system=urn:oid:1.2.3].value` in JSON.
+- **Each value is what it must read**: one value, a list (any one of them), or `{ not: … }` (none
+  of them). Every condition must hold. `{ not: "" }` means "has a value".
+- **A message it refuses is filtered** for that destination, with why on the message's page:
+  `when: MSH-9.2 is "A08", not A01 or A03`. The other destinations decide for themselves.
+- **It runs before the code.** With a `script:` too, the code sees only what `when` let through,
+  and a message `when` filters costs no call into it.
+- **`ductus try` and `ductus replay`** apply it as the engine does, and `ductus validate` warns
+  (DUC217) when it lets none of the interface's fixtures through: usually a value spelled
+  differently from the sender's.
+
+**When code is better**: conditions joined by "or" (an A08 *or* a patient class of I), ranges and
+comparisons, lookups in a code table, anything that needs a comment to explain. `when` has none
+of these on purpose: it's for routing anyone can read at a glance
+([nuance](../nuances/destinations.md#when-reads-the-message-as-received-and-filters-with-a-reason-level-2)).
 
 ## To another interface
 

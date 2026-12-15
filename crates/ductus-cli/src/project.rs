@@ -1298,6 +1298,13 @@ async fn check_project(
                 .interface(&label);
             report.add(report.at_key(finding, &file, &missed.key));
         }
+        // And a destination's `when:` that none of them passes: it would filter everything.
+        for (destination, text) in whens_shut_in_fixtures(config, &iface.dir) {
+            let finding = Finding::warning("DUC217", format!("{label}: {text}"))
+                .hint("check the values against a fixture, or add a fixture of a message it should let through")
+                .interface(&label);
+            report.add(report.at_key(finding, &file, &["destinations", destination.as_str(), "when"]));
+        }
     }
 
     let configs = || interfaces.iter().filter_map(|i| i.config.as_ref().ok());
@@ -1759,6 +1766,76 @@ fn keys_missed_in_fixtures(config: &InterfaceConfig, dir: &Path) -> Vec<KeyMisse
         });
     }
     missed
+}
+
+/// The interface's fixtures: (file name, text) of each file in its `fixtures/` folder, by name.
+fn fixtures(dir: &Path) -> Vec<(String, String)> {
+    let Ok(entries) = std::fs::read_dir(dir.join("fixtures")) else { return Vec::new() };
+    let mut fixtures: Vec<(String, String)> = entries
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.is_file())
+        .filter_map(|p| Some((p.file_name()?.to_string_lossy().into_owned(), std::fs::read_to_string(&p).ok()?)))
+        .collect();
+    fixtures.sort();
+    fixtures
+}
+
+/// Destinations whose `when:` lets none of the interface's fixtures through (DUC217), each with
+/// what to say. Only fixtures that are messages of the interface's format count (a test's
+/// expected output says nothing), and with none of those nothing is said: a fixture is a message
+/// the sender sends, so a `when` that refuses every one is likely a wrong value or path.
+fn whens_shut_in_fixtures(config: &InterfaceConfig, dir: &Path) -> Vec<(String, String)> {
+    let whens = config.whens();
+    if whens.iter().all(Option::is_none) {
+        return Vec::new();
+    }
+    let fixtures = fixtures(dir);
+    // A message of the format: one the key reader can parse (`read` is None for anything else).
+    let probe =
+        ductus_core::keys::compile(&config.format, &ductus_core::keys::KeyPart::Path(probe_path(&config.format)));
+    let messages: Vec<&(String, String)> = fixtures
+        .iter()
+        .filter(|(_, text)| match &probe {
+            Ok(path) => ductus_runtime::keys::Document::new(&config.format, text).read(path).is_some(),
+            Err(_) => !text.trim().is_empty(),
+        })
+        .collect();
+    if messages.is_empty() {
+        return Vec::new();
+    }
+    let mut shut = Vec::new();
+    for ((name, _), when) in config.destinations().zip(&whens) {
+        let Some(when) = when else { continue };
+        let reasons: Vec<String> =
+            messages.iter().filter_map(|(_, text)| when.refuses_text(&config.format, text)).collect();
+        if reasons.len() < messages.len() {
+            continue; // one gets through
+        }
+        let first = reasons[0].trim_start_matches("when: ");
+        let count = match messages.len() {
+            1 => format!("the fixture {}", messages[0].0),
+            n => format!("any of the {n} fixtures"),
+        };
+        shut.push((
+            name.to_string(),
+            format!("destination `{name}`'s `when` lets none of {count} through ({}{first}): every message would be filtered for it", if messages.len() > 1 { "the first: " } else { "" }),
+        ));
+    }
+    shut
+}
+
+/// A path that exists in every format the key reader parses, to tell its messages from other
+/// files: any field reads `Some` in a message of the format and `None` in anything else.
+fn probe_path(format: &ductus_core::format::Format) -> String {
+    use ductus_core::format::Format;
+    match format {
+        Format::Hl7 => "MSH-9",
+        Format::Json => "probe",
+        Format::Xml(_) => "probe",
+        Format::Csv(_) => "1",
+        _ => "probe",
+    }
+    .to_string()
 }
 
 /// Where in interface.yaml a code loading error points: the destination whose function its file

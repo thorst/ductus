@@ -1,6 +1,6 @@
 //! Monitoring state that survives restarts and failover: when each interface last received
 //! something and each destination last sent or failed (kept in `stats.rs` as it happens, saved
-//! here every few seconds), and destinations paused on purpose (saved at once).
+//! here every few seconds), and destinations and their keys paused on purpose (saved at once).
 //!
 //! Saving is one task and two statements every `SAVE_EVERY`, whatever the traffic: the cost
 //! doesn't grow with volume, and a crash loses at most those seconds of "last seen".
@@ -15,7 +15,7 @@ use anyhow::Result;
 use chrono::{DateTime, Utc};
 use ductus_core::monitor::{Baseline, Recent, hour_of_week};
 use ductus_core::zone::Zone;
-use ductus_store::{BaselineRow, DestinationId, PauseRow, Seen, Store};
+use ductus_store::{BaselineRow, DestinationId, KeyPause, PauseRow, Seen, Store};
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
@@ -137,28 +137,113 @@ impl Paused {
     }
 }
 
-/// A destination's pause switch, shared by its workers (every slot) and the API.
+/// A destination's pause switch, shared by its workers (every slot) and the API, and its keys
+/// paused (`KeyPauses`).
 #[derive(Debug, Default)]
-pub struct Pause(watch::Sender<Option<Paused>>);
+pub struct Pause {
+    switch: watch::Sender<Option<Paused>>,
+    keys: RwLock<KeyPauses>,
+}
+
+/// A destination's paused keys, and how many pauses have ended since the engine started.
+///
+/// The count is what keeps a key's order across a resume: a worker notes it before reading its
+/// lanes, and reads them again when it has changed (`KeyCheck::Ended`) instead of sending what
+/// it read, since the resume may have put the key's earlier messages back ahead of it. A pause
+/// ends here only after the database has put them back, and the map and the count change
+/// together, under one lock.
+#[derive(Debug, Default)]
+pub struct KeyPauses {
+    keys: HashMap<String, KeyPause>,
+    ended: u64,
+}
+
+/// What a worker should do with a message, by its key (`Pause::check_key`).
+#[derive(Debug, PartialEq)]
+pub enum KeyCheck {
+    /// Send it as usual.
+    Go,
+    /// Its key is paused: hold it.
+    Hold,
+    /// Its key is paused to quarantine its messages: quarantine it, with this reason.
+    Quarantine(String),
+    /// A key pause ended since the worker read its lanes: read them again first.
+    Ended,
+}
 
 impl Pause {
     pub fn get(&self) -> Option<Paused> {
-        self.0.borrow().clone()
+        self.switch.borrow().clone()
     }
 
     pub fn is_paused(&self) -> bool {
-        self.0.borrow().is_some()
+        self.switch.borrow().is_some()
     }
 
     /// Set from a stored row (all `None`: not paused).
     pub fn set(&self, row: PauseRow) {
-        self.0.send_replace(Paused::from_row(row));
+        self.switch.send_replace(Paused::from_row(row));
     }
 
     /// Returns once the destination isn't paused (at once if it isn't).
     pub async fn until_resumed(&self) {
-        let mut state = self.0.subscribe();
+        let mut state = self.switch.subscribe();
         let _ = state.wait_for(Option::is_none).await;
+    }
+
+    /// How many key pauses have ended: noted by a worker before it reads its lanes.
+    pub fn keys_ended(&self) -> u64 {
+        read(&self.keys).ended
+    }
+
+    /// What to do with a message of `key`, read when `ended` key pauses had ended.
+    pub fn check_key(&self, key: Option<&str>, ended: u64) -> KeyCheck {
+        let keys = read(&self.keys);
+        if keys.ended != ended {
+            return KeyCheck::Ended;
+        }
+        match key.and_then(|k| keys.keys.get(k)) {
+            None => KeyCheck::Go,
+            Some(p) if p.quarantine => KeyCheck::Quarantine(match &p.reason {
+                Some(reason) => format!("key `{}` is paused to quarantine its messages: {reason}", p.key),
+                None => format!("key `{}` is paused to quarantine its messages", p.key),
+            }),
+            Some(_) => KeyCheck::Hold,
+        }
+    }
+
+    /// The paused keys, by key.
+    pub fn key_pauses(&self) -> Vec<KeyPause> {
+        let mut pauses: Vec<KeyPause> = read(&self.keys).keys.values().cloned().collect();
+        pauses.sort_by(|a, b| a.key.cmp(&b.key));
+        pauses
+    }
+
+    /// Paused keys past their `until` at `now`.
+    pub fn expired_keys(&self, now: DateTime<Utc>) -> Vec<String> {
+        read(&self.keys).keys.values().filter(|p| p.until.is_some_and(|u| u <= now)).map(|p| p.key.clone()).collect()
+    }
+
+    /// A key paused (or its pause changed), as stored.
+    pub fn key_paused(&self, pause: KeyPause) {
+        write(&self.keys).keys.insert(pause.key.clone(), pause);
+    }
+
+    /// A key's pause ended, once the database has put back what it held.
+    pub fn key_resumed(&self, key: &str) {
+        let mut keys = write(&self.keys);
+        keys.keys.remove(key);
+        keys.ended += 1;
+    }
+
+    /// Set every key pause from what's stored (at start, and when taking over).
+    pub fn set_keys(&self, pauses: impl IntoIterator<Item = KeyPause>) {
+        let mut keys = write(&self.keys);
+        let before = keys.keys.len();
+        keys.keys = pauses.into_iter().map(|p| (p.key.clone(), p)).collect();
+        if before > 0 {
+            keys.ended += 1; // some may have ended elsewhere
+        }
     }
 }
 
@@ -258,13 +343,16 @@ impl Activity {
     pub async fn start(store: Store, watched: Vec<Watched>, stop: CancellationToken, zone: Zone) -> Result<Self> {
         let names: Vec<&str> = watched.iter().map(|w| w.stats.name.as_str()).collect();
         let ids: Vec<DestinationId> = watched.iter().flat_map(|w| w.destinations.iter().map(|(id, _)| *id)).collect();
-        let (interfaces, destinations) = store.activity(&names, &ids).await?;
+        // Both before any worker reads: a paused key's messages mustn't go out at start.
+        let ((interfaces, destinations), key_pauses) =
+            tokio::try_join!(store.activity(&names, &ids), store.key_pauses(&ids))?;
         let mut by_id: HashMap<DestinationId, _> = destinations.into_iter().map(|d| (d.destination_id, d)).collect();
         let mut pauses = HashMap::new();
         let mut trends = HashMap::new();
         let now = Utc::now();
         for w in &watched {
             for (id, pause, trend) in load_destinations(w, &mut by_id, now, zone) {
+                pause.set_keys(key_pauses.iter().filter(|k| k.destination_id == id).cloned());
                 pauses.insert(id, pause);
                 trends.insert(id, trend);
             }
@@ -385,10 +473,11 @@ impl Activity {
     /// destination paused or resumed there meanwhile is so here too).
     pub async fn refresh_pauses(&self, store: &Store) -> Result<()> {
         let ids: Vec<DestinationId> = read(&self.pauses).keys().copied().collect();
-        let (_, destinations) = store.activity(&[], &ids).await?;
+        let ((_, destinations), key_pauses) = tokio::try_join!(store.activity(&[], &ids), store.key_pauses(&ids))?;
         for d in destinations {
             if let Some(pause) = self.pause(d.destination_id) {
                 pause.set(d.pause);
+                pause.set_keys(key_pauses.iter().filter(|k| k.destination_id == d.destination_id).cloned());
             }
         }
         Ok(())
@@ -517,6 +606,48 @@ fn loaded(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn key_pause(key: &str, quarantine: bool, reason: Option<&str>, until: Option<DateTime<Utc>>) -> KeyPause {
+        KeyPause {
+            destination_id: 1,
+            key: key.into(),
+            quarantine,
+            reason: reason.map(Into::into),
+            paused_by: "ops".into(),
+            paused_at: Utc::now(),
+            until,
+        }
+    }
+
+    /// What a worker does with a message by its key: send, hold, quarantine, or read its lanes
+    /// again once any key pause has ended since it read them.
+    #[test]
+    fn a_worker_holds_a_paused_key_and_reads_again_after_a_resume() {
+        let pause = Pause::default();
+        let read_at = pause.keys_ended();
+        assert_eq!(pause.check_key(Some("p1"), read_at), KeyCheck::Go);
+        assert_eq!(pause.check_key(None, read_at), KeyCheck::Go, "no ordering key: nothing to pause");
+        let soon = Utc::now() + chrono::Duration::minutes(5);
+        pause.key_paused(key_pause("p1", false, None, Some(soon)));
+        pause.key_paused(key_pause("p2", true, Some("look at each"), None));
+        assert_eq!(pause.check_key(Some("p1"), read_at), KeyCheck::Hold);
+        assert_eq!(
+            pause.check_key(Some("p2"), read_at),
+            KeyCheck::Quarantine("key `p2` is paused to quarantine its messages: look at each".into())
+        );
+        assert_eq!(pause.check_key(Some("p3"), read_at), KeyCheck::Go, "other keys go on");
+        assert_eq!(pause.key_pauses().iter().map(|p| p.key.as_str()).collect::<Vec<_>>(), ["p1", "p2"]);
+        assert!(pause.expired_keys(Utc::now()).is_empty());
+        assert_eq!(pause.expired_keys(soon), ["p1"], "due at its `until`");
+
+        pause.key_resumed("p1");
+        assert_eq!(pause.check_key(Some("p3"), read_at), KeyCheck::Ended, "read before the resume: read again");
+        let read_again = pause.keys_ended();
+        assert_eq!(pause.check_key(Some("p1"), read_again), KeyCheck::Go);
+        // Loading what's stored (a takeover) may drop pauses ended elsewhere: read again then too.
+        pause.set_keys([key_pause("p2", true, None, None)]);
+        assert_eq!(pause.check_key(Some("p9"), read_again), KeyCheck::Ended);
+    }
 
     /// A named zone, so the hours are the same on any machine.
     fn zone() -> Zone {

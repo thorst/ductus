@@ -255,7 +255,8 @@ impl Store {
                 None,
             ),
             Some(Part::Destination(name)) => (
-                "AND ((action IN ('destination.pause', 'destination.resume') AND subject = interface || '/' || $4)
+                "AND ((action IN ('destination.pause', 'destination.resume', 'destination.pause_key', 'destination.resume_key')
+                       AND subject = interface || '/' || $4)
                       OR (action LIKE 'alert.%' AND subject = 'dest:' || interface || '/' || $4)
                       OR (action IN ('message.resend', 'message.replay', 'message.edit', 'message.dismiss')
                           AND (EXISTS (SELECT 1 FROM message_actions m JOIN destinations x ON x.id = m.destination_id

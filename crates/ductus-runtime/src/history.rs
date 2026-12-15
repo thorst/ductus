@@ -550,7 +550,7 @@ fn audit_touches(r: &AuditEntry) -> Touches {
     let subject = row.subject.as_deref().unwrap_or_default();
     let mut touches = Touches::default();
     match row.action.as_str() {
-        "destination.pause" | "destination.resume" => {
+        "destination.pause" | "destination.resume" | "destination.pause_key" | "destination.resume_key" => {
             if let Some(d) = subject.strip_prefix(interface).and_then(|s| s.strip_prefix('/')) {
                 touches.destinations.push(d.to_string());
             }
@@ -577,12 +577,22 @@ fn audit_touches(r: &AuditEntry) -> Touches {
 fn audit_entry(entry: AuditEntry) -> Entry {
     let touches = audit_touches(&entry);
     let r = entry.row;
-    let detail: Option<Value> = r.detail.as_deref().and_then(|d| serde_json::from_str(d).ok());
+    let mut detail: Option<Value> = r.detail.as_deref().and_then(|d| serde_json::from_str(d).ok());
+    if r.action.ends_with("_key")
+        && let Some(d) = detail.as_mut().and_then(Value::as_object_mut)
+    {
+        d.remove("key");
+        d.remove("reason");
+    }
     let subject = r.subject.clone().unwrap_or_default();
     let message = r.message_id.map(|m| format!("message {m}")).unwrap_or_else(|| "messages".into());
     let mut what = match r.action.as_str() {
         "destination.pause" => format!("paused {subject}"),
         "destination.resume" => format!("resumed {subject}"),
+        // Which key (usually an MRN) and why (which often names the patient) are left to the audit
+        // log: the history is for anyone signed in, and keys are for callers with `payloads`.
+        "destination.pause_key" => format!("paused a key for {subject}"),
+        "destination.resume_key" => format!("resumed a key for {subject}"),
         "interface.link_pause" => match detail.as_ref().and_then(|d| d["until"].as_str()) {
             Some(until) => format!("paused {subject}'s links until {until}"),
             None => format!("paused {subject}'s links"),

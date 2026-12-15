@@ -1077,6 +1077,87 @@ impl Engine {
         Ok(ended.or_else(|| Paused::from_row(row)))
     }
 
+    /// Pause one key for a destination: from now on its workers hold that key's messages (or
+    /// quarantine them, `quarantine`) and send every other key's. Saved first, so it holds across
+    /// a restart. A message of the key already being sent finishes.
+    pub async fn pause_key(
+        &self,
+        destination: DestinationId,
+        key: &str,
+        quarantine: bool,
+        reason: Option<&str>,
+        by: &str,
+        until: Option<DateTime<Utc>>,
+    ) -> Result<ductus_store::KeyPause> {
+        let switch = self.pause_switch(destination)?;
+        let row = self.store.pause_key(destination, key, quarantine, reason, by, until).await?;
+        switch.key_paused(row.clone());
+        self.monitor.send_modify(|_| {});
+        Ok(row)
+    }
+
+    /// End a key's pause: what it held goes back to pending, ahead of anything newer of the key,
+    /// and the destination's workers are woken to send it.
+    pub async fn resume_key(&self, destination: DestinationId, key: &str) -> Result<ductus_store::Resumed> {
+        let switch = self.pause_switch(destination)?;
+        let resumed = self.store.resume_key(destination, key).await?;
+        // Only now: a worker that saw the pause still here held, or found it gone in the database.
+        switch.key_resumed(key);
+        if resumed.deliveries > 0 {
+            for (id, wake, index) in self.kept.destinations() {
+                if id == destination {
+                    wake.destination(index);
+                }
+            }
+        }
+        self.monitor.send_modify(|_| {});
+        Ok(resumed)
+    }
+
+    /// A destination's paused keys (none for one that isn't watched here).
+    pub fn key_pauses(&self, destination: DestinationId) -> Vec<ductus_store::KeyPause> {
+        self.activity.pause(destination).map(|p| p.key_pauses()).unwrap_or_default()
+    }
+
+    /// Resume the keys whose `until` has passed (the queue check's tick: no statement unless one
+    /// has). Recorded in the audit log as the engine's.
+    pub(crate) async fn resume_expired_keys(&self) {
+        let now = Utc::now();
+        for (id, _, _) in self.kept.destinations() {
+            let Some(pause) = self.activity.pause(id) else { continue };
+            for key in pause.expired_keys(now) {
+                let subject = self.destination_label(id);
+                let interface = subject.split('/').next().unwrap_or_default().to_string();
+                let audit = ductus_store::Audit::new(ductus_store::By::engine(), "destination.resume_key")
+                    .subject(&subject)
+                    .interface(&interface)
+                    .detail(serde_json::json!({ "key": key, "why": "its pause ended at its `until`" }));
+                if let Err(e) = self.store.record(&audit).await {
+                    tracing::warn!(error = %format!("{e:#}"), "recording a key pause's end failed");
+                }
+                match self.resume_key(id, &key).await {
+                    // Not the key: it's usually an MRN (the audit log has it).
+                    Ok(r) => {
+                        tracing::info!(destination = %self.destination_label(id), deliveries = r.deliveries, "a key resumed: its pause ended")
+                    }
+                    Err(e) => {
+                        tracing::warn!(destination = %self.destination_label(id), error = %format!("{e:#}"), "resuming a key at its `until` failed; trying again at the next check")
+                    }
+                }
+            }
+        }
+    }
+
+    /// `interface/destination` for a destination run here (its id when it isn't).
+    fn destination_label(&self, destination: DestinationId) -> String {
+        self.interfaces()
+            .iter()
+            .find_map(|i| {
+                i.destinations.iter().find(|d| d.id == destination).map(|d| format!("{}/{}", i.config.name, d.name))
+            })
+            .unwrap_or_else(|| destination.to_string())
+    }
+
     /// This engine's queue counts now (one quick query). Destinations the database knows from
     /// elsewhere (another engine, an older config) are left out, so they never look like a
     /// change here.

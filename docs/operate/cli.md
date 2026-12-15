@@ -30,7 +30,7 @@ Use it as `Authorization: Bearer <token>`, or DUCTUS_API_TOKEN for `ductus drain
 | Command | Does | Needs |
 |---|---|---|
 | `ductus status` | Counts by interface and status; with a token, health | database; token for health |
-| `ductus pause` / `resume` | Pause or resume one destination | operator token |
+| `ductus pause` / `resume` | Pause or resume one destination (`--key`: one ordering key of it) | operator token (`--key`: with `payloads`) |
 | `ductus hotspots` | Where a backlog sits, and why | viewer token |
 | `ductus drain` / `resume` | Stop taking messages, deliver what's stored | operator token |
 | `ductus alerts` | What's open; `alerts test` sends a test notification | viewer token; the project for `test` |
@@ -98,6 +98,31 @@ $ ductus resume adt-in lab
 **When not to pause:** for an unplanned outage you haven't seen yet, nothing is needed: the
 destination retries by itself and sends everything when the receiver is back. A pause is for
 when you *know* it's down and want it quiet.
+
+### Pause one key
+
+When one patient or one order needs sorting out at the receiver (a merge, a wrong order), hold
+just that key for the destination with `--key`: the value the interface's `ordering.key` reads,
+such as the MRN. Every other key goes on, and resuming sends what was held first, in order
+([nuance](../nuances/destinations.md#pausing-one-key-that-patient-waits-in-order-and-everyone-else-goes-on-level-3)).
+
+```text
+$ ductus pause adt-in lab --key 102001 --reason "merging MRN 102001 into 102044 at the lab, CHG0057"
+`adt-in` destination `lab` key `102001` paused: its messages are held, to be sent in order when it's resumed, until `ductus resume adt-in lab --key 102001`; other keys go on
+reason: merging MRN 102001 into 102044 at the lab, CHG0057
+$ ductus resume adt-in lab --key 102001
+`adt-in` destination `lab` key `102001` resumed (paused since 2026-12-15 01:12): sending the 3 it held first, in order
+```
+
+- `--until 2h` (or a time, `2026-12-15T06:00:00Z`) ends the pause by itself, within 30 seconds.
+- `--quarantine` quarantines the key's messages instead, for someone to resend, edit or dismiss
+  one by one.
+- The destination's page lists its paused keys and what each holds, with a button to resume;
+  `ductus status` says how many keys each destination has paused (not which).
+- It needs `ordering.key`: without one, the whole interface is one key; pause the destination.
+- It takes an operator token with the `payloads` permission: a key is usually a patient
+  identifier. The engine's log and the interface's history say only that a key was paused; the
+  audit log has which, and why.
 
 ## Where a backlog sits: `ductus hotspots`
 

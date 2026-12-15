@@ -29,7 +29,7 @@ Options can also come from the environment (the variable each one names), or fro
 | [`ductus token`](token.md) | Manage REST API tokens (in the engine's database). |
 | [`ductus audit`](audit.md) | The audit log (who did what), straight from the engine's database. |
 | [`ductus drain`](drain.md) | Stop taking new messages and deliver what's stored (for upgrades without a handover and server moves): MLLP listeners close, queued HTTP answers 503, file pickup and schedules pause. |
-| [`ductus resume`](resume.md) | Take new messages again after `ductus drain`; or, with an interface, resume its paused destination (it sends its backlog in order), or with --link its paused links. |
+| [`ductus resume`](resume.md) | Take new messages again after `ductus drain`; or, with an interface, resume its paused destination (it sends its backlog in order), with --key one paused key (what it held is sent first, in order), or with --link its paused links. |
 | [`ductus pause`](pause.md) | Pause a destination at once: nothing is sent or retried until `ductus resume <interface> [destination]`; messages keep queueing. |
 | [`ductus console`](console.md) | Give one interface a `console` level of its own for a while, to look into something in production without a deploy: which of its code's `console` lines reach the engine's log. |
 | [`ductus retention`](retention.md) | How long each interface keeps its messages (`retention:` in interface.yaml), changes in progress, shorter values waiting for a confirmation, and expired partitions that had to stay. |

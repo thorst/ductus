@@ -9,6 +9,9 @@
 //! doing it (`ductus bench --budget` found it). Now it is one statement each 30 s whatever the
 //! number of interfaces, one index probe per destination in it, and the same 30 s at most before
 //! such a message is read.
+//!
+//! The same tick ends key pauses whose `until` has passed (1.1), from memory: no statement unless
+//! one is due.
 
 use crate::control::Engine;
 use std::collections::HashSet;
@@ -36,6 +39,8 @@ pub(crate) fn start(engine: &Arc<Engine>) {
 /// One check: the destinations with something waiting have their workers woken (a busy worker
 /// keeps the wake-up and reads again when it's done).
 pub(crate) async fn check(engine: &Engine) {
+    // Key pauses past their `until` (in memory: no statement unless one is).
+    engine.resume_expired_keys().await;
     let destinations = engine.kept.destinations();
     if destinations.is_empty() {
         return;

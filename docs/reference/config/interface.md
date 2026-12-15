@@ -459,6 +459,20 @@ Without it, the destination runs the interface's `script`, or gets messages as t
 
 The exported function that prepares messages for this destination, in its `script` (or the interface's): for several destinations sharing one file, or a name that says more. Default: `transform`. Example: `transform: toBilling`.
 
+### `destinations.<name>.when`
+
+**Type:** paths to values
+
+Which messages this destination gets, said without code: paths in the interface's `format` (the same paths as `ordering.key`), each with the value it must read, a list of values (any one), or `{ not: … }` (none of them). Every condition must hold. A message that fails one is filtered for this destination with the reason (`when: MSH-9.2 is "A08", not A01 or A03`), as `kill()` does, so the message's page says why the receiver didn't get it; other destinations are unaffected.
+
+It's checked before the destination's code runs, on the message as it was received: a message it filters costs no call into the code, and with `script` too, the code sees only what `when` let through. Use it for routing a reader should see at a glance (event types, facilities, a patient class); use code for anything more (conditions joined by "or", comparisons, lookups). Paths read empty when the field is missing, so `{ not: "" }` means "has a value". `ductus validate` warns when the interface's fixtures show no message it lets through. Default: none, every message. Example: `when: { MSH-9.2: [A01, A03] }`.
+
+### `destinations.<name>.when.<name>.not`
+
+**Type:** list of text or number or `true` or `false`, or text or number or `true` or `false`
+
+Any value but this one (or none of these): `{ not: "" }` means the path has a value.
+
 ### `destinations.<name>.output`
 
 **Type:** hl7, json, xml, text, csv, or { csv | xml | fixed: options }

@@ -405,6 +405,15 @@ fn health_text(interfaces: &Value) -> String {
         }
         for d in i["destinations"].as_array().into_iter().flatten() {
             out += &format!("{:<20} {}\n", format!("  → {}", d["name"].as_str().unwrap_or("?")), text(d));
+            // Keys paused for it: how many, not which (keys are usually MRNs; the console lists
+            // them for whoever may read payloads).
+            match d["paused_keys"].as_u64().unwrap_or(0) {
+                0 => {}
+                1 => out += &format!("{:<20} 1 key paused: its messages wait; the other keys go on\n", "    ‖ keys"),
+                n => {
+                    out += &format!("{:<20} {n} keys paused: their messages wait; the other keys go on\n", "    ‖ keys")
+                }
+            }
         }
     }
     out
@@ -531,6 +540,60 @@ pub async fn unpause(remote: Remote, interface: &str, destination: Option<&str>)
             local_time(&status["paused"]["at"])
         ),
         None => println!("{} wasn't paused ({pending} waiting)", destination_label(&status)),
+    }
+    Ok(())
+}
+
+/// `ductus pause <interface> [destination] --key`'s options.
+pub struct KeyPause<'a> {
+    pub key: &'a str,
+    pub quarantine: bool,
+    pub reason: Option<&'a str>,
+    /// A duration from now (`2h`) or a time (RFC 3339).
+    pub until: Option<&'a str>,
+}
+
+/// `ductus pause <interface> [destination] --key K [--quarantine] [--until] [--reason]`: hold (or
+/// quarantine) one ordering key's messages for a destination.
+pub async fn pause_key(remote: Remote, interface: &str, destination: Option<&str>, pause: KeyPause<'_>) -> Result<()> {
+    let until = pause.until.map(link_until).transpose()?;
+    let body =
+        serde_json::json!({ "key": pause.key, "quarantine": pause.quarantine, "reason": pause.reason, "until": until });
+    let (path, destination) = pause_path(&remote, interface, destination).await?;
+    let path = format!("{}/keys/pause", path.strip_suffix("/pause").unwrap_or(&path));
+    let status = remote.call(reqwest::Method::POST, &path, Some(body)).await?;
+    let paused = &status["paused"];
+    let key = pause.key;
+    let what = match pause.quarantine {
+        true => "quarantined",
+        false => "held, to be sent in order when it's resumed",
+    };
+    let ends = match paused["until"].is_null() {
+        true => format!("until `ductus resume {interface} {destination} --key {key}`"),
+        false => {
+            format!("until {} (or `ductus resume {interface} {destination} --key {key}`)", local_time(&paused["until"]))
+        }
+    };
+    println!("{} key `{key}` paused: its messages are {what}, {ends}; other keys go on", destination_label(&status));
+    if let Some(reason) = paused["reason"].as_str() {
+        println!("reason: {reason}");
+    }
+    Ok(())
+}
+
+/// `ductus resume <interface> [destination] --key K`: what the key's pause held is sent first.
+pub async fn resume_key(remote: Remote, interface: &str, destination: Option<&str>, key: &str) -> Result<()> {
+    let (path, _) = pause_path(&remote, interface, destination).await?;
+    let path = format!("{}/keys/pause?key={}", path.strip_suffix("/pause").unwrap_or(&path), urlencoding(key));
+    let status = remote.call(reqwest::Method::DELETE, &path, None).await?;
+    let resumed = status["resumed"].as_u64().unwrap_or(0);
+    match status["paused"].as_object() {
+        Some(_) => println!(
+            "{} key `{key}` resumed (paused since {}): sending the {resumed} it held first, in order",
+            destination_label(&status),
+            local_time(&status["paused"]["at"])
+        ),
+        None => println!("{} key `{key}` wasn't paused", destination_label(&status)),
     }
     Ok(())
 }
@@ -885,6 +948,20 @@ mod tests {
         assert_eq!(
             super::health_text(&interfaces),
             "adt                  ok\n  ! memory           the heap kept after each full collection rose\n  → lab              ok: 0 waiting\norders               ok\n"
+        );
+    }
+
+    /// A destination with keys paused says how many under its line, never which.
+    #[test]
+    fn status_says_how_many_keys_are_paused() {
+        let interfaces = serde_json::json!([
+            { "name": "adt", "health": { "summary": "ok" },
+              "destinations": [{ "name": "lab", "health": { "summary": "ok: 0 waiting" }, "paused_keys": 2 },
+                               { "name": "archive", "health": { "summary": "ok: 0 waiting" }, "paused_keys": 0 }] },
+        ]);
+        assert_eq!(
+            super::health_text(&interfaces),
+            "adt                  ok\n  → lab              ok: 0 waiting\n    ‖ keys           2 keys paused: their messages wait; the other keys go on\n  → archive          ok: 0 waiting\n"
         );
     }
 

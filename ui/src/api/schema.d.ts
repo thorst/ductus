@@ -494,6 +494,52 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/interfaces/{name}/destinations/{destination}/keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A destination's paused keys, with how many messages each holds. The keys and reasons are for
+         *     callers with the `payloads` permission.
+         */
+        get: operations["get_key_pauses"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/interfaces/{name}/destinations/{destination}/keys/pause": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Pause one ordering key for a destination: its messages are held (or quarantined, with
+         *     `quarantine`) while every other key's go on. Held messages wait in order and are sent first
+         *     when the key is resumed. Survives restarts. Operator, with the `payloads` permission (a key is
+         *     usually a patient identifier).
+         */
+        post: operations["pause_key"];
+        /**
+         * Resume a paused key: the messages it held are sent first, in order, then the key's new ones.
+         *     Operator, with the `payloads` permission.
+         */
+        delete: operations["resume_key"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/interfaces/{name}/destinations/{destination}/pause": {
         parameters: {
             query?: never;
@@ -2266,6 +2312,11 @@ export interface components {
             owner?: string | null;
             paused?: components["schemas"]["PauseInfo"] | null;
             /**
+             * @description How many of its ordering keys are paused (`GET .../keys` lists them): their messages are
+             *     held, not counted in `pending`.
+             */
+            paused_keys: number;
+            /**
              * Format: int64
              * @description Waiting to be delivered.
              */
@@ -2685,6 +2736,32 @@ export interface components {
             pending: number;
             /** Format: int64 */
             quarantined: number;
+        };
+        /** @description One paused key and what it holds. */
+        HeldKey: {
+            /** Format: date-time */
+            at: string;
+            /** @description Who paused it. */
+            by: string;
+            /**
+             * Format: int64
+             * @description Messages it holds now.
+             */
+            held: number;
+            /** @description The key; absent for callers without the `payloads` permission (`keys_hidden`). */
+            key?: string | null;
+            /** @description Its messages are quarantined instead of held. */
+            quarantine: boolean;
+            /**
+             * @description Why: `hidden (needs the payloads permission)` for callers without it, since a reason
+             *     often names the patient.
+             */
+            reason?: string | null;
+            /**
+             * Format: date-time
+             * @description When it ends by itself; none: when someone resumes it.
+             */
+            until?: string | null;
         };
         HeldMonth: {
             /** Format: int64 */
@@ -3147,6 +3224,63 @@ export interface components {
              * @description Its retention tier, in days.
              */
             tier: number;
+        };
+        /** @description One key paused for a destination. */
+        KeyPauseInfo: {
+            /** Format: date-time */
+            at: string;
+            /** @description Who paused it. */
+            by: string;
+            key: string;
+            /** @description Its messages are quarantined instead of held. */
+            quarantine: boolean;
+            reason?: string | null;
+            /**
+             * Format: date-time
+             * @description When it ends by itself; none: when someone resumes it.
+             */
+            until?: string | null;
+        };
+        KeyPauseRequest: {
+            /**
+             * @description The ordering key's value, as the engine stored it on each message (`ordering.key`'s value:
+             *     a patient's MRN, an order number). An interface without `ordering.key` has no key to pause.
+             */
+            key: string;
+            /**
+             * @description Quarantine the key's messages for a person to look at, instead of holding them (default
+             *     false: held, and sent in order when the key is resumed).
+             */
+            quarantine?: boolean;
+            /** @description Why (optional). Pausing the key again with a reason replaces it. */
+            reason?: string | null;
+            /**
+             * Format: date-time
+             * @description When the pause ends by itself (RFC 3339, e.g. `2026-12-03T02:30:00Z`; within 30 s of it).
+             *     None: until someone resumes it. Pausing again changes it.
+             */
+            until?: string | null;
+        };
+        KeyPauseStatus: {
+            destination: string;
+            interface: string;
+            paused?: components["schemas"]["KeyPauseInfo"] | null;
+            /**
+             * Format: int64
+             * @description On `DELETE`: how many held messages went back to be sent.
+             */
+            resumed: number;
+        };
+        KeyPauses: {
+            destination: string;
+            interface: string;
+            /** @description By key. */
+            keys: components["schemas"]["HeldKey"][];
+            /**
+             * @description The caller may not read payloads, so each `key` is left out (keys are usually patient
+             *     identifiers) and each `reason` hidden.
+             */
+            keys_hidden: boolean;
         };
         LaneInfo: {
             head: components["schemas"]["HeadInfo"];
@@ -5426,6 +5560,133 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ConsoleStatus"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    get_key_pauses: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Interface name */
+                name: string;
+                /** @description Destination name */
+                destination: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KeyPauses"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    pause_key: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Interface name */
+                name: string;
+                /** @description Destination name (its name under `destinations:`) */
+                destination: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KeyPauseRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KeyPauseStatus"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    resume_key: {
+        parameters: {
+            query: {
+                /** @description The ordering key's value. */
+                key: string;
+            };
+            header?: never;
+            path: {
+                /** @description Interface name */
+                name: string;
+                /** @description Destination name */
+                destination: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KeyPauseStatus"];
                 };
             };
             403: {

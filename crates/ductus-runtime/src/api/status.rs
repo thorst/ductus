@@ -26,6 +26,8 @@ pub fn routes() -> OpenApiRouter<Shared> {
         .routes(routes!(history))
         .routes(routes!(drain_status, drain, resume))
         .routes(routes!(pause, unpause))
+        .routes(routes!(pause_key, resume_key))
+        .routes(routes!(key_pauses))
         .routes(routes!(pause_link, resume_link))
         .routes(routes!(console, end_console))
         .routes(routes!(events))
@@ -763,6 +765,9 @@ pub struct DestinationStatus {
     quarantined: i64,
     /// Set while it's paused on purpose (nothing sent or retried until resumed).
     paused: Option<PauseInfo>,
+    /// How many of its ordering keys are paused (`GET .../keys` lists them): their messages are
+    /// held, not counted in `pending`.
+    paused_keys: usize,
     /// Its state and why: behind, stalled, errors, and how it compares with normal.
     health: DestinationHealth,
     /// Counts and timings since the engine started.
@@ -1135,6 +1140,7 @@ fn interface_status(
                 pending: queue.pending,
                 quarantined: queue.quarantined,
                 paused: engine.paused(*id).map(Into::into),
+                paused_keys: engine.key_pauses(*id).len(),
                 health: destination_health(engine, i, n, snapshot),
                 since_start: destination_counts(stats),
             }
@@ -1476,6 +1482,216 @@ async fn unpause(
         tracing::warn!(interface = %name, %destination, by = caller.name(), "destination resumed");
     }
     Ok(Json(PauseStatus { interface: name, destination, paused: ended.map(Into::into), pending }))
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct KeyPauseRequest {
+    /// The ordering key's value, as the engine stored it on each message (`ordering.key`'s value:
+    /// a patient's MRN, an order number). An interface without `ordering.key` has no key to pause.
+    key: String,
+    /// Why (optional). Pausing the key again with a reason replaces it.
+    #[serde(default)]
+    reason: Option<String>,
+    /// When the pause ends by itself (RFC 3339, e.g. `2026-12-03T02:30:00Z`; within 30 s of it).
+    /// None: until someone resumes it. Pausing again changes it.
+    #[serde(default)]
+    until: Option<DateTime<Utc>>,
+    /// Quarantine the key's messages for a person to look at, instead of holding them (default
+    /// false: held, and sent in order when the key is resumed).
+    #[serde(default)]
+    quarantine: bool,
+}
+
+/// One key paused for a destination.
+#[derive(Serialize, ToSchema)]
+pub struct KeyPauseInfo {
+    key: String,
+    /// Its messages are quarantined instead of held.
+    quarantine: bool,
+    reason: Option<String>,
+    /// Who paused it.
+    by: String,
+    at: DateTime<Utc>,
+    /// When it ends by itself; none: when someone resumes it.
+    until: Option<DateTime<Utc>>,
+}
+
+impl From<ductus_store::KeyPause> for KeyPauseInfo {
+    fn from(p: ductus_store::KeyPause) -> Self {
+        Self {
+            key: p.key,
+            quarantine: p.quarantine,
+            reason: p.reason,
+            by: p.paused_by,
+            at: p.paused_at,
+            until: p.until,
+        }
+    }
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct KeyPauseStatus {
+    interface: String,
+    destination: String,
+    /// The pause (on `DELETE`: the pause that was ended; none if the key wasn't paused).
+    paused: Option<KeyPauseInfo>,
+    /// On `DELETE`: how many held messages went back to be sent.
+    resumed: u64,
+}
+
+/// Which key to resume.
+#[derive(Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct KeyQuery {
+    /// The ordering key's value.
+    key: String,
+}
+
+/// Pause one ordering key for a destination: its messages are held (or quarantined, with
+/// `quarantine`) while every other key's go on. Held messages wait in order and are sent first
+/// when the key is resumed. Survives restarts. Operator, with the `payloads` permission (a key is
+/// usually a patient identifier).
+#[utoipa::path(
+    post, path = "/interfaces/{name}/destinations/{destination}/keys/pause", operation_id = "pause_key", tag = "engine",
+    params(("name" = String, Path, description = "Interface name"), ("destination" = String, Path, description = "Destination name (its name under `destinations:`)")),
+    request_body(content = KeyPauseRequest, content_type = "application/json"),
+    responses((status = 200, body = KeyPauseStatus), (status = 400, body = super::ErrorBody), (status = 403, body = super::ErrorBody), (status = 404, body = super::ErrorBody))
+)]
+async fn pause_key(
+    engine: Eng,
+    caller: Caller,
+    Path((name, destination)): Path<(String, String)>,
+    Json(body): Json<KeyPauseRequest>,
+) -> ApiResult<KeyPauseStatus> {
+    caller.require(Role::Operator)?;
+    caller.require_permission("payloads")?;
+    let (running, id) = engine.destination(&name, &destination).map_err(ApiError::not_found)?;
+    if running.config.ordering.key.is_none() {
+        return Err(ApiError::bad_request(format!(
+            "`{name}` has no `ordering.key`, so its messages have no key to pause; pause the whole destination instead (ductus pause {name} {destination})"
+        )));
+    }
+    if body.key.is_empty() {
+        return Err(ApiError::bad_request("say which key: `key` is empty"));
+    }
+    if body.until.is_some_and(|u| u <= Utc::now()) {
+        return Err(ApiError::bad_request("`until` has passed already"));
+    }
+    let reason = body.reason.filter(|r| !r.trim().is_empty());
+    let subject = format!("{name}/{destination}");
+    super::record_first(
+        &engine,
+        caller.audit("destination.pause_key").subject(&subject).interface(&name).detail(serde_json::json!({
+            "key": body.key, "reason": reason, "until": body.until, "quarantine": body.quarantine
+        })),
+    )
+    .await?;
+    let paused = engine.pause_key(id, &body.key, body.quarantine, reason.as_deref(), caller.name(), body.until).await?;
+    // Not the key: it's usually an MRN (the audit log has it).
+    tracing::warn!(interface = %name, %destination, by = caller.name(), quarantine = body.quarantine, "a key paused");
+    Ok(Json(KeyPauseStatus { interface: name, destination, paused: Some(paused.into()), resumed: 0 }))
+}
+
+/// Resume a paused key: the messages it held are sent first, in order, then the key's new ones.
+/// Operator, with the `payloads` permission.
+#[utoipa::path(
+    delete, path = "/interfaces/{name}/destinations/{destination}/keys/pause", operation_id = "resume_key", tag = "engine",
+    params(("name" = String, Path, description = "Interface name"), ("destination" = String, Path, description = "Destination name"), KeyQuery),
+    responses((status = 200, body = KeyPauseStatus), (status = 403, body = super::ErrorBody), (status = 404, body = super::ErrorBody))
+)]
+async fn resume_key(
+    engine: Eng,
+    caller: Caller,
+    Path((name, destination)): Path<(String, String)>,
+    axum::extract::Query(q): axum::extract::Query<KeyQuery>,
+) -> ApiResult<KeyPauseStatus> {
+    caller.require(Role::Operator)?;
+    caller.require_permission("payloads")?;
+    let (_, id) = engine.destination(&name, &destination).map_err(ApiError::not_found)?;
+    let subject = format!("{name}/{destination}");
+    super::record_first(
+        &engine,
+        caller
+            .audit("destination.resume_key")
+            .subject(&subject)
+            .interface(&name)
+            .detail(serde_json::json!({ "key": q.key })),
+    )
+    .await?;
+    let resumed = engine.resume_key(id, &q.key).await?;
+    if resumed.pause.is_some() || resumed.deliveries > 0 {
+        tracing::warn!(interface = %name, %destination, by = caller.name(), held = resumed.deliveries, "a key resumed");
+    }
+    Ok(Json(KeyPauseStatus {
+        interface: name,
+        destination,
+        paused: resumed.pause.map(Into::into),
+        resumed: resumed.deliveries,
+    }))
+}
+
+/// One paused key and what it holds.
+#[derive(Serialize, ToSchema)]
+pub struct HeldKey {
+    /// The key; absent for callers without the `payloads` permission (`keys_hidden`).
+    key: Option<String>,
+    /// Its messages are quarantined instead of held.
+    quarantine: bool,
+    /// Why: `hidden (needs the payloads permission)` for callers without it, since a reason
+    /// often names the patient.
+    reason: Option<String>,
+    /// Who paused it.
+    by: String,
+    at: DateTime<Utc>,
+    /// When it ends by itself; none: when someone resumes it.
+    until: Option<DateTime<Utc>>,
+    /// Messages it holds now.
+    held: i64,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct KeyPauses {
+    interface: String,
+    destination: String,
+    /// By key.
+    keys: Vec<HeldKey>,
+    /// The caller may not read payloads, so each `key` is left out (keys are usually patient
+    /// identifiers) and each `reason` hidden.
+    keys_hidden: bool,
+}
+
+/// A destination's paused keys, with how many messages each holds. The keys and reasons are for
+/// callers with the `payloads` permission.
+#[utoipa::path(
+    get, path = "/interfaces/{name}/destinations/{destination}/keys", operation_id = "get_key_pauses", tag = "engine",
+    params(("name" = String, Path, description = "Interface name"), ("destination" = String, Path, description = "Destination name")),
+    responses((status = 200, body = KeyPauses), (status = 404, body = super::ErrorBody))
+)]
+async fn key_pauses(
+    engine: Eng,
+    caller: Caller,
+    Path((name, destination)): Path<(String, String)>,
+) -> ApiResult<KeyPauses> {
+    let (_, id) = engine.destination(&name, &destination).map_err(ApiError::not_found)?;
+    let pauses = engine.key_pauses(id);
+    let counts: std::collections::HashMap<String, i64> = if pauses.is_empty() {
+        Default::default()
+    } else {
+        engine.store.paused_counts(&[id]).await?.into_iter().map(|(_, k, n)| (k, n)).collect()
+    };
+    let keys = pauses
+        .into_iter()
+        .map(|p| HeldKey {
+            held: counts.get(&p.key).copied().unwrap_or(0),
+            key: caller.key(Some(p.key)),
+            quarantine: p.quarantine,
+            reason: caller.error(p.reason),
+            by: p.paused_by,
+            at: p.paused_at,
+            until: p.until,
+        })
+        .collect();
+    Ok(Json(KeyPauses { interface: name, destination, keys, keys_hidden: caller.keys_hidden() }))
 }
 
 #[derive(Deserialize, ToSchema, Default)]

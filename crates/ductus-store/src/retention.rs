@@ -188,7 +188,7 @@ fn tier_of(leaf: &str) -> Result<Tier> {
     days.parse().with_context(|| format!("no tier in {leaf}"))
 }
 
-/// Unfinished rows of a partition: pending, or quarantined unless the interface lets them go
+/// Unfinished rows of a partition: pending (a delivery paused by its key too), or quarantined unless the interface lets them go
 /// (`quarantined: purge`). For `messages` (alias `x`) or `deliveries` (whose interface is its
 /// destination's).
 fn unfinished_sql(table: &str) -> &'static str {
@@ -196,7 +196,7 @@ fn unfinished_sql(table: &str) -> &'static str {
         "(x.status = 0 OR (x.status = 3 AND NOT EXISTS (
              SELECT 1 FROM retention r WHERE r.interface = x.interface AND r.purge_quarantined)))"
     } else {
-        "(x.status = 0 OR (x.status = 3 AND NOT EXISTS (
+        "(x.status IN (0, 5) OR (x.status = 3 AND NOT EXISTS (
              SELECT 1 FROM destinations t JOIN retention r ON r.interface = t.interface
              WHERE t.id = x.destination_id AND r.purge_quarantined)))"
     }

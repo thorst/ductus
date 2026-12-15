@@ -366,6 +366,7 @@ pub fn run(options: Options) -> Result<Load> {
                 until: options.until,
                 left: left.clone(),
                 stages: options.stages,
+                whens: config.whens(),
             };
             let (ready, go) = (ready.clone(), go.clone());
             std::thread::Builder::new()
@@ -566,6 +567,8 @@ struct Job {
     /// Messages still to run (`Until::Count`), shared by every thread.
     left: Arc<AtomicU64>,
     stages: bool,
+    /// Each destination's `when:` (`InterfaceConfig::whens`), compiled once.
+    whens: Vec<Option<ductus_core::when::Compiled>>,
 }
 
 /// What one thread counted, message by message.
@@ -722,6 +725,16 @@ impl Job {
         let message = MessageRef { id, received_at: chrono::Utc::now() };
         let respond = self.config.responds();
         for (i, destination) in outlets(&self.config).iter().enumerate() {
+            // `when:` first, as a worker checks it: what it filters costs no call.
+            if self
+                .whens
+                .get(i)
+                .and_then(Option::as_ref)
+                .is_some_and(|w| w.refuses_text(&self.config.format, &input.payload).is_some())
+            {
+                counts.decisions[i].filtered += 1;
+                continue;
+            }
             let result = match loaded.functions[i] {
                 None => None,
                 Some(function) => {

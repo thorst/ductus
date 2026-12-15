@@ -1,6 +1,6 @@
 // An operator acting through the UI against the demo engine (scripts/demo-ui.sh): correcting a
 // quarantined message, resending from the quarantine screen, pausing and resuming a destination
-// and a link interface's senders, confirming a shorter retention, connection checks, draining; and an admin managing tokens.
+// and a link interface's senders, pausing one key, confirming a shorter retention, connection checks, draining; and an admin managing tokens.
 // Runs after ui.spec.ts (playwright.config.ts), whose counts these change.
 
 import { readFileSync } from "node:fs";
@@ -103,6 +103,34 @@ test("pausing a destination, then giving the reason, then resuming it", async ({
   await page.getByRole("dialog").getByRole("button", { name: "Resume" }).click();
   await expect(archive.getByRole("button", { name: "Pause archive" })).toBeVisible();
   await expect(archive).not.toContainText("Paused");
+});
+
+test("pausing one patient for a destination, then resuming it", async ({ page }) => {
+  await signIn(page, "/interfaces/adt");
+  const archive = page.getByRole("region", { name: "archive" });
+  await archive.getByRole("button", { name: "Pause a key of archive" }).click();
+  const dialog = page.getByRole("dialog", { name: "Pause a key of archive" });
+  await expect(dialog.getByRole("button", { name: "Pause the key" })).toBeDisabled();
+  await dialog.getByLabel(/Key/).fill("100099");
+  await dialog.getByLabel(/Reason/).fill("merging MRN 100099");
+  const { violations } = await new AxeBuilder({ page }).include("[role=dialog]").analyze();
+  expect(violations.map((v) => v.id)).toEqual([]);
+  await dialog.getByRole("button", { name: "Pause the key" }).click();
+
+  const keys = archive.getByRole("region", { name: "Paused keys" });
+  await expect(keys).toContainText("1 key paused: the other keys go on");
+  await expect(keys).toContainText("100099: holding 0");
+  await expect(keys).toContainText("merging MRN 100099");
+  await page.screenshot({ path: "test-results/key-paused.png", fullPage: true });
+
+  await keys.getByRole("button", { name: "Resume key 100099" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Resume" }).click();
+  await expect(keys).toBeHidden();
+  // The history says a key was paused, not which: keys are usually patient identifiers.
+  const history = page.getByRole("tab", { name: "History" });
+  await history.click();
+  await expect(page.getByText("paused a key for adt/archive").first()).toBeVisible();
+  await expect(page.getByText("100099")).toHaveCount(0);
 });
 
 test("pausing a link interface's senders for planned work, then resuming them", async ({ page }) => {

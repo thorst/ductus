@@ -747,6 +747,8 @@ pub struct DestinationConfig {
     /// Its own code file, relative to the interface's folder.
     pub script: Option<PathBuf>,
     pub transform: Option<String>,
+    /// Which messages it gets, said without code (`crate::when`).
+    pub when: Option<crate::when::When>,
     pub output: Option<Format>,
     pub retry: Option<Retry>,
     pub rate_limit: Option<RateLimit>,
@@ -866,6 +868,23 @@ struct RawDestination {
     /// Default: `transform`. Example: `transform: toBilling`.
     #[serde(default)]
     transform: Option<String>,
+    /// Which messages this destination gets, said without code: paths in the interface's
+    /// `format` (the same paths as `ordering.key`), each with the value it must read, a list of
+    /// values (any one), or `{ not: … }` (none of them). Every condition must hold. A message
+    /// that fails one is filtered for this destination with the reason (`when: MSH-9.2 is "A08",
+    /// not A01 or A03`), as `kill()` does, so the message's page says why the receiver didn't get
+    /// it; other destinations are unaffected.
+    ///
+    /// It's checked before the destination's code runs, on the message as it was received: a
+    /// message it filters costs no call into the code, and with `script` too, the code sees only
+    /// what `when` let through. Use it for routing a reader should see at a glance (event types,
+    /// facilities, a patient class); use code for anything more (conditions joined by "or",
+    /// comparisons, lookups). Paths read empty when the field is missing, so `{ not: "" }` means
+    /// "has a value". `ductus validate` warns when the interface's fixtures show no message it
+    /// lets through. Default: none, every message. Example: `when: { MSH-9.2: [A01, A03] }`.
+    #[serde(default)]
+    #[cfg_attr(test, schemars(with = "Option<crate::when::When>"))]
+    when: Option<crate::when::When>,
     /// The format this destination's results are written in, when it differs from the
     /// interface's `output` (one receiver wants HL7, another JSON). Same values as `format`.
     /// Default: the interface's `output`, else its `format`. Example: `output: json`.
@@ -943,6 +962,7 @@ impl TryFrom<RawDestination> for DestinationConfig {
             connector,
             script: raw.script,
             transform: raw.transform,
+            when: raw.when,
             output: raw.output,
             retry: raw.retry,
             rate_limit: raw.rate_limit,
@@ -1619,6 +1639,10 @@ impl InterfaceConfig {
             if let Some(r) = &d.rate_limit {
                 at(&key(&["rate_limit"]), check_rate_limit(r).with_context(what))?;
             }
+            if let Some(when) = &d.when {
+                // The paths read the message as it was received: the interface's own format.
+                at(&key(&["when"]), when.compile(&self.format).map(drop).with_context(|| format!("{}: when", what())))?;
+            }
         }
         for host in &self.about.from.hosts {
             at(&["about", "from", "hosts"], crate::about::Network::parse(host).context("about.from.hosts"))?;
@@ -1723,6 +1747,16 @@ impl InterfaceConfig {
     /// "`adt` destination `lab`", for messages.
     pub fn label_destination(&self, name: &str) -> String {
         format!("`{}` destination `{name}`", self.name)
+    }
+
+    /// Each destination's `when:`, compiled for the interface's format, in `destinations()`'s
+    /// order (None: no `when`); empty in respond mode, which has no destinations. `validate`
+    /// compiled them already, so none fails here.
+    pub fn whens(&self) -> Vec<Option<crate::when::Compiled>> {
+        if self.responds() {
+            return Vec::new();
+        }
+        self.destinations().map(|(_, d)| d.when.as_ref().and_then(|w| w.compile(&self.format).ok())).collect()
     }
 
     /// The functions the engine calls, each in its module and with its formats (see

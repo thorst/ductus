@@ -25,6 +25,7 @@ echo "##### routing";         bash scripts/demo-routing.sh | tail -1
 echo "##### retention";       bash scripts/demo-retention.sh | tail -1
 echo "##### held area";       bash scripts/demo-held.sh | tail -1
 echo "##### hotspots";        bash scripts/demo-hotspots.sh | tail -1
+echo "##### when and keys";   bash scripts/demo-keys.sh | tail -1
 echo "##### audit log";       bash scripts/demo-audit.sh | tail -1
 echo "##### alerts";          bash scripts/demo-alerts.sh | tail -1
 echo "##### no PHI leaks";    bash scripts/demo-canary.sh | tail -1

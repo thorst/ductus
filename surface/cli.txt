@@ -240,7 +240,9 @@ ductus owners reassign --to <TO>
 ductus pause
 ductus pause --api <API>
 ductus pause --api from DUCTUS_API_URL
+ductus pause --key <KEY>
 ductus pause --link
+ductus pause --quarantine
 ductus pause --reason <REASON>
 ductus pause --token <TOKEN>
 ductus pause --token from DUCTUS_API_TOKEN
@@ -305,6 +307,7 @@ ductus replay --until <UNTIL>
 ductus resume
 ductus resume --api <API>
 ductus resume --api from DUCTUS_API_URL
+ductus resume --key <KEY>
 ductus resume --link
 ductus resume --token <TOKEN>
 ductus resume --token from DUCTUS_API_TOKEN

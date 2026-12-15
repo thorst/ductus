@@ -599,6 +599,12 @@ pub const CODES: &[Code] = &[
         "Extend it (`gpg --quick-set-expire`) or get a new one, and give partners the new public key: the engine alerts too, 30, 14 and 7 days before.",
     ),
     code(
+        "DUC217",
+        "warning",
+        "A destination's `when` lets none of the fixtures through",
+        "Each file in the interface's `fixtures/` folder that is a message of its format was checked against the destination's `when:` as the engine checks a message before the destination's code, and every one was refused: at the engine, every such message would be filtered for that destination. Usually a value spelled differently from the sender's (`A1` for `A01`), a path to the wrong field, or `{ not: … }` the wrong way round; the finding quotes why the first fixture was refused. If the fixtures are only of messages the destination shouldn't get, add one it should. Files in another format (a test's expected output) are left out; with no fixtures nothing is checked.",
+    ),
+    code(
         "DUC220",
         "warning",
         "An `allow` list names a host that doesn't resolve",

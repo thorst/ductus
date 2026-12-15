@@ -6,7 +6,9 @@ audit alert.test
 audit alert.unsilence
 audit audit.export
 audit destination.pause
+audit destination.pause_key
 audit destination.resume
+audit destination.resume_key
 audit doctor.run
 audit engine.drain
 audit engine.handover
@@ -219,6 +221,7 @@ validate DUC213
 validate DUC214
 validate DUC215
 validate DUC216
+validate DUC217
 validate DUC220
 validate DUC221
 validate DUC222

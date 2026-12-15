@@ -17,6 +17,7 @@ mod directory;
 mod docs;
 mod engines;
 mod history;
+mod key_pauses;
 mod lanes;
 mod link;
 pub mod migrations;
@@ -46,6 +47,7 @@ pub use directory::{DirectoryAccount, DirectoryPerson, DirectoryUpdate};
 pub use docs::DocsRow;
 pub use engines::{EngineLock, EngineRow, NewEngine, Owned};
 pub use history::{AuditEntry, DeploymentEntry, DocsEntry, Page as HistoryPage, Part, VersionFiles};
+pub use key_pauses::{KeyPause, Resumed};
 pub use lanes::{LaneGeneration, LaneWrites, NewGeneration, lane_of};
 pub use link::{LinkId, LinkOrigin, LinkPauseRow, LinkStored};
 pub use releases::{
@@ -72,6 +74,9 @@ pub enum Status {
     Quarantined = 3,
     /// A repeat of a message received within the dedupe window. Stored for audit, never delivered.
     Duplicate = 4,
+    /// Held by a pause of its message's key for this destination (migration 0044): waits, like
+    /// pending, until the key is resumed; the destination's other keys go on.
+    Paused = 5,
 }
 
 impl Status {
@@ -82,12 +87,13 @@ impl Status {
             2 => Status::Filtered,
             3 => Status::Quarantined,
             4 => Status::Duplicate,
+            5 => Status::Paused,
             _ => return None,
         })
     }
 
-    pub const ALL: [Status; 5] =
-        [Status::Pending, Status::Sent, Status::Filtered, Status::Quarantined, Status::Duplicate];
+    pub const ALL: [Status; 6] =
+        [Status::Pending, Status::Sent, Status::Filtered, Status::Quarantined, Status::Duplicate, Status::Paused];
 
     /// From its label (`pending`, `sent`, ...), ignoring case.
     pub fn parse(label: &str) -> Option<Self> {
@@ -101,6 +107,7 @@ impl Status {
             Status::Filtered => "filtered",
             Status::Quarantined => "quarantined",
             Status::Duplicate => "duplicate",
+            Status::Paused => "paused",
         }
     }
 }
@@ -196,6 +203,8 @@ pub struct Pending {
     /// How many times a person resent this delivery (migration 0038): part of a Ductus link's
     /// message id, so a resend is a new message to the receiver.
     pub resends: i32,
+    /// Its ordering key's value (none: the interface has no `ordering`): what a key pause matches.
+    pub ordering_key: Option<String>,
 }
 
 impl Pending {
@@ -835,8 +844,26 @@ impl Store {
                  WHERE t.id = d.destination_id AND t.interface = ANY($1)
                    AND d.destination_id <> ALL($2) AND d.status = 0
                  RETURNING t.interface, t.name
+             ), unpaused AS (
+                 -- Held by a key pause (found through what the pause recorded: no index on
+                 -- `deliveries` finds status 5), and the pauses with them.
+                 DELETE FROM paused_deliveries p USING destinations t
+                 WHERE t.id = p.destination_id AND t.interface = ANY($1) AND p.destination_id <> ALL($2)
+                 RETURNING p.destination_id, p.message_id, p.received_at
+             ), pauses_gone AS (
+                 DELETE FROM key_pauses k USING destinations t
+                 WHERE t.id = k.destination_id AND t.interface = ANY($1) AND k.destination_id <> ALL($2)
+             ), removed_paused AS (
+                 UPDATE deliveries d
+                 SET status = 2, updated_at = now(),
+                     last_error = 'destination `' || t.name || '` was removed from interface.yaml'
+                 FROM unpaused p JOIN destinations t ON t.id = p.destination_id
+                 WHERE d.message_id = p.message_id AND d.received_at = p.received_at
+                   AND d.destination_id = p.destination_id AND d.status = 5
+                 RETURNING t.interface, t.name
              )
-             SELECT interface, name, count(*) FROM removed GROUP BY 1, 2 ORDER BY 1, 2",
+             SELECT interface, name, count(*) FROM (SELECT * FROM removed UNION ALL SELECT * FROM removed_paused) r
+             GROUP BY 1, 2 ORDER BY 1, 2",
         )
         .bind(&interfaces)
         .bind(ids)
@@ -903,7 +930,7 @@ impl Store {
             "SELECT id, received_at FROM messages m
              WHERE interface = ANY($1) AND status = 0 AND NOT EXISTS (
                  SELECT 1 FROM deliveries d
-                 WHERE d.message_id = m.id AND d.received_at = m.received_at AND d.status = 0)",
+                 WHERE d.message_id = m.id AND d.received_at = m.received_at AND d.status IN (0, 5))",
         )
         .bind(interfaces)
         .fetch_all(&self.pool)
@@ -1079,7 +1106,7 @@ pub const SETTLE: &str = "WITH done AS (
          WHERE (message_id, received_at) IN (SELECT * FROM unnest($1::bigint[], $2::timestamptz[]))
            AND received_at BETWEEN $3 AND $4
          GROUP BY message_id, received_at
-         HAVING NOT bool_or(status = 0)
+         HAVING NOT bool_or(status IN (0, 5))
      )
      UPDATE messages m
      SET status = done.status, updated_at = now(),
@@ -1099,11 +1126,11 @@ pub const SETTLE: &str = "WITH done AS (
 /// messages. Public so a test can check its plan.
 #[doc(hidden)]
 pub const QUEUE_READ: &str = "SELECT d.message_id AS id, d.received_at, m.payload, d.attempts, m.origin_id AS origin,
-            d.partition_key AS lane, d.resends
+            d.partition_key AS lane, d.resends, m.ordering_key
      FROM (SELECT message_id, received_at, attempts, partition_key, resends FROM deliveries
            WHERE destination_id = $1 AND status = 0 AND partition_key = ANY($2)
            ORDER BY message_id LIMIT $3) d
-     CROSS JOIN LATERAL (SELECT payload, origin_id FROM messages m
+     CROSS JOIN LATERAL (SELECT payload, origin_id, ordering_key FROM messages m
                          WHERE m.id = d.message_id AND m.received_at = d.received_at LIMIT 1) m
      ORDER BY d.message_id";
 

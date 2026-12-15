@@ -277,6 +277,41 @@ impl JsonSchema for crate::keys::KeyPart {
     }
 }
 
+/// A destination's `when:` (`crate::when`): paths to a value, a list of them, or `{ not: … }`.
+impl JsonSchema for crate::when::When {
+    fn inline_schema() -> bool {
+        true
+    }
+    fn schema_name() -> Cow<'static, str> {
+        "When".into()
+    }
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        let value = json_schema!({ "type": ["string", "number", "boolean", "null"] });
+        let values = json_schema!({ "anyOf": [value, { "type": "array", "items": value, "minItems": 1 }] });
+        json_schema!({
+            "type": "object",
+            "minProperties": 1,
+            "additionalProperties": {
+                "anyOf": [
+                    values,
+                    {
+                        "type": "object",
+                        "properties": {
+                            "not": {
+                                "description": "Any value but this one (or none of these): `{ not: \"\" }` means the path has a value.",
+                                "anyOf": [value, { "type": "array", "items": value, "minItems": 1 }]
+                            }
+                        },
+                        "required": ["not"],
+                        "additionalProperties": false
+                    }
+                ]
+            },
+            "x-type": "paths to values"
+        })
+    }
+}
+
 impl JsonSchema for crate::keys::Key {
     fn inline_schema() -> bool {
         true

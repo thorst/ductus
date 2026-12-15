@@ -14,7 +14,7 @@
 //! (`health.rs`). The other interfaces on the thread carry on.
 
 use crate::Wake;
-use crate::activity::Pause;
+use crate::activity::{KeyCheck, Pause};
 use crate::destination::{SendError, Sender};
 use crate::fault::Fault;
 use crate::health::Health;
@@ -738,6 +738,8 @@ struct Worker {
     /// The interface's lanes; this worker reads its slot's open ones (`Lanes::readable`).
     lanes: Arc<Lanes>,
     script: Option<Script>,
+    /// The destination's `when:`, checked before its code (`ductus_core::when`).
+    when: Option<ductus_core::when::Compiled>,
     /// Where messages go: sent by `sender`, or stored in another interface by `route`.
     sender: Option<Sender>,
     route: Option<Arc<Intake>>,
@@ -894,6 +896,8 @@ impl Worker {
             link_backoff: config.retry_for(destination).initial_backoff,
             retry: config.retry_for(destination).clone(),
             save_output: destination.save_output,
+            // Compiled already by `validate` when the project was read: it can't fail here.
+            when: destination.when.as_ref().map(|w| w.compile(&config.format).expect("`when` checked by validate")),
             script,
             store,
             io,
@@ -943,6 +947,8 @@ impl Worker {
                 continue;
             }
             let (destination, lanes) = (self.destination_id, readable.lanes.clone());
+            // Noted before the read: a key pause that ends after it reads them again (`process`).
+            let keys_ended = self.pause.keys_ended();
             let read = |store: Store| async move { store.pending(destination, &lanes, BATCH).await };
             let batch = match self.db(read).await {
                 Ok(batch) => batch,
@@ -969,7 +975,9 @@ impl Worker {
                 {
                     break;
                 }
-                self.process(message).await;
+                if !self.process(message, keys_ended).await {
+                    break; // a key pause ended: what it held may now come before the rest
+                }
             }
             // Must happen before the next read, or those messages would be read again as pending.
             self.settle_link().await;
@@ -1083,14 +1091,65 @@ impl Worker {
         }
     }
 
+    /// Check the message's key against the destination's key pauses, then handle it. False: a
+    /// key pause ended since the lanes were read (`keys_ended` then), and the message is left
+    /// pending: the resume may have put the key's earlier messages back ahead of it, so the
+    /// worker reads its lanes again before sending anything.
+    async fn process(&mut self, message: Pending, keys_ended: u64) -> bool {
+        match self.pause.check_key(message.ordering_key.as_deref(), keys_ended) {
+            KeyCheck::Go => {}
+            KeyCheck::Ended => return false,
+            KeyCheck::Quarantine(reason) => {
+                let reference = message.reference();
+                // The key (usually an MRN) and the reason (which may name the patient) stay with
+                // the message: the log, health summaries and alerts say only that a key was paused.
+                let plain = "its key is paused to quarantine its messages";
+                tracing::info!(interface = %self.config.name, destination = %self.destination, id = reference.id, "quarantined: {plain}");
+                self.quarantine(reference, &Fault::quoting(plain, reason)).await;
+                return true;
+            }
+            KeyCheck::Hold => {
+                let key = message.ordering_key.clone().unwrap_or_default();
+                let (destination, reference, held_key) = (self.destination_id, message.reference(), key.clone());
+                let hold =
+                    move |store: Store| async move { store.hold_for_key(destination, &held_key, reference).await };
+                return match self.db(hold).await {
+                    Ok(true) => {
+                        tracing::debug!(interface = %self.config.name, destination = %self.destination, id = reference.id, "held: its key is paused");
+                        true
+                    }
+                    // Resumed meanwhile (here, by another engine, or at its `until`): no longer
+                    // paused here either, and the lanes are read again.
+                    Ok(false) => {
+                        self.pause.key_resumed(&key);
+                        false
+                    }
+                    Err(e) => {
+                        tracing::error!(interface = %self.config.name, destination = %self.destination, id = reference.id, error = %e, "holding a message for its paused key failed; trying again");
+                        self.wait(DB_RETRY).await;
+                        false
+                    }
+                };
+            }
+        }
+        self.handle(message).await;
+        true
+    }
+
     /// Handle one message to completion for this destination. Blocks this worker's lanes until
     /// the message is delivered, filtered or quarantined: that's the price of ordering.
-    async fn process(&mut self, message: Pending) {
+    async fn handle(&mut self, message: Pending) {
         let reference = message.reference();
         let link_id = (message.lane, message.resends);
         self.trace = self.stats.traces.as_ref().and_then(|t| t.delivery(&message, self.destination_id));
         let input = String::from_utf8_lossy(&message.payload);
         let meta = meta(reference, &self.destination, message.origin);
+        // `when:` first: a message it doesn't let through never reaches the code.
+        if let Some(reason) = self.when.as_ref().and_then(|w| w.refuses_text(&self.config.format, &input)) {
+            stats::add(&self.stats.filtered);
+            self.traced("filtered", None);
+            return self.done(Done::with(reference, Status::Filtered, Some(&reason))).await;
+        }
         let mut attempts = message.attempts;
         let mut backoff = self.retry.initial_backoff;
         loop {

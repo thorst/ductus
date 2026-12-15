@@ -1628,6 +1628,197 @@
         }
       }
     },
+    "/interfaces/{name}/destinations/{destination}/keys": {
+      "get": {
+        "tags": [
+          "engine"
+        ],
+        "summary": "A destination's paused keys, with how many messages each holds. The keys and reasons are for\ncallers with the `payloads` permission.",
+        "operationId": "get_key_pauses",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Interface name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "destination",
+            "in": "path",
+            "description": "Destination name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KeyPauses"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/interfaces/{name}/destinations/{destination}/keys/pause": {
+      "post": {
+        "tags": [
+          "engine"
+        ],
+        "summary": "Pause one ordering key for a destination: its messages are held (or quarantined, with\n`quarantine`) while every other key's go on. Held messages wait in order and are sent first\nwhen the key is resumed. Survives restarts. Operator, with the `payloads` permission (a key is\nusually a patient identifier).",
+        "operationId": "pause_key",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Interface name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "destination",
+            "in": "path",
+            "description": "Destination name (its name under `destinations:`)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KeyPauseRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KeyPauseStatus"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "engine"
+        ],
+        "summary": "Resume a paused key: the messages it held are sent first, in order, then the key's new ones.\nOperator, with the `payloads` permission.",
+        "operationId": "resume_key",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Interface name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "destination",
+            "in": "path",
+            "description": "Destination name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "key",
+            "in": "query",
+            "description": "The ordering key's value.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KeyPauseStatus"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/interfaces/{name}/destinations/{destination}/pause": {
       "post": {
         "tags": [
@@ -6676,6 +6867,7 @@
           "connector",
           "pending",
           "quarantined",
+          "paused_keys",
           "health",
           "since_start"
         ],
@@ -6708,6 +6900,11 @@
                 "type": "null"
               }
             ]
+          },
+          "paused_keys": {
+            "type": "integer",
+            "description": "How many of its ordering keys are paused (`GET .../keys` lists them): their messages are\nheld, not counted in `pending`.",
+            "minimum": 0
           },
           "pending": {
             "type": "integer",
@@ -7623,6 +7820,57 @@
           "quarantined": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "HeldKey": {
+        "type": "object",
+        "description": "One paused key and what it holds.",
+        "required": [
+          "quarantine",
+          "by",
+          "at",
+          "held"
+        ],
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "by": {
+            "type": "string",
+            "description": "Who paused it."
+          },
+          "held": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Messages it holds now."
+          },
+          "key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The key; absent for callers without the `payloads` permission (`keys_hidden`)."
+          },
+          "quarantine": {
+            "type": "boolean",
+            "description": "Its messages are quarantined instead of held."
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why: `hidden (needs the payloads permission)` for callers without it, since a reason\noften names the patient."
+          },
+          "until": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When it ends by itself; none: when someone resumes it."
           }
         }
       },
@@ -8847,6 +9095,139 @@
             "type": "integer",
             "format": "int32",
             "description": "Its retention tier, in days."
+          }
+        }
+      },
+      "KeyPauseInfo": {
+        "type": "object",
+        "description": "One key paused for a destination.",
+        "required": [
+          "key",
+          "quarantine",
+          "by",
+          "at"
+        ],
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "by": {
+            "type": "string",
+            "description": "Who paused it."
+          },
+          "key": {
+            "type": "string"
+          },
+          "quarantine": {
+            "type": "boolean",
+            "description": "Its messages are quarantined instead of held."
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "until": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When it ends by itself; none: when someone resumes it."
+          }
+        }
+      },
+      "KeyPauseRequest": {
+        "type": "object",
+        "required": [
+          "key"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "The ordering key's value, as the engine stored it on each message (`ordering.key`'s value:\na patient's MRN, an order number). An interface without `ordering.key` has no key to pause."
+          },
+          "quarantine": {
+            "type": "boolean",
+            "description": "Quarantine the key's messages for a person to look at, instead of holding them (default\nfalse: held, and sent in order when the key is resumed)."
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why (optional). Pausing the key again with a reason replaces it."
+          },
+          "until": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the pause ends by itself (RFC 3339, e.g. `2026-12-03T02:30:00Z`; within 30 s of it).\nNone: until someone resumes it. Pausing again changes it."
+          }
+        }
+      },
+      "KeyPauseStatus": {
+        "type": "object",
+        "required": [
+          "interface",
+          "destination",
+          "resumed"
+        ],
+        "properties": {
+          "destination": {
+            "type": "string"
+          },
+          "interface": {
+            "type": "string"
+          },
+          "paused": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/KeyPauseInfo",
+                "description": "The pause (on `DELETE`: the pause that was ended; none if the key wasn't paused)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "resumed": {
+            "type": "integer",
+            "format": "int64",
+            "description": "On `DELETE`: how many held messages went back to be sent.",
+            "minimum": 0
+          }
+        }
+      },
+      "KeyPauses": {
+        "type": "object",
+        "required": [
+          "interface",
+          "destination",
+          "keys",
+          "keys_hidden"
+        ],
+        "properties": {
+          "destination": {
+            "type": "string"
+          },
+          "interface": {
+            "type": "string"
+          },
+          "keys": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HeldKey"
+            },
+            "description": "By key."
+          },
+          "keys_hidden": {
+            "type": "boolean",
+            "description": "The caller may not read payloads, so each `key` is left out (keys are usually patient\nidentifiers) and each `reason` hidden."
           }
         }
       },

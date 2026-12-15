@@ -230,13 +230,18 @@ async fn tried(
 
     let mut recorded = message.recorded.clone();
     let mut destinations = Vec::new();
+    let whens = config.whens();
     // By name, as the engine makes its workers and the replay runs them (module state sees that
     // sequence); with `--destination` only that one (seeded as among all of them).
     for (i, (destination, _)) in config.destinations().enumerate() {
         if options.destination.as_deref().is_some_and(|d| d != destination) {
             continue;
         }
+        // `when:` first, as the engine's worker checks it: what it filters never reaches the code.
+        let refused =
+            whens.get(i).and_then(Option::as_ref).and_then(|w| w.refuses_text(&config.format, &message.payload));
         let (decision, looked_up) = match functions.as_ref().and_then(|ids| ids[i]) {
+            _ if refused.is_some() => (Decision::Filtered { reason: refused }, false),
             None => (Decision::Sent { output: message.payload.clone() }, false),
             Some(function) => {
                 isolate.set_clock(at.timestamp_millis() as f64, seed(id, i))?;

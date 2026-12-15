@@ -45,7 +45,7 @@ fn resend_action(released: bool) -> &'static str {
 /// `ordering` changed would otherwise go back to a lane of a generation that may be retired, which
 /// no worker reads. After a change of the key itself, the lane is the stored key's (the value the
 /// old key read): a resend goes ahead of what waits in its lane anyway. Returns the ids and lanes.
-async fn newest_lanes(
+pub(crate) async fn newest_lanes(
     conn: &mut PgConnection,
     ids: &[i64],
     first: DateTime<Utc>,
@@ -211,7 +211,8 @@ impl Store {
     /// id, so its worker takes it next in its lane, ahead of what's waiting; the lane is its key's
     /// in the interface's newest lanes (`newest_lanes`: `ordering` may have changed since it was
     /// stored), and `Resent::partition_key` says which, for waking its worker. Pending deliveries
-    /// are left alone (one is being sent or retried right now), and so are duplicates (never
+    /// are left alone (one is being sent or retried right now), and so are deliveries a key pause
+    /// holds (resuming the key sends them, in their order), and duplicates (never
     /// queued). Returns what was reset, by message and destination.
     ///
     /// The messages are locked first, in id order, as settling and the held area lock them;
@@ -241,7 +242,7 @@ impl Store {
                      FROM deliveries d
                      WHERE (d.message_id, d.received_at) IN (SELECT * FROM unnest($1::bigint[], $2::timestamptz[]))
                        AND d.received_at BETWEEN $3 AND $4 AND d.destination_id = ANY($5)
-                       AND d.status <> 0 AND (d.status = 3 OR NOT $6)
+                       AND d.status NOT IN (0, 5) AND (d.status = 3 OR NOT $6)
                      ORDER BY d.message_id, d.destination_id
                      FOR UPDATE
                  ), lane AS (

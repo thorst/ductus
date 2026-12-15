@@ -74,6 +74,14 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ("destination.pause", "Someone paused a destination (with a reason, or added one later)."),
     ("destination.resume", "Someone resumed a paused destination."),
     (
+        "destination.pause_key",
+        "Someone paused one ordering key for a destination: its messages held (or quarantined), the rest sent (`detail.key`, `detail.reason`, `detail.until`, `detail.quarantine`).",
+    ),
+    (
+        "destination.resume_key",
+        "Someone resumed a paused key, or the engine did at its `until` (`detail.key`): what it held is sent first, in order.",
+    ),
+    (
         "interface.link_pause",
         "Someone paused a `source: link` interface's links: its sending engines hold their messages (with a reason and an end, or added later).",
     ),

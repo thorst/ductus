@@ -149,6 +149,66 @@ End an interface's own `console` level now: the environment's applies again. Ope
 - `403` (application/json): [`ErrorBody`](#errorbody)
 - `404` (application/json): [`ErrorBody`](#errorbody)
 
+## `GET /api/v1/interfaces/{name}/destinations/{destination}/keys`
+
+A destination's paused keys, with how many messages each holds. The keys and reasons are for callers with the `payloads` permission.
+
+**Who may call it:** anyone signed in (a person or a token).
+
+**Parameters**
+
+| | In | Type | |
+|---|---|---|---|
+| `name` (required) | path | text | Interface name. |
+| `destination` (required) | path | text | Destination name. |
+
+**Answers**
+
+- `200` (application/json): [`KeyPauses`](#keypauses)
+- `404` (application/json): [`ErrorBody`](#errorbody)
+
+## `POST /api/v1/interfaces/{name}/destinations/{destination}/keys/pause`
+
+Pause one ordering key for a destination: its messages are held (or quarantined, with `quarantine`) while every other key's go on. Held messages wait in order and are sent first when the key is resumed. Survives restarts. Operator, with the `payloads` permission (a key is usually a patient identifier).
+
+**Who may call it:** an operator or admin.
+
+**Parameters**
+
+| | In | Type | |
+|---|---|---|---|
+| `name` (required) | path | text | Interface name. |
+| `destination` (required) | path | text | Destination name (its name under `destinations:`). |
+
+**Body** (application/json): [`KeyPauseRequest`](#keypauserequest)
+
+**Answers**
+
+- `200` (application/json): [`KeyPauseStatus`](#keypausestatus)
+- `400` (application/json): [`ErrorBody`](#errorbody)
+- `403` (application/json): [`ErrorBody`](#errorbody)
+- `404` (application/json): [`ErrorBody`](#errorbody)
+
+## `DELETE /api/v1/interfaces/{name}/destinations/{destination}/keys/pause`
+
+Resume a paused key: the messages it held are sent first, in order, then the key's new ones. Operator, with the `payloads` permission.
+
+**Who may call it:** an operator or admin.
+
+**Parameters**
+
+| | In | Type | |
+|---|---|---|---|
+| `name` (required) | path | text | Interface name. |
+| `destination` (required) | path | text | Destination name. |
+| `key` (required) | query | text | The ordering key's value. |
+
+**Answers**
+
+- `200` (application/json): [`KeyPauseStatus`](#keypausestatus)
+- `403` (application/json): [`ErrorBody`](#errorbody)
+- `404` (application/json): [`ErrorBody`](#errorbody)
+
 ## `POST /api/v1/interfaces/{name}/destinations/{destination}/pause`
 
 Pause a destination at once: nothing is sent or retried until it's resumed (a send under way finishes). Messages keep queueing. No reason needed; send one now or later (pausing again with a reason adds it). Survives restarts. Operator.
@@ -389,6 +449,7 @@ An interface's own `console` level for a while.
 | `name` | text |  |
 | `owner` (optional) | text or null | Set when it isn't the interface's owner. |
 | `paused` (optional) | [`PauseInfo`](#pauseinfo) or null |  |
+| `paused_keys` | number | How many of its ordering keys are paused (`GET .../keys` lists them): their messages are held, not counted in `pending`. |
 | `pending` | number | Waiting to be delivered. |
 | `quarantined` | number | Needing a person. |
 | `since_start` | [`DestinationCounts`](#destinationcounts) | Counts and timings since the engine started. |
@@ -496,6 +557,20 @@ What an isolate keeps after a full collection (`old_live_bytes`) rose at each of
 | `from_bytes` | number | `old_live_bytes` at the first of those collections. |
 | `hours` | number | Whole hours from the first to the last (3 or more). |
 | `to_bytes` | number | At the last. |
+
+### `HeldKey`
+
+One paused key and what it holds.
+
+| Field | Type | |
+|---|---|---|
+| `at` | time (RFC 3339) |  |
+| `by` | text | Who paused it. |
+| `held` | number | Messages it holds now. |
+| `key` (optional) | text or null | The key; absent for callers without the `payloads` permission (`keys_hidden`). |
+| `quarantine` | true or false | Its messages are quarantined instead of held. |
+| `reason` (optional) | text or null | Why: `hidden (needs the payloads permission)` for callers without it, since a reason often names the patient. |
+| `until` (optional) | time (RFC 3339) or null | When it ends by itself; none: when someone resumes it. |
 
 ### `HistoryAudit`
 
@@ -707,6 +782,46 @@ Counts over every interface (what the overview's tiles show).
 A worker thread's isolate (`GET /engine` `isolates`).
 
 [`HeapNumbers`](#heapnumbers) or object
+
+### `KeyPauseInfo`
+
+One key paused for a destination.
+
+| Field | Type | |
+|---|---|---|
+| `at` | time (RFC 3339) |  |
+| `by` | text | Who paused it. |
+| `key` | text |  |
+| `quarantine` | true or false | Its messages are quarantined instead of held. |
+| `reason` (optional) | text or null |  |
+| `until` (optional) | time (RFC 3339) or null | When it ends by itself; none: when someone resumes it. |
+
+### `KeyPauseRequest`
+
+| Field | Type | |
+|---|---|---|
+| `key` | text | The ordering key's value, as the engine stored it on each message (`ordering.key`'s value: a patient's MRN, an order number). An interface without `ordering.key` has no key to pause. |
+| `quarantine` (optional) | true or false | Quarantine the key's messages for a person to look at, instead of holding them (default false: held, and sent in order when the key is resumed). |
+| `reason` (optional) | text or null | Why (optional). Pausing the key again with a reason replaces it. |
+| `until` (optional) | time (RFC 3339) or null | When the pause ends by itself (RFC 3339, e.g. `2026-12-03T02:30:00Z`; within 30 s of it). None: until someone resumes it. Pausing again changes it. |
+
+### `KeyPauseStatus`
+
+| Field | Type | |
+|---|---|---|
+| `destination` | text |  |
+| `interface` | text |  |
+| `paused` (optional) | [`KeyPauseInfo`](#keypauseinfo) or null |  |
+| `resumed` | number | On `DELETE`: how many held messages went back to be sent. |
+
+### `KeyPauses`
+
+| Field | Type | |
+|---|---|---|
+| `destination` | text |  |
+| `interface` | text |  |
+| `keys` | list of [`HeldKey`](#heldkey) | By key. |
+| `keys_hidden` | true or false | The caller may not read payloads, so each `key` is left out (keys are usually patient identifiers) and each `reason` hidden. |
 
 ### `LaneInfo`
 
