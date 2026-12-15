@@ -21,7 +21,7 @@ The releases this engine's project ran in its environment, newest first, one ent
 
 ## `POST /api/v1/deployments`
 
-Deploy a stored release to this engine (release mode): this environment's rules, the "replaces" check, what it changes here (`plan`), the gate (or a recent passing check reused), then **in place** when only interfaces' code, destinations, destination settings and sources change, or interfaces are added or removed (those interfaces' workers and sources restart, move, start or stop between two messages; the others never pause), else the handover to an engine running it (`plan.handover_because` says why); or roll back (`rollback`) to a release that ran here before, the same way. With `interfaces`, only those interfaces' work from the release: a release composed from what runs with theirs is stored and deployed (`composed` says what it took). Answers once it runs (in place: milliseconds; a handover: when the new engine sends), or when it couldn't (this one goes on as it was), plus the gate's time when it runs. **One deploy or check at a time per engine, in turn**: one sent while another runs waits (`waited_ms`), up to 5 minutes, then reads what runs. 200: deployed (`applied` says how). 409: refused before anything ran (folder mode, 5 minutes waited for the deploys before it, the release already runs, this environment's rules, its "replaces" check names someone's work, a rollback to a release that never ran here, `in_place_only` and it needs the handover, `interfaces` that would change another interface or that nothing runs under yet), the report says why. 422: the gate found problems. 500: it couldn't be applied (this engine goes on as it was). Needs the `deploy` permission.
+Deploy a stored release to this engine (release mode): this environment's rules, the "replaces" check, what it changes here (`plan`), the gate (or a recent passing check reused), then **in place** when only interfaces' code, destinations, destination settings and sources change, or interfaces are added or removed (those interfaces' workers and sources restart, move, start or stop between two messages; the others never pause), else the handover to an engine running it (`plan.handover_because` says why); or roll back (`rollback`) to a release that ran here before, the same way. With `interfaces`, only those interfaces' work from the release: a release composed from what runs with theirs is stored and deployed (`composed` says what it took). Answers once it runs (in place: milliseconds; a handover: when the new engine sends), or when it couldn't (this one goes on as it was), plus the gate's time when it runs. **One deploy or check at a time per engine, in turn**: one sent while another runs waits (`waited_ms`), up to 5 minutes, then reads what runs. 200: deployed (`applied` says how). 409: refused before anything ran (folder mode, 5 minutes waited for the deploys before it, the release already runs, this environment's rules, its "replaces" check names someone's work, a rollback to a release that never ran here, `in_place_only` and it needs the handover, `interfaces` that would change another interface or that nothing runs under yet), the report says why. 422: the gate found problems. 500: it couldn't be applied (this engine goes on as it was). 201: scheduled for later (`at`): the gate ran now, and the engine deploys it then (`GET /deployments/scheduled` lists it). Needs the `deploy` permission.
 
 **Who may call it:** an operator or admin with the `deploy` permission (admins have it).
 
@@ -30,11 +30,57 @@ Deploy a stored release to this engine (release mode): this environment's rules,
 **Answers**
 
 - `200` Deployed: the release runs here (`applied`: in place or by the handover) (application/json): [`DeployReport`](#deployreport)
+- `201` Scheduled (`at`): the gate passed now, and it deploys then (application/json): [`ScheduleReport`](#schedulereport)
 - `400` No reason given, no release named, or no such release (application/json): [`ErrorBody`](#errorbody)
 - `403` (application/json): [`ErrorBody`](#errorbody)
 - `409` Refused before anything ran: `outcome` says why (application/json): [`DeployReport`](#deployreport)
 - `422` The gate found problems: `gate.check.report` (application/json): [`DeployReport`](#deployreport)
 - `500` It couldn't be applied: this engine goes on as it was (application/json): [`DeployReport`](#deployreport)
+
+## `GET /api/v1/deployments/scheduled`
+
+Deployments scheduled in this engine's environment (`ductus deploy --scheduled`): every one still waiting, soonest first, then the 20 that ended last (ran, failed, missed or cancelled), with what came of each. Empty in folder mode. Anyone signed in.
+
+**Who may call it:** anyone signed in (a person or a token).
+
+**Answers**
+
+- `200` (application/json): [`ScheduledList`](#scheduledlist)
+
+## `DELETE /api/v1/deployments/scheduled/{id}`
+
+Cancel a scheduled deployment that still waits (`ductus deploy --cancel ID`), audited as `release.unschedule`. 404: none waits by that id here (it ran, was missed or cancelled: the list says which). Needs the `deploy` permission.
+
+**Who may call it:** an operator or admin with the `deploy` permission (admins have it).
+
+**Parameters**
+
+| | In | Type | |
+|---|---|---|---|
+| `id` (required) | path | number | The scheduled deployment's id. |
+
+**Answers**
+
+- `200` (application/json): [`ScheduledInfo`](#scheduledinfo)
+- `403` (application/json): [`ErrorBody`](#errorbody)
+- `404` (application/json): [`ErrorBody`](#errorbody)
+
+## `GET /api/v1/interfaces/{name}/tests`
+
+An interface's tests as the gate last ran them for the release running here, from the newest check that ran them (a check runs only the tests of what the release changes, unless `--all-tests`), and how the release's tests went when it was made. Anyone signed in.
+
+**Who may call it:** anyone signed in (a person or a token).
+
+**Parameters**
+
+| | In | Type | |
+|---|---|---|---|
+| `name` (required) | path | text | Interface name. |
+
+**Answers**
+
+- `200` (application/json): [`InterfaceTests`](#interfacetests)
+- `404` (application/json): [`ErrorBody`](#errorbody)
 
 ## `GET /api/v1/releases`
 
@@ -195,6 +241,18 @@ The JSON bodies the operations above take and return.
 | `report` | object | `ductus release check --json`'s document (without the manifest: it's the release's); null in lists, and for a release's older checks of an environment. |
 | `seconds` | number |  |
 
+### `CheckedTests`
+
+| Field | Type | |
+|---|---|---|
+| `at` | time (RFC 3339) |  |
+| `by` | text |  |
+| `check` | number | The check (`GET /releases/{id}/checks/{check}` has its whole report). |
+| `failed` | number |  |
+| `not_run` | number |  |
+| `passed` | number |  |
+| `tests` | list of object | Each test: `name`, `ok` (none: not run, with `not_run` saying why), `ms`, and for a failed one its `error`, `file` and `line`. |
+
 ### `ComposedInfo`
 
 A release composed for a deploy of some interfaces (`DeployRequest::interfaces`).
@@ -258,6 +316,8 @@ What a deploy did, or why it didn't.
 | Field | Type | |
 |---|---|---|
 | `all_tests` (optional) | true or false | Run every interface's tests in the gate, not only those of what the release changes here (a passing check is reused only when it ran them all too: never, then). |
+| `as_of` (optional) | time (RFC 3339) or null | Instead of `release`: the release that ran in this environment at this time (1.1.4), "how it was then". With `interfaces`, only their work from it; with `rollback`, the whole of it as a rollback. 409 when nothing of this project ran here then. |
+| `at` (optional) | time (RFC 3339) or null | Later (1.1.4, `ductus deploy --at`): schedule it for this time instead of deploying now. The release is chosen now (`as_of` and a rollback's target too), this environment's rules and the gate run now (the gate except with `interfaces`: what it composes is only known then), refusing as a deploy would (409, 422); at the time, the engine running this environment deploys it as whoever scheduled it, their account read again, and everything above runs then as for a deploy sent then. Answers 201 with what was scheduled. Missed when no engine runs here then (15 minutes late at most): never deployed late. At most 90 days ahead. |
 | `force` (optional) | true or false | Deploy over someone else's work the "replaces" check names: their change is undone. The interfaces and whose work go into the audit log (`release.force`) and the deployment's history. Doesn't skip this environment's rules (`DUCTUS_DEPLOY_REQUIRES`, `DUCTUS_DEPLOY_BRANCHES`). |
 | `in_place_only` (optional) | true or false | Only in place: refuse (409, before the gate runs) when the release changes something only the handover applies (`plan.handover_because` says what), and (500) when applying in place fails, instead of taking the handover. For sites that schedule handovers. |
 | `interfaces` (optional) | list of text | Only these interfaces of the release (0.7.5.3.2, `ductus deploy R --interface A`): the engine composes a release of its own from what runs with their folders and the code they load taken from `release` (an interface it lacks is removed, one only it has is added), stores it, and deploys that; everything else stays as it runs, the project's own files too. Refused (409) when that would change another interface (a shared file it needs differs, and others run it), naming them. Not with `rollback`. |
@@ -303,6 +363,26 @@ A variable of the engine's environment file whose value a deploy changes (0.7.5.
 | `after` (optional) | text or null | None: the variable is gone. |
 | `before` (optional) | text or null | As text (how code reads it); None: the variable is new. |
 | `name` | text |  |
+
+### `InterfaceTests`
+
+An interface's tests as the gate last ran them for the release running here.
+
+| Field | Type | |
+|---|---|---|
+| `checked` (optional) | [`CheckedTests`](#checkedtests) or null |  |
+| `interface` | text |  |
+| `mode` | text | `release` (the engine runs releases) or `folder` (a project folder: no gate keeps results; run `ductus test`). |
+| `release` (optional) | text or null | The release running here (its first 12 characters). |
+| `when_made` (optional) | [`MadeTests`](#madetests) or null |  |
+
+### `MadeTests`
+
+| Field | Type | |
+|---|---|---|
+| `failed` | number |  |
+| `passed` | number |  |
+| `ran` | true or false |  |
 
 ### `PlaceInfo`
 
@@ -402,6 +482,44 @@ One page of runs.
 | `next_before` (optional) | text or null | Pass as `before` for the next page; absent on the last page. |
 | `runs` | list of [`RunInfo`](#runinfo) | Newest first. |
 | `total` | number | Every run in this environment. |
+
+### `ScheduleReport`
+
+What scheduling a deployment did.
+
+| Field | Type | |
+|---|---|---|
+| `gate` (optional) | [`CheckInfo`](#checkinfo) or null |  |
+| `scheduled` | [`ScheduledInfo`](#scheduledinfo) |  |
+
+### `ScheduledInfo`
+
+A deployment scheduled for a time (`POST /deployments` with `at`, 1.1.4).
+
+| Field | Type | |
+|---|---|---|
+| `at` | time (RFC 3339) | When it deploys. |
+| `by` | text | Who scheduled it (it runs as them), why, and when. |
+| `cancelled_by` (optional) | text or null | Who cancelled it. |
+| `deployment` (optional) | number or null | The deployment it made. |
+| `ended_at` (optional) | time (RFC 3339) or null |  |
+| `id` | number |  |
+| `interfaces` | list of text | Only these interfaces of it (`ductus deploy --interface`); empty: the whole release. |
+| `made_at` | time (RFC 3339) |  |
+| `outcome` (optional) | text or null | What came of it, in a sentence. |
+| `reason` (optional) | text or null |  |
+| `release` | text | The release, in hex, and its first 12 characters (chosen when it was scheduled). |
+| `rollback` | true or false |  |
+| `short` | text |  |
+| `state` | text | `waiting`, `running`, `done` (it ran: `outcome` says how), `failed` (refused or couldn't be applied then), `missed` (no engine ran here then) or `cancelled`. |
+
+### `ScheduledList`
+
+The scheduled deployments listed.
+
+| Field | Type | |
+|---|---|---|
+| `scheduled` | list of [`ScheduledInfo`](#scheduledinfo) | Those waiting (and one running), soonest first, then the latest 20 that ended, newest first. |
 
 ### `Stored`
 

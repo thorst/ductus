@@ -63,6 +63,9 @@ export const ACTIONS: Record<string, string> = {
   "release.deploy": "Deployed a release",
   "release.force": "Deployed over someone's work",
   "release.rollback": "Rolled back to a release",
+  "release.schedule": "Scheduled a deploy",
+  "release.unschedule": "Cancelled a scheduled deploy",
+  "release.schedule_missed": "A scheduled deploy was missed",
   "release.download": "Downloaded a release",
   "release.pull": "Brought a release from another engine",
 };

@@ -24,6 +24,11 @@
 #  15. `ductus deploy <file> -m why`: stored, the gate run, handed over: the interface new there;
 #  16. the next release checked on the engine, then deployed: the check reused (the pre-run);
 #  17. the first release again, by someone else: refused, it would undo the other's work.
+# 1.1.4, deploys at a time, how it was then, and the tests kept:
+#  18. a deploy scheduled an hour out (the gate runs now), listed, cancelled; a rollback scheduled
+#      seconds out, run by the engine at its time as the person who scheduled it;
+#  19. `--as-of` with `--interface`: the interface put back as it ran at a time;
+#  20. `GET /interfaces/{name}/tests`: its tests as the gate last ran them for what runs.
 # `TRANSCRIPT=file` keeps what each step printed (docs/operate/releases.md shows it).
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/dev/db.sh"
@@ -89,6 +94,7 @@ cleanup() {
   [ -n "${ENGINE:-}" ] && kill -INT "$ENGINE" 2>/dev/null && wait "$ENGINE" 2>/dev/null || true
   stop_running || true
   q "DELETE FROM interface_versions WHERE interface = '$NAME'" >/dev/null 2>&1 || true
+  q "DELETE FROM scheduled_deployments WHERE by_name LIKE 'release-demo-%'" >/dev/null 2>&1 || true
   forget_releases 2>/dev/null || true
   for t in "${TOKENS[@]}"; do "$BIN" token revoke "$t" >/dev/null 2>&1 || true; done
   rm -rf "$W"
@@ -259,6 +265,38 @@ pipe undo 'DUCTUS_API_TOKEN=$OPS ductus deploy '"$ID"' -m "back to the first"'
 [ "$(code undo)" = 1 ] && grep -q "^✗ would undo $NAME: replaces .* by ${TOKENS[0]} " "$W/undo.txt" || fail+=" undo-not-refused"
 grep -q "which this release's history doesn't have" "$W/undo.txt" && ! grep -q "^gate:" "$W/undo.txt" || fail+=" undo-why"
 [ -n "$(running)" ] || fail+=" undo-engine-gone"
+
+echo "== 18. deploys at a time: one cancelled, a rollback run by the engine"
+step later ductus deploy "$NEXT_SHORT" --at 1h -m "again, in the quiet hour"
+LATER=$(sed -n 's/^scheduled: deployment \([0-9]*\) .*/\1/p' "$W/later.txt")
+[ "$(code later)" = 0 ] && [ -n "$LATER" ] && grep -q "(gate passed: check [0-9]*)" "$W/later.txt" || fail+=" schedule"
+step rollback-at ductus deploy --rollback --at 3s -m "back to the first, scheduled"
+SOON=$(sed -n 's/^scheduled: deployment \([0-9]*\) .*/\1/p' "$W/rollback-at.txt")
+[ "$(code rollback-at)" = 0 ] && [ -n "$SOON" ] || fail+=" schedule-rollback"
+step listed ductus deploy --scheduled
+grep -q "^ *$LATER  waiting .* $NEXT_SHORT  by ${TOKENS[0]}: again, in the quiet hour$" "$W/listed.txt" || fail+=" scheduled-list"
+step cancel ductus deploy --cancel "$LATER"
+[ "$(code cancel)" = 0 ] && grep -q "^cancelled: scheduled deployment $LATER" "$W/cancel.txt" || fail+=" cancel"
+[ "$(q "SELECT count(*) FROM audit_log WHERE action = 'release.unschedule' AND actor_name = '${TOKENS[0]}' AND detail->>'scheduled' = '$LATER'")" = 1 ] || fail+=" cancel-audit"
+# The engine deploys it at its time (a handover takes seconds more).
+for _ in $(seq 1 300); do
+  case "$(q "SELECT state FROM scheduled_deployments WHERE id = ${SOON:-0}")" in waiting | running) sleep 0.2 ;; *) break ;; esac
+done
+step ran ductus deploy --scheduled
+[ "$(q "SELECT state FROM scheduled_deployments WHERE id = ${SOON:-0}")" = done ] || fail+=" scheduled-not-run"
+[ "$(q "SELECT count(*) FROM audit_log WHERE action = 'release.rollback' AND via = 'schedule' AND actor_name = '${TOKENS[0]}' AND detail->>'ok' = 'true'")" = 1 ] || fail+=" scheduled-audit"
+[ "$(q "SELECT encode(release_id, 'hex') FROM deployments WHERE environment = 'prod' ORDER BY id DESC LIMIT 1")" = "$FULL" ] || fail+=" scheduled-not-first"
+
+echo "== 19. the interface put back as it ran at a time"
+THEN=$(q "SELECT to_char(min(at) AT TIME ZONE 'UTC' + interval '1 second', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') FROM deployments WHERE release_id = decode('$NEXT_ID', 'hex') AND environment = 'prod'")
+step as-of ductus deploy --as-of "$THEN" --interface "$NAME" -m "its code as it ran then"
+[ "$(code as-of)" = 0 ] || fail+=" as-of"
+[ "$(q "SELECT encode(release_id, 'hex') FROM deployments WHERE environment = 'prod' ORDER BY id DESC LIMIT 1")" = "$NEXT_ID" ] || fail+=" as-of-release"
+
+echo "== 20. the interface's tests, as the gate ran them for what runs"
+pipe tests 'curl -sS -H "Authorization: Bearer $VIEWER" "$DUCTUS_URL/api/v1/interfaces/'"$NAME"'/tests" | python3 -m json.tool'
+grep -q '"mode": "release"' "$W/tests.txt" && grep -q "\"release\": \"$NEXT_SHORT\"" "$W/tests.txt" || fail+=" tests-api"
+grep -q '"failed": 0' "$W/tests.txt" && grep -q '"check": [0-9]' "$W/tests.txt" || fail+=" tests-checked"
 stop_running
 
 if [ -z "$fail" ]; then echo PASS; else echo "FAIL:$fail"; exit 1; fi

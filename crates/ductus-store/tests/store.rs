@@ -5610,3 +5610,68 @@ async fn a_period_resend_sends_what_was_chosen_and_backfills_a_destination_added
     let PeriodResent::Done(c) = r.await.unwrap() else { panic!("not too many") };
     assert_eq!(c.messages(), 0);
 }
+
+#[tokio::test]
+async fn a_scheduled_deployment_is_claimed_once_and_ends_once() {
+    use ductus_store::{Audit, By, NewScheduled};
+    let Some(store) = store().await else { return };
+    // An environment of its own: tests share the database.
+    let environment = format!("sched-{}", chrono::Utc::now().timestamp_nanos_opt().unwrap_or_default());
+    let request = serde_json::json!({ "release": "ab".repeat(32), "reason": "quiet hour" });
+    let at = chrono::Utc::now() + chrono::Duration::hours(1);
+    let new = |at| NewScheduled {
+        environment: &environment,
+        project: "sched-project",
+        at,
+        request: &request,
+        by_name: "test",
+        user_id: None,
+        token_id: None,
+        reason: Some("quiet hour"),
+    };
+    let audit = Audit::new(By::cli("test"), "release.schedule");
+    let later = store.schedule_deployment(&new(at), &audit).await.unwrap();
+    let sooner = store.schedule_deployment(&new(at - chrono::Duration::minutes(30)), &audit).await.unwrap();
+    assert_eq!(later.state, "waiting");
+    assert_eq!(later.request["release"], request["release"]);
+
+    // The soonest is next; another project's or environment's never is.
+    let next = store.next_scheduled(&environment, "sched-project").await.unwrap().unwrap();
+    assert_eq!(next.id, sooner.id);
+    assert!(store.next_scheduled(&environment, "another").await.unwrap().is_none());
+
+    // Claimed once: a second engine gets nothing.
+    assert!(store.claim_scheduled(sooner.id).await.unwrap());
+    assert!(!store.claim_scheduled(sooner.id).await.unwrap());
+    store.finish_scheduled(sooner.id, "done", "deployed in place", Some(7), None).await.unwrap();
+    // A late second end (the old engine after a handover the new one recorded) changes nothing.
+    store.finish_scheduled(sooner.id, "failed", "late", None, None).await.unwrap();
+
+    // Cancelled while it waits; not twice, and never claimed after.
+    let unschedule = Audit::new(By::cli("test"), "release.unschedule");
+    let cancelled = store.cancel_scheduled(later.id, &environment, "someone", &unschedule).await.unwrap().unwrap();
+    assert_eq!((cancelled.state.as_str(), cancelled.ended_by.as_deref()), ("cancelled", Some("someone")));
+    assert!(store.cancel_scheduled(later.id, &environment, "someone", &unschedule).await.unwrap().is_none());
+    assert!(!store.claim_scheduled(later.id).await.unwrap());
+    // Not from another environment.
+    let third = store.schedule_deployment(&new(at), &audit).await.unwrap();
+    assert!(store.cancel_scheduled(third.id, "elsewhere", "someone", &unschedule).await.unwrap().is_none());
+
+    // One left running past its time by an engine that stopped is failed.
+    let stranded =
+        store.schedule_deployment(&new(chrono::Utc::now() - chrono::Duration::hours(1)), &audit).await.unwrap();
+    assert!(store.claim_scheduled(stranded.id).await.unwrap());
+    assert_eq!(store.fail_stranded_scheduled(&environment, "sched-project", 40.0 * 60.0).await.unwrap(), 1);
+
+    // Listed: waiting first, then those that ended, newest first.
+    let list = store.scheduled_deployments(&environment, "sched-project", 20).await.unwrap();
+    let states: Vec<(i32, &str)> = list.iter().map(|s| (s.id, s.state.as_str())).collect();
+    // `later` is an hour on, `sooner` half an hour, `stranded` an hour ago.
+    assert_eq!(states, [(third.id, "waiting"), (later.id, "cancelled"), (sooner.id, "done"), (stranded.id, "failed")]);
+    let done = list.iter().find(|s| s.id == sooner.id).unwrap();
+    assert_eq!((done.outcome.as_deref(), done.deployment), (Some("deployed in place"), Some(7)));
+
+    // Nobody to run it as: no account.
+    assert!(store.principal_again(None, None).await.unwrap().is_none());
+    assert!(store.principal_again(Some(-1), None).await.unwrap().is_none());
+}

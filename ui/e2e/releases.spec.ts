@@ -105,6 +105,38 @@ test("a release made on another branch is refused by this environment's rule, an
   await axe(page, "a refusal", "[role=dialog]");
 });
 
+test("a deploy is scheduled for tomorrow, listed, and cancelled; the interface's tests are shown", async ({ page }) => {
+  // 1.1.4: the gate runs when it's scheduled; the Releases page lists it with Cancel.
+  await signIn(page, `/releases/${r1}`);
+  await page.getByRole("button", { name: "Deploy to staging…" }).click();
+  const dialog = page.getByRole("dialog", { name: `Deploy release ${r1} to staging` });
+  await dialog.getByLabel("At a time").check();
+  const tomorrow = new Date(Date.now() + 24 * 3600_000);
+  const local = new Date(tomorrow.getTime() - tomorrow.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+  await dialog.getByLabel("Deploy at").fill(local);
+  await dialog.getByLabel(/Reason/).fill("back to ONE in the quiet hour");
+  await axe(page, "the deploy dialog, scheduling", "[role=dialog]");
+  await dialog.getByRole("button", { name: "Schedule deploy" }).click();
+  await expect(dialog.getByRole("status")).toContainText("the gate passed", { timeout: 60_000 });
+  await dialog.getByRole("button", { name: "Done" }).click();
+
+  await page.goto(`${base}/releases`);
+  const list = page.getByRole("table", { name: "Scheduled for staging" });
+  const row = list.getByRole("row", { name: /back to ONE in the quiet hour/ }).first();
+  await expect(row).toContainText("Waiting");
+  await expect(row).toContainText(r1);
+  await axe(page, "the Releases page with a scheduled deploy");
+  await row.getByRole("button", { name: /Cancel scheduled deploy/ }).click();
+  await expect(row).toContainText("Cancelled");
+  await expect(row).toContainText("cancelled by");
+
+  // What runs (release 2) was checked first above: its interface's tests from that check.
+  await page.goto(`${base}/interfaces/${process.env.DUCTUS_RELEASE_INTERFACE ?? ""}`);
+  const tests = page.locator("[aria-label=Tests]");
+  await expect(tests).toContainText(`release ${r2}`);
+  await axe(page, "an interface's Tests card");
+});
+
 test("staging is rolled back to the release that ran before", async ({ page }) => {
   await signIn(page, "/releases");
   const ran = page.getByRole("table", { name: "What ran in staging" });

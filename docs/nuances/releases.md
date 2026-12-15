@@ -213,3 +213,19 @@ What could surprise you here, why it is so, and what to do. Each entry has a lev
 - **What:** prod's engine calls test's (`DUCTUS_PROMOTE_FROM`) over HTTPS verified against the server's trusted CAs, as `ductus deploy --from` does; resources.yaml's certificates aren't used (they're the release's, and the release is what's being fetched). Plain `http://` works and sends the token in the clear.
 - **Why:** the engine's own settings shouldn't depend on what a release carries.
 - **What to do:** with a private CA, add it to the server's trust store (Linux: `/usr/local/share/ca-certificates` and `update-ca-certificates`; Windows: the machine's Trusted Root store). Use `http://` only on a loopback or a network you'd send the database password over.
+
+## A scheduled deploy is missed, never run late (level 2)
+- **What:** a deploy scheduled with `--at` runs when its time comes, or when the engine starts if it was stopped then, up to 15 minutes late. Later than that it's marked **missed** (`release.schedule_missed`, a warning in the engine's log) and never deployed. One left mid-way by an engine that stopped is marked failed 40 minutes after its time (a handover's is marked done by the new engine when it runs that release).
+- **Why:** a time is chosen for a reason (a quiet hour, a vendor's window). Deploying hours later, at a busy time and with nobody expecting it, is worse than not deploying.
+- **What to do:** after an outage or an upgrade around a scheduled time, check `ductus deploy --scheduled` (or the Releases page) and schedule a missed one again.
+
+## A scheduled deploy runs as whoever scheduled it, checked again then (level 2)
+- **What:** at its time the engine deploys as the account or token that scheduled it, read again: disabled, removed or revoked, or without the `deploy` permission any more, and it fails ("can't act any more"). The rules and the gate ran when it was scheduled; at the time, the "replaces" check and the gate run again (or a passing check is reused), as for a deploy sent then. So it can still be refused then, for example because someone deployed over the same interfaces since. With `--interface`, the gate runs only then.
+- **Why:** it's the same deploy, only later: what was true when it was scheduled may not be true then, and no one is there to be asked.
+- **What to do:** schedule with a token that will still be valid at the time (a CI token, not a person's short-lived one). `--scheduled` and the audit log (`release.deploy` via `schedule`) say how it ended.
+
+## Schedule a deploy through the engine that runs the project (level 2)
+- **What:** the engine running a project's releases in an environment keeps the next scheduled deploy's time in memory, and only a schedule or cancel through its own API wakes it. One scheduled through another engine on the same database (same environment and project) waits until that engine next reads the table: at its next start, or after a schedule through it.
+- **Why:** with nothing scheduled, the engine reads nothing at all (no polling). `ductus deploy` and the Releases page already go to the engine that runs the project.
+- **What to do:** schedule with `--to` set to that engine, as for any deploy.
+

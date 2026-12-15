@@ -189,6 +189,12 @@ pub fn rollback_target<'a>(runs: &'a [ductus_store::Run], current: &[u8]) -> Opt
     runs[..now].iter().rev().find(|r| r.release != current && left_by_rollback(&r.release) == Some(false))
 }
 
+/// The release that ran here at `when` (`--as-of`): the last run that began at or before it.
+/// `runs`: oldest first. None before the first.
+pub fn ran_at(runs: &[ductus_store::Run], when: chrono::DateTime<chrono::Utc>) -> Option<&ductus_store::Run> {
+    runs.iter().rev().find(|r| r.at <= when)
+}
+
 /// The release an engine runs.
 #[derive(Debug)]
 pub struct Running {
@@ -1248,6 +1254,22 @@ mod tests {
         let runs = [run(1, 1, false), run(2, 2, false), run(1, 3, true), run(2, 4, false), run(3, 5, false)];
         assert_eq!(target(&runs, 3), Some(2));
         assert_eq!(target(&[], 1), None);
+    }
+
+    /// `--as-of`: the run that began at or before the time; none before the first.
+    #[test]
+    fn as_of_a_time_is_the_run_that_had_begun() {
+        let start = Utc::now() - chrono::Duration::days(3);
+        let at = |release, day| ductus_store::Run {
+            at: start + chrono::Duration::days(day),
+            ..run(release, day as i32, false)
+        };
+        let runs = [at(1, 0), at(2, 1), at(1, 2)];
+        let ran = |hours| ran_at(&runs, start + chrono::Duration::hours(hours)).map(|r| (r.release[0], r.deployment));
+        assert_eq!(ran(-1), None);
+        assert_eq!(ran(0), Some((1, 0)), "at its very start");
+        assert_eq!(ran(30), Some((2, 1)));
+        assert_eq!(ran(100), Some((1, 2)), "the same release again: its later run");
     }
 
     fn manifest(git: Option<(&str, Option<&str>)>) -> Manifest {

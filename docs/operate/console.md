@@ -46,7 +46,9 @@ attention**, or pick a documentation field's value.
 quarantined, last sent, its pause and reason, its paused keys; **Pause** / **Resume**, **Pause a
 key** ([one patient](cli.md#pause-one-key)) and **Resend a period**, with a Preview of what would
 go first ([resend a period](resend.md#resend-a-period-to-one-destination))), the interface's open
-alerts, counts and timings since the engine started, and its documentation fields.
+alerts, counts and timings since the engine started, its tests as the gate last ran them for the
+running release (release mode: [the Tests card](releases.md#from-the-web-ui-the-releases-page)),
+and its documentation fields.
 
 **Flow**: where the interface's messages go and where their time goes, since the engine
 started: what it received, and per destination what's waiting, what it sent, filtered and
@@ -119,7 +121,8 @@ this message", "every worker blocked: the receiver is down")
 - **Releases**: what this engine runs and this environment's rules, the releases stored here
   (where each went, its checks), what ran here; a release's page says what it would change here
   and shows its checks' reports. With the `deploy` permission: upload, **Check against**,
-  **Deploy…** (check first, then deploy reusing that check), **Roll back to it…**, download, and
+  **Deploy…** (check first, then deploy reusing that check, now or **At a time**), the deploys
+  scheduled here with **Cancel**, **Roll back to it…**, download, and
   **Bring here** from the engine this one pulls from
   ([the Releases page](releases.md#from-the-web-ui-the-releases-page)).
 - **Users** and **Tokens** (admins): accounts, roles, permissions, lockouts; API tokens.

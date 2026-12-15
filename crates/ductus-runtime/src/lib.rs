@@ -53,6 +53,7 @@ pub mod reload;
 pub mod replay;
 pub mod retention;
 mod schedule;
+pub mod scheduled_deploys;
 mod serve;
 mod services;
 mod sftp;
@@ -1237,6 +1238,10 @@ async fn run_engine(root: &Path, database_url: &str, mut options: EngineOptions)
     // A deploy (`POST /deployments`) asks for its handover here, as `ductus handover` does.
     if let Some(asker) = control.asker() {
         let _ = engine.asker.set(asker);
+    }
+    // Deployments scheduled for a time (`ductus deploy --at`): their timer, beside the start.
+    if engine.asker.get().is_some() {
+        scheduled_deploys::spawn(engine.clone(), stopping.clone());
     }
     let mut successor = None;
     let why = tokio::select! {

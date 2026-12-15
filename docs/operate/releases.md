@@ -1170,6 +1170,99 @@ for a destination it removed)
 ([nuance](../nuances/releases.md#a-rollback-brings-back-the-whole-project-secrets-included-but-not-the-database-level-2),
 [nuance](../nuances/releases.md#a-destination-a-rollback-brings-back-doesnt-get-what-waited-while-it-was-gone-level-3)).
 
+### Deploy at a time: `--at`
+
+`ductus deploy RELEASE --at TIME -m "why"` schedules the deploy instead of running it now: at a
+time (`2026-12-19T02:00:00-05:00`) or this long from now (`3h`), at most 90 days ahead. `--rollback
+--at` and `--interface ... --at` work the same way.
+
+**When to use it:** a change that should land in the quiet hour (2 a.m., a weekend), approved
+during the day, without anyone awake to type it. **When not:** a change that needs someone to
+watch it land. Schedule it for when they are there, or deploy by hand.
+
+What happens when:
+
+- **When you schedule it:** the release is chosen (`--as-of` and a rollback's target too), and
+  this environment's rules and the gate run. A failure refuses as a deploy would (409, 422), and
+  nothing is scheduled. With `--interface` the gate runs at the time instead: what it composes
+  depends on what runs then.
+- **At the time:** the engine running the project in that environment deploys it **as you**. Your
+  account (or token) is read again, so if it was disabled or revoked, or the `deploy` permission
+  was taken away, the deploy fails. Everything else runs as for a deploy sent then: the
+  "replaces" check, the gate again (or a check reused), then in place or the handover. The
+  audit log has your `release.deploy` (or `release.rollback`) row, via `schedule`
+  ([nuance](../nuances/releases.md#a-scheduled-deploy-runs-as-whoever-scheduled-it-checked-again-then-level-2)).
+- **If no engine runs there at the time** (stopped, upgrading), it runs when the engine starts,
+  up to 15 minutes late. Later than that it's **missed** (`release.schedule_missed`) and never
+  deployed late: a time chosen for a quiet hour isn't quiet hours later
+  ([nuance](../nuances/releases.md#a-scheduled-deploy-is-missed-never-run-late-level-2)).
+
+```text
+$ ductus deploy 212583ebcc72 --at 1h -m "again, in the quiet hour"
+scheduling it for 2026-12-15 02:25:40 -05:00: the gate runs now…
+scheduled: deployment 5 of release 212583ebcc72 at 2026-12-15 02:25:40 -05:00 (gate passed: check 7659)
+  list: ductus deploy --scheduled   cancel: ductus deploy --cancel 5
+$ ductus deploy --rollback --at 3s -m "back to the first, scheduled"
+scheduling it for 2026-12-15 01:25:43 -05:00: the gate runs now…
+scheduled: deployment 6 of release 7427b4d0a2b8 at 2026-12-15 01:25:43 -05:00 (gate passed: check 7660)
+  list: ductus deploy --scheduled   cancel: ductus deploy --cancel 6
+$ ductus deploy --scheduled
+   6  waiting    2026-12-15 01:25:43 -05:00  rollback to 7427b4d0a2b8  by ci: back to the first, scheduled
+   5  waiting    2026-12-15 02:25:40 -05:00  212583ebcc72  by ci: again, in the quiet hour
+$ ductus deploy --cancel 5
+cancelled: scheduled deployment 5 (release 212583ebcc72) won't run
+```
+
+A few seconds later the rollback had run:
+
+```text
+$ ductus deploy --scheduled
+   5  cancelled  2026-12-15 02:25:40 -05:00  212583ebcc72  by ci: again, in the quiet hour
+        cancelled by ci
+   6  done       2026-12-15 01:25:43 -05:00  rollback to 7427b4d0a2b8  by ci: back to the first, scheduled
+        applied in place: 1 interface took its new code between two messages; the others never paused
+```
+
+`--scheduled` lists every deploy still waiting (soonest first), then the last 20 that ended, with
+what came of each. `--cancel ID` cancels one that waits (`release.unschedule`). The API is the
+same: `POST /deployments` with `at` (201, with what was scheduled), `GET /deployments/scheduled`,
+`DELETE /deployments/scheduled/{id}`. The Releases page lists them too, with **Cancel**, and its
+deploy dialog has **When: At a time**.
+
+**What it costs:** nothing while nothing is scheduled. The engine reads the table once, beside its
+start, then waits until a schedule or cancel through its API wakes it. With a deploy waiting, it
+reads again when that deploy is due (at the latest an hour on). Schedule through the engine that
+runs the project (the one `ductus deploy` talks to): it's the one whose timer the schedule wakes
+([nuance](../nuances/releases.md#schedule-a-deploy-through-the-engine-that-runs-the-project-level-2)).
+
+### As it was then: `--as-of`
+
+`ductus deploy --as-of TIME -m "why"` deploys the release that ran in that environment at a time
+(`2026-12-14T08:00:00Z`) or this long ago (`2d`), without looking up its id. With `--interface`,
+only that interface's work from it: **one interface put back as it was**, everything else as it
+runs. With `--rollback`, the whole of it as a rollback. If nothing of the project ran there then,
+it's refused (409).
+
+**When to use it:** "the lab feed worked yesterday morning": put its code back as it was then while
+someone finds what broke. **When not:** to go back to the previous release; plain `--rollback`
+does that.
+
+```text
+$ ductus deploy --as-of 2026-12-15T06:25:39Z --interface release-demo-adt -m "its code as it ran then"
+deploying release-demo-adt only: the engine composes a release of what runs there with it from this one, the gate runs on it, then it's applied (in place when it can be, else by the handover)…
+release 212583ebcc72 (project integrations, branch main) to environment `prod`
+· release-demo-adt (changed) from release 212583ebcc72, over 7427b4d0a2b8 as it runs here (it differs from what runs only there, so it's release 212583ebcc72 itself)
+gate: passed in 0.3 s (no passing check of it here by Ductus 0.9.0 in the last 1 h, with nothing deployed to `prod` since)
+· release-demo-adt: code (in place)
+  release-demo-adt: code → bb37528fc711, applied in place (2 ms)
+✓ applied in place: 1 interface took its new code between two messages; the others never paused
+changed 1 interface:
+  release-demo-adt dc57f91f79d2 → bb37528fc711
+```
+
+It's held to everything a deploy of that release is held to (the rules, the "replaces" check, the
+gate), since that's what it is.
+
 ### Changing lanes
 
 A release that changes an interface's lanes (`ordering.partitions` up or down, or `ordering.key`),
@@ -1232,6 +1325,7 @@ project folder (folder mode: releases can be stored and checked there, not deplo
 |---|---|
 | **On test** | Only when this engine [pulls from another](#pull-from-test-ductus_promote_from): that engine's releases of this project, each with **Bring to prod** (stored here with its record of where it went; nothing deployed) or a link when it's stored here already |
 | **Stored here** | Every release on this database, newest first: its id (the one running marked **Running here**), project, branches, commit, who made it, when and why, the environments it went to, and its last check per environment (✓/✗). **Upload a release** stores a file `ductus release` wrote, as `POST /releases` does |
+| **Scheduled for prod** | Only once a deploy was scheduled here: those waiting, soonest first, with **Cancel**; then the last 20 that ended (done, failed, missed, cancelled) and what came of each ([Deploy at a time](#deploy-at-a-time---at)) |
 | **What ran in prod** | One line per run, newest first: the release, when, by whom, why, whether it was a rollback; **Roll back to it…** on each earlier one (the one `ductus deploy --rollback` would pick is highlighted) |
 
 **A release's page (`/releases/<id>`)** shows what it is, **what it changes here** (each
@@ -1261,6 +1355,15 @@ gate, recorded), **Download** (the file, record included), **Deploy to prod…**
    `release.force`, as `--force` is). This environment's rules are never skippable here either.
 4. **Deployed:** the outcome, the gate, and what changed; every page refreshes on the new engine
    ([nuance](../nuances/releases.md#a-deploy-from-the-releases-page-waits-for-the-gate-and-the-handover-level-1)).
+
+**When: At a time** in the same dialog schedules it instead (a time in your browser's zone): the
+gate runs now, and the dialog says it's scheduled; the list above shows it until then.
+
+**An interface's Tests card** (on its page, in release mode) shows its tests as the gate last ran
+them for the release running here: each test passed, failed (with the error and where) or not run,
+from which check, and how the release's tests went when it was made. A check runs only the tests of
+what a release changes (unless `--all-tests`), so an interface the running release didn't change
+says so instead. `GET /interfaces/{name}/tests` is the same.
 
 **Roll back to it…** is the same dialog without the check (a rollback always runs the gate, and
 isn't held to the rules): a reason, then **Roll back**.

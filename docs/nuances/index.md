@@ -53,7 +53,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [Local development](dev.md) (3)
 - [Upgrades](upgrades.md) (19)
 - [What runs, recorded](deployments.md) (19)
-- [Releases](releases.md) (41)
+- [Releases](releases.md) (44)
 - [Windows](windows.md) (11)
 
 ## Level 1: Foundations (49)
@@ -108,7 +108,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [The Windows files aren't signed: SmartScreen says "unknown publisher"](windows.md#the-windows-files-arent-signed-smartscreen-says-unknown-publisher-level-1) (Windows)
 - [Certificate files: write the drive](windows.md#certificate-files-write-the-drive-level-1) (Windows)
 
-## Level 2: Practitioner (151)
+## Level 2: Practitioner (154)
 
 - [Stopping the engine: what finishes and what waits](delivery.md#stopping-the-engine-what-finishes-and-what-waits-level-2) (Messages and delivery)
 - [A start waits 30 s for a database that refuses, then says why](store.md#a-start-waits-30-s-for-a-database-that-refuses-then-says-why-level-2) (The store (Postgres))
@@ -255,6 +255,9 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [The `download` permission reads every release's code and encrypted secrets](releases.md#the-download-permission-reads-every-releases-code-and-encrypted-secrets-level-2) (Releases)
 - [Promote… lists an engine's releases of the project with the folder's name](releases.md#promote-lists-an-engines-releases-of-the-project-with-the-folders-name-level-2) (Releases)
 - [Pulling from another engine trusts the system's CAs only](releases.md#pulling-from-another-engine-trusts-the-systems-cas-only-level-2) (Releases)
+- [A scheduled deploy is missed, never run late](releases.md#a-scheduled-deploy-is-missed-never-run-late-level-2) (Releases)
+- [A scheduled deploy runs as whoever scheduled it, checked again then](releases.md#a-scheduled-deploy-runs-as-whoever-scheduled-it-checked-again-then-level-2) (Releases)
+- [Schedule a deploy through the engine that runs the project](releases.md#schedule-a-deploy-through-the-engine-that-runs-the-project-level-2) (Releases)
 - [The service's account: the default, a gMSA, or a named account](windows.md#the-services-account-the-default-a-gmsa-or-a-named-account-level-2) (Windows)
 - [An account with a password: an upgrade that stops the service waits for it](windows.md#an-account-with-a-password-an-upgrade-that-stops-the-service-waits-for-it-level-2) (Windows)
 - [An upgrade starts the service again, unless it was stopped on purpose](windows.md#an-upgrade-starts-the-service-again-unless-it-was-stopped-on-purpose-level-2) (Windows)

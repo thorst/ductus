@@ -470,7 +470,7 @@ enum Command {
         /// The release: a file `ductus release` wrote (stored on the engine first when it isn't),
         /// or the id of a release stored there (its first 12 characters are enough). With
         /// `--rollback`, optional: the last release run there before the current one.
-        #[arg(required_unless_present = "rollback")]
+        #[arg(required_unless_present_any = ["rollback", "as_of", "scheduled", "cancel"])]
         release: Option<String>,
         /// The engine's REST API.
         #[arg(long, env = "DUCTUS_API_URL", default_value = "http://127.0.0.1:7700")]
@@ -522,6 +522,26 @@ enum Command {
         /// --interface adt-to-lab -m "lab's fix, without billing's change"`.
         #[arg(long = "interface", value_name = "NAME", conflicts_with = "rollback")]
         interfaces: Vec<String>,
+        /// Instead of naming the release: the one that ran there at this time (`2026-12-14T08:00:00Z`)
+        /// or this long ago (`2d`), "how it was then". With --interface, only that interface's work
+        /// from it (one interface put back); with --rollback, the whole of it as a rollback.
+        #[arg(long, value_name = "TIME", conflicts_with_all = ["release", "from"])]
+        as_of: Option<String>,
+        /// Schedule it instead of deploying now: at this time (`2026-12-19T02:00:00-05:00`) or this
+        /// long from now (`3h`), at most 90 days ahead. The release is chosen and the gate runs now;
+        /// at the time the engine deploys it as you (your account read again), everything checked
+        /// again as for a deploy sent then. Missed, never deployed late, when no engine runs there
+        /// then (15 minutes late at most). Example: `ductus deploy 0a1b2c3d4e5f --at
+        /// 2026-12-19T02:00:00-05:00 -m "lab cutover, in the quiet hour"`.
+        #[arg(long, value_name = "TIME")]
+        at: Option<String>,
+        /// List the deploys scheduled there (waiting, then the last 20 that ended, with what came of
+        /// each) and stop.
+        #[arg(long, conflicts_with_all = ["release", "rollback", "as_of", "at", "cancel", "from"])]
+        scheduled: bool,
+        /// Cancel the scheduled deploy with this id (`--scheduled` lists them) and stop.
+        #[arg(long, value_name = "ID", conflicts_with_all = ["release", "rollback", "as_of", "at", "from"])]
+        cancel: Option<i32>,
         /// The engine's report as JSON.
         #[arg(long)]
         json: bool,
@@ -1855,9 +1875,21 @@ async fn run(cli: Cli) -> Result<()> {
             all_tests,
             in_place_only,
             interfaces,
+            as_of,
+            at,
+            scheduled,
+            cancel,
             json,
             timeout,
         } => {
+            if scheduled {
+                return exit_on_failure(deploy::scheduled(&to, token, json).await);
+            }
+            if let Some(id) = cancel {
+                return exit_on_failure(deploy::cancel(&to, token, id, json).await);
+            }
+            let as_of = as_of.as_deref().map(deploy::moment).transpose()?;
+            let at = at.as_deref().map(deploy::ahead).transpose()?;
             let d = deploy::Deploy {
                 release,
                 to,
@@ -1870,6 +1902,8 @@ async fn run(cli: Cli) -> Result<()> {
                 all_tests,
                 in_place_only,
                 interfaces,
+                as_of,
+                at,
                 json,
                 timeout,
             };

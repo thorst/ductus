@@ -1,10 +1,10 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { CircleAlert, CircleCheck, Download, RotateCcw, Upload } from "lucide-react";
+import { CalendarClock, CircleAlert, CircleCheck, Download, RotateCcw, Upload, X } from "lucide-react";
 import { useRef, useState } from "react";
-import { pullRelease, uploadRelease, useCanDeploy, useRefresh } from "@/api/actions";
+import { cancelScheduled, pullRelease, uploadRelease, useCanDeploy, useRefresh } from "@/api/actions";
 import { ApiError, type Schemas } from "@/api/client";
-import { engine, loaded, releases, runs, upstream } from "@/api/queries";
+import { engine, loaded, releases, runs, scheduled, upstream } from "@/api/queries";
 import { Badge, Environments } from "@/components/badge";
 import { Composed } from "@/components/composed";
 import { DeployDialog } from "@/components/deploy-dialog";
@@ -39,6 +39,7 @@ export function ReleasesPage() {
         {mode && <Mode mode={mode} environment={environment} />}
       </PageHeader>
       {mode?.promote_from && <Upstream environment={environment} />}
+      {mode && <Scheduled environment={environment} />}
       <Stored />
       {mode && <Ran mode={mode} environment={environment} />}
     </>
@@ -380,6 +381,111 @@ function Ran({ mode, environment }: { mode: Schemas["ReleaseMode"]; environment:
           mode={mode}
         />
       )}
+    </Card>
+  );
+}
+
+const STATE_LABEL: Record<string, string> = {
+  waiting: "Waiting",
+  running: "Deploying",
+  done: "Done",
+  failed: "Failed",
+  missed: "Missed",
+  cancelled: "Cancelled",
+};
+
+/**
+ * Deploys scheduled for a time (1.1.4): those waiting, soonest first, with Cancel; then the last that ended and what
+ * came of each. Hidden while nothing was ever scheduled here.
+ */
+function Scheduled({ environment }: { environment: string }) {
+  const { data } = useQuery(scheduled);
+  const canDeploy = useCanDeploy();
+  const refresh = useRefresh();
+  const [error, setError] = useState<string | null>(null);
+  const list = data?.scheduled ?? [];
+  if (list.length === 0) return null;
+  const cancel = async (id: number) => {
+    setError(null);
+    try {
+      await cancelScheduled(id);
+      await refresh();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "The engine didn't answer.");
+    }
+  };
+  return (
+    <Card className="mb-6">
+      <CardHeader>
+        <CardTitle>
+          <CalendarClock aria-hidden className="mr-1.5 inline size-4" />
+          Scheduled for {environment}
+        </CardTitle>
+      </CardHeader>
+      {error && (
+        <CardBody>
+          <p role="alert" className="rounded-md border border-bad/40 bg-bad/10 p-3 text-sm text-bad">
+            {error}
+          </p>
+        </CardBody>
+      )}
+      <Table aria-label={`Scheduled for ${environment}`}>
+        <thead>
+          <tr>
+            <Th>When</Th>
+            <Th>Release</Th>
+            <Th>By, and why</Th>
+            <Th>State</Th>
+            <Th className="w-0" />
+          </tr>
+        </thead>
+        <tbody>
+          {list.map((s) => (
+            <tr key={s.id}>
+              <Td>
+                <span title={`scheduled ${timestamp(s.made_at)}`}>{timestamp(s.at)}</span>
+              </Td>
+              <Td>
+                <Link to="/releases/$id" params={{ id: s.short }} className="font-mono">
+                  {s.short}
+                </Link>
+                {s.rollback && <Badge className="ml-2">Rollback</Badge>}
+                {s.interfaces.length > 0 && (
+                  <span className="ml-2 text-xs text-muted">{s.interfaces.join(", ")} only</span>
+                )}
+              </Td>
+              <Td className="text-sm">
+                {s.by}
+                {s.reason && <span className="text-muted">: {s.reason}</span>}
+              </Td>
+              <Td className="text-sm">
+                <Badge
+                  className={cn(
+                    s.state === "done" && "border-ok/40 text-ok",
+                    (s.state === "failed" || s.state === "missed") && "border-bad/40 text-bad",
+                  )}
+                >
+                  {STATE_LABEL[s.state] ?? s.state}
+                </Badge>
+                {s.outcome && <span className="mt-0.5 block text-xs text-muted">{s.outcome}</span>}
+              </Td>
+              <Td>
+                {canDeploy && s.state === "waiting" && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => cancel(s.id)}
+                    aria-label={`Cancel scheduled deploy ${s.id}`}
+                  >
+                    <X aria-hidden />
+                    Cancel
+                  </Button>
+                )}
+              </Td>
+            </tr>
+          ))}
+        </tbody>
+      </Table>
     </Card>
   );
 }

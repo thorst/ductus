@@ -588,6 +588,32 @@ impl Store {
         Ok(Some((release, manifest)))
     }
 
+    /// The newest check of release `id` in `environment` that ran `interface`'s tests, and what
+    /// they did (its `test_results` entry, 1.1.4): only that part of the report is read. None: no
+    /// check there ran them (a check before 1.1.4 kept no results).
+    pub async fn interface_tests(
+        &self,
+        id: &[u8],
+        environment: &str,
+        interface: &str,
+    ) -> Result<Option<(i32, DateTime<Utc>, String, serde_json::Value)>> {
+        let row: Option<(i32, DateTime<Utc>, String, String)> = sqlx::query_as(
+            "SELECT id, at, by_name, (report->'test_results'->$3)::text FROM release_checks
+             WHERE release_id = $1 AND environment = $2 AND report->'test_results' ? $3
+             ORDER BY at DESC, id DESC LIMIT 1",
+        )
+        .bind(id)
+        .bind(environment)
+        .bind(interface)
+        .fetch_optional(&self.pool)
+        .await
+        .context("reading the interface's test results")?;
+        row.map(|(check, at, by, results)| {
+            Ok((check, at, by, serde_json::from_str(&results).context("reading the test results")?))
+        })
+        .transpose()
+    }
+
     /// One check of release `id`, with its report; None when it has no such check.
     pub async fn release_check(&self, id: &[u8], check: i32) -> Result<Option<CheckRow>> {
         let row: Option<Check> = sqlx::query_as(

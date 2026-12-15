@@ -424,6 +424,18 @@ export async function pullRelease(id: string) {
   return unwrap(await api.POST("/upstream/releases/{id}", { params: { path: { id } } }));
 }
 
+/** Schedule a deploy (`at`): the gate runs now; a failed gate, no reason, no permission are thrown. */
+export async function scheduleDeploy(request: Schemas["DeployRequest"]): Promise<Schemas["ScheduleReport"]> {
+  const { data, error, response } = await api.POST("/deployments", { body: request });
+  if (response.status === 201 && data) return data as unknown as Schemas["ScheduleReport"];
+  return unwrap<Schemas["ScheduleReport"]>({ data: undefined, error: error ?? data, response });
+}
+
+/** Cancel a scheduled deploy that still waits. */
+export async function cancelScheduled(id: number): Promise<Schemas["ScheduledInfo"]> {
+  return unwrap(await api.DELETE("/deployments/scheduled/{id}", { params: { path: { id } } }));
+}
+
 /**
  * Deploy (or roll back): the engine answers with its report whether it deployed, refused before
  * anything ran (409), found problems in the gate (422) or couldn't take over (500). Only other
@@ -431,7 +443,8 @@ export async function pullRelease(id: string) {
  */
 export async function deployRelease(request: Schemas["DeployRequest"]): Promise<Schemas["DeployReport"]> {
   const { data, error, response } = await api.POST("/deployments", { body: request });
-  if (data) return data;
+  // Without `at` the engine never answers 201 (scheduled).
+  if (data && !("scheduled" in data)) return data;
   if (error && typeof error === "object" && "outcome" in error) return error as Schemas["DeployReport"];
   return unwrap<Schemas["DeployReport"]>({ data: undefined, error, response });
 }

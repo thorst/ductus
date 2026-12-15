@@ -32,7 +32,7 @@
 //! undoes without refusing (undoing is the point), and the gate always runs.
 
 use super::releases::{CheckInfo, TURN_WITHIN, check_info, find, keep, run_check, turn};
-use super::{ApiError, Caller, Eng};
+use super::{ApiError, Caller, Eng, Shared};
 use crate::deploy;
 use crate::deployment::Who;
 use crate::release::{self, Manifest};
@@ -58,7 +58,11 @@ const READY_WITHIN: Duration = Duration::from_secs(5 * 60);
 pub(crate) const RECORDED_WITHIN: Duration = Duration::from_secs(15);
 
 pub fn routes() -> OpenApiRouter<super::Shared> {
-    OpenApiRouter::new().routes(routes!(deploy, runs))
+    OpenApiRouter::new()
+        .routes(routes!(deploy, runs))
+        .routes(routes!(interface_tests))
+        .routes(routes!(scheduled))
+        .routes(routes!(cancel_scheduled))
 }
 
 /// One run of a release in this environment: a deploy (or rollback), and the restarts that ran
@@ -136,7 +140,99 @@ async fn runs(
     Ok(Json(RunPage { runs, next_before, total }))
 }
 
-#[derive(Deserialize, ToSchema)]
+/// An interface's tests as the gate last ran them for the release running here.
+#[derive(Serialize, ToSchema)]
+pub struct InterfaceTests {
+    interface: String,
+    /// `release` (the engine runs releases) or `folder` (a project folder: no gate keeps results;
+    /// run `ductus test`).
+    mode: String,
+    /// The release running here (its first 12 characters).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    release: Option<String>,
+    /// When the release was made, its tests ran on the maker's machine: how many passed and failed
+    /// (all interfaces'), or that they weren't run (`--no-tests`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    when_made: Option<MadeTests>,
+    /// The newest check of the running release here that ran this interface's tests; none when
+    /// no check here did (it didn't change in the checks since, or they were before 1.1.4).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    checked: Option<CheckedTests>,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct MadeTests {
+    ran: bool,
+    passed: u64,
+    failed: u64,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct CheckedTests {
+    /// The check (`GET /releases/{id}/checks/{check}` has its whole report).
+    check: i32,
+    at: DateTime<Utc>,
+    by: String,
+    passed: u64,
+    failed: u64,
+    not_run: u64,
+    /// Each test: `name`, `ok` (none: not run, with `not_run` saying why), `ms`, and for a failed
+    /// one its `error`, `file` and `line`.
+    #[schema(value_type = Vec<Object>)]
+    tests: serde_json::Value,
+}
+
+/// An interface's tests as the gate last ran them for the release running here, from the newest
+/// check that ran them (a check runs only the tests of what the release changes, unless
+/// `--all-tests`), and how the release's tests went when it was made. Anyone signed in.
+#[utoipa::path(
+    get, path = "/interfaces/{name}/tests", operation_id = "interface_tests", tag = "releases",
+    params(("name" = String, Path, description = "Interface name")),
+    responses((status = 200, body = InterfaceTests), (status = 404, body = super::ErrorBody))
+)]
+async fn interface_tests(
+    engine: Eng,
+    _caller: Caller,
+    axum::extract::Path(name): axum::extract::Path<String>,
+) -> Result<Json<InterfaceTests>, ApiError> {
+    if engine.interface(&name).is_none() {
+        return Err(ApiError::not_found(format!("no interface named `{name}`")));
+    }
+    let running = engine.releases.as_ref().and_then(|r| r.running());
+    let Some(running) = running else {
+        let mode = if engine.releases.is_some() { "release" } else { "folder" };
+        return Ok(Json(InterfaceTests {
+            interface: name,
+            mode: mode.into(),
+            release: None,
+            when_made: None,
+            checked: None,
+        }));
+    };
+    let t = &running.manifest.tests;
+    let checked =
+        engine.store.interface_tests(&running.id, &engine.environment, &name).await?.map(|(check, at, by, results)| {
+            let count = |k: &str| results[k].as_u64().unwrap_or(0);
+            CheckedTests {
+                check,
+                at,
+                by,
+                passed: count("passed"),
+                failed: count("failed"),
+                not_run: count("not_run"),
+                tests: results["tests"].clone(),
+            }
+        });
+    Ok(Json(InterfaceTests {
+        interface: name,
+        mode: "release".into(),
+        release: Some(release::short(&running.hex()).to_string()),
+        when_made: Some(MadeTests { ran: t.ran, passed: t.passed, failed: t.failed }),
+        checked,
+    }))
+}
+
+#[derive(Clone, Serialize, Deserialize, ToSchema)]
 pub struct DeployRequest {
     /// The release: its id, or its first 12 characters. Store it first (`POST /releases`).
     /// Required, except for a rollback (default: the last release run here before the current
@@ -175,6 +271,20 @@ pub struct DeployRequest {
     /// differs, and others run it), naming them. Not with `rollback`.
     #[serde(default)]
     interfaces: Vec<String>,
+    /// Instead of `release`: the release that ran in this environment at this time (1.1.4), "how
+    /// it was then". With `interfaces`, only their work from it; with `rollback`, the whole of it
+    /// as a rollback. 409 when nothing of this project ran here then.
+    #[serde(default)]
+    as_of: Option<chrono::DateTime<chrono::Utc>>,
+    /// Later (1.1.4, `ductus deploy --at`): schedule it for this time instead of deploying now.
+    /// The release is chosen now (`as_of` and a rollback's target too), this environment's rules
+    /// and the gate run now (the gate except with `interfaces`: what it composes is only known
+    /// then), refusing as a deploy would (409, 422); at the time, the engine running this environment deploys it as whoever scheduled
+    /// it, their account read again, and everything above runs then as for a deploy sent then.
+    /// Answers 201 with what was scheduled. Missed when no engine runs here then (15 minutes
+    /// late at most): never deployed late. At most 90 days ahead.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    at: Option<chrono::DateTime<chrono::Utc>>,
 }
 
 /// What a deploy did, or why it didn't.
@@ -382,12 +492,14 @@ impl PlaceInfo {
 /// names someone's work, a rollback to a release that never ran here, `in_place_only` and it needs
 /// the handover, `interfaces` that would change another interface or that nothing runs under yet),
 /// the report says why. 422: the gate found problems. 500: it couldn't be applied (this engine
-/// goes on as it was). Needs the `deploy` permission.
+/// goes on as it was). 201: scheduled for later (`at`): the gate ran now, and the engine deploys it
+/// then (`GET /deployments/scheduled` lists it). Needs the `deploy` permission.
 #[utoipa::path(
     post, path = "/deployments", operation_id = "deploy_release", tag = "releases",
     request_body = DeployRequest,
     responses(
         (status = 200, body = DeployReport, description = "Deployed: the release runs here (`applied`: in place or by the handover)"),
+        (status = 201, body = ScheduleReport, description = "Scheduled (`at`): the gate passed now, and it deploys then"),
         (status = 409, body = DeployReport, description = "Refused before anything ran: `outcome` says why"),
         (status = 422, body = DeployReport, description = "The gate found problems: `gate.check.report`"),
         (status = 500, body = DeployReport, description = "It couldn't be applied: this engine goes on as it was"),
@@ -429,6 +541,19 @@ async fn deploy(engine: Eng, caller: Caller, Json(asked): Json<DeployRequest>) -
         asked.interfaces.iter().map(|i| i.trim().to_string()).filter(|i| !i.is_empty()).collect();
     only.sort();
     only.dedup();
+    if let Some(at) = asked.at {
+        let now = Utc::now();
+        if at <= now {
+            return Err(ApiError::bad_request(format!(
+                "`at` ({at}) has passed: give a time ahead, or leave it out to deploy now"
+            )));
+        }
+        if at > now + chrono::Duration::days(SCHEDULE_WITHIN_DAYS) {
+            return Err(ApiError::bad_request(format!(
+                "`at` ({at}) is more than {SCHEDULE_WITHIN_DAYS} days ahead: schedule it nearer the time"
+            )));
+        }
+    }
     if !only.is_empty() && asked.rollback {
         return Err(ApiError::bad_request(
             "a rollback goes back to a whole release that ran here: leave `interfaces` out (to bring back some \
@@ -448,13 +573,32 @@ async fn deploy(engine: Eng, caller: Caller, Json(asked): Json<DeployRequest>) -
     let waited = one_at_a_time.waited;
 
     // Which release: the one named, or (a rollback) the last one run here before the current run.
-    let runs = match (asked.rollback, releases.project()) {
+    let runs = match (asked.rollback || asked.as_of.is_some(), releases.project()) {
         (true, Some(project)) => engine.store.release_runs(&engine.environment, &project).await?,
         _ => Vec::new(),
     };
     let current = releases.running().map(|r| r.id.clone());
+    if asked.release.is_some() && asked.as_of.is_some() {
+        return Err(ApiError::bad_request("name the release (`release`) or a time (`as_of`), not both"));
+    }
     let id = match (&asked.release, asked.rollback) {
         (Some(named), _) => find(&engine, named).await?,
+        (None, _) if asked.as_of.is_some() => {
+            let when = asked.as_of.unwrap_or_default();
+            match deploy::ran_at(&runs, when) {
+                Some(run) => run.release.clone(),
+                None => {
+                    return Err(ApiError::new(
+                        StatusCode::CONFLICT,
+                        format!(
+                            "nothing of this project ran in `{}` at {when}: its first deployment here came later \
+                             (`ductus history` lists them)",
+                            engine.environment
+                        ),
+                    ));
+                }
+            }
+        }
         (None, false) => return Err(ApiError::bad_request("name the release to deploy (`release`)")),
         (None, true) => {
             let Some(current) = &current else {
@@ -518,6 +662,21 @@ async fn deploy(engine: Eng, caller: Caller, Json(asked): Json<DeployRequest>) -
             report.short, manifest.project
         );
         return refuse(report, StatusCode::CONFLICT, outcome);
+    }
+    if let Some(at) = asked.at {
+        // This environment's rules hold now as then (a rollback isn't held to them).
+        if !asked.rollback && (!releases.mode.requires.is_empty() || !releases.mode.branches.is_empty()) {
+            let places = engine.store.release_places(&id).await?;
+            let rules = deploy::rules(&releases.mode, &manifest, &branches, &places, &only);
+            if !rules.is_empty() {
+                return Err(ApiError::new(
+                    StatusCode::CONFLICT,
+                    format!("not scheduled: refused by this environment's rules: {}", rules.join("; ")),
+                ));
+            }
+        }
+        let project = manifest.project.clone();
+        return schedule(&engine, &caller, asked, &project, at, (&id, &report.short), &only, reason).await;
     }
     // Some interfaces only: a release of its own, composed from what runs with theirs from the
     // release named (held to this environment's rules as that release's, below).
@@ -854,6 +1013,235 @@ async fn deploy(engine: Eng, caller: Caller, Json(asked): Json<DeployRequest>) -
     Ok((StatusCode::OK, Json(report)).into_response())
 }
 
+/// How far ahead a deployment may be scheduled.
+const SCHEDULE_WITHIN_DAYS: i64 = 90;
+
+/// A deployment scheduled for a time (`POST /deployments` with `at`, 1.1.4).
+#[derive(Serialize, ToSchema)]
+pub struct ScheduledInfo {
+    id: i32,
+    /// When it deploys.
+    at: DateTime<Utc>,
+    /// The release, in hex, and its first 12 characters (chosen when it was scheduled).
+    release: String,
+    short: String,
+    rollback: bool,
+    /// Only these interfaces of it (`ductus deploy --interface`); empty: the whole release.
+    interfaces: Vec<String>,
+    /// Who scheduled it (it runs as them), why, and when.
+    by: String,
+    reason: Option<String>,
+    made_at: DateTime<Utc>,
+    /// `waiting`, `running`, `done` (it ran: `outcome` says how), `failed` (refused or couldn't be
+    /// applied then), `missed` (no engine ran here then) or `cancelled`.
+    state: String,
+    ended_at: Option<DateTime<Utc>>,
+    /// What came of it, in a sentence.
+    outcome: Option<String>,
+    /// The deployment it made.
+    deployment: Option<i32>,
+    /// Who cancelled it.
+    cancelled_by: Option<String>,
+}
+
+impl ScheduledInfo {
+    fn of(s: ductus_store::Scheduled) -> Self {
+        let asked: Option<DeployRequest> = serde_json::from_value(s.request).ok();
+        let release = asked.as_ref().and_then(|a| a.release.clone()).unwrap_or_default();
+        Self {
+            id: s.id,
+            at: s.at,
+            short: release::short(&release).to_string(),
+            release,
+            rollback: asked.as_ref().is_some_and(|a| a.rollback),
+            interfaces: asked.map(|a| a.interfaces).unwrap_or_default(),
+            by: s.by_name,
+            reason: s.reason,
+            made_at: s.made_at,
+            state: s.state,
+            ended_at: s.ended_at,
+            outcome: s.outcome,
+            deployment: s.deployment,
+            cancelled_by: s.ended_by,
+        }
+    }
+}
+
+/// What scheduling a deployment did.
+#[derive(Serialize, ToSchema)]
+pub struct ScheduleReport {
+    scheduled: ScheduledInfo,
+    /// The gate, run when it was scheduled (none with `interfaces`: it runs at the time).
+    gate: Option<CheckInfo>,
+}
+
+/// Schedule a deploy whose release is chosen (`DeployRequest::at`): the gate now, then the row.
+#[allow(clippy::too_many_arguments)]
+async fn schedule(
+    engine: &Shared,
+    caller: &Caller,
+    asked: DeployRequest,
+    project: &str,
+    at: DateTime<Utc>,
+    (id, short): (&[u8], &str),
+    only: &[String],
+    reason: Option<String>,
+) -> Result<Response, ApiError> {
+    let gate = match only {
+        [] => {
+            let check = run_check(engine, caller, id, asked.all_tests).await?;
+            if !check.ok {
+                return Err(ApiError::new(
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    format!(
+                        "not scheduled: the gate found problems with release {short} here (check {}: `ductus release \
+                         checks` shows its report); fix them and release again",
+                        check.id
+                    ),
+                ));
+            }
+            Some(check)
+        }
+        _ => None,
+    };
+    let hex = crate::code::hex(id);
+    let stored = DeployRequest {
+        release: Some(hex.clone()),
+        as_of: None,
+        at: None,
+        interfaces: only.to_vec(),
+        reason: reason.clone(),
+        ..asked
+    };
+    let request = serde_json::to_value(&stored).map_err(anyhow::Error::from)?;
+    let action = "release.schedule";
+    let detail = serde_json::json!({
+        "environment": engine.environment, "at": at.to_rfc3339(), "release": hex, "rollback": stored.rollback,
+        "interfaces": only, "reason": reason, "check": gate.as_ref().map(|g| g.id),
+    });
+    let audit = caller.audit(action).subject(short).detail(detail);
+    let by = caller.by();
+    let row = engine
+        .store
+        .schedule_deployment(
+            &ductus_store::NewScheduled {
+                environment: &engine.environment,
+                project,
+                at,
+                request: &request,
+                by_name: caller.name(),
+                user_id: by.user_id,
+                token_id: by.token_id(),
+                reason: reason.as_deref(),
+            },
+            &audit,
+        )
+        .await?;
+    tracing::info!(id = row.id, at = %at, release = short, by = caller.name(), "deployment scheduled");
+    crate::scheduled_deploys::wake();
+    let report = ScheduleReport { scheduled: ScheduledInfo::of(row), gate };
+    Ok((StatusCode::CREATED, Json(report)).into_response())
+}
+
+/// The scheduled deployments listed.
+#[derive(Serialize, ToSchema)]
+pub struct ScheduledList {
+    /// Those waiting (and one running), soonest first, then the latest 20 that ended, newest first.
+    scheduled: Vec<ScheduledInfo>,
+}
+
+/// Deployments scheduled in this engine's environment (`ductus deploy --scheduled`): every one
+/// still waiting, soonest first, then the 20 that ended last (ran, failed, missed or cancelled),
+/// with what came of each. Empty in folder mode. Anyone signed in.
+#[utoipa::path(
+    get, path = "/deployments/scheduled", operation_id = "list_scheduled_deployments", tag = "releases",
+    responses((status = 200, body = ScheduledList))
+)]
+async fn scheduled(engine: Eng, _caller: Caller) -> Result<Json<ScheduledList>, ApiError> {
+    let Some(project) = engine.releases.as_ref().and_then(|r| r.project()) else {
+        return Ok(Json(ScheduledList { scheduled: Vec::new() }));
+    };
+    let rows = engine.store.scheduled_deployments(&engine.environment, &project, 20).await?;
+    Ok(Json(ScheduledList { scheduled: rows.into_iter().map(ScheduledInfo::of).collect() }))
+}
+
+/// Cancel a scheduled deployment that still waits (`ductus deploy --cancel ID`), audited as
+/// `release.unschedule`. 404: none waits by that id here (it ran, was missed or cancelled: the
+/// list says which). Needs the `deploy` permission.
+#[utoipa::path(
+    delete, path = "/deployments/scheduled/{id}", operation_id = "cancel_scheduled_deployment", tag = "releases",
+    params(("id" = i32, Path, description = "The scheduled deployment's id")),
+    responses((status = 200, body = ScheduledInfo), (status = 404, body = super::ErrorBody), (status = 403, body = super::ErrorBody))
+)]
+async fn cancel_scheduled(
+    engine: Eng,
+    caller: Caller,
+    axum::extract::Path(id): axum::extract::Path<i32>,
+) -> Result<Json<ScheduledInfo>, ApiError> {
+    caller.require_permission("deploy")?;
+    let subject = format!("scheduled deployment {id}");
+    let audit = caller
+        .audit("release.unschedule")
+        .subject(&subject)
+        .detail(serde_json::json!({ "environment": engine.environment, "scheduled": id }));
+    match engine.store.cancel_scheduled(id, &engine.environment, caller.name(), &audit).await? {
+        Some(row) => {
+            tracing::info!(id, by = caller.name(), "scheduled deployment cancelled");
+            crate::scheduled_deploys::wake();
+            Ok(Json(ScheduledInfo::of(row)))
+        }
+        None => Err(ApiError::not_found(format!(
+            "no deployment {id} waits here: it ran, was missed or was cancelled (`ductus deploy --scheduled` lists them)"
+        ))),
+    }
+}
+
+/// What came of a scheduled deployment run: its state, a sentence, the deployment made.
+pub(crate) struct Ran {
+    pub state: &'static str,
+    pub outcome: String,
+    pub deployment: Option<i32>,
+}
+
+/// Run a scheduled deployment now: as `POST /deployments` from whoever scheduled it, their
+/// account read again (a revoked token, a disabled user, a permission taken away: it fails).
+pub(crate) async fn run_scheduled(engine: &Shared, s: &ductus_store::Scheduled) -> Ran {
+    let failed = |outcome: String| Ran { state: "failed", outcome, deployment: None };
+    let who = match engine.store.principal_again(s.user_id, s.token_id).await {
+        Ok(Some(who)) => who,
+        Ok(None) => {
+            return failed(format!("not deployed: {} can't act any more (disabled, removed or revoked)", s.by_name));
+        }
+        Err(e) => return failed(format!("not deployed: couldn't read who scheduled it ({e:#})")),
+    };
+    let asked: DeployRequest = match serde_json::from_value(s.request.clone()) {
+        Ok(asked) => asked,
+        Err(e) => return failed(format!("not deployed: its request couldn't be read ({e})")),
+    };
+    let caller = Caller {
+        who,
+        session: None,
+        cookie: None,
+        via: "schedule",
+        ip: None,
+        request: format!("POST /api/v1/deployments (scheduled deployment {})", s.id),
+    };
+    let answer = deploy(axum::extract::State(engine.clone()), caller, Json(asked)).await;
+    let response = match answer {
+        Ok(response) => response,
+        Err(e) => return failed(format!("not deployed: {}", e.message)),
+    };
+    let status = response.status();
+    let body = axum::body::to_bytes(response.into_body(), 16 << 20).await.unwrap_or_default();
+    let report: serde_json::Value = serde_json::from_slice(&body).unwrap_or_default();
+    let outcome = report["outcome"].as_str().unwrap_or("(no outcome)").to_string();
+    let deployment = report["deployment"].as_i64().and_then(|d| i32::try_from(d).ok());
+    match status.is_success() && report["ok"].as_bool() == Some(true) {
+        true => Ran { state: "done", outcome, deployment },
+        false => failed(outcome),
+    }
+}
+
 /// The record a release file carries of this deploy: this environment's first deployment of the
 /// release here, or (a composed deploy, `only`) of a release composed from it with at least those
 /// interfaces, this deployment's when it's one of them. What `ductus deploy` writes into the file
@@ -971,7 +1359,7 @@ async fn composed(
 }
 
 /// "1 h", "15 min", "90 s".
-fn span(d: Duration) -> String {
+pub(crate) fn span(d: Duration) -> String {
     match d.as_secs() {
         s if s >= 3600 && s % 3600 == 0 => format!("{} h", s / 3600),
         s if s >= 60 && s % 60 == 0 => format!("{} min", s / 60),

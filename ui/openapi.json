@@ -653,7 +653,7 @@
         "tags": [
           "releases"
         ],
-        "summary": "Deploy a stored release to this engine (release mode): this environment's rules, the \"replaces\"\ncheck, what it changes here (`plan`), the gate (or a recent passing check reused), then **in\nplace** when only interfaces' code, destinations, destination settings and sources change, or\ninterfaces are added or removed (those interfaces' workers and sources restart, move, start or\nstop between two messages; the others never pause), else\nthe handover to an engine running it (`plan.handover_because` says why); or roll back\n(`rollback`) to a release that ran here before, the same way. With `interfaces`, only those\ninterfaces' work from the release: a release composed from what runs with theirs is stored and\ndeployed (`composed` says what it took). Answers once it runs (in place: milliseconds; a\nhandover: when the new engine sends), or when it couldn't (this one goes on as it was), plus\nthe gate's time when it runs. **One deploy or check at a time per engine, in turn**: one sent\nwhile another runs waits (`waited_ms`), up to 5 minutes, then reads what runs. 200: deployed\n(`applied` says how). 409: refused before anything ran (folder mode, 5 minutes waited for the\ndeploys before it, the release already runs, this environment's rules, its \"replaces\" check\nnames someone's work, a rollback to a release that never ran here, `in_place_only` and it needs\nthe handover, `interfaces` that would change another interface or that nothing runs under yet),\nthe report says why. 422: the gate found problems. 500: it couldn't be applied (this engine\ngoes on as it was). Needs the `deploy` permission.",
+        "summary": "Deploy a stored release to this engine (release mode): this environment's rules, the \"replaces\"\ncheck, what it changes here (`plan`), the gate (or a recent passing check reused), then **in\nplace** when only interfaces' code, destinations, destination settings and sources change, or\ninterfaces are added or removed (those interfaces' workers and sources restart, move, start or\nstop between two messages; the others never pause), else\nthe handover to an engine running it (`plan.handover_because` says why); or roll back\n(`rollback`) to a release that ran here before, the same way. With `interfaces`, only those\ninterfaces' work from the release: a release composed from what runs with theirs is stored and\ndeployed (`composed` says what it took). Answers once it runs (in place: milliseconds; a\nhandover: when the new engine sends), or when it couldn't (this one goes on as it was), plus\nthe gate's time when it runs. **One deploy or check at a time per engine, in turn**: one sent\nwhile another runs waits (`waited_ms`), up to 5 minutes, then reads what runs. 200: deployed\n(`applied` says how). 409: refused before anything ran (folder mode, 5 minutes waited for the\ndeploys before it, the release already runs, this environment's rules, its \"replaces\" check\nnames someone's work, a rollback to a release that never ran here, `in_place_only` and it needs\nthe handover, `interfaces` that would change another interface or that nothing runs under yet),\nthe report says why. 422: the gate found problems. 500: it couldn't be applied (this engine\ngoes on as it was). 201: scheduled for later (`at`): the gate ran now, and the engine deploys it\nthen (`GET /deployments/scheduled` lists it). Needs the `deploy` permission.",
         "operationId": "deploy_release",
         "requestBody": {
           "content": {
@@ -672,6 +672,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/DeployReport"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Scheduled (`at`): the gate passed now, and it deploys then",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScheduleReport"
                 }
               }
             }
@@ -721,6 +731,76 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/DeployReport"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/deployments/scheduled": {
+      "get": {
+        "tags": [
+          "releases"
+        ],
+        "summary": "Deployments scheduled in this engine's environment (`ductus deploy --scheduled`): every one\nstill waiting, soonest first, then the 20 that ended last (ran, failed, missed or cancelled),\nwith what came of each. Empty in folder mode. Anyone signed in.",
+        "operationId": "list_scheduled_deployments",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScheduledList"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/deployments/scheduled/{id}": {
+      "delete": {
+        "tags": [
+          "releases"
+        ],
+        "summary": "Cancel a scheduled deployment that still waits (`ductus deploy --cancel ID`), audited as\n`release.unschedule`. 404: none waits by that id here (it ran, was missed or cancelled: the\nlist says which). Needs the `deploy` permission.",
+        "operationId": "cancel_scheduled_deployment",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The scheduled deployment's id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScheduledInfo"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -2311,6 +2391,46 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/interfaces/{name}/tests": {
+      "get": {
+        "tags": [
+          "releases"
+        ],
+        "summary": "An interface's tests as the gate last ran them for the release running here, from the newest\ncheck that ran them (a check runs only the tests of what the release changes, unless\n`--all-tests`), and how the release's tests went when it was made. Anyone signed in.",
+        "operationId": "interface_tests",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Interface name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterfaceTests"
                 }
               }
             }
@@ -6107,6 +6227,54 @@
           }
         }
       },
+      "CheckedTests": {
+        "type": "object",
+        "required": [
+          "check",
+          "at",
+          "by",
+          "passed",
+          "failed",
+          "not_run",
+          "tests"
+        ],
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "by": {
+            "type": "string"
+          },
+          "check": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The check (`GET /releases/{id}/checks/{check}` has its whole report)."
+          },
+          "failed": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "not_run": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "passed": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "tests": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "Each test: `name`, `ok` (none: not run, with `not_run` saying why), `ms`, and for a failed\none its `error`, `file` and `line`."
+          }
+        }
+      },
       "CodeCheck": {
         "type": "object",
         "description": "A code from the app.",
@@ -6586,6 +6754,22 @@
           "all_tests": {
             "type": "boolean",
             "description": "Run every interface's tests in the gate, not only those of what the release changes here\n(a passing check is reused only when it ran them all too: never, then)."
+          },
+          "as_of": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Instead of `release`: the release that ran in this environment at this time (1.1.4), \"how\nit was then\". With `interfaces`, only their work from it; with `rollback`, the whole of it\nas a rollback. 409 when nothing of this project ran here then."
+          },
+          "at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Later (1.1.4, `ductus deploy --at`): schedule it for this time instead of deploying now.\nThe release is chosen now (`as_of` and a rollback's target too), this environment's rules\nand the gate run now (the gate except with `interfaces`: what it composes is only known\nthen), refusing as a deploy would (409, 422); at the time, the engine running this environment deploys it as whoever scheduled\nit, their account read again, and everything above runs then as for a deploy sent then.\nAnswers 201 with what was scheduled. Missed when no engine runs here then (15 minutes\nlate at most): never deployed late. At most 90 days ahead."
           },
           "force": {
             "type": "boolean",
@@ -9070,6 +9254,52 @@
           }
         }
       },
+      "InterfaceTests": {
+        "type": "object",
+        "description": "An interface's tests as the gate last ran them for the release running here.",
+        "required": [
+          "interface",
+          "mode"
+        ],
+        "properties": {
+          "checked": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CheckedTests",
+                "description": "The newest check of the running release here that ran this interface's tests; none when\nno check here did (it didn't change in the checks since, or they were before 1.1.4)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "interface": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string",
+            "description": "`release` (the engine runs releases) or `folder` (a project folder: no gate keeps results;\nrun `ductus test`)."
+          },
+          "release": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The release running here (its first 12 characters)."
+          },
+          "when_made": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MadeTests",
+                "description": "When the release was made, its tests ran on the maker's machine: how many passed and failed\n(all interfaces'), or that they weren't run (`--no-tests`)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "InterfaceTotals": {
         "type": "object",
         "description": "Counts over every interface (what the overview's tiles show).",
@@ -9718,6 +9948,29 @@
               "type": "string"
             },
             "description": "Interfaces in the previous update that the engine no longer runs (empty when `complete`)."
+          }
+        }
+      },
+      "MadeTests": {
+        "type": "object",
+        "required": [
+          "ran",
+          "passed",
+          "failed"
+        ],
+        "properties": {
+          "failed": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "passed": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "ran": {
+            "type": "boolean"
           }
         }
       },
@@ -11688,6 +11941,135 @@
             "type": "integer",
             "description": "Every run in this environment.",
             "minimum": 0
+          }
+        }
+      },
+      "ScheduleReport": {
+        "type": "object",
+        "description": "What scheduling a deployment did.",
+        "required": [
+          "scheduled"
+        ],
+        "properties": {
+          "gate": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CheckInfo",
+                "description": "The gate, run when it was scheduled (none with `interfaces`: it runs at the time)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "scheduled": {
+            "$ref": "#/components/schemas/ScheduledInfo"
+          }
+        }
+      },
+      "ScheduledInfo": {
+        "type": "object",
+        "description": "A deployment scheduled for a time (`POST /deployments` with `at`, 1.1.4).",
+        "required": [
+          "id",
+          "at",
+          "release",
+          "short",
+          "rollback",
+          "interfaces",
+          "by",
+          "made_at",
+          "state"
+        ],
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it deploys."
+          },
+          "by": {
+            "type": "string",
+            "description": "Who scheduled it (it runs as them), why, and when."
+          },
+          "cancelled_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Who cancelled it."
+          },
+          "deployment": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The deployment it made."
+          },
+          "ended_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "interfaces": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Only these interfaces of it (`ductus deploy --interface`); empty: the whole release."
+          },
+          "made_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "outcome": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What came of it, in a sentence."
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "release": {
+            "type": "string",
+            "description": "The release, in hex, and its first 12 characters (chosen when it was scheduled)."
+          },
+          "rollback": {
+            "type": "boolean"
+          },
+          "short": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "description": "`waiting`, `running`, `done` (it ran: `outcome` says how), `failed` (refused or couldn't be\napplied then), `missed` (no engine ran here then) or `cancelled`."
+          }
+        }
+      },
+      "ScheduledList": {
+        "type": "object",
+        "description": "The scheduled deployments listed.",
+        "required": [
+          "scheduled"
+        ],
+        "properties": {
+          "scheduled": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ScheduledInfo"
+            },
+            "description": "Those waiting (and one running), soonest first, then the latest 20 that ended, newest first."
           }
         }
       },

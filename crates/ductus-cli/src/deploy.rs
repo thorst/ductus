@@ -31,8 +31,34 @@ pub struct Deploy {
     pub in_place_only: bool,
     /// Only these interfaces of the release (`--interface`): the engine composes a release of its own.
     pub interfaces: Vec<String>,
+    /// `--as-of`: the release that ran there then.
+    pub as_of: Option<chrono::DateTime<chrono::Utc>>,
+    /// `--at`: schedule it for then instead.
+    pub at: Option<chrono::DateTime<chrono::Utc>>,
     pub json: bool,
     pub timeout: Duration,
+}
+
+/// A time given on the command line: RFC 3339 (`2026-12-14T08:00:00Z`), or a duration back from
+/// now (`2d`, `90m`).
+pub fn moment(text: &str) -> Result<chrono::DateTime<chrono::Utc>> {
+    if let Ok(back) = ductus_core::config::parse_duration(text) {
+        return Ok(chrono::Utc::now() - chrono::Duration::from_std(back)?);
+    }
+    chrono::DateTime::parse_from_rfc3339(text.trim())
+        .map(|t| t.with_timezone(&chrono::Utc))
+        .with_context(|| format!("`{text}`: a time like 2026-12-14T08:00:00Z, or how long ago, like 2d"))
+}
+
+/// A time ahead given on the command line: RFC 3339 (`2026-12-19T02:00:00-05:00`), or how long
+/// from now (`3h`).
+pub fn ahead(text: &str) -> Result<chrono::DateTime<chrono::Utc>> {
+    if let Ok(on) = ductus_core::config::parse_duration(text) {
+        return Ok(chrono::Utc::now() + chrono::Duration::from_std(on)?);
+    }
+    chrono::DateTime::parse_from_rfc3339(text.trim())
+        .map(|t| t.with_timezone(&chrono::Utc))
+        .with_context(|| format!("`{text}`: a time like 2026-12-19T02:00:00-05:00, or how long from now, like 3h"))
 }
 
 fn api(url: &str) -> String {
@@ -99,6 +125,42 @@ pub async fn run(d: Deploy) -> Result<bool> {
     if !id.is_empty() {
         request["release"] = id.clone().into();
     }
+    if let Some(when) = d.as_of {
+        request["as_of"] = when.to_rfc3339().into();
+    }
+    if let Some(at) = d.at {
+        request["at"] = at.to_rfc3339().into();
+        say(format!("scheduling it for {}: the gate runs now…", local(at)));
+        let response = client
+            .post(format!("{base}/deployments"))
+            .bearer_auth(&token)
+            .json(&request)
+            .send()
+            .await
+            .with_context(|| reach(&base))?;
+        let status = response.status();
+        let report: Value = response.json().await.unwrap_or(Value::Null);
+        if status != reqwest::StatusCode::CREATED {
+            bail!("{status}: {}", error(&report));
+        }
+        if d.json {
+            println!("{}", serde_json::to_string_pretty(&report)?);
+        } else {
+            let s = &report["scheduled"];
+            println!(
+                "scheduled: deployment {} of release {} at {}{}",
+                s["id"],
+                s["short"].as_str().unwrap_or("?"),
+                s["at"].as_str().and_then(|t| t.parse().ok()).map(local).unwrap_or_default(),
+                match report["gate"]["id"].as_i64() {
+                    Some(check) => format!(" (gate passed: check {check})"),
+                    None => " (the gate runs then)".to_string(),
+                }
+            );
+            println!("  list: ductus deploy --scheduled   cancel: ductus deploy --cancel {}", s["id"]);
+        }
+        return Ok(true);
+    }
     say(if d.rollback {
         "rolling back: the gate runs, then it's applied (in place when it can be, else by the handover)…".to_string()
     } else if !d.interfaces.is_empty() {
@@ -149,6 +211,91 @@ pub async fn run(d: Deploy) -> Result<bool> {
         }
     }
     Ok(ok)
+}
+
+/// A time as the person at this machine reads it.
+fn local(at: chrono::DateTime<chrono::Utc>) -> String {
+    at.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M:%S %:z").to_string()
+}
+
+/// `ductus deploy --scheduled`: what waits, and what came of the last ones.
+pub async fn scheduled(to: &str, token: Option<String>, json: bool) -> Result<bool> {
+    let token = token.filter(|t| !t.trim().is_empty()).context("set DUCTUS_API_TOKEN to a token of the engine")?;
+    let base = api(to);
+    let response = reqwest::Client::new()
+        .get(format!("{base}/deployments/scheduled"))
+        .bearer_auth(&token)
+        .send()
+        .await
+        .with_context(|| format!("can't reach the engine's API at {base} (is it running? `--to`, DUCTUS_API_URL)"))?;
+    let status = response.status();
+    let body: Value = response.json().await.unwrap_or(Value::Null);
+    if !status.is_success() {
+        bail!("{status}: {}", error(&body));
+    }
+    if json {
+        println!("{}", serde_json::to_string_pretty(&body)?);
+        return Ok(true);
+    }
+    print!("{}", scheduled_text(&body));
+    Ok(true)
+}
+
+/// The scheduled deployments as a table, a line each.
+fn scheduled_text(body: &Value) -> String {
+    let rows = body["scheduled"].as_array().cloned().unwrap_or_default();
+    if rows.is_empty() {
+        return "nothing scheduled (`ductus deploy RELEASE --at TIME -m WHY` schedules a deploy)\n".to_string();
+    }
+    let mut out = String::new();
+    for s in &rows {
+        let at = s["at"].as_str().and_then(|t| t.parse().ok()).map(local).unwrap_or_default();
+        let what = match (s["rollback"] == true, s["interfaces"].as_array().filter(|i| !i.is_empty())) {
+            (true, _) => format!("rollback to {}", s["short"].as_str().unwrap_or("?")),
+            (false, Some(only)) => format!(
+                "{} ({} only)",
+                s["short"].as_str().unwrap_or("?"),
+                only.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", ")
+            ),
+            (false, None) => s["short"].as_str().unwrap_or("?").to_string(),
+        };
+        out.push_str(&format!(
+            "{:>4}  {:<9}  {at}  {what}  by {}{}\n",
+            s["id"].as_i64().unwrap_or_default(),
+            s["state"].as_str().unwrap_or("?"),
+            s["by"].as_str().unwrap_or("?"),
+            s["reason"].as_str().map(|r| format!(": {r}")).unwrap_or_default()
+        ));
+        if let Some(outcome) = s["outcome"].as_str() {
+            out.push_str(&format!("        {outcome}\n"));
+        }
+    }
+    out
+}
+
+/// `ductus deploy --cancel ID`.
+pub async fn cancel(to: &str, token: Option<String>, id: i32, json: bool) -> Result<bool> {
+    let token = token.filter(|t| !t.trim().is_empty()).context(
+        "set DUCTUS_API_TOKEN to a token with the `deploy` permission (on the server: `ductus token create ci --role operator --permission deploy`)",
+    )?;
+    let base = api(to);
+    let response = reqwest::Client::new()
+        .delete(format!("{base}/deployments/scheduled/{id}"))
+        .bearer_auth(&token)
+        .send()
+        .await
+        .with_context(|| format!("can't reach the engine's API at {base} (is it running? `--to`, DUCTUS_API_URL)"))?;
+    let status = response.status();
+    let body: Value = response.json().await.unwrap_or(Value::Null);
+    if !status.is_success() {
+        bail!("{status}: {}", error(&body));
+    }
+    if json {
+        println!("{}", serde_json::to_string_pretty(&body)?);
+    } else {
+        println!("cancelled: scheduled deployment {id} (release {}) won't run", body["short"].as_str().unwrap_or("?"));
+    }
+    Ok(true)
 }
 
 /// Store a release file on the engine (`POST /releases`); its id.
@@ -366,6 +513,35 @@ fn text(r: &Value) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_time_ahead_is_a_moment_or_how_long_from_now() {
+        let now = chrono::Utc::now();
+        let in_3h = ahead("3h").unwrap();
+        assert!((in_3h - now - chrono::Duration::hours(3)).num_seconds().abs() < 5);
+        let back = moment("3h").unwrap();
+        assert!((now - back - chrono::Duration::hours(3)).num_seconds().abs() < 5);
+        assert_eq!(ahead("2026-12-19T02:00:00-05:00").unwrap().to_rfc3339(), "2026-12-19T07:00:00+00:00");
+        assert!(ahead("tomorrow").unwrap_err().to_string().contains("how long from now, like 3h"));
+    }
+
+    #[test]
+    fn the_scheduled_list_says_what_waits_and_what_came_of_the_rest() {
+        assert!(scheduled_text(&json!({ "scheduled": [] })).starts_with("nothing scheduled"));
+        let text = scheduled_text(&json!({ "scheduled": [
+            { "id": 6, "state": "waiting", "at": "2026-12-19T07:00:00Z", "short": "7427b4d0a2b8", "rollback": true,
+              "interfaces": [], "by": "ci", "reason": "back", "outcome": null },
+            { "id": 5, "state": "done", "at": "2026-12-18T07:00:00Z", "short": "212583ebcc72", "rollback": false,
+              "interfaces": ["lab"], "by": "ann", "reason": null, "outcome": "applied in place" },
+        ]}));
+        let lines: Vec<&str> = text.lines().collect();
+        assert!(
+            lines[0].starts_with("   6  waiting") && lines[0].ends_with("rollback to 7427b4d0a2b8  by ci: back"),
+            "{text}"
+        );
+        assert!(lines[1].ends_with("212583ebcc72 (lab only)  by ann"), "{text}");
+        assert_eq!(lines[2], "        applied in place");
+    }
 
     #[test]
     fn a_refusal_names_whose_work_and_the_gate_isnt_run() {

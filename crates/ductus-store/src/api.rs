@@ -385,6 +385,32 @@ impl Store {
         Ok(true)
     }
 
+    /// Who asked for something earlier, as they are now (1.1.4: a deployment scheduled for a time
+    /// runs as whoever scheduled it, so what they may do is read again when it runs): the token
+    /// (`token_id`) as a token is checked, else the user as their own session is. None: the account
+    /// can't act any more (a revoked token, a disabled or removed user).
+    pub async fn principal_again(&self, user_id: Option<i32>, token_id: Option<i32>) -> Result<Option<Principal>> {
+        let sql = match token_id {
+            Some(_) => format!(
+                "SELECT NULL::int4 AS session_id, NULL::int4 AS session_user, NULL::timestamptz AS last_seen_at,
+                        NULL::timestamptz AS expires_at, {WHO}
+                 FROM api_tokens t LEFT JOIN users u ON u.id = t.user_id WHERE t.id = $1"
+            ),
+            None => format!(
+                "SELECT NULL::int4 AS session_id, u.id AS session_user, NULL::timestamptz AS last_seen_at,
+                        NULL::timestamptz AS expires_at, {WHO}
+                 FROM users u LEFT JOIN api_tokens t ON false WHERE u.id = $1"
+            ),
+        };
+        let Some(id) = token_id.or(user_id) else { return Ok(None) };
+        let row = sqlx::query_as::<_, WhoRow>(sqlx::AssertSqlSafe(sql))
+            .bind(id)
+            .fetch_optional(&self.pool)
+            .await
+            .context("reading who scheduled it")?;
+        Ok(row.and_then(|r| r.principal()))
+    }
+
     /// Who the live token with this secret is, if anyone. Notes when it was used, at most once a
     /// minute per token (a write per API call would be wasted work).
     pub async fn authenticate(&self, secret: &str) -> Result<Option<Principal>> {

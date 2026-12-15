@@ -120,7 +120,7 @@ pub async fn make(args: Make) -> Result<()> {
         if !args.json {
             eprintln!("running the tests on what the release carries…");
         }
-        let (passed, failed, ms, output) = run_tests(&copy, &args.env, &[])?;
+        let (passed, failed, ms, output, _) = run_tests(&copy, &args.env, &[])?;
         if failed > 0 {
             eprint!("{}", inside(&output, &copy, &root));
             bail!(
@@ -343,7 +343,47 @@ fn list(items: &[String]) -> String {
 
 /// `ductus test` as this binary on `root`, writing nothing (`--read-only`): passed, failed, the
 /// milliseconds and its whole output. `only`: these interfaces (none: every one).
-fn run_tests(root: &Path, env: &str, only: &[String]) -> Result<(u64, u64, u64, String)> {
+/// Each interface's tests from `ductus test --json`'s lines (1.1.4: kept in the check's report as
+/// `test_results`, which the console shows on the interface's page): passed, failed and not run,
+/// and each test's name, outcome, time and (failed) error. A failure to load its tests is one
+/// failed test named "loading its tests".
+fn results_by_interface(stdout: &str) -> serde_json::Map<String, Value> {
+    let mut by: serde_json::Map<String, Value> = serde_json::Map::new();
+    for line in stdout.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()) {
+        let (kind, Some(interface)) = (line["type"].as_str(), line["interface"].as_str()) else { continue };
+        let entry = by
+            .entry(interface.to_string())
+            .or_insert_with(|| json!({ "passed": 0, "failed": 0, "not_run": 0, "tests": [] }));
+        let error = |e: &Value| e.as_str().map(|e| e.chars().take(2000).collect::<String>());
+        let test = match kind {
+            Some("load") => json!({ "name": "loading its tests", "ok": false, "error": error(&line["error"]) }),
+            Some("test") if line["notRun"].is_string() => {
+                json!({ "name": line["name"], "ok": null, "not_run": line["notRun"] })
+            }
+            Some("test") => json!({
+                "name": line["name"], "ok": line["ok"], "ms": line["ms"], "error": error(&line["error"]),
+                "file": line["file"], "line": line["line"],
+            }),
+            _ => continue,
+        };
+        let counter = match test["ok"].as_bool() {
+            Some(true) => "passed",
+            Some(false) => "failed",
+            None => "not_run",
+        };
+        entry[counter] = (entry[counter].as_u64().unwrap_or(0) + 1).into();
+        if let Some(tests) = entry["tests"].as_array_mut() {
+            tests.push(test);
+        }
+    }
+    by
+}
+
+/// What `ductus test` did: passed, failed, milliseconds, the failures as text, and each
+/// interface's results (`results_by_interface`).
+type TestRun = (u64, u64, u64, String, serde_json::Map<String, Value>);
+
+fn run_tests(root: &Path, env: &str, only: &[String]) -> Result<TestRun> {
     let mut command = Command::new(std::env::current_exe()?);
     command.args(["test", "--read-only", "--json", "--root"]).arg(root).args(["--env", env]);
     for name in only {
@@ -372,7 +412,7 @@ fn run_tests(root: &Path, env: &str, only: &[String]) -> Result<(u64, u64, u64, 
         }
     }
     text.push_str(&String::from_utf8_lossy(&out.stderr));
-    Ok((passed, failed, ms, text))
+    Ok((passed, failed, ms, text, results_by_interface(&stdout)))
 }
 
 fn indent(text: &str) -> String {
@@ -442,6 +482,7 @@ pub async fn check(args: Check) -> Result<bool> {
     } else {
         (only, why)
     };
+    let mut results = serde_json::Map::new();
     let tested: Vec<String> = if changes.as_ref().is_some_and(Vec::is_empty) && !args.all_tests && manifest.tests.ran {
         report.add(
             Level::Ok,
@@ -452,18 +493,23 @@ pub async fn check(args: Check) -> Result<bool> {
     } else {
         match run_tests(&copy, &args.env, &only) {
             Err(e) => report.add(Level::Problem, format!("tests: {e:#}"), Vec::new()),
-            Ok((passed, 0, ms, _)) => {
+            Ok((passed, 0, ms, _, by)) => {
+                results = by;
                 report.add(Level::Ok, format!("{why}: {passed} passed in {:.1} s", ms as f64 / 1000.0), Vec::new())
             }
-            Ok((passed, failed, _, output)) => report.add(
-                Level::Problem,
-                format!("{why}: {failed} failed, {passed} passed"),
-                inside(&output, &copy, Path::new("the release")).lines().map(str::to_string).collect(),
-            ),
+            Ok((passed, failed, _, output, by)) => {
+                results = by;
+                report.add(
+                    Level::Problem,
+                    format!("{why}: {failed} failed, {passed} passed"),
+                    inside(&output, &copy, Path::new("the release")).lines().map(str::to_string).collect(),
+                )
+            }
         }
         if only.is_empty() { every } else { only }
     };
     report.detail("tested", json!(tested));
+    report.detail("test_results", Value::Object(results));
 
     let took = started.elapsed().as_secs_f64();
     let ok = report.problems == 0;
@@ -635,6 +681,30 @@ fn validate(copy: &Path, env: &str, database_url: Option<&str>, report: &mut Rep
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The gate keeps each interface's tests from `ductus test --json`, for the console.
+    #[test]
+    fn test_results_are_kept_by_interface() {
+        let stdout = [
+            r#"{"type":"test","interface":"adt","name":"routes A01","ok":true,"ms":3,"file":"interfaces/adt/t.test.ts","line":4}"#,
+            r#"{"type":"test","interface":"adt","name":"maps PV1","ok":false,"ms":5,"error":"expected LAB, got HOSP"}"#,
+            r#"{"type":"test","interface":"adt","name":"later","notRun":"only: another test"}"#,
+            r#"{"type":"load","interface":"orders","error":"SyntaxError: Unexpected token"}"#,
+            r#"{"type":"summary","passed":1,"failed":2,"ms":40}"#,
+        ]
+        .join("\n");
+        let by = super::results_by_interface(&stdout);
+        let adt = &by["adt"];
+        assert_eq!(
+            (adt["passed"].as_u64(), adt["failed"].as_u64(), adt["not_run"].as_u64()),
+            (Some(1), Some(1), Some(1))
+        );
+        assert_eq!(adt["tests"][1]["error"], "expected LAB, got HOSP");
+        assert_eq!(adt["tests"][0]["file"], "interfaces/adt/t.test.ts");
+        assert_eq!(by["orders"]["tests"][0]["name"], "loading its tests");
+        assert_eq!(by["orders"]["failed"].as_u64(), Some(1));
+        assert_eq!(by.len(), 2, "the summary isn't an interface");
+    }
 
     #[test]
     fn paths_from_outside_the_project_are_told() {

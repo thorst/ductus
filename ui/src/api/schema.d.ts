@@ -191,10 +191,53 @@ export interface paths {
          *     names someone's work, a rollback to a release that never ran here, `in_place_only` and it needs
          *     the handover, `interfaces` that would change another interface or that nothing runs under yet),
          *     the report says why. 422: the gate found problems. 500: it couldn't be applied (this engine
-         *     goes on as it was). Needs the `deploy` permission.
+         *     goes on as it was). 201: scheduled for later (`at`): the gate ran now, and the engine deploys it
+         *     then (`GET /deployments/scheduled` lists it). Needs the `deploy` permission.
          */
         post: operations["deploy_release"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/deployments/scheduled": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Deployments scheduled in this engine's environment (`ductus deploy --scheduled`): every one
+         *     still waiting, soonest first, then the 20 that ended last (ran, failed, missed or cancelled),
+         *     with what came of each. Empty in folder mode. Anyone signed in.
+         */
+        get: operations["list_scheduled_deployments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/deployments/scheduled/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Cancel a scheduled deployment that still waits (`ductus deploy --cancel ID`), audited as
+         *     `release.unschedule`. 404: none waits by that id here (it ran, was missed or cancelled: the
+         *     list says which). Needs the `deploy` permission.
+         */
+        delete: operations["cancel_scheduled_deployment"];
         options?: never;
         head?: never;
         patch?: never;
@@ -644,6 +687,27 @@ export interface paths {
         };
         /** An interface's messages, newest first, a page at a time. */
         get: operations["list_messages"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/interfaces/{name}/tests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * An interface's tests as the gate last ran them for the release running here, from the newest
+         *     check that ran them (a check runs only the tests of what the release changes, unless
+         *     `--all-tests`), and how the release's tests went when it was made. Anyone signed in.
+         */
+        get: operations["interface_tests"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1961,6 +2025,27 @@ export interface components {
             /** Format: float */
             seconds: number;
         };
+        CheckedTests: {
+            /** Format: date-time */
+            at: string;
+            by: string;
+            /**
+             * Format: int32
+             * @description The check (`GET /releases/{id}/checks/{check}` has its whole report).
+             */
+            check: number;
+            /** Format: int64 */
+            failed: number;
+            /** Format: int64 */
+            not_run: number;
+            /** Format: int64 */
+            passed: number;
+            /**
+             * @description Each test: `name`, `ok` (none: not run, with `not_run` saying why), `ms`, and for a failed
+             *     one its `error`, `file` and `line`.
+             */
+            tests: Record<string, never>[];
+        };
         /** @description A code from the app. */
         CodeCheck: {
             /** @description The 6 digits the app shows now. */
@@ -2151,6 +2236,24 @@ export interface components {
              *     (a passing check is reused only when it ran them all too: never, then).
              */
             all_tests?: boolean;
+            /**
+             * Format: date-time
+             * @description Instead of `release`: the release that ran in this environment at this time (1.1.4), "how
+             *     it was then". With `interfaces`, only their work from it; with `rollback`, the whole of it
+             *     as a rollback. 409 when nothing of this project ran here then.
+             */
+            as_of?: string | null;
+            /**
+             * Format: date-time
+             * @description Later (1.1.4, `ductus deploy --at`): schedule it for this time instead of deploying now.
+             *     The release is chosen now (`as_of` and a rollback's target too), this environment's rules
+             *     and the gate run now (the gate except with `interfaces`: what it composes is only known
+             *     then), refusing as a deploy would (409, 422); at the time, the engine running this environment deploys it as whoever scheduled
+             *     it, their account read again, and everything above runs then as for a deploy sent then.
+             *     Answers 201 with what was scheduled. Missed when no engine runs here then (15 minutes
+             *     late at most): never deployed late. At most 90 days ahead.
+             */
+            at?: string | null;
             /**
              * @description Deploy over someone else's work the "replaces" check names: their change is undone. The
              *     interfaces and whose work go into the audit log (`release.force`) and the deployment's
@@ -3204,6 +3307,19 @@ export interface components {
              */
             worst: string;
         };
+        /** @description An interface's tests as the gate last ran them for the release running here. */
+        InterfaceTests: {
+            checked?: components["schemas"]["CheckedTests"] | null;
+            interface: string;
+            /**
+             * @description `release` (the engine runs releases) or `folder` (a project folder: no gate keeps results;
+             *     run `ductus test`).
+             */
+            mode: string;
+            /** @description The release running here (its first 12 characters). */
+            release?: string | null;
+            when_made?: components["schemas"]["MadeTests"] | null;
+        };
         /** @description Counts over every interface (what the overview's tiles show). */
         InterfaceTotals: {
             /** @description Needing attention (as `attention=true` lists them). */
@@ -3474,6 +3590,13 @@ export interface components {
             interfaces: components["schemas"]["LiveInterface"][];
             /** @description Interfaces in the previous update that the engine no longer runs (empty when `complete`). */
             removed: string[];
+        };
+        MadeTests: {
+            /** Format: int64 */
+            failed: number;
+            /** Format: int64 */
+            passed: number;
+            ran: boolean;
         };
         MessageDetail: components["schemas"]["MessageSummary"] & {
             /** @description What people did to it (resends, edits), oldest first. */
@@ -4252,6 +4375,53 @@ export interface components {
             /** @description Every run in this environment. */
             total: number;
         };
+        /** @description What scheduling a deployment did. */
+        ScheduleReport: {
+            gate?: components["schemas"]["CheckInfo"] | null;
+            scheduled: components["schemas"]["ScheduledInfo"];
+        };
+        /** @description A deployment scheduled for a time (`POST /deployments` with `at`, 1.1.4). */
+        ScheduledInfo: {
+            /**
+             * Format: date-time
+             * @description When it deploys.
+             */
+            at: string;
+            /** @description Who scheduled it (it runs as them), why, and when. */
+            by: string;
+            /** @description Who cancelled it. */
+            cancelled_by?: string | null;
+            /**
+             * Format: int32
+             * @description The deployment it made.
+             */
+            deployment?: number | null;
+            /** Format: date-time */
+            ended_at?: string | null;
+            /** Format: int32 */
+            id: number;
+            /** @description Only these interfaces of it (`ductus deploy --interface`); empty: the whole release. */
+            interfaces: string[];
+            /** Format: date-time */
+            made_at: string;
+            /** @description What came of it, in a sentence. */
+            outcome?: string | null;
+            reason?: string | null;
+            /** @description The release, in hex, and its first 12 characters (chosen when it was scheduled). */
+            release: string;
+            rollback: boolean;
+            short: string;
+            /**
+             * @description `waiting`, `running`, `done` (it ran: `outcome` says how), `failed` (refused or couldn't be
+             *     applied then), `missed` (no engine ran here then) or `cancelled`.
+             */
+            state: string;
+        };
+        /** @description The scheduled deployments listed. */
+        ScheduledList: {
+            /** @description Those waiting (and one running), soonest first, then the latest 20 that ended, newest first. */
+            scheduled: components["schemas"]["ScheduledInfo"][];
+        };
         /** @description Where your second factor stands. */
         SecondFactorStatus: {
             /**
@@ -5025,6 +5195,15 @@ export interface operations {
                     "application/json": components["schemas"]["DeployReport"];
                 };
             };
+            /** @description Scheduled (`at`): the gate passed now, and it deploys then */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScheduleReport"];
+                };
+            };
             /** @description No reason given, no release named, or no such release */
             400: {
                 headers: {
@@ -5067,6 +5246,63 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DeployReport"];
+                };
+            };
+        };
+    };
+    list_scheduled_deployments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScheduledList"];
+                };
+            };
+        };
+    };
+    cancel_scheduled_deployment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The scheduled deployment's id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScheduledInfo"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
         };
@@ -6129,6 +6365,36 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    interface_tests: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Interface name */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InterfaceTests"];
                 };
             };
             404: {

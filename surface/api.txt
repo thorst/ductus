@@ -155,6 +155,13 @@ CheckInfo.ok: boolean
 CheckInfo.problems: integer
 CheckInfo.report: object
 CheckInfo.seconds: number
+CheckedTests.at: text
+CheckedTests.by: text
+CheckedTests.check: integer
+CheckedTests.failed: integer
+CheckedTests.not_run: integer
+CheckedTests.passed: integer
+CheckedTests.tests: list of object
 CodeCheck.code: text
 CodeInfo.hash: text
 CodeInfo.since: DeploymentRef
@@ -180,6 +187,7 @@ ConsoleStatus.interface: text
 CreatedToken.secret: text
 CreatedToken.token: TokenInfo
 DELETE /alerts/{id}/silence unsilence_alert
+DELETE /deployments/scheduled/{id} cancel_scheduled_deployment
 DELETE /drain end_drain
 DELETE /interfaces/{name}/console end_console
 DELETE /interfaces/{name}/destinations/{destination}/keys/pause resume_key
@@ -230,6 +238,8 @@ DeployReport.short: text
 DeployReport.steps: list of text
 DeployReport.waited_ms: integer
 DeployRequest.all_tests: boolean
+DeployRequest.as_of: text
+DeployRequest.at: text
 DeployRequest.force: boolean
 DeployRequest.in_place_only: boolean
 DeployRequest.interfaces: list of text
@@ -378,6 +388,7 @@ GET /alerts/{id} get_alert
 GET /audit list_audit
 GET /certificates list_certificates
 GET /deployments list_deployments
+GET /deployments/scheduled list_scheduled_deployments
 GET /docs get_docs_report
 GET /doctor/runs list_doctor_runs
 GET /doctor/runs/{id} get_doctor_run
@@ -392,6 +403,7 @@ GET /interfaces/{name} get_interface
 GET /interfaces/{name}/destinations/{destination}/keys get_key_pauses
 GET /interfaces/{name}/history get_interface_history
 GET /interfaces/{name}/messages list_messages
+GET /interfaces/{name}/tests interface_tests
 GET /me get_me
 GET /me/activity list_my_activity
 GET /me/second-factor get_my_second_factor
@@ -602,6 +614,11 @@ InterfaceStatus.state: text
 InterfaceStatus.stopped_reason: text
 InterfaceStatus.workers: integer
 InterfaceStatus.worst: text
+InterfaceTests.checked: CheckedTests
+InterfaceTests.interface: text
+InterfaceTests.mode: text
+InterfaceTests.release: text
+InterfaceTests.when_made: MadeTests
 InterfaceTotals.attention: integer
 InterfaceTotals.interfaces: integer
 InterfaceTotals.mine: integer
@@ -687,6 +704,9 @@ LiveUpdate.complete: boolean
 LiveUpdate.drain: DrainStatus
 LiveUpdate.interfaces: list of LiveInterface
 LiveUpdate.removed: list of text
+MadeTests.failed: integer
+MadeTests.passed: integer
+MadeTests.ran: boolean
 MessageDetail.actions: list of ActionInfo
 MessageDetail.copy_of: integer
 MessageDetail.deliveries: list of DeliveryInfo
@@ -980,6 +1000,23 @@ RunInfo.short: text
 RunPage.next_before: text
 RunPage.runs: list of RunInfo
 RunPage.total: integer
+ScheduleReport.gate: CheckInfo
+ScheduleReport.scheduled: ScheduledInfo
+ScheduledInfo.at: text
+ScheduledInfo.by: text
+ScheduledInfo.cancelled_by: text
+ScheduledInfo.deployment: integer
+ScheduledInfo.ended_at: text
+ScheduledInfo.id: integer
+ScheduledInfo.interfaces: list of text
+ScheduledInfo.made_at: text
+ScheduledInfo.outcome: text
+ScheduledInfo.reason: text
+ScheduledInfo.release: text
+ScheduledInfo.rollback: boolean
+ScheduledInfo.short: text
+ScheduledInfo.state: text
+ScheduledList.scheduled: list of ScheduledInfo
 SecondFactorStatus.enabled_at: text
 SecondFactorStatus.local: boolean
 SecondFactorStatus.recovery_codes_left: integer
@@ -1113,6 +1150,10 @@ acknowledge_alert answers 403 application/json: ErrorBody
 acknowledge_alert answers 404 application/json: ErrorBody
 acknowledge_alert answers 409 application/json: ErrorBody
 acknowledge_alert path id: integer
+cancel_scheduled_deployment answers 200 application/json: ScheduledInfo
+cancel_scheduled_deployment answers 403 application/json: ErrorBody
+cancel_scheduled_deployment answers 404 application/json: ErrorBody
+cancel_scheduled_deployment path id: integer
 change_password answers 400 application/json: ErrorBody
 change_password answers 403 application/json: ErrorBody
 change_password takes application/json: PasswordChange
@@ -1144,6 +1185,7 @@ create_user answers 400 application/json: ErrorBody
 create_user answers 403 application/json: ErrorBody
 create_user takes application/json: NewUserRequest
 deploy_release answers 200 application/json: DeployReport
+deploy_release answers 201 application/json: ScheduleReport
 deploy_release answers 400 application/json: ErrorBody
 deploy_release answers 403 application/json: ErrorBody
 deploy_release answers 409 application/json: DeployReport
@@ -1264,6 +1306,9 @@ get_retention query limit: integer
 get_retention query q: text
 get_session answers 200 application/json: Session
 get_session answers 401 application/json: ErrorBody
+interface_tests answers 200 application/json: InterfaceTests
+interface_tests answers 404 application/json: ErrorBody
+interface_tests path name: text
 list_alert_channels answers 200 application/json: ChannelsOverview
 list_alert_channels answers 403 application/json: ErrorBody
 list_alerts answers 200 application/json: AlertsOverview
@@ -1360,6 +1405,7 @@ list_quarantine query limit: integer
 list_releases answers 200 application/json: list of ReleaseInfo
 list_releases query before: text
 list_releases query limit: integer
+list_scheduled_deployments answers 200 application/json: ScheduledList
 list_tokens answers 200 application/json: TokenPage
 list_tokens answers 403 application/json: ErrorBody
 list_tokens query before: text

@@ -1,6 +1,17 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
-import { ArrowRight, CirclePause, CirclePlay, Flame, Lock, MessageSquareText, RotateCcw } from "lucide-react";
+import {
+  ArrowRight,
+  CircleCheck,
+  CircleMinus,
+  CirclePause,
+  CirclePlay,
+  CircleX,
+  Flame,
+  Lock,
+  MessageSquareText,
+  RotateCcw,
+} from "lucide-react";
 import { useState } from "react";
 import {
   endConsole,
@@ -17,7 +28,7 @@ import {
   useRefresh,
 } from "@/api/actions";
 import type { Schemas } from "@/api/client";
-import { alerts, docsOf, iface, keyPauses, loaded, ownersOf } from "@/api/queries";
+import { alerts, docsOf, iface, interfaceTests, keyPauses, loaded, ownersOf } from "@/api/queries";
 import { ActionDialog } from "@/components/action-dialog";
 import { AlertItem, isCertificate } from "@/components/alerts";
 import { AllowList } from "@/components/allow-list";
@@ -177,6 +188,7 @@ function Overview({ i }: { i: Schemas["InterfaceDetail"] }) {
         </CardBody>
       </Card>
       <AlertsCard name={i.name} />
+      <TestsCard name={i.name} />
       <DocumentationCard name={i.name} />
       <h2 className="text-base font-semibold">Destinations</h2>
       <div className="grid items-start gap-4 xl:grid-cols-2">
@@ -897,6 +909,96 @@ function LinkPause({ i }: { i: Schemas["InterfaceDetail"] }) {
 }
 
 /** The company's documentation fields for this interface (nothing when none are defined). */
+/** One test as the gate ran it. */
+type TestResult = {
+  name: string;
+  ok: boolean | null;
+  ms?: number | null;
+  error?: string | null;
+  file?: string;
+  line?: number;
+  not_run?: string;
+};
+
+/**
+ * Its tests as the gate last ran them for the release running here (1.1.4), and how the release's tests went when it
+ * was made. Folder mode keeps no results: none shown.
+ */
+function TestsCard({ name }: { name: string }) {
+  const { data } = useQuery(interfaceTests(name));
+  if (!data || data.mode !== "release" || !data.release) return null;
+  const checked = data.checked;
+  const tests = (checked?.tests ?? []) as TestResult[];
+  const made = data.when_made;
+  return (
+    <Card aria-label="Tests">
+      <CardHeader>
+        <CardTitle>Tests</CardTitle>
+        <span className="text-xs text-muted">
+          release{" "}
+          <Link to="/releases/$id" params={{ id: data.release }} className="font-mono">
+            {data.release}
+          </Link>
+        </span>
+      </CardHeader>
+      <CardBody className="space-y-3 text-sm">
+        {checked ? (
+          <p>
+            <span className={checked.failed > 0 ? "font-medium text-bad" : "font-medium text-ok"}>
+              {count(checked.passed)} passed, {count(checked.failed)} failed
+              {checked.not_run > 0 && `, ${count(checked.not_run)} not run`}
+            </span>{" "}
+            <span className="text-muted">
+              in the gate&rsquo;s check {checked.check} here,{" "}
+              <span title={timestamp(checked.at)}>{ago(checked.at)}</span> by {checked.by}
+            </span>
+          </p>
+        ) : (
+          <p className="text-muted">
+            No check here ran its tests for this release: a check runs the tests of what a release changes (or all, with{" "}
+            <code>--all-tests</code>), and this interface didn&rsquo;t change in it.
+          </p>
+        )}
+        {tests.length > 0 && (
+          <ul className="space-y-1">
+            {tests.map((t, n) => (
+              <li key={`${n}-${t.name}`}>
+                <span className="flex items-start gap-1.5">
+                  {t.ok === true ? (
+                    <CircleCheck aria-label="passed" className="mt-0.5 size-4 shrink-0 text-ok" />
+                  ) : t.ok === false ? (
+                    <CircleX aria-label="failed" className="mt-0.5 size-4 shrink-0 text-bad" />
+                  ) : (
+                    <CircleMinus aria-label="not run" className="mt-0.5 size-4 shrink-0 text-muted" />
+                  )}
+                  <span>
+                    {t.name}
+                    {t.ms != null && <span className="text-xs text-muted"> {ms(t.ms)}</span>}
+                    {t.not_run && <span className="block text-xs text-muted">{t.not_run}</span>}
+                    {t.error && (
+                      <span className="block text-xs text-bad">
+                        {t.error}
+                        {t.file && ` (${t.file}${t.line ? `:${t.line}` : ""})`}
+                      </span>
+                    )}
+                  </span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+        {made && (
+          <p className="text-xs text-muted">
+            {made.ran
+              ? `When the release was made, its tests (every interface's) ran: ${count(made.passed)} passed, ${count(made.failed)} failed.`
+              : "The release was made without running its tests (--no-tests)."}
+          </p>
+        )}
+      </CardBody>
+    </Card>
+  );
+}
+
 function DocumentationCard({ name }: { name: string }) {
   const { data: report } = useQuery(docsOf(name));
   const entry = report && entryNamed(report, "interface", name);

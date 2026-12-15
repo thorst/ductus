@@ -17,7 +17,7 @@ mod actions;
 mod alerts;
 mod audit;
 mod certificates;
-mod deployments;
+pub(crate) mod deployments;
 pub(crate) use deployments::RECORDED_WITHIN;
 mod hotspots;
 mod me;
@@ -137,6 +137,7 @@ pub const ACCESS: &[(&str, &str, &str)] = &[
     ("GET", "/interfaces", "signed"),
     ("GET", "/interfaces/{name}", "signed"),
     ("GET", "/interfaces/{name}/history", "signed"),
+    ("GET", "/interfaces/{name}/tests", "signed"),
     ("GET", "/interfaces/{name}/messages", "signed"),
     ("GET", "/messages/{id}", "signed"),
     ("GET", "/quarantine", "signed"),
@@ -215,6 +216,8 @@ pub const ACCESS: &[(&str, &str, &str)] = &[
     ("POST", "/releases/{id}/check", "deploy"),
     ("POST", "/deployments", "deploy"),
     ("GET", "/deployments", "signed"),
+    ("GET", "/deployments/scheduled", "signed"),
+    ("DELETE", "/deployments/scheduled/{id}", "deploy"),
     ("POST", "/engine/reload", "deploy"),
     ("GET", "/upstream", "signed"),
     ("POST", "/upstream/releases/{id}", "deploy"),

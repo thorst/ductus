@@ -25,6 +25,7 @@ mod releases;
 mod replay;
 mod resend_period;
 mod retention;
+mod scheduled;
 pub mod scratch;
 mod second_factor;
 #[cfg(feature = "testing")]
@@ -58,6 +59,7 @@ pub use releases::{
 pub use replay::{Original, Recorded};
 pub use resend_period::{Counts, MAX_PERIOD_RESEND, PeriodResend, PeriodResent, Which};
 pub use retention::{Expired, HELD, HeldArea, HeldInterface, HeldMonth, Kept, RetentionState, Step, TIERS, Tier};
+pub use scheduled::{NewScheduled, Scheduled};
 pub use second_factor::SecondFactorState;
 pub use users::{
     Accounts, Candidate, FormerName, Lockout, NewUser, SessionRow, User, UserChange, UserName, UserSettings,

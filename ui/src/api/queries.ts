@@ -536,6 +536,19 @@ export const runs = infiniteQueryOptions({
   getNextPageParam: nextPage,
 });
 
+/** Deploys scheduled for a time here: those waiting, soonest first, then the last that ended (release mode). */
+export const scheduled = queryOptions({
+  queryKey: ["deployments", "scheduled"],
+  queryFn: async () => unwrap(await api.GET("/deployments/scheduled")),
+});
+
+/** An interface's tests as the gate last ran them for the release running here. */
+export const interfaceTests = (name: string) =>
+  queryOptions({
+    queryKey: ["interfaces", name, "tests"],
+    queryFn: async () => unwrap(await api.GET("/interfaces/{name}/tests", { params: { path: { name } } })),
+  });
+
 /** The engine this one pulls releases from, and its releases (only when one is set). */
 export const upstream = queryOptions({
   queryKey: ["upstream"],

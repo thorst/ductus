@@ -156,6 +156,18 @@ pub const ACTIONS: &[(&str, &str)] = &[
         "Someone rolled this engine back to a release it ran before (`ductus deploy --rollback`), or tried: `detail.ok`, `detail.outcome`, `detail.reason`, `detail.from` (the release it left), `detail.undoes` (each interface whose newer work it undid, and whose).",
     ),
     (
+        "release.schedule",
+        "Someone scheduled a deploy for a time (`ductus deploy --at`, `POST /deployments` with `at`): `detail.at`, `detail.release`, `detail.rollback`, `detail.interfaces`, `detail.reason`, `detail.check` (the gate run then). At the time, the deploy itself is recorded as `release.deploy` (or `release.rollback`) by them, via `schedule`.",
+    ),
+    (
+        "release.unschedule",
+        "Someone cancelled a scheduled deploy that still waited (`ductus deploy --cancel`, `DELETE /deployments/scheduled/{id}`): `detail.scheduled` is its id.",
+    ),
+    (
+        "release.schedule_missed",
+        "The engine found a scheduled deploy more than 15 minutes past its time (no engine ran in the environment then) and didn't deploy it: `detail.at`, `detail.by` (who scheduled it), `detail.outcome`.",
+    ),
+    (
         "release.download",
         "Someone downloaded a stored release's file (`GET /releases/{id}/file`, `ductus deploy --from`): its code and every environment's encrypted secrets.",
     ),

@@ -86,6 +86,9 @@ ductus console <LEVEL> = off
 ductus console <LEVEL> = warn
 ductus deploy
 ductus deploy --all-tests
+ductus deploy --as-of <TIME>
+ductus deploy --at <TIME>
+ductus deploy --cancel <ID>
 ductus deploy --force
 ductus deploy --from <URL>
 ductus deploy --from-token <FROM_TOKEN>
@@ -95,6 +98,7 @@ ductus deploy --interface <NAME>
 ductus deploy --json
 ductus deploy --reason <REASON>
 ductus deploy --rollback
+ductus deploy --scheduled
 ductus deploy --timeout <DURATION>
 ductus deploy --to <TO>
 ductus deploy --to from DUCTUS_API_URL

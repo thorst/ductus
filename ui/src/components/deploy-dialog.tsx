@@ -1,6 +1,6 @@
 import { CircleAlert, CircleCheck } from "lucide-react";
 import { useState, type FormEvent } from "react";
-import { checkRelease, deployRelease, useRefresh } from "@/api/actions";
+import { checkRelease, deployRelease, scheduleDeploy, useRefresh } from "@/api/actions";
 import { ApiError, type Schemas } from "@/api/client";
 import { GateReport } from "@/components/gate-report";
 import { Button } from "@/components/ui/button";
@@ -41,6 +41,10 @@ export function DeployDialog({
   const [force, setForce] = useState(false);
   const [busy, setBusy] = useState<"check" | "deploy" | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Later: a time in this browser's zone (`datetime-local`), sent as UTC.
+  const [later, setLater] = useState(false);
+  const [at, setAt] = useState("");
+  const [planned, setPlanned] = useState<Schemas["ScheduleReport"] | null>(null);
   const reasonRequired = environment !== "dev";
   const verb = rollback ? "Roll back" : "Deploy";
 
@@ -51,6 +55,9 @@ export function DeployDialog({
       setForce(false);
       setError(null);
       setWhy("");
+      setLater(false);
+      setAt("");
+      setPlanned(null);
     }
     onOpenChange(o);
   };
@@ -70,6 +77,15 @@ export function DeployDialog({
     setBusy("deploy");
     setError(null);
     try {
+      if (later) {
+        const when = new Date(at);
+        if (Number.isNaN(when.getTime())) throw new ApiError(400, "Choose when it deploys.");
+        setPlanned(
+          await scheduleDeploy({ release, reason: why.trim() || undefined, rollback, at: when.toISOString() }),
+        );
+        await refresh();
+        return;
+      }
       const answer = await deployRelease({
         release,
         reason: why.trim() || undefined,
@@ -100,7 +116,9 @@ export function DeployDialog({
           : "This environment's rules first, then whose work it would undo, then the gate; then it's applied: in place when only interfaces' code and destinations change, else by a handover to a new engine. Receiving never stops."
       }
     >
-      {report?.ok ? (
+      {planned ? (
+        <Planned planned={planned} onClose={() => close(false)} />
+      ) : report?.ok ? (
         <Done report={report} onClose={() => close(false)} />
       ) : (
         <form onSubmit={deploy} className="space-y-4">
@@ -143,6 +161,30 @@ export function DeployDialog({
             </span>
             <Input className="mt-1" value={why} required={reasonRequired} onChange={(e) => setWhy(e.target.value)} />
           </label>
+          <fieldset className="space-y-2 text-sm">
+            <legend className="text-muted">When</legend>
+            <label className="mr-4 inline-flex items-center gap-1.5">
+              <input type="radio" name="when" checked={!later} onChange={() => setLater(false)} /> Now
+            </label>
+            <label className="inline-flex items-center gap-1.5">
+              <input type="radio" name="when" checked={later} onChange={() => setLater(true)} /> At a time
+            </label>
+            {later && (
+              <div>
+                <Input
+                  type="datetime-local"
+                  aria-label="Deploy at"
+                  value={at}
+                  required
+                  onChange={(e) => setAt(e.target.value)}
+                />
+                <p className="mt-1 text-xs text-muted">
+                  The gate runs now; at that time the engine deploys it as you, everything checked again. Missed, never
+                  deployed late, if no engine runs here then (15 minutes late at most).
+                </p>
+              </div>
+            )}
+          </fieldset>
           {error && (
             <p role="alert" className="rounded-md border border-bad/40 bg-bad/10 p-3 text-sm text-bad">
               {error}
@@ -156,7 +198,13 @@ export function DeployDialog({
               type="submit"
               disabled={busy !== null || (reasonRequired && !why.trim()) || check?.ok === false || (canForce && !force)}
             >
-              {busy === "deploy" ? "Working… (the gate, then the handover)" : verb}
+              {busy === "deploy"
+                ? later
+                  ? "Working… (the gate)"
+                  : "Working… (the gate, then the handover)"
+                : later
+                  ? `Schedule ${verb.toLowerCase()}`
+                  : verb}
             </Button>
           </div>
         </form>
@@ -227,6 +275,24 @@ function Done({ report, onClose }: { report: Schemas["DeployReport"]; onClose: (
           ))}
         </ul>
       )}
+      <div className="flex justify-end">
+        <Button onClick={onClose}>Done</Button>
+      </div>
+    </div>
+  );
+}
+
+/** A deploy scheduled: when, and that the Releases page lists it (and cancels it). */
+function Planned({ planned, onClose }: { planned: Schemas["ScheduleReport"]; onClose: () => void }) {
+  const s = planned.scheduled;
+  return (
+    <div className="space-y-3 text-sm">
+      <p role="status" className="flex gap-1.5 font-medium text-ok">
+        <CircleCheck aria-hidden className="mt-0.5 size-4 shrink-0" />
+        Scheduled for {new Date(s.at).toLocaleString()}
+        {planned.gate ? ": the gate passed." : ": the gate runs then."}
+      </p>
+      <p className="text-muted">The Releases page lists it until then, and can cancel it.</p>
       <div className="flex justify-end">
         <Button onClick={onClose}>Done</Button>
       </div>

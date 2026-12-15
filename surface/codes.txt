@@ -39,7 +39,10 @@ audit release.download
 audit release.force
 audit release.pull
 audit release.rollback
+audit release.schedule
+audit release.schedule_missed
 audit release.store
+audit release.unschedule
 audit retention.change
 audit retention.confirm
 audit second_factor.enrol
