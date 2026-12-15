@@ -14,6 +14,21 @@ ductus alerts test --env from DUCTUS_ENV
 ductus alerts test --root <ROOT>
 ductus alerts test --root from DUCTUS_PROJECT
 ductus alerts test <CHANNEL>
+ductus api
+ductus api doc
+ductus api doc --env <ENV>
+ductus api doc --env from DUCTUS_ENV
+ductus api doc --out <FILE>
+ductus api doc --port <PORT>
+ductus api doc --root <ROOT>
+ductus api doc --root from DUCTUS_PROJECT
+ductus api jwks
+ductus api jwks --env <ENV>
+ductus api jwks --env from DUCTUS_ENV
+ductus api jwks --root <ROOT>
+ductus api jwks --root from DUCTUS_PROJECT
+ductus api jwks <API>
+ductus api key
 ductus api-spec
 ductus audit
 ductus audit export

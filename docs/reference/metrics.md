@@ -33,6 +33,7 @@ Counters and histograms count from when the engine started (`rate()` and `increa
 | `ductus_held_bytes` | gauge |  | Disk used by the held area (as of the hourly retention run). |
 | `ductus_http_request_seconds` | histogram | `interface` | Respond-mode HTTP requests: time in the engine. |
 | `ductus_http_request_errors_total` | counter | `interface` | Respond-mode HTTP requests that failed. |
+| `ductus_http_calls_total` | counter | `interface`, `caller`, `answer` | Requests to HTTP sources with `auth`, `limit` or `schema`, by caller (its name in `auth`; empty when unknown) and answer: `accepted`, `unauthorized` (401), `limited` (429), `invalid` (400: the schema) or `unavailable` (503: the identity provider's keys couldn't be read). |
 | `ductus_resource_call_seconds` | histogram | `kind`, `resource` | Calls from interface code to a database or API. |
 | `ductus_resource_call_errors_total` | counter | `kind`, `resource` | Calls that failed (network, SQL, timeout). |
 | `ductus_heap_used_bytes` | gauge | `thread`, `interface` | Bytes the isolate's JavaScript objects take after its last garbage collection (live, and garbage the last minor collection didn't reach). One series per worker thread (`thread`); `interface` only on a dedicated interface's own thread: a shared pool thread's isolate holds all its interfaces together. |

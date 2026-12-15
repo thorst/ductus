@@ -23,6 +23,7 @@ pub fn routes() -> OpenApiRouter<Shared> {
         .routes(routes!(engine))
         .routes(routes!(interfaces))
         .routes(routes!(interface))
+        .routes(routes!(interface_openapi))
         .routes(routes!(history))
         .routes(routes!(drain_status, drain, resume))
         .routes(routes!(pause, unpause))
@@ -1345,6 +1346,29 @@ async fn interfaces(
     let count = matched.len();
     let (interfaces, next_before) = super::page::of(matched, key, q.before.as_ref(), super::page::limit(q.limit));
     Ok(Json(InterfacePage { interfaces, next_before, matched: count, totals }))
+}
+
+/// The OpenAPI 3.1 document of an interface with an HTTP source, as it runs here (`ductus api
+/// doc` for one): its path, method and parameters, its body's media type and `schema:`, how
+/// callers authenticate, and the answers the engine gives. For the partners who call it.
+#[utoipa::path(
+    get, path = "/interfaces/{name}/openapi", operation_id = "interface_openapi", tag = "engine",
+    params(("name" = String, Path, description = "Interface name")),
+    responses(
+        (status = 200, body = Object, description = "An OpenAPI 3.1 document"),
+        (status = 404, body = super::ErrorBody),
+        (status = 409, body = super::ErrorBody, description = "The interface has no HTTP source")
+    )
+)]
+async fn interface_openapi(engine: Eng, _caller: Caller, Path(name): Path<String>) -> ApiResult<serde_json::Value> {
+    let i = engine.interface(&name).ok_or_else(|| ApiError::not_found(format!("no interface named `{name}`")))?;
+    if !matches!(i.config.source, Source::Http { .. }) {
+        let why = format!("`{name}` has no HTTP source: there's no API to describe");
+        return Err(ApiError::new(axum::http::StatusCode::CONFLICT, why));
+    }
+    let document = crate::api_doc::document(&name, &engine.environment, &[&i.config])
+        .map_err(|e| ApiError::new(axum::http::StatusCode::INTERNAL_SERVER_ERROR, format!("{e:#}")))?;
+    Ok(Json(document))
 }
 
 /// One interface: its state, queues and what it connects.

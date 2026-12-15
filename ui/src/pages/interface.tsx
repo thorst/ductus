@@ -7,6 +7,7 @@ import {
   CirclePause,
   CirclePlay,
   CircleX,
+  Download,
   Flame,
   Lock,
   MessageSquareText,
@@ -27,6 +28,7 @@ import {
   useCanReadPayloads,
   useRefresh,
 } from "@/api/actions";
+import { interfaceOpenApi } from "@/api/actions";
 import type { Schemas } from "@/api/client";
 import { alerts, docsOf, iface, interfaceTests, keyPauses, loaded, ownersOf } from "@/api/queries";
 import { ActionDialog } from "@/components/action-dialog";
@@ -143,6 +145,7 @@ function Overview({ i }: { i: Schemas["InterfaceDetail"] }) {
             <Field label="Source">
               {i.source_tls ? <TlsSource tls={i.source_tls} /> : <span className="font-mono text-xs">{i.source}</span>}
               {i.source_allow && <AllowList allow={i.source_allow} />}
+              {i.source_kind === "http" && <OpenApiDownload name={i.name} />}
             </Field>
             <Field label="Systems">
               {system(i.from)} <ArrowRight aria-label="to" className="inline size-3.5" /> {system(i.to)}
@@ -804,6 +807,41 @@ function ConsoleField({ i }: { i: Schemas["InterfaceDetail"] }) {
         </label>
       </ActionDialog>
     </Field>
+  );
+}
+
+/**
+ * An HTTP interface's OpenAPI document, downloaded: for the partners who call it (`ductus api
+ * doc` gives the same from the project).
+ */
+function OpenApiDownload({ name }: { name: string }) {
+  const [failed, setFailed] = useState<string>();
+  const save = async () => {
+    try {
+      const doc = await interfaceOpenApi(name);
+      const url = URL.createObjectURL(new Blob([JSON.stringify(doc, null, 2)], { type: "application/json" }));
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${name}.openapi.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      setFailed(undefined);
+    } catch (e) {
+      setFailed(e instanceof Error ? e.message : String(e));
+    }
+  };
+  return (
+    <span className="mt-1 block">
+      <Button size="sm" variant="outline" onClick={() => void save()}>
+        <Download aria-hidden />
+        OpenAPI
+      </Button>
+      {failed && (
+        <span role="alert" className="ml-2 text-xs text-bad">
+          {failed}
+        </span>
+      )}
+    </span>
   );
 }
 

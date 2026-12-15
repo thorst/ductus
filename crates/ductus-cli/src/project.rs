@@ -1305,6 +1305,24 @@ async fn check_project(
                 .interface(&label);
             report.add(report.at_key(finding, &file, &["destinations", destination.as_str(), "when"]));
         }
+        // An HTTP source's `schema`: it loads, and the fixtures match it.
+        match ductus_runtime::callers::fixtures_against_schema(config) {
+            Ok(rejected) => {
+                for (fixture, why) in rejected {
+                    let finding = Finding::warning(
+                        "DUC218",
+                        format!("{label}: fixtures/{fixture} doesn't match `schema`: {why}"),
+                    )
+                    .hint("fix the fixture, or loosen the schema if senders really send this")
+                    .interface(&label);
+                    report.add(report.at_key(finding, &file, &["source", "http", "schema"]));
+                }
+            }
+            Err(e) => {
+                let finding = Finding::error("DUC128", format!("{label}: {e:#}")).interface(&label);
+                report.add(report.at_key(finding, &file, &["source", "http", "schema"]));
+            }
+        }
     }
 
     let configs = || interfaces.iter().filter_map(|i| i.config.as_ref().ok());

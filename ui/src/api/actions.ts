@@ -441,6 +441,11 @@ export async function readFixture(name: string, file: string): Promise<string> {
   return unwrap(await api.GET("/interfaces/{name}/fixtures/{file}", { params: { path: { name, file } } })).text;
 }
 
+/** An HTTP interface's OpenAPI document, as the engine runs it: for the partners who call it. */
+export async function interfaceOpenApi(name: string): Promise<unknown> {
+  return unwrap(await api.GET("/interfaces/{name}/openapi", { params: { path: { name } } }));
+}
+
 /** Cancel a scheduled deploy that still waits. */
 export async function cancelScheduled(id: number): Promise<Schemas["ScheduledInfo"]> {
   return unwrap(await api.DELETE("/deployments/scheduled/{id}", { params: { path: { id } } }));

@@ -410,6 +410,7 @@ GET /interfaces/{name}/fixtures list_fixtures
 GET /interfaces/{name}/fixtures/{file} read_fixture
 GET /interfaces/{name}/history get_interface_history
 GET /interfaces/{name}/messages list_messages
+GET /interfaces/{name}/openapi interface_openapi
 GET /interfaces/{name}/tests interface_tests
 GET /me get_me
 GET /me/activity list_my_activity
@@ -1338,6 +1339,10 @@ get_retention query limit: integer
 get_retention query q: text
 get_session answers 200 application/json: Session
 get_session answers 401 application/json: ErrorBody
+interface_openapi answers 200 application/json: object
+interface_openapi answers 404 application/json: ErrorBody
+interface_openapi answers 409 application/json: ErrorBody
+interface_openapi path name: text
 interface_tests answers 200 application/json: InterfaceTests
 interface_tests answers 404 application/json: ErrorBody
 interface_tests path name: text

@@ -466,6 +466,12 @@ pub const CODES: &[Code] = &[
         "Its `tsc` was found but didn't run, crashed, or printed a line `validate` doesn't read (shown as it is, never dropped: an error when `tsc` failed, else a note). Run the `tsc` the message names with `--version` to see it work; a `tsc` given in `DUCTUS_TSC` must be TypeScript 7's.",
     ),
     code(
+        "DUC128",
+        "error",
+        "An HTTP source's `schema` doesn't load",
+        "The file `source.http.schema` names (in the interface's folder) is missing, isn't JSON, or isn't a JSON Schema (draft 2020-12, 2019-09, 7, 6 or 4, read from its `$schema`; 2020-12 without one). The engine wouldn't start the interface. A `$ref` to another file or a URL isn't followed: put the definitions in the file (`$defs`).",
+    ),
+    code(
         "DUC130",
         "error",
         "ductus.yaml isn't YAML",
@@ -603,6 +609,12 @@ pub const CODES: &[Code] = &[
         "warning",
         "A destination's `when` lets none of the fixtures through",
         "Each file in the interface's `fixtures/` folder that is a message of its format was checked against the destination's `when:` as the engine checks a message before the destination's code, and every one was refused: at the engine, every such message would be filtered for that destination. Usually a value spelled differently from the sender's (`A1` for `A01`), a path to the wrong field, or `{ not: … }` the wrong way round; the finding quotes why the first fixture was refused. If the fixtures are only of messages the destination shouldn't get, add one it should. Files in another format (a test's expected output) are left out; with no fixtures nothing is checked.",
+    ),
+    code(
+        "DUC218",
+        "warning",
+        "A fixture doesn't match the HTTP source's `schema`",
+        "Each JSON file in the interface's `fixtures/` folder was checked against `source.http.schema` as the engine checks a request body, and this one was rejected: a sender's message like it would be answered `400` and never stored. Either the fixture is wrong (fix it) or the schema is too strict for what the sender really sends (loosen it). The finding quotes the first thing wrong. Files that aren't JSON (a test's expected output) are left out.",
     ),
     code(
         "DUC220",

@@ -16,7 +16,10 @@ How to read it: `#` is the requirement's number in
 audit found it missing or incomplete and fixed it. *n/a*: Ductus has nothing it applies to.
 `api/` is `crates/ductus-runtime/src/api/`, `cli.rs` is `crates/ductus-cli/tests/cli.rs`.
 
-Chapters not here: V9, V10 and V17 don't apply (no self-contained tokens, OAuth or WebRTC). V1, V2,
+Chapters not here: V17 doesn't apply (no WebRTC). V9 and V10 (self-contained tokens, OAuth) didn't
+apply to the web UI and API this audit covers; since 1.1.6 the engine checks JWTs on HTTP sources
+(`auth.jwt`) and is an OAuth client for `apis:` (`oauth2:`), which aren't audited against them
+yet. V1, V2,
 V5, V11 and V12 (input, files, cryptography, TLS) were reviewed with the boundaries they belong to:
 [the threat model](security.md).
 

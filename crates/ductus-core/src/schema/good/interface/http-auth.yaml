@@ -1,0 +1,19 @@
+# An API partners call: named keys or an identity provider's tokens, a limit per caller, and a
+# schema every body must match before it's stored.
+name: orders-api
+source:
+  http:
+    port: 8443
+    tls: { certificate: ductus-api }
+    path: /orders
+    auth:
+      keys: { clinic-a: "${secret:CLINIC_A_KEY}", clinic-b: "${secret:CLINIC_B_KEY}" }
+      jwt:
+        jwks: "https://login.example.org/.well-known/jwks.json"
+        issuer: "https://login.example.org"
+        audience: ductus-orders
+        caller_claim: client_id
+    limit: { per_minute: 600, burst: 50 }
+    schema: order.schema.json
+format: json
+destinations: { lab: { mllp: { host: lab, port: 2575 } } }

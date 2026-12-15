@@ -190,6 +190,69 @@ apis:
 - `ca:` for an API with a private CA's certificate, `certificate:` for one that asks for a client
   certificate (mutual TLS): both `certificates:` entries ([TLS](tls.md)).
 
+### A token from OAuth2: `oauth2:`
+
+Most FHIR servers, and every API that follows SMART Backend Services (Epic, Oracle Health, the
+payer APIs), don't take a fixed token: you get one from their OAuth2 server, use it for a while,
+and get another when it expires. `oauth2:` does that for the API, for both `api()` in code and
+`http` destinations:
+
+```yaml
+# resources.yaml
+apis:
+  epic:
+    url: https://fhir.epic.example.org/api/FHIR/R4
+    oauth2:
+      token_url: https://fhir.epic.example.org/oauth2/token
+      client_id: ductus-epic-prod                      # what the server gave when you registered
+      private_key: ${secret:EPIC_JWT_KEY}   # or client_secret: ${secret:EPIC_SECRET}
+      scope: system/Patient.read system/Observation.read
+```
+
+- **Prove the client with a secret or a key.** `client_secret` goes to the token server with
+  HTTP Basic (or in the form, with `client_auth: post`). `private_key` signs a short JWT for each
+  token request instead (RS384 for an RSA key, ES384 for P-384), which is what SMART Backend
+  Services ask for: the server keeps only your public key.
+- **One token per API in each engine**, kept in memory, fetched again a minute before it expires,
+  and once more if the API answers 401 to it. The token is added after the code builds the
+  request: the code never sees it, and it isn't logged
+  ([nuance](../nuances/databases-and-apis.md#an-oauth2-token-is-fetched-once-per-api-per-engine-and-again-after-a-401-level-2)).
+- **A token that can't be had makes the message wait**: it is retried like a network failure,
+  not quarantined, because no message is to blame. While it fails, the next token request waits 5
+  seconds, so a broken setup doesn't flood the token server
+  ([nuance](../nuances/databases-and-apis.md#when-the-token-server-refuses-messages-wait-they-arent-quarantined-level-2)).
+- **Don't also set `Authorization` in `headers`**: the engine refuses it, because the token goes
+  there.
+- **`ductus doctor`** asks the token server for a token for each such API, and says what it
+  answered.
+
+Making the key and registering it: `ductus api key` prints a new P-384 key. Pipe it straight into
+a secret, so it never sits in a file, then print the public half for the server's registration
+page (its "JWK Set" or "public key" field). Here for an entry `ehr-key` with `private_key:
+${secret:EHR_KEY}` and `key_id: demo-1`, in `dev` (add `--env prod` to both for production):
+
+```text
+$ ductus api key | ductus secret set EHR_KEY
+saved EHR_KEY in secrets/dev.json
+$ ductus api jwks ehr-key
+{
+  "keys": [
+    {
+      "crv": "P-384",
+      "kty": "EC",
+      "x": "779kZQ6oEtcabC5mus-4KAFfY2O0SO92jYPS6kC5B27-Ifi1lHNGWDed7njvyKZZ",
+      "y": "0HqlZfEbOFsXlzAPsYnguJNMKf9wzJqGUZ5K1JJBOE8J1lYcXHV2iWd2JbGveDZG",
+      "alg": "ES384",
+      "use": "sig",
+      "kid": "demo-1"
+    }
+  ]
+}
+```
+
+The `kid` is `key_id` when you set it, else the key's thumbprint. Each environment has its own key
+(a secret per environment), so test and production are registered separately.
+
 ## Directories
 
 [`ldap`](../reference/config/resources.md#ldap) entries are the directories people sign in to

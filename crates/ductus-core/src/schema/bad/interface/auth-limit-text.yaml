@@ -1,0 +1,5 @@
+# `limit` is a mapping (`{ per_minute: 600 }`), not a rate in words.
+name: orders-api
+source: { http: { port: 8443, path: /orders, limit: 10/s } }
+format: json
+destinations: { lab: { mllp: { host: lab, port: 2575 } } }

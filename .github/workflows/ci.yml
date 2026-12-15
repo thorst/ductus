@@ -231,6 +231,9 @@ jobs:
       - name: HTTP demo (respond mode, queue mode, HTTP destination, formats)
         run: BIN=target/release/ductus bash scripts/demo-http.sh
 
+      - name: APIs demo (OAuth2 client credentials with a secret and with a signed JWT, from a destination and from code; API keys, a limit per caller and a JSON Schema on an HTTP source; `ductus api key`/`jwks`/`doc`; doctor's token)
+        run: BIN=target/release/ductus bash scripts/demo-apis.sh
+
       - name: Files demo (file, SFTP and schedule sources; split records; kill -9 mid-file)
         run: |
           sudo apt-get install -y -qq openssh-server >/dev/null

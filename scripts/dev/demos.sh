@@ -16,6 +16,7 @@ echo "##### crash recovery";  COUNT=3000 bash scripts/demo-crash-recovery.sh | t
 echo "##### clean stop";      bash scripts/demo-stop.sh 2>&1 | grep -v Killed | tail -1
 echo "##### database lookup"; bash scripts/demo-lookup.sh | tail -1
 echo "##### http";            bash scripts/demo-http.sh | tail -1
+echo "##### apis";            bash scripts/demo-apis.sh | tail -1
 echo "##### files";           bash scripts/demo-files.sh | tail -1
 echo "##### openpgp";         bash scripts/demo-pgp.sh | tail -1
 echo "##### v0.4 release";    bash scripts/demo-v04.sh | tail -1

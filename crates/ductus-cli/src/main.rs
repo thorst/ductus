@@ -1,4 +1,5 @@
 mod admin;
+mod apis;
 mod bench;
 mod cert;
 mod deploy;
@@ -995,6 +996,13 @@ enum Command {
     /// Print the REST API's OpenAPI document (the same as `GET /api/v1/openapi.json`, without a
     /// running engine).
     ApiSpec,
+    /// APIs both ways: a key for an `apis:` entry with `oauth2:` that signs its token requests
+    /// (SMART Backend Services) and the public half to register with the server; and the OpenAPI
+    /// document of the project's HTTP sources, for the partners who call them.
+    Api {
+        #[command(subcommand)]
+        action: ApiAction,
+    },
     /// Write what an editor needs to help with the project, for the version installed: the SDK's
     /// typings (.ductus/types) and a tsconfig.json for the interfaces' code, and the configuration
     /// files' schemas (.ductus/schema) with VS Code's settings pointing at them, for completion,
@@ -1156,6 +1164,42 @@ enum Command {
         /// Only client certificates whose subject matches (`CN=bridges*.hospital.org`; repeat).
         #[arg(long = "subject", requires = "clients_ca")]
         subjects: Vec<String>,
+    },
+}
+
+#[derive(Subcommand)]
+enum ApiAction {
+    /// Print a new private key (P-384, PEM) for `oauth2.private_key`. Pipe it into a secret so it
+    /// never sits in a file: `ductus api key | ductus secret set EPIC_JWT_KEY --env prod`.
+    Key,
+    /// Print the JWK Set of an API entry's `oauth2.private_key` (its public half, with `kid`), to
+    /// register with the server (its "JWK Set" or "public key" field).
+    Jwks {
+        /// The `apis:` entry.
+        api: String,
+        /// The project folder: the one with `interfaces/` and ductus.yaml.
+        #[arg(long, env = "DUCTUS_PROJECT", default_value = ".")]
+        root: PathBuf,
+        /// The environment: `${NAME}` values come from environments/<env>.yaml, `${secret:NAME}` from secrets/<env>.json.
+        #[arg(long, env = "DUCTUS_ENV", default_value = "dev")]
+        env: String,
+    },
+    /// Print (or write) the OpenAPI 3.1 document of the project's HTTP sources: their paths,
+    /// methods and parameters, each body's media type and `schema:`, how callers authenticate
+    /// (`auth:`), and the answers the engine gives. Give it to the partners who call them.
+    Doc {
+        /// Only the HTTP sources on this port.
+        #[arg(long)]
+        port: Option<u16>,
+        /// Write it to this file instead of printing it.
+        #[arg(long, value_name = "FILE")]
+        out: Option<PathBuf>,
+        /// The project folder: the one with `interfaces/` and ductus.yaml.
+        #[arg(long, env = "DUCTUS_PROJECT", default_value = ".")]
+        root: PathBuf,
+        /// The environment: `${NAME}` values come from environments/<env>.yaml, `${secret:NAME}` from secrets/<env>.json.
+        #[arg(long, env = "DUCTUS_ENV", default_value = "dev")]
+        env: String,
     },
 }
 
@@ -2147,6 +2191,11 @@ async fn run(cli: Cli) -> Result<()> {
         Command::Service { action } => service_command(action).await,
         Command::Types { root } => project::types(&root).await,
         Command::Reference { docs } => reference::write(&docs),
+        Command::Api { action: ApiAction::Key } => apis::key(),
+        Command::Api { action: ApiAction::Jwks { api, root, env } } => apis::jwks(&api, &root, &env),
+        Command::Api { action: ApiAction::Doc { port, out, root, env } } => {
+            apis::doc(&root, &env, port, out.as_deref())
+        }
         Command::ApiSpec => {
             println!("{}", serde_json::to_string_pretty(&ductus_runtime::api::openapi())?);
             Ok(())

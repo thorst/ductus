@@ -78,6 +78,67 @@ format: json
   method and path). They're one server then, so they must have the same `tls` and `allow`
   ([nuance](../nuances/tls-listening.md#http-interfaces-on-one-port-share-its-tls-level-2)).
 
+### Who may call, how often, with what body
+
+An HTTP source that partners call (rather than a system inside your network) can say who they
+are, how much each may send, and what a body must look like. The engine checks each before
+anything is stored or reaches the code:
+
+```yaml
+# interfaces/orders-api/interface.yaml, in part
+source:
+  http:
+    port: 8443
+    tls: { certificate: ductus-api }
+    path: /orders
+    auth:
+      keys: { clinic-a: "${secret:CLINIC_A_KEY}", clinic-b: "${secret:CLINIC_B_KEY}" }
+      jwt: { jwks: "https://login.example.org/.well-known/jwks.json", issuer: "https://login.example.org", audience: ductus-orders }
+    limit: { per_minute: 600 }
+    schema: order.schema.json
+format: json
+```
+
+- **`auth.keys`**: each caller by name, with a key from a secret (at least 16 characters; `ductus
+  secret init` prints a good one). Callers send it in `X-API-Key` (or `Authorization: ApiKey
+  <key>`). To rotate a partner's key, give them a second name with the new key, then remove the
+  old one once they've switched.
+- **`auth.jwt`**: bearer tokens from your identity provider (Entra ID, Okta, Keycloak), checked
+  against the keys it publishes (`jwks`), its `issuer`, this API's `audience`, and the token's
+  expiry (60 s of leeway). The caller's name is the token's `sub` (or `caller_claim`).
+  With both, either passes. A caller without a key or token gets `401` before its body is read;
+  if the provider's keys can't be read, `503` with `Retry-After`
+  ([nuance](../nuances/listeners.md#the-identity-providers-keys-are-read-when-a-request-needs-them-level-3)).
+- **Who called** is `req.caller` in respond-mode code (`{ name: "clinic-a", how: "key" }`), and
+  each caller's requests are counted by answer in `ductus_http_calls_total` (accepted,
+  unauthorized, limited, invalid). In queue mode the stored message doesn't record its caller
+  ([nuance](../nuances/listeners.md#a-stored-message-doesnt-record-which-caller-sent-it-level-2)).
+- **`limit`**: requests a minute per caller (per address without `auth`), on each engine, with
+  bursts of a second's worth (`burst` to change it). Over it, `429` with `Retry-After`, so a
+  partner's runaway retry loop costs one answer per request, not a stored message
+  ([nuance](../nuances/listeners.md#a-limit-is-per-engine-and-starts-full-again-after-a-restart-level-3)).
+- **`schema`**: a JSON Schema file in the interface's folder (`format: json` only). A body it
+  rejects gets `400` with the first five things wrong, and is never stored:
+
+  ```text
+  {"error":"the body doesn't match this endpoint's schema","errors":["\"test\" is a required property","/mrn: 1 is not of type \"string\""]}
+  ```
+
+  `ductus validate` loads it (DUC128) and checks the interface's JSON fixtures against it (DUC218).
+  A `$ref` to another file or a URL isn't followed: keep the definitions in the file (`$defs`).
+
+**The document partners need**: `ductus api doc` writes an OpenAPI 3.1 document of the project's
+HTTP sources (`--port` for one port's, `--out` for a file): each path, method and parameter, the
+body's media type and schema, how to authenticate, and the answers the engine gives (202, 400, 401,
+413, 429, 503). The console's interface page has the same for one interface (**OpenAPI**, under
+Source). It isn't served on the port itself, since that would list your endpoints to anyone who
+can reach it.
+
+```text
+$ ductus api doc --port 8097 --out openapi.json
+wrote openapi.json (5 paths)
+```
+
 ## Files and SFTP
 
 ```yaml

@@ -143,6 +143,10 @@ metric ductus_held_bytes: gauge
 metric ductus_held_messages label interface
 metric ductus_held_messages label status
 metric ductus_held_messages: gauge
+metric ductus_http_calls_total label answer
+metric ductus_http_calls_total label caller
+metric ductus_http_calls_total label interface
+metric ductus_http_calls_total: counter
 metric ductus_http_request_errors_total label interface
 metric ductus_http_request_errors_total: counter
 metric ductus_http_request_seconds label interface
@@ -208,6 +212,7 @@ validate DUC124
 validate DUC125
 validate DUC126
 validate DUC127
+validate DUC128
 validate DUC130
 validate DUC131
 validate DUC132
@@ -232,6 +237,7 @@ validate DUC214
 validate DUC215
 validate DUC216
 validate DUC217
+validate DUC218
 validate DUC220
 validate DUC221
 validate DUC222

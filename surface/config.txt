@@ -961,7 +961,17 @@ interfaces/**/interface.yaml source.file.split = records
 interfaces/**/interface.yaml source.file.split: choice
 interfaces/**/interface.yaml source.file: FileSource
 interfaces/**/interface.yaml source.http.allow: list of text
+interfaces/**/interface.yaml source.http.auth.jwt.audience: text
+interfaces/**/interface.yaml source.http.auth.jwt.caller_claim: text
+interfaces/**/interface.yaml source.http.auth.jwt.issuer: text
+interfaces/**/interface.yaml source.http.auth.jwt.jwks: text
+interfaces/**/interface.yaml source.http.auth.jwt: JwtAuth
+interfaces/**/interface.yaml source.http.auth.keys: map of text
+interfaces/**/interface.yaml source.http.auth: HttpAuth
 interfaces/**/interface.yaml source.http.host: text
+interfaces/**/interface.yaml source.http.limit.burst: number
+interfaces/**/interface.yaml source.http.limit.per_minute: number
+interfaces/**/interface.yaml source.http.limit: CallerLimit
 interfaces/**/interface.yaml source.http.max_message_mb: number
 interfaces/**/interface.yaml source.http.method: text
 interfaces/**/interface.yaml source.http.mode = queue
@@ -969,6 +979,7 @@ interfaces/**/interface.yaml source.http.mode = respond
 interfaces/**/interface.yaml source.http.mode: choice
 interfaces/**/interface.yaml source.http.path: text
 interfaces/**/interface.yaml source.http.port: number
+interfaces/**/interface.yaml source.http.schema: text
 interfaces/**/interface.yaml source.http.tls.certificate: text
 interfaces/**/interface.yaml source.http.tls.clients.ca: text
 interfaces/**/interface.yaml source.http.tls.clients.subjects: list of text
@@ -1613,6 +1624,16 @@ resources.yaml apis.<name>.ca: text
 resources.yaml apis.<name>.certificate: text
 resources.yaml apis.<name>.custom: object
 resources.yaml apis.<name>.headers: map of text
+resources.yaml apis.<name>.oauth2.client_auth = basic
+resources.yaml apis.<name>.oauth2.client_auth = post
+resources.yaml apis.<name>.oauth2.client_auth: choice
+resources.yaml apis.<name>.oauth2.client_id: text
+resources.yaml apis.<name>.oauth2.client_secret: text
+resources.yaml apis.<name>.oauth2.key_id: text
+resources.yaml apis.<name>.oauth2.private_key: text
+resources.yaml apis.<name>.oauth2.scope: text
+resources.yaml apis.<name>.oauth2.token_url: text
+resources.yaml apis.<name>.oauth2: OAuth2
 resources.yaml apis.<name>.owner: text
 resources.yaml apis.<name>.timeout: duration
 resources.yaml apis.<name>.url: text

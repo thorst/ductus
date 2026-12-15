@@ -59,6 +59,17 @@ apis:
     vendor: Rhapsody
     owner: empi-team@hospital.org
     custom: { contract: MSA-2024-17 }
+  epic:
+    url: "https://fhir.epic.example.org/api/FHIR/R4"
+    oauth2:
+      token_url: "https://fhir.epic.example.org/oauth2/token"
+      client_id: ductus-epic-prod
+      private_key: "${secret:EPIC_JWT_KEY}"
+      key_id: ductus-prod-2026
+      scope: "system/Patient.read system/Observation.read"
+  payer:
+    url: "https://api.payer.example.com"
+    oauth2: { token_url: "https://auth.payer.example.com/token", client_id: ductus, client_secret: "${secret:PAYER_SECRET}", client_auth: post }
 ldap:
   corp-ad:
     url: "ldaps://dc1.hospital.org"

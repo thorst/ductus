@@ -165,9 +165,9 @@ What it shows, and why each part is there:
   default: `http: { api: fhir, path: /, headers: { Content-Type: application/fhir+json } }`.
 - **Tokens**: the FHIR server's base URL and token live on its `apis:` entry in resources.yaml,
   never in code ([resources](../configure/resources.md#http-apis)). Servers that want OAuth2
-  client credentials or SMART backend services (Epic, Cerner): the engine doesn't fetch those
-  tokens yet (planned with OAuth2 for outbound APIs); until then, a token your organization
-  issues and renews into the secret.
+  client credentials or SMART Backend Services (Epic, Oracle Health): give the entry `oauth2:`,
+  and the engine fetches and renews the token itself
+  ([a token from OAuth2](../configure/resources.md#a-token-from-oauth2-oauth2)).
 
 **Reading FHIR from a server** is `api("fhir").get("/Patient?identifier=…")` in any interface's
 code ([lookups](lookups.md)); **receiving** FHIR (a subscription's notifications, an app's

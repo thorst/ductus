@@ -312,6 +312,24 @@ Resume a `source: link` interface's links: its sending engines send their backlo
 - `403` (application/json): [`ErrorBody`](#errorbody)
 - `404` (application/json): [`ErrorBody`](#errorbody)
 
+## `GET /api/v1/interfaces/{name}/openapi`
+
+The OpenAPI 3.1 document of an interface with an HTTP source, as it runs here (`ductus api doc` for one): its path, method and parameters, its body's media type and `schema:`, how callers authenticate, and the answers the engine gives. For the partners who call it.
+
+**Who may call it:** anyone signed in (a person or a token).
+
+**Parameters**
+
+| | In | Type | |
+|---|---|---|---|
+| `name` (required) | path | text | Interface name. |
+
+**Answers**
+
+- `200` An OpenAPI 3.1 document (application/json): object
+- `404` (application/json): [`ErrorBody`](#errorbody)
+- `409` The interface has no HTTP source (application/json): [`ErrorBody`](#errorbody)
+
 ## `GET /api/v1/metrics`
 
 Metrics in Prometheus's text format: messages received and delivered, retries, timings (receipt to sent, sends, transforms, respond-mode requests, database and API calls), queue sizes, stopped interfaces, drain state.

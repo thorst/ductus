@@ -140,6 +140,7 @@ pub const ACCESS: &[(&str, &str, &str)] = &[
     ("GET", "/interfaces/{name}", "signed"),
     ("GET", "/interfaces/{name}/history", "signed"),
     ("GET", "/interfaces/{name}/tests", "signed"),
+    ("GET", "/interfaces/{name}/openapi", "signed"),
     ("POST", "/interfaces/{name}/try", "signed"),
     ("GET", "/interfaces/{name}/fixtures", "signed"),
     ("GET", "/interfaces/{name}/fixtures/{file}", "signed"),

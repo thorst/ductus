@@ -1032,6 +1032,7 @@
 @ductus/sdk > HD > 1: string;
 @ductus/sdk > HD > 2: string;
 @ductus/sdk > HD > 3: string;
+@ductus/sdk > HttpRequest > caller?: { name: string; how: "key" | "jwt" } | null;
 @ductus/sdk > HttpRequest > headers: Record<string, string>;
 @ductus/sdk > HttpRequest > method: string;
 @ductus/sdk > HttpRequest > params: Record<string, string>;

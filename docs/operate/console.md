@@ -42,7 +42,9 @@ attention**, or pick a documentation field's value.
 
 ### An interface
 
-**Overview**: who sends and who receives (`about:`), each destination's card (health, waiting,
+**Overview**: who sends and who receives (`about:`), for an HTTP interface an **OpenAPI** button
+that downloads the document its callers need ([who may call](../configure/sources.md#who-may-call-how-often-with-what-body)),
+each destination's card (health, waiting,
 quarantined, last sent, its pause and reason, its paused keys; **Pause** / **Resume**, **Pause a
 key** ([one patient](cli.md#pause-one-key)) and **Resend a period**, with a Preview of what would
 go first ([resend a period](resend.md#resend-a-period-to-one-destination))), the interface's open

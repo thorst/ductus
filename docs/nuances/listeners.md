@@ -16,3 +16,18 @@ What could surprise you here, why it is so, and what to do. Each entry has a lev
 - **What:** on HTTP sources and the REST API, a request's method, path and headers must arrive within 30 seconds of the connection being ready for them, or the connection is closed. A kept-alive connection with no next request closes after the same 30 seconds; clients open a new one when they need it. MLLP connections have no such limit: senders keep them open for weeks, and that's normal.
 - **Why:** a caller that sends a request a byte at a time (slowloris) once held its connection for good, since the HTTP server ran with no timer (0.9.3 fixed it); enough of them held every connection the port allows. Most web servers close idle connections sooner.
 - **What to do:** nothing; HTTP clients reconnect by themselves. A caller on a very slow link with very large headers would have to be one that takes 30 s for a few kilobytes.
+
+## A limit is per engine, and starts full again after a restart (level 3)
+- **What:** `source.http.limit` counts each caller's requests in the engine's memory: two engines behind a load balancer each allow `per_minute`, and a restart or handover forgets the counts, so a caller can send a full burst again at once.
+- **Why:** counting in the database would add a write to every request, for a limit whose job is to stop runaway loops, not to bill to the request.
+- **What to do:** set it for one engine's share (half the promised rate with two engines behind a balancer). For a quota you're contractually held to, enforce it at the API gateway in front.
+
+## The identity provider's keys are read when a request needs them (level 3)
+- **What:** with `auth.jwt`, the JWK Set at `jwks` is read by the first request with a bearer token, then again when it's an hour old, or when a token names a key it doesn't list (at most once a minute). If it can't be read and none was read before, such requests get `503` with `Retry-After: 30`; if an older set is held, it keeps checking tokens with it. Nothing reads it between requests.
+- **Why:** reading on demand means no background work for an interface nobody calls; reading again for an unknown key follows a provider's key rotation within a minute.
+- **What to do:** let the engine reach the provider's JWKS URL (a proxy or firewall rule). After a key rotation, tokens signed with the new key work at their first request.
+
+## A stored message doesn't record which caller sent it (level 2)
+- **What:** with `auth`, respond-mode code gets the caller (`req.caller`), and `ductus_http_calls_total` counts each caller's requests, but a queue-mode message is stored without its caller's name.
+- **Why:** the caller would be a new column on the message store's busiest table; that waits for its own measured step.
+- **What to do:** give each partner its own interface (path) when you need to know who sent a message later, or have the sender put its identity in the message (an HL7 MSH-4, a JSON field), which the schema can require.

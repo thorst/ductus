@@ -198,6 +198,12 @@ pub const METRICS: &[Metric] = &[
         help: "Respond-mode HTTP requests that failed.",
     },
     Metric {
+        name: "ductus_http_calls_total",
+        kind: "counter",
+        labels: "interface, caller, answer",
+        help: "Requests to HTTP sources with `auth`, `limit` or `schema`, by caller (its name in `auth`; empty when unknown) and answer: `accepted`, `unauthorized` (401), `limited` (429), `invalid` (400: the schema) or `unavailable` (503: the identity provider's keys couldn't be read).",
+    },
+    Metric {
         name: "ductus_resource_call_seconds",
         kind: "histogram",
         labels: "kind, resource",
@@ -446,6 +452,11 @@ pub(crate) async fn collect(engine: &Shared, out: &mut (impl Sink + Send)) -> an
     family(out, "ductus_http_request_errors_total");
     for i in responding() {
         out.sample(&[("interface", &i.config.name)], stats::get(&i.stats.request_errors).into());
+    }
+
+    family(out, "ductus_http_calls_total");
+    for (interface, caller, answer, n) in crate::callers::calls() {
+        out.sample(&[("interface", &interface), ("caller", &caller), ("answer", answer)], n.into());
     }
 
     family(out, "ductus_receive_seconds");

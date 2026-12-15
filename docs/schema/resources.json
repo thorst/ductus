@@ -633,6 +633,18 @@
           ],
           "markdownDescription": "The client certificate to present to this API (a `certificates:` entry with its key), for APIs that ask for one (mutual TLS). Default: none. Example: `certificate: ductus-client`."
         },
+        "oauth2": {
+          "description": "Get the token from an OAuth 2.0 server (the client-credentials grant), as FHIR servers and SMART Backend Services ask: the engine fetches one, sends it as `Authorization: Bearer`, and fetches a new one before it expires (or after a 401). The code never sees it. Use it instead of a fixed `Authorization` header. Default: none. Example: `oauth2: { token_url: \"${EPIC_TOKEN_URL}\", client_id: \"${EPIC_CLIENT_ID}\", private_key: \"${secret:EPIC_JWT_KEY}\", scope: system/Patient.read }`.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/OAuth2"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "markdownDescription": "Get the token from an OAuth 2.0 server (the client-credentials grant), as FHIR servers and SMART Backend Services ask: the engine fetches one, sends it as `Authorization: Bearer`, and fetches a new one before it expires (or after a 401). The code never sees it. Use it instead of a fixed `Authorization` header. Default: none. Example: `oauth2: { token_url: \"${EPIC_TOKEN_URL}\", client_id: \"${EPIC_CLIENT_ID}\", private_key: \"${secret:EPIC_JWT_KEY}\", scope: system/Patient.read }`."
+        },
         "application": {
           "description": "The application behind the API, for `ductus impact`. Default: none. Example: `application: EMPI`.",
           "type": [
@@ -670,6 +682,95 @@
         "url"
       ],
       "markdownDescription": "An HTTP API used through `api(name)` in code and `http: { api: name }` destinations. The engine adds the URL and headers, so tokens never pass through interface code."
+    },
+    "OAuth2": {
+      "description": "An OAuth 2.0 token for an API: the client-credentials grant (RFC 6749 4.4), with the client proven by a secret or by a JWT signed with its private key (RFC 7523, SMART Backend Services).",
+      "type": "object",
+      "properties": {
+        "token_url": {
+          "description": "The server's token endpoint, where the engine asks for a token. Required. Example: `token_url: \"https://fhir.epic.example.org/oauth2/token\"`.",
+          "type": "string",
+          "markdownDescription": "The server's token endpoint, where the engine asks for a token. Required. Example: `token_url: \"https://fhir.epic.example.org/oauth2/token\"`."
+        },
+        "client_id": {
+          "description": "This client's id, as the server registered it. Required. Example: `client_id: \"${EPIC_CLIENT_ID}\"`.",
+          "type": "string",
+          "markdownDescription": "This client's id, as the server registered it. Required. Example: `client_id: \"${EPIC_CLIENT_ID}\"`."
+        },
+        "client_secret": {
+          "description": "The client's secret, from a secret. Sent with HTTP Basic authentication unless `client_auth: post`. Give this or `private_key`. Default: none. Example: `client_secret: \"${secret:EMPI_CLIENT_SECRET}\"`.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "markdownDescription": "The client's secret, from a secret. Sent with HTTP Basic authentication unless `client_auth: post`. Give this or `private_key`. Default: none. Example: `client_secret: \"${secret:EMPI_CLIENT_SECRET}\"`."
+        },
+        "private_key": {
+          "description": "The client's private key (PEM, RSA or P-384), from a secret: each token request carries a JWT signed with it (RS384 or ES384), as SMART Backend Services (Epic, Oracle Health, the payer APIs) ask. Register its public half with the server: `ductus api jwks <api>` prints it, and `ductus api key` makes a new key. Give this or `client_secret`. Default: none. Example: `private_key: \"${secret:EPIC_JWT_KEY}\"`.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "markdownDescription": "The client's private key (PEM, RSA or P-384), from a secret: each token request carries a JWT signed with it (RS384 or ES384), as SMART Backend Services (Epic, Oracle Health, the payer APIs) ask. Register its public half with the server: `ductus api jwks <api>` prints it, and `ductus api key` makes a new key. Give this or `client_secret`. Default: none. Example: `private_key: \"${secret:EPIC_JWT_KEY}\"`."
+        },
+        "key_id": {
+          "description": "The `kid` the signed JWT names, when the server holds several of this client's keys. Only with `private_key`. Default: the key's thumbprint (RFC 7638), which `ductus api jwks` prints too. Example: `key_id: ductus-prod-2026`.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "markdownDescription": "The `kid` the signed JWT names, when the server holds several of this client's keys. Only with `private_key`. Default: the key's thumbprint (RFC 7638), which `ductus api jwks` prints too. Example: `key_id: ductus-prod-2026`."
+        },
+        "scope": {
+          "description": "The scopes to ask for, separated by spaces. Default: none (the server's default for this client). Example: `scope: \"system/Patient.read system/Observation.read\"`.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "markdownDescription": "The scopes to ask for, separated by spaces. Default: none (the server's default for this client). Example: `scope: \"system/Patient.read system/Observation.read\"`."
+        },
+        "client_auth": {
+          "description": "How `client_secret` is sent: `basic` (an `Authorization: Basic` header, the standard's default) or `post` (in the request body, for servers that want it there). Only with `client_secret`. Default: `basic`. Example: `client_auth: post`.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/ClientAuth"
+            }
+          ],
+          "markdownDescription": "How `client_secret` is sent: `basic` (an `Authorization: Basic` header, the standard's default) or `post` (in the request body, for servers that want it there). Only with `client_secret`. Default: `basic`. Example: `client_auth: post`."
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "token_url",
+        "client_id"
+      ],
+      "markdownDescription": "An OAuth 2.0 token for an API: the client-credentials grant (RFC 6749 4.4), with the client proven by a secret or by a JWT signed with its private key (RFC 7523, SMART Backend Services)."
+    },
+    "ClientAuth": {
+      "description": "How a client secret goes to the token endpoint.",
+      "anyOf": [
+        {
+          "oneOf": [
+            {
+              "description": "An `Authorization: Basic` header.",
+              "type": "string",
+              "const": "basic",
+              "markdownDescription": "An `Authorization: Basic` header."
+            },
+            {
+              "description": "`client_id` and `client_secret` in the form body.",
+              "type": "string",
+              "const": "post",
+              "markdownDescription": "`client_id` and `client_secret` in the form body."
+            }
+          ]
+        },
+        {
+          "type": "string",
+          "pattern": "^\\$\\{[^}]+\\}$"
+        }
+      ],
+      "markdownDescription": "How a client secret goes to the token endpoint."
     },
     "LdapServer": {
       "description": "An LDAP directory (Active Directory, OpenLDAP) people sign in with.",

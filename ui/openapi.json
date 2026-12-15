@@ -2505,6 +2505,57 @@
         }
       }
     },
+    "/interfaces/{name}/openapi": {
+      "get": {
+        "tags": [
+          "engine"
+        ],
+        "summary": "The OpenAPI 3.1 document of an interface with an HTTP source, as it runs here (`ductus api\ndoc` for one): its path, method and parameters, its body's media type and `schema:`, how\ncallers authenticate, and the answers the engine gives. For the partners who call it.",
+        "operationId": "interface_openapi",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Interface name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "An OpenAPI 3.1 document",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The interface has no HTTP source",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/interfaces/{name}/tests": {
       "get": {
         "tags": [

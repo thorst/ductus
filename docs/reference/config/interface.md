@@ -139,6 +139,72 @@ Default: `queue`. Example: `mode: respond`.
 
 The largest request body taken, in MB (MiB). A larger one is answered `413 Payload Too Large` before it is stored or reaches the code, so the caller knows. Bodies are read whole into memory: the limit keeps one caller from filling it. Raise it for an API that takes documents (a FHIR bundle with attachments); at most 63, so a Ductus link (64 MB frames) can carry anything taken. Default: `16`. Example: `max_message_mb: 32`.
 
+### `source.http.auth`
+
+**Type:** settings, below
+
+Who may call: named API keys, bearer tokens (JWT) from an identity provider, or both (either passes). A caller without one is answered `401` before the body is read. The code gets the caller's name in respond mode (`req.caller`). Default: anyone who can reach the port (with `allow` and `tls.clients` as the only checks). Example: `auth: { keys: { clinic-a: "${secret:CLINIC_A_KEY}" } }`.
+
+### `source.http.auth.keys`
+
+**Type:** names, each with text
+
+Callers by name, each with its key (from a secret). A caller sends its key in `X-API-Key` (or `Authorization: ApiKey <key>`); the name is who it is to the code and the metrics. For a rotation, give the partner a second name with the new key, then remove the old one. Default: none. Example: `keys: { clinic-a: "${secret:CLINIC_A_KEY}", clinic-b: "${secret:CLINIC_B_KEY}" }`.
+
+### `source.http.auth.jwt`
+
+**Type:** settings, below
+
+Bearer tokens (JWT) from an identity provider, checked against its published keys. Default: none. Example: `jwt: { jwks: "https://idp.example.org/.well-known/jwks.json", issuer: "https://idp.example.org", audience: ductus-orders }`.
+
+### `source.http.auth.jwt.jwks`
+
+**Type:** text · **Required**
+
+Where the identity provider publishes its keys (a JWK Set). Read at the start, then hourly, and again (at most once a minute) when a token names a key it doesn't list. Required. Example: `jwks: "https://login.example.org/.well-known/jwks.json"`.
+
+### `source.http.auth.jwt.issuer`
+
+**Type:** text · **Required**
+
+The `iss` every token must have: the provider's identifier. Required. Example: `issuer: "https://login.example.org"`.
+
+### `source.http.auth.jwt.audience`
+
+**Type:** text · **Required**
+
+The `aud` every token must have (or list): this API's identifier at the provider. Required. Example: `audience: ductus-orders`.
+
+### `source.http.auth.jwt.caller_claim`
+
+**Type:** text
+
+The claim that names the caller, for the code and the metrics. Default: `sub`. Example: `caller_claim: client_id`.
+
+### `source.http.limit`
+
+**Type:** settings, below
+
+How many requests a minute each caller may make (each address, without `auth`), on this engine: over it, `429 Too Many Requests` with `Retry-After`. For a partner's runaway retry loop, or a quota you promised. Default: no limit. Example: `limit: { per_minute: 600 }`.
+
+### `source.http.limit.per_minute`
+
+**Type:** number · **Required**
+
+Requests a minute each caller may make, at least 1. Required. Example: `per_minute: 600` (10 a second).
+
+### `source.http.limit.burst`
+
+**Type:** number
+
+How many may come at once after a quiet spell. Default: a second's worth (`per_minute` / 60, at least 1). Example: `burst: 50`.
+
+### `source.http.schema`
+
+**Type:** text
+
+A JSON Schema file (in the interface's folder) every request body must match, for `format: json`: a body it rejects is answered `400` with what's wrong, before it's stored or reaches the code, so the sender knows at once. Default: none. Example: `schema: order.schema.json`.
+
 ### `source.file`
 
 **Type:** settings, below

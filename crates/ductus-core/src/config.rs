@@ -325,6 +325,25 @@ pub enum Source {
         /// (64 MB frames) can carry anything taken. Default: `16`. Example: `max_message_mb: 32`.
         #[serde(default = "defaults::max_message_mb")]
         max_message_mb: usize,
+        /// Who may call: named API keys, bearer tokens (JWT) from an identity provider, or both
+        /// (either passes). A caller without one is answered `401` before the body is read. The
+        /// code gets the caller's name in respond mode (`req.caller`). Default: anyone who can
+        /// reach the port (with `allow` and `tls.clients` as the only checks). Example: `auth: {
+        /// keys: { clinic-a: "${secret:CLINIC_A_KEY}" } }`.
+        #[serde(default)]
+        auth: Option<HttpAuth>,
+        /// How many requests a minute each caller may make (each address, without `auth`), on
+        /// this engine: over it, `429 Too Many Requests` with `Retry-After`. For a partner's
+        /// runaway retry loop, or a quota you promised. Default: no limit. Example: `limit: {
+        /// per_minute: 600 }`.
+        #[serde(default)]
+        limit: Option<CallerLimit>,
+        /// A JSON Schema file (in the interface's folder) every request body must match, for
+        /// `format: json`: a body it rejects is answered `400` with what's wrong, before it's
+        /// stored or reaches the code, so the sender knows at once. Default: none. Example:
+        /// `schema: order.schema.json`.
+        #[serde(default)]
+        schema: Option<String>,
     },
     /// Files dropped in a folder on this server (or a share it mounts): each file, or each record
     /// in it with `split: records`, becomes a message. A file is moved or deleted only after
@@ -1201,6 +1220,67 @@ pub struct Dedupe {
     pub window: Duration,
 }
 
+/// Who may call an HTTP source (`source.http.auth`).
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct HttpAuth {
+    /// Callers by name, each with its key (from a secret). A caller sends its key in `X-API-Key`
+    /// (or `Authorization: ApiKey <key>`); the name is who it is to the code and the metrics. For
+    /// a rotation, give the partner a second name with the new key, then remove the old one.
+    /// Default: none. Example: `keys: { clinic-a: "${secret:CLINIC_A_KEY}", clinic-b:
+    /// "${secret:CLINIC_B_KEY}" }`.
+    #[serde(default)]
+    pub keys: std::collections::BTreeMap<String, String>,
+    /// Bearer tokens (JWT) from an identity provider, checked against its published keys.
+    /// Default: none. Example: `jwt: { jwks: "https://idp.example.org/.well-known/jwks.json",
+    /// issuer: "https://idp.example.org", audience: ductus-orders }`.
+    #[serde(default)]
+    pub jwt: Option<JwtAuth>,
+}
+
+/// Bearer tokens an HTTP source takes (`source.http.auth.jwt`).
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct JwtAuth {
+    /// Where the identity provider publishes its keys (a JWK Set). Read at the start, then
+    /// hourly, and again (at most once a minute) when a token names a key it doesn't list.
+    /// Required. Example: `jwks: "https://login.example.org/.well-known/jwks.json"`.
+    pub jwks: String,
+    /// The `iss` every token must have: the provider's identifier. Required. Example: `issuer:
+    /// "https://login.example.org"`.
+    pub issuer: String,
+    /// The `aud` every token must have (or list): this API's identifier at the provider.
+    /// Required. Example: `audience: ductus-orders`.
+    pub audience: String,
+    /// The claim that names the caller, for the code and the metrics. Default: `sub`. Example:
+    /// `caller_claim: client_id`.
+    #[serde(default = "defaults::sub")]
+    pub caller_claim: String,
+}
+
+/// A per-caller request limit (`source.http.limit`).
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct CallerLimit {
+    /// Requests a minute each caller may make, at least 1. Required. Example: `per_minute: 600`
+    /// (10 a second).
+    pub per_minute: u32,
+    /// How many may come at once after a quiet spell. Default: a second's worth (`per_minute` /
+    /// 60, at least 1). Example: `burst: 50`.
+    #[serde(default)]
+    pub burst: Option<u32>,
+}
+
+impl CallerLimit {
+    /// Its burst: as written, or a second's worth.
+    pub fn burst(&self) -> u32 {
+        self.burst.unwrap_or(self.per_minute.div_ceil(60)).max(1)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
@@ -1375,6 +1455,9 @@ mod defaults {
     }
     pub fn post() -> String {
         "POST".into()
+    }
+    pub fn sub() -> String {
+        "sub".into()
     }
     pub fn host() -> String {
         "0.0.0.0".into()
@@ -1650,9 +1733,34 @@ impl InterfaceConfig {
         if let Some(allow) = self.source.allow() {
             at(&["source"], allow.rules().context("source: allow"))?;
         }
-        if let Source::Http { path, method, .. } = &self.source {
+        if let Source::Http { path, method, auth, limit, schema, .. } = &self.source {
             if !path.starts_with('/') {
                 refuse!(["source", "http", "path"], "HTTP path must start with /");
+            }
+            if let Some(a) = auth {
+                if a.keys.is_empty() && a.jwt.is_none() {
+                    refuse!(["source", "http", "auth"], "`auth` needs `keys`, `jwt` or both");
+                }
+                if let Some((name, _)) = a.keys.iter().find(|(_, k)| k.trim().len() < 16) {
+                    refuse!(
+                        ["source", "http", "auth", "keys", name],
+                        "the key of caller `{name}` is shorter than 16 characters: make a long random one (`ductus secret init` prints one)"
+                    );
+                }
+                if let Some(j) = &a.jwt
+                    && !matches!(url::Url::parse(&j.jwks), Ok(u) if u.scheme() == "https" || u.host_str().is_some_and(|h| h == "localhost" || h == "127.0.0.1"))
+                {
+                    refuse!(
+                        ["source", "http", "auth", "jwt", "jwks"],
+                        "`jwks` must be an https:// URL (http:// only on this machine)"
+                    );
+                }
+            }
+            if limit.as_ref().is_some_and(|l| l.per_minute == 0) {
+                refuse!(["source", "http", "limit", "per_minute"], "`limit.per_minute` must be at least 1");
+            }
+            if schema.is_some() && !matches!(self.format, Format::Json) {
+                refuse!(["source", "http", "schema"], "`schema` checks JSON bodies: it needs `format: json`");
             }
             if !matches!(method.to_ascii_uppercase().as_str(), "GET" | "POST" | "PUT" | "PATCH" | "DELETE") {
                 refuse!(["source", "http", "method"], "HTTP method must be GET, POST, PUT, PATCH or DELETE");
@@ -2016,6 +2124,32 @@ retry: { max_attempts: 3 }
         assert!(with("url: 'https://x/api', ca: lab-ca, certificate: ours").is_ok());
         assert!(with("url: 'http://x/api', ca: lab-ca").unwrap_err().contains("are for an https:// `url`"));
         assert!(with("api: lab, certificate: ours").unwrap_err().contains("go on the API in resources.yaml"));
+
+        // Who may call, how often, with what body.
+        let source = |http: &str, format: &str| {
+            let c: InterfaceConfig = serde_yaml_ng::from_str(&format!(
+                "name: orders\nsource: {{ http: {{ port: 8080, path: /orders, {http} }} }}\nformat: {format}\ndestinations: {{ r: {{ mllp: {{ host: h, port: 1 }} }} }}\n"
+            ))
+            .unwrap();
+            c.validate().map_err(|e| e.to_string())
+        };
+        let jwt = "jwt: { jwks: 'https://idp/jwks', issuer: 'https://idp', audience: orders }";
+        assert!(
+            source(&format!("auth: {{ keys: {{ a: aaaaaaaaaaaaaaaa }}, {jwt} }}, limit: {{ per_minute: 60 }}"), "json")
+                .is_ok()
+        );
+        assert!(source("schema: o.schema.json", "json").is_ok());
+        for (http, said) in [
+            ("auth: {}", "`auth` needs `keys`, `jwt` or both"),
+            ("auth: { keys: { a: short } }", "the key of caller `a` is shorter than 16 characters"),
+            ("auth: { jwt: { jwks: 'http://idp/jwks', issuer: i, audience: a } }", "`jwks` must be an https:// URL"),
+            ("limit: { per_minute: 0 }", "`limit.per_minute` must be at least 1"),
+        ] {
+            assert!(source(http, "json").unwrap_err().contains(said), "{http}");
+        }
+        assert!(source("schema: o.schema.json", "hl7").unwrap_err().contains("it needs `format: json`"));
+        assert_eq!(CallerLimit { per_minute: 600, burst: None }.burst(), 10);
+        assert_eq!(CallerLimit { per_minute: 5, burst: None }.burst(), 1);
     }
 
     #[test]

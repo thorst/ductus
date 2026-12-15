@@ -340,6 +340,54 @@ A CA to trust for this API's server besides the ones this server trusts (a `cert
 
 The client certificate to present to this API (a `certificates:` entry with its key), for APIs that ask for one (mutual TLS). Default: none. Example: `certificate: ductus-client`.
 
+### `apis.<name>.oauth2`
+
+**Type:** settings, below
+
+Get the token from an OAuth 2.0 server (the client-credentials grant), as FHIR servers and SMART Backend Services ask: the engine fetches one, sends it as `Authorization: Bearer`, and fetches a new one before it expires (or after a 401). The code never sees it. Use it instead of a fixed `Authorization` header. Default: none. Example: `oauth2: { token_url: "${EPIC_TOKEN_URL}", client_id: "${EPIC_CLIENT_ID}", private_key: "${secret:EPIC_JWT_KEY}", scope: system/Patient.read }`.
+
+### `apis.<name>.oauth2.token_url`
+
+**Type:** text · **Required**
+
+The server's token endpoint, where the engine asks for a token. Required. Example: `token_url: "https://fhir.epic.example.org/oauth2/token"`.
+
+### `apis.<name>.oauth2.client_id`
+
+**Type:** text · **Required**
+
+This client's id, as the server registered it. Required. Example: `client_id: "${EPIC_CLIENT_ID}"`.
+
+### `apis.<name>.oauth2.client_secret`
+
+**Type:** text
+
+The client's secret, from a secret. Sent with HTTP Basic authentication unless `client_auth: post`. Give this or `private_key`. Default: none. Example: `client_secret: "${secret:EMPI_CLIENT_SECRET}"`.
+
+### `apis.<name>.oauth2.private_key`
+
+**Type:** text
+
+The client's private key (PEM, RSA or P-384), from a secret: each token request carries a JWT signed with it (RS384 or ES384), as SMART Backend Services (Epic, Oracle Health, the payer APIs) ask. Register its public half with the server: `ductus api jwks <api>` prints it, and `ductus api key` makes a new key. Give this or `client_secret`. Default: none. Example: `private_key: "${secret:EPIC_JWT_KEY}"`.
+
+### `apis.<name>.oauth2.key_id`
+
+**Type:** text
+
+The `kid` the signed JWT names, when the server holds several of this client's keys. Only with `private_key`. Default: the key's thumbprint (RFC 7638), which `ductus api jwks` prints too. Example: `key_id: ductus-prod-2026`.
+
+### `apis.<name>.oauth2.scope`
+
+**Type:** text
+
+The scopes to ask for, separated by spaces. Default: none (the server's default for this client). Example: `scope: "system/Patient.read system/Observation.read"`.
+
+### `apis.<name>.oauth2.client_auth`
+
+**Type:** `basic`, `post`
+
+How `client_secret` is sent: `basic` (an `Authorization: Basic` header, the standard's default) or `post` (in the request body, for servers that want it there). Only with `client_secret`. Default: `basic`. Example: `client_auth: post`.
+
 ### `apis.<name>.application`
 
 **Type:** text

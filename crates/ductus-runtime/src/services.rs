@@ -61,6 +61,8 @@ pub struct SharedServices {
     db_tls: HashMap<String, DbTls>,
     databases: HashMap<String, Pool>,
     apis: BTreeMap<String, Api>,
+    /// The tokens of APIs with `oauth2:` (one per API in this engine: `oauth::source`).
+    tokens: BTreeMap<String, Arc<crate::oauth::TokenSource>>,
     /// `fetch()`'s client and what it may reach (`fetch.allow`; `fetch_guard`).
     http: reqwest::Client,
     fetch_guard: Arc<crate::fetch_guard::Guard>,
@@ -123,6 +125,15 @@ impl SharedServices {
             api_http.insert(name.clone(), client);
         }
         let fetch_guard = crate::fetch_guard::Guard::fetch(None);
+        let api_plain = crate::fetch_guard::guarded(http_builder(), &crate::fetch_guard::Guard::api(), true)
+            .build()
+            .expect("building the HTTP client");
+        let mut tokens = BTreeMap::new();
+        for (name, api) in &resources.apis {
+            if let Some(source) = crate::oauth::source(name, api, api_http.get(name).unwrap_or(&api_plain))? {
+                tokens.insert(name.clone(), source);
+            }
+        }
         Ok(Self {
             consoles: Arc::new(Consoles::new(env.console())),
             env: std::sync::RwLock::new(Arc::new(env)),
@@ -130,11 +141,10 @@ impl SharedServices {
             db_tls,
             databases,
             apis: resources.apis.clone(),
+            tokens,
             http: fetch_client(&fetch_guard),
             fetch_guard,
-            api_plain: crate::fetch_guard::guarded(http_builder(), &crate::fetch_guard::Guard::api(), true)
-                .build()
-                .expect("building the HTTP client"),
+            api_plain,
             api_http,
             calls: Arc::new(ResourceCalls::new(resources.databases.keys().cloned(), resources.apis.keys().cloned())),
             isolates: Arc::default(),
@@ -259,6 +269,36 @@ fn resolve_api(apis: &BTreeMap<String, Api>, mut r: FetchRequest) -> Result<Fetc
         timeout_ms: r.timeout_ms.or(api.timeout.map(|t| t.as_millis() as u64)),
         ..r
     })
+}
+
+/// A request to an API with `oauth2:`: its token in `Authorization` (unless the code set that
+/// header itself), and once more with a new token if the API answers 401 (it expired early, or
+/// the server forgot it). A token that can't be had fails the call as temporary.
+pub(crate) async fn with_token<F, Fut>(
+    token: Option<&Arc<crate::oauth::TokenSource>>,
+    request: FetchRequest,
+    send: F,
+) -> Result<FetchResponse>
+where
+    F: Fn(FetchRequest) -> Fut,
+    Fut: std::future::Future<Output = Result<FetchResponse>>,
+{
+    let Some(token) = token.filter(|_| !request.headers.contains_key("authorization")) else {
+        return send(request).await;
+    };
+    let bearer = |r: &FetchRequest, t: &str| {
+        let mut r = r.clone();
+        r.headers.insert("authorization".into(), format!("Bearer {t}"));
+        r
+    };
+    let first = token.bearer().await?;
+    let answer = send(bearer(&request, &first)).await?;
+    if answer.status != 401 {
+        return Ok(answer);
+    }
+    token.refused(&first).await;
+    let second = token.bearer().await?;
+    send(bearer(&request, &second)).await
 }
 
 /// One HTTP request for interface code. Network errors and timeouts are temporary (the message
@@ -549,8 +589,11 @@ impl Services for EngineServices {
                 }
                 None => (&shared.http, &*shared.fetch_guard),
             };
-            SharedServices::timed(stats, async { http_fetch(client, guard, resolve_api(&shared.apis, request)?).await })
-                .await
+            let token = api.as_ref().and_then(|a| shared.tokens.get(a));
+            SharedServices::timed(stats, async {
+                with_token(token, resolve_api(&shared.apis, request)?, |r| http_fetch(client, guard, r)).await
+            })
+            .await
         })
     }
 

@@ -120,6 +120,9 @@ Each message is a request: to `url`, or to `path` under an `apis:` entry in reso
 interface and environment ([APIs](resources.md#http-apis)). Prefer `api:` for anything with a
 token. **A 2xx answer is delivered; 408, 429, 5xx and network errors are tried again; any other
 4xx is quarantined**: the receiver refused this message, and sending it again won't change that.
+Through an API with `oauth2:`, a 401 (even to a new token) and a token the server won't give are
+tried again too: the setup is wrong, not the message
+([nuance](../nuances/databases-and-apis.md#when-the-token-server-refuses-messages-wait-they-arent-quarantined-level-2)).
 
 With a `url` of its own instead, a token belongs in a secret:
 `headers: { Authorization: "Bearer ${secret:PORTAL_TOKEN}" }`.

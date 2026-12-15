@@ -437,6 +437,38 @@
                     }
                   ],
                   "markdownDescription": "The largest request body taken, in MB (MiB). A larger one is answered `413 Payload Too Large` before it is stored or reaches the code, so the caller knows. Bodies are read whole into memory: the limit keeps one caller from filling it. Raise it for an API that takes documents (a FHIR bundle with attachments); at most 63, so a Ductus link (64 MB frames) can carry anything taken. Default: `16`. Example: `max_message_mb: 32`."
+                },
+                "auth": {
+                  "description": "Who may call: named API keys, bearer tokens (JWT) from an identity provider, or both (either passes). A caller without one is answered `401` before the body is read. The code gets the caller's name in respond mode (`req.caller`). Default: anyone who can reach the port (with `allow` and `tls.clients` as the only checks). Example: `auth: { keys: { clinic-a: \"${secret:CLINIC_A_KEY}\" } }`.",
+                  "anyOf": [
+                    {
+                      "$ref": "#/definitions/HttpAuth"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "markdownDescription": "Who may call: named API keys, bearer tokens (JWT) from an identity provider, or both (either passes). A caller without one is answered `401` before the body is read. The code gets the caller's name in respond mode (`req.caller`). Default: anyone who can reach the port (with `allow` and `tls.clients` as the only checks). Example: `auth: { keys: { clinic-a: \"${secret:CLINIC_A_KEY}\" } }`."
+                },
+                "limit": {
+                  "description": "How many requests a minute each caller may make (each address, without `auth`), on this engine: over it, `429 Too Many Requests` with `Retry-After`. For a partner's runaway retry loop, or a quota you promised. Default: no limit. Example: `limit: { per_minute: 600 }`.",
+                  "anyOf": [
+                    {
+                      "$ref": "#/definitions/CallerLimit"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "markdownDescription": "How many requests a minute each caller may make (each address, without `auth`), on this engine: over it, `429 Too Many Requests` with `Retry-After`. For a partner's runaway retry loop, or a quota you promised. Default: no limit. Example: `limit: { per_minute: 600 }`."
+                },
+                "schema": {
+                  "description": "A JSON Schema file (in the interface's folder) every request body must match, for `format: json`: a body it rejects is answered `400` with what's wrong, before it's stored or reaches the code, so the sender knows at once. Default: none. Example: `schema: order.schema.json`.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "markdownDescription": "A JSON Schema file (in the interface's folder) every request body must match, for `format: json`: a body it rejects is answered `400` with what's wrong, before it's stored or reaches the code, so the sender knows at once. Default: none. Example: `schema: order.schema.json`."
                 }
               },
               "additionalProperties": false,
@@ -607,6 +639,113 @@
           "pattern": "^\\$\\{[^}]+\\}$"
         }
       ]
+    },
+    "HttpAuth": {
+      "description": "Who may call an HTTP source (`source.http.auth`).",
+      "type": "object",
+      "properties": {
+        "keys": {
+          "description": "Callers by name, each with its key (from a secret). A caller sends its key in `X-API-Key` (or `Authorization: ApiKey <key>`); the name is who it is to the code and the metrics. For a rotation, give the partner a second name with the new key, then remove the old one. Default: none. Example: `keys: { clinic-a: \"${secret:CLINIC_A_KEY}\", clinic-b: \"${secret:CLINIC_B_KEY}\" }`.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "markdownDescription": "Callers by name, each with its key (from a secret). A caller sends its key in `X-API-Key` (or `Authorization: ApiKey <key>`); the name is who it is to the code and the metrics. For a rotation, give the partner a second name with the new key, then remove the old one. Default: none. Example: `keys: { clinic-a: \"${secret:CLINIC_A_KEY}\", clinic-b: \"${secret:CLINIC_B_KEY}\" }`."
+        },
+        "jwt": {
+          "description": "Bearer tokens (JWT) from an identity provider, checked against its published keys. Default: none. Example: `jwt: { jwks: \"https://idp.example.org/.well-known/jwks.json\", issuer: \"https://idp.example.org\", audience: ductus-orders }`.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/JwtAuth"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "markdownDescription": "Bearer tokens (JWT) from an identity provider, checked against its published keys. Default: none. Example: `jwt: { jwks: \"https://idp.example.org/.well-known/jwks.json\", issuer: \"https://idp.example.org\", audience: ductus-orders }`."
+        }
+      },
+      "additionalProperties": false,
+      "markdownDescription": "Who may call an HTTP source (`source.http.auth`)."
+    },
+    "JwtAuth": {
+      "description": "Bearer tokens an HTTP source takes (`source.http.auth.jwt`).",
+      "type": "object",
+      "properties": {
+        "jwks": {
+          "description": "Where the identity provider publishes its keys (a JWK Set). Read at the start, then hourly, and again (at most once a minute) when a token names a key it doesn't list. Required. Example: `jwks: \"https://login.example.org/.well-known/jwks.json\"`.",
+          "type": "string",
+          "markdownDescription": "Where the identity provider publishes its keys (a JWK Set). Read at the start, then hourly, and again (at most once a minute) when a token names a key it doesn't list. Required. Example: `jwks: \"https://login.example.org/.well-known/jwks.json\"`."
+        },
+        "issuer": {
+          "description": "The `iss` every token must have: the provider's identifier. Required. Example: `issuer: \"https://login.example.org\"`.",
+          "type": "string",
+          "markdownDescription": "The `iss` every token must have: the provider's identifier. Required. Example: `issuer: \"https://login.example.org\"`."
+        },
+        "audience": {
+          "description": "The `aud` every token must have (or list): this API's identifier at the provider. Required. Example: `audience: ductus-orders`.",
+          "type": "string",
+          "markdownDescription": "The `aud` every token must have (or list): this API's identifier at the provider. Required. Example: `audience: ductus-orders`."
+        },
+        "caller_claim": {
+          "description": "The claim that names the caller, for the code and the metrics. Default: `sub`. Example: `caller_claim: client_id`.",
+          "type": "string",
+          "default": "sub",
+          "markdownDescription": "The claim that names the caller, for the code and the metrics. Default: `sub`. Example: `caller_claim: client_id`."
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "jwks",
+        "issuer",
+        "audience"
+      ],
+      "markdownDescription": "Bearer tokens an HTTP source takes (`source.http.auth.jwt`)."
+    },
+    "CallerLimit": {
+      "description": "A per-caller request limit (`source.http.limit`).",
+      "type": "object",
+      "properties": {
+        "per_minute": {
+          "description": "Requests a minute each caller may make, at least 1. Required. Example: `per_minute: 600` (10 a second).",
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer",
+              "format": "uint32"
+            },
+            {
+              "type": "string",
+              "pattern": "^\\$\\{[^}]+\\}$"
+            }
+          ],
+          "markdownDescription": "Requests a minute each caller may make, at least 1. Required. Example: `per_minute: 600` (10 a second)."
+        },
+        "burst": {
+          "description": "How many may come at once after a quiet spell. Default: a second's worth (`per_minute` / 60, at least 1). Example: `burst: 50`.",
+          "markdownDescription": "How many may come at once after a quiet spell. Default: a second's worth (`per_minute` / 60, at least 1). Example: `burst: 50`.",
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint32"
+            },
+            {
+              "type": "string",
+              "pattern": "^\\$\\{[^}]+\\}$"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "per_minute"
+      ],
+      "markdownDescription": "A per-caller request limit (`source.http.limit`)."
     },
     "FileSource": {
       "description": "Watch a folder for files. Each file (or each record in it, with `split: records`) becomes a message. A file is moved or deleted only after everything in it is stored.",

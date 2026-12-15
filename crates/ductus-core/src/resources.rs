@@ -40,6 +40,13 @@
 //!     certificate: ductus-client               # optional: present this client certificate (mTLS)
 //!     application: EMPI
 //!     vendor: Rhapsody
+//!   epic:                                      # a token from OAuth2 instead of a fixed header
+//!     url: ${EPIC_FHIR_URL}
+//!     oauth2:
+//!       token_url: ${EPIC_TOKEN_URL}
+//!       client_id: ${EPIC_CLIENT_ID}
+//!       private_key: ${secret:EPIC_JWT_KEY}    # SMART backend services; or client_secret: ${secret:...}
+//!       scope: system/Patient.read
 //! ldap:
 //!   corp-ad:                                   # the directory people sign in with (`auth.ldap`)
 //!     url: ldaps://dc1.hospital.org            # ldaps://, or ldap:// with starttls: true
@@ -474,6 +481,14 @@ pub struct Api {
     /// APIs that ask for one (mutual TLS). Default: none. Example: `certificate: ductus-client`.
     #[serde(default)]
     pub certificate: Option<String>,
+    /// Get the token from an OAuth 2.0 server (the client-credentials grant), as FHIR servers
+    /// and SMART Backend Services ask: the engine fetches one, sends it as `Authorization:
+    /// Bearer`, and fetches a new one before it expires (or after a 401). The code never sees it.
+    /// Use it instead of a fixed `Authorization` header. Default: none. Example: `oauth2: {
+    /// token_url: "${EPIC_TOKEN_URL}", client_id: "${EPIC_CLIENT_ID}", private_key:
+    /// "${secret:EPIC_JWT_KEY}", scope: system/Patient.read }`.
+    #[serde(default)]
+    pub oauth2: Option<OAuth2>,
     /// The application behind the API, for `ductus impact`. Default: none. Example:
     /// `application: EMPI`.
     #[serde(default)]
@@ -519,7 +534,80 @@ impl std::fmt::Debug for Api {
             .field("url", &self.url)
             .field("headers", &self.headers.keys().collect::<Vec<_>>())
             .field("timeout", &self.timeout)
+            .field("oauth2", &self.oauth2.as_ref().map(|o| &o.token_url))
             .finish_non_exhaustive()
+    }
+}
+
+/// An OAuth 2.0 token for an API: the client-credentials grant (RFC 6749 4.4), with the client
+/// proven by a secret or by a JWT signed with its private key (RFC 7523, SMART Backend Services).
+#[derive(Clone, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct OAuth2 {
+    /// The server's token endpoint, where the engine asks for a token. Required. Example:
+    /// `token_url: "https://fhir.epic.example.org/oauth2/token"`.
+    pub token_url: String,
+    /// This client's id, as the server registered it. Required. Example: `client_id:
+    /// "${EPIC_CLIENT_ID}"`.
+    pub client_id: String,
+    /// The client's secret, from a secret. Sent with HTTP Basic authentication unless
+    /// `client_auth: post`. Give this or `private_key`. Default: none. Example: `client_secret:
+    /// "${secret:EMPI_CLIENT_SECRET}"`.
+    #[serde(default)]
+    pub client_secret: Option<String>,
+    /// The client's private key (PEM, RSA or P-384), from a secret: each token request carries a
+    /// JWT signed with it (RS384 or ES384), as SMART Backend Services (Epic, Oracle Health, the
+    /// payer APIs) ask. Register its public half with the server: `ductus api jwks <api>` prints
+    /// it, and `ductus api key` makes a new key. Give this or `client_secret`. Default: none.
+    /// Example: `private_key: "${secret:EPIC_JWT_KEY}"`.
+    #[serde(default)]
+    pub private_key: Option<String>,
+    /// The `kid` the signed JWT names, when the server holds several of this client's keys.
+    /// Only with `private_key`. Default: the key's thumbprint (RFC 7638), which `ductus api jwks`
+    /// prints too. Example: `key_id: ductus-prod-2026`.
+    #[serde(default)]
+    pub key_id: Option<String>,
+    /// The scopes to ask for, separated by spaces. Default: none (the server's default for this
+    /// client). Example: `scope: "system/Patient.read system/Observation.read"`.
+    #[serde(default)]
+    pub scope: Option<String>,
+    /// How `client_secret` is sent: `basic` (an `Authorization: Basic` header, the standard's
+    /// default) or `post` (in the request body, for servers that want it there). Only with
+    /// `client_secret`. Default: `basic`. Example: `client_auth: post`.
+    #[serde(default)]
+    pub client_auth: ClientAuth,
+}
+
+/// How a client secret goes to the token endpoint.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(rename_all = "lowercase")]
+pub enum ClientAuth {
+    /// An `Authorization: Basic` header.
+    #[default]
+    Basic,
+    /// `client_id` and `client_secret` in the form body.
+    Post,
+}
+
+impl OAuth2 {
+    /// What's wrong with it, if anything: a secret and a key at once (or neither), settings for
+    /// the other one, a token URL that isn't http(s).
+    pub fn problem(&self) -> Option<String> {
+        let parsed = url::Url::parse(&self.token_url);
+        if !matches!(&parsed, Ok(u) if matches!(u.scheme(), "http" | "https") && u.host_str().is_some()) {
+            return Some(format!("`oauth2.token_url` must be an http(s) URL, not `{}`", self.token_url));
+        }
+        match (&self.client_secret, &self.private_key) {
+            (Some(_), Some(_)) => Some("`oauth2` takes `client_secret` or `private_key`, not both".into()),
+            (None, None) => Some("`oauth2` needs `client_secret` or `private_key`".into()),
+            (Some(_), None) if self.key_id.is_some() => Some("`oauth2.key_id` goes with `private_key`".into()),
+            (None, Some(_)) if self.client_auth != ClientAuth::Basic => {
+                Some("`oauth2.client_auth` goes with `client_secret`".into())
+            }
+            _ => None,
+        }
     }
 }
 
@@ -1114,6 +1202,16 @@ impl Resources {
             }
         }
         for (name, api) in &resources.apis {
+            if let Some(problem) = api.oauth2.as_ref().and_then(OAuth2::problem) {
+                refuse!(["apis", name, "oauth2"], "in {}: api `{name}`: {problem}", file.display());
+            }
+            if api.oauth2.is_some() && api.headers.keys().any(|h| h.eq_ignore_ascii_case("authorization")) {
+                refuse!(
+                    ["apis", name, "oauth2"],
+                    "in {}: api `{name}`: `oauth2` sends the `Authorization` header: remove it from `headers`",
+                    file.display()
+                );
+            }
             match url::Url::parse(&api.url) {
                 Ok(u) if u.scheme() == "http" && api.tls().is_set() => {
                     refuse!(
@@ -1675,6 +1773,33 @@ mod tests {
         std::fs::write(&file, "apis:\n  x: { url: 'http://empi.local/api', certificate: ours }\n").unwrap();
         let err = format!("{:#}", Resources::load(dir.path(), &env).unwrap_err());
         assert!(err.contains("api `x`: `ca` and `certificate` are for an https:// `url`"), "{err}");
+
+        let oauth = |o: &str, more: &str| {
+            std::fs::write(&file, format!("apis:\n  x: {{ url: 'https://a'{more}, oauth2: {{ token_url: 'https://a/token', client_id: c{o} }} }}\n"))
+                .unwrap();
+            Resources::load(dir.path(), &env)
+                .map(|r| r.apis["x"].oauth2.clone().unwrap().client_auth)
+                .map_err(|e| format!("{e:#}"))
+        };
+        assert_eq!(oauth(", client_secret: s, client_auth: post", ""), Ok(ClientAuth::Post));
+        assert_eq!(oauth(", private_key: k, key_id: one", ""), Ok(ClientAuth::Basic));
+        for (o, more, said) in [
+            ("", "", "`oauth2` needs `client_secret` or `private_key`"),
+            (", client_secret: s, private_key: k", "", "takes `client_secret` or `private_key`, not both"),
+            (", client_secret: s, key_id: k", "", "`oauth2.key_id` goes with `private_key`"),
+            (", private_key: k, client_auth: post", "", "`oauth2.client_auth` goes with `client_secret`"),
+            (", client_secret: s", ", headers: { authorization: x }", "`oauth2` sends the `Authorization` header"),
+        ] {
+            let err = oauth(o, more).unwrap_err();
+            assert!(err.contains(&format!("api `x`: {said}")) || err.contains(said), "{o}: {err}");
+        }
+        std::fs::write(
+            &file,
+            "apis:\n  x: { url: 'https://a', oauth2: { token_url: '/token', client_id: c, client_secret: s } }\n",
+        )
+        .unwrap();
+        let err = format!("{:#}", Resources::load(dir.path(), &env).unwrap_err());
+        assert!(err.contains("`oauth2.token_url` must be an http(s) URL, not `/token`"), "{err}");
     }
 
     #[test]

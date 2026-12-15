@@ -335,6 +335,7 @@ impl Sources {
             max_body: config.source.max_message().unwrap_or(crate::http::DEFAULT_MAX_BODY),
             tls: self.server_tls(tls, HTTP1)?,
             admission: self.admission(&format!("{protocol} {host}:{port}"), host, *port, allow.as_ref())?,
+            callers: crate::callers::Callers::new(config).with_context(|| format!("interface `{}`", config.name))?,
         })
     }
 

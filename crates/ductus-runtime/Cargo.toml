@@ -8,6 +8,9 @@ publish.workspace = true
 
 [dependencies]
 anyhow = "1.0.104"
+# Already in the tree (rustls's provider): signing OAuth2 client assertions (RS384/ES384) and
+# their JWK Sets (`oauth.rs`); ring-io gives an RSA key's n and e.
+aws-lc-rs = { version = "1.18.1", default-features = false, features = ["aws-lc-sys", "ring-io"] }
 # ws: the inspector server's WebSocket per debugger (`inspect.rs`; adds tokio-tungstenite).
 axum = { version = "0.8.9", features = ["ws"] }
 # Already in the tree (ductus-core's): a paged list's cursor, base64url of its sort key, so a key
@@ -33,6 +36,8 @@ hyper-util = { version = "0.1.21", default-features = false, features = ["server
 gix = { version = "0.91.0", default-features = false, features = ["sha1", "pack-cache-lru-static", "excludes"] }
 # A release is a gzipped tar (`release.rs`); both already in the binary through `ductus dev`'s Postgres.
 flate2 = "1.1.10"
+# Already in the tree (core's tests): an HTTP source's `schema:` (`callers.rs`). No remote `$ref`s.
+jsonschema = { version = "0.64.1", default-features = false }
 tar = "0.4.46"
 ldap3 = { version = "0.12.1", default-features = false, features = ["tls-rustls-aws-lc-rs"] }
 rcgen = { version = "0.14.10", default-features = false, features = ["aws_lc_rs", "crypto", "pem"] }

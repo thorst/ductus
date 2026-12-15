@@ -8,7 +8,7 @@ that only run while the binary is compiled (macros, build scripts), since they s
 Nothing on this page is downloaded when Ductus runs, except Postgres for `ductus dev` (below). The binary
 needs only the operating system's C library on Linux (glibc 2.34 or later).
 
-- Rust crates: **725** (698 in the Linux build, 709 in the Windows build)
+- Rust crates: **742** (715 in the Linux build, 726 in the Windows build)
 - npm packages in the web UI: **102**
 - TypeScript **7.0.2** (Microsoft, Apache-2.0): its compiler, `tsc` (a native program), ships beside the binary in every package, and `ductus validate` type-checks interface code with it
 
@@ -65,22 +65,23 @@ How many libraries use each license expression (`A OR B`: the library may be use
 
 | License | Rust crates | npm packages |
 |---|---|---|
-| MIT OR Apache-2.0 | 352 |  |
-| MIT | 118 | 98 |
+| MIT OR Apache-2.0 | 354 |  |
+| MIT | 128 | 98 |
 | Apache-2.0 OR MIT | 91 |  |
-| Apache-2.0 | 45 | 1 |
-| MIT/Apache-2.0 | 27 |  |
+| Apache-2.0 | 46 | 1 |
+| MIT/Apache-2.0 | 28 |  |
 | Unicode-3.0 | 25 |  |
 | BSD-3-Clause | 11 |  |
 | Unlicense OR MIT | 9 |  |
+| ISC | 4 | 1 |
 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | 4 |  |
-| ISC | 3 | 1 |
 | Unlicense/MIT | 4 |  |
 | (Apache-2.0 OR MIT) AND PostgreSQL | 3 |  |
 | Apache-2.0 OR ISC OR MIT | 3 |  |
 | (MIT OR Apache-2.0) AND Unicode-3.0 | 2 |  |
 | 0BSD | 1 | 1 |
 | Apache-2.0 OR BSL-1.0 | 2 |  |
+| Apache-2.0/MIT | 2 |  |
 | BSD-3-Clause OR MIT OR Apache-2.0 | 2 |  |
 | CC0-1.0 OR MIT-0 OR Apache-2.0 | 2 |  |
 | MIT OR Zlib OR Apache-2.0 | 2 |  |
@@ -92,13 +93,13 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | Apache-2.0 / MIT | 1 |  |
 | Apache-2.0 OR BSL-1.0 OR MIT | 1 |  |
 | Apache-2.0 WITH LLVM-exception | 1 |  |
-| Apache-2.0/MIT | 1 |  |
 | BSD-2-Clause OR Apache-2.0 OR MIT | 1 |  |
 | bzip2-1.0.6 | 1 |  |
 | CDLA-Permissive-2.0 | 1 |  |
 | ISC AND (Apache-2.0 OR ISC) | 1 |  |
 | ISC AND (Apache-2.0 OR ISC) AND Apache-2.0 AND MIT AND BSD-3-Clause AND (Apache-2.0 OR ISC OR MIT) AND (Apache-2.0 OR ISC OR MIT-0) | 1 |  |
 | MIT AND BSD-3-Clause | 1 |  |
+| MIT-0 | 1 |  |
 | MPL-2.0+ | 1 |  |
 | Unlicense |  | 1 |
 
@@ -167,10 +168,12 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | `block-padding` | 0.4.2 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `blowfish` | 0.9.1 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `blowfish` | 0.10.0 | MIT OR Apache-2.0 | ✓ | ✓ |
+| `borrow-or-share` | 0.2.4 | MIT-0 | ✓ | ✓ |
 | `boxed_error` | 0.2.3 | MIT | ✓ | ✓ |
 | `bstr` | 1.13.1 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `buffer-redux` | 1.1.0 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `bumpalo` | 3.20.3 | MIT OR Apache-2.0 | ✓ | ✓ |
+| `bytecount` | 0.6.9 | Apache-2.0/MIT | ✓ | ✓ |
 | `bytemuck` | 1.25.2 | Zlib OR Apache-2.0 OR MIT | ✓ |  |
 | `byteorder` | 1.5.0 | Unlicense OR MIT | ✓ | ✓ |
 | `bytes` | 1.12.2 | MIT | ✓ | ✓ |
@@ -299,6 +302,7 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | `errno` | 0.3.14 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `etcetera` | 0.11.0 | MIT OR Apache-2.0 |  | ✓ |
 | `event-listener` | 5.4.2 | Apache-2.0 OR MIT | ✓ | ✓ |
+| `fancy-regex` | 0.20.2 | MIT | ✓ | ✓ |
 | `faster-hex` | 2.1.0 | MIT | ✓ | ✓ |
 | `fastrand` | 2.5.0 | Apache-2.0 OR MIT | ✓ | ✓ |
 | `ff` | 0.13.1 | MIT/Apache-2.0 | ✓ | ✓ |
@@ -306,6 +310,7 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | `filetime` | 0.2.29 | MIT/Apache-2.0 | ✓ | ✓ |
 | `find-msvc-tools` | 0.1.14 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `flate2` | 1.1.11 | MIT OR Apache-2.0 | ✓ | ✓ |
+| `fluent-uri` | 0.4.1 | MIT | ✓ | ✓ |
 | `fnv` | 1.0.7 | Apache-2.0 / MIT | ✓ | ✓ |
 | `foldhash` | 0.2.0 | Zlib | ✓ | ✓ |
 | `form_urlencoded` | 1.2.3 | MIT OR Apache-2.0 | ✓ | ✓ |
@@ -433,6 +438,9 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | `jiff-tzdb` | 1.0.0 | Unlicense OR MIT | ✓ | ✓ |
 | `jiff-tzdb-platform` | 1.0.0 | Unlicense OR MIT |  | ✓ |
 | `jobserver` | 0.1.35 | MIT OR Apache-2.0 | ✓ | ✓ |
+| `jsonschema` | 0.64.1 | MIT | ✓ | ✓ |
+| `jsonschema-regex` | 0.64.1 | MIT | ✓ | ✓ |
+| `jsonschema-value` | 0.64.1 | MIT | ✓ | ✓ |
 | `k256` | 0.13.4 | Apache-2.0 OR MIT | ✓ | ✓ |
 | `keccak` | 0.1.6 | Apache-2.0 OR MIT | ✓ | ✓ |
 | `keccak` | 0.2.2 | Apache-2.0 OR MIT | ✓ | ✓ |
@@ -461,6 +469,7 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | `md5` | 0.8.1 | Apache-2.0 OR MIT | ✓ | ✓ |
 | `memchr` | 2.8.3 | Unlicense OR MIT | ✓ | ✓ |
 | `memmap2` | 0.9.12 | MIT OR Apache-2.0 | ✓ | ✓ |
+| `micromap` | 0.3.0 | MIT | ✓ | ✓ |
 | `mime` | 0.3.17 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `minimal-lexical` | 0.2.1 | MIT/Apache-2.0 | ✓ | ✓ |
 | `miniz_oxide` | 0.8.9 | MIT OR Zlib OR Apache-2.0 | ✓ | ✓ |
@@ -482,6 +491,7 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | `num-bigint` | 0.4.8 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `num-bigint` | 0.5.1 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `num-bigint-dig` | 0.8.6 | MIT/Apache-2.0 | ✓ | ✓ |
+| `num-cmp` | 0.1.0 | MIT/Apache-2.0 | ✓ | ✓ |
 | `num-conv` | 0.2.2 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `num-derive` | 0.5.1 | MIT OR Apache-2.0 | ✓ |  |
 | `num-integer` | 0.1.47 | MIT OR Apache-2.0 | ✓ | ✓ |
@@ -572,6 +582,9 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | `rand_core` | 0.9.5 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `rand_core` | 0.10.1 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `rcgen` | 0.14.10 | MIT OR Apache-2.0 | ✓ | ✓ |
+| `ref-cast` | 1.0.27 | MIT OR Apache-2.0 | ✓ | ✓ |
+| `ref-cast-impl` | 1.0.27 | MIT OR Apache-2.0 | ✓ | ✓ |
+| `referencing` | 0.64.1 | MIT | ✓ | ✓ |
 | `regex` | 1.13.2 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `regex-automata` | 0.4.19 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `regex-lite` | 0.1.9 | MIT OR Apache-2.0 | ✓ | ✓ |
@@ -680,7 +693,9 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | `stringprep` | 0.1.5 | MIT/Apache-2.0 | ✓ | ✓ |
 | `strsim` | 0.11.1 | MIT | ✓ | ✓ |
 | `strum` | 0.27.2 | MIT | ✓ | ✓ |
+| `strum` | 0.28.0 | MIT | ✓ | ✓ |
 | `strum_macros` | 0.27.2 | MIT | ✓ | ✓ |
+| `strum_macros` | 0.28.0 | MIT | ✓ | ✓ |
 | `subtle` | 2.6.1 | BSD-3-Clause | ✓ | ✓ |
 | `swc_allocator` | 4.0.1 | Apache-2.0 | ✓ | ✓ |
 | `swc_atoms` | 9.0.0 | Apache-2.0 | ✓ | ✓ |
@@ -761,6 +776,7 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | `uluru` | 3.1.0 | MPL-2.0 | ✓ | ✓ |
 | `unicode-bidi` | 0.3.18 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `unicode-bom` | 2.0.3 | Apache-2.0 | ✓ | ✓ |
+| `unicode-general-category` | 1.1.0 | Apache-2.0 | ✓ | ✓ |
 | `unicode-id-start` | 1.5.0 | (MIT OR Apache-2.0) AND Unicode-3.0 | ✓ | ✓ |
 | `unicode-ident` | 1.0.26 | (MIT OR Apache-2.0) AND Unicode-3.0 | ✓ | ✓ |
 | `unicode-normalization` | 0.1.25 | MIT OR Apache-2.0 | ✓ | ✓ |
@@ -771,6 +787,7 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | `universal-hash` | 0.5.1 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `universal-hash` | 0.6.1 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `unsafe-libyaml` | 0.2.11 | MIT | ✓ | ✓ |
+| `untrusted` | 0.7.1 | ISC | ✓ | ✓ |
 | `untrusted` | 0.9.0 | ISC | ✓ | ✓ |
 | `url` | 2.5.9 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `utf8_iter` | 1.0.4 | Apache-2.0 OR MIT | ✓ | ✓ |
@@ -779,6 +796,7 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | `utoipa-axum` | 0.3.0 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `utoipa-gen` | 6.0.1 | MIT OR Apache-2.0 | ✓ | ✓ |
 | `uuid` | 1.27.0 | Apache-2.0 OR MIT | ✓ | ✓ |
+| `uuid-simd` | 0.8.0 | MIT | ✓ | ✓ |
 | `v8` | 150.4.0 | MIT | ✓ | ✓ |
 | `version_check` | 0.9.5 | MIT/Apache-2.0 | ✓ | ✓ |
 | `vsimd` | 0.8.0 | MIT | ✓ | ✓ |
@@ -946,6 +964,6 @@ The packages its production build bundles (the build tools and test tools aren't
 Made by `scripts/dev/dependencies.sh` from these files (a test fails when either changes and this page
 isn't made again):
 
-<!-- made from: Cargo.lock 64958c305618778a2c81d7fbfac1484abc10e67b8b19ddb112f435f796f284d4 ui/package-lock.json 84f2fa115ce842a48e2d22d8e96c16d7d7b6607ed6b243e8da6f9fd9d33dd483 -->
-- `Cargo.lock`, SHA-256 `64958c305618778a2c81d7fbfac1484abc10e67b8b19ddb112f435f796f284d4`
+<!-- made from: Cargo.lock 30a7a11a177d0c512a24400b82d862de4cb6c91317a8e2fa9720638f1a888730 ui/package-lock.json 84f2fa115ce842a48e2d22d8e96c16d7d7b6607ed6b243e8da6f9fd9d33dd483 -->
+- `Cargo.lock`, SHA-256 `30a7a11a177d0c512a24400b82d862de4cb6c91317a8e2fa9720638f1a888730`
 - `ui/package-lock.json`, SHA-256 `84f2fa115ce842a48e2d22d8e96c16d7d7b6607ed6b243e8da6f9fd9d33dd483`

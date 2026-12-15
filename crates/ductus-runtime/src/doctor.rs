@@ -1099,6 +1099,29 @@ impl Run<'_> {
         for (name, value) in &api.headers {
             request = request.header(name, value);
         }
+        if let Some(oauth2) = &api.oauth2 {
+            let started = Instant::now();
+            let token = match crate::oauth::TokenSource::new("doctor", oauth2, client.clone()) {
+                Ok(source) => source.bearer().await,
+                Err(e) => Err(e),
+            };
+            match token {
+                Ok(token) => {
+                    let from = strip_query(&oauth2.token_url);
+                    self.step("OAuth2", Outcome::Ok, format!("a token from {from} in {}", took(started.elapsed())));
+                    request = request.bearer_auth(token);
+                }
+                Err(e) => {
+                    let why = format!("{e:#}")
+                        .trim_start_matches(ductus_script::TRANSIENT)
+                        .trim()
+                        .replace("api `doctor`: ", "");
+                    self.step("OAuth2", Outcome::Fail, why);
+                    self.advise("The token server refused or couldn't be reached: check `oauth2:` in resources.yaml (the client id, the secret or key for this environment, and the scope the server allows this client).");
+                    return endpoint;
+                }
+            }
+        }
         let started = Instant::now();
         match request.send().await {
             Ok(response) => {

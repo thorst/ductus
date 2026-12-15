@@ -5,7 +5,9 @@ pub mod activity;
 pub mod alerts;
 pub mod allow;
 pub mod api;
+pub mod api_doc;
 pub mod audit;
+pub mod callers;
 pub mod cert_show;
 pub mod certificates;
 pub mod changes;
@@ -42,6 +44,7 @@ mod limiter;
 pub mod link;
 pub mod load_test;
 pub mod mssql;
+pub mod oauth;
 pub mod otlp;
 pub mod ownership;
 pub mod pg_settings;
@@ -719,6 +722,8 @@ async fn run_engine(root: &Path, database_url: &str, mut options: EngineOptions)
                         a
                     }
                 },
+                callers: crate::callers::Callers::new(&config)
+                    .with_context(|| format!("interface `{}`", config.name))?,
             });
         }
         let parts = in_place::Interface {

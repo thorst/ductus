@@ -29,3 +29,13 @@ What could surprise you here, why it is so, and what to do. Each entry has a lev
 
 ## Dedicated connection pools only for dedicated interfaces (level 4)
 - **What:** `dedicated_pools` needs `isolation: dedicated`; shared-pool interfaces use the shared pools from `resources.yaml`.
+
+## An OAuth2 token is fetched once per API per engine, and again after a 401 (level 2)
+- **What:** an `apis:` entry with `oauth2:` has one token in each engine, shared by every interface's `api()` calls and `http` destinations that use it. It's fetched when first needed, again a minute before its `expires_in` ends (halfway, for one shorter than two minutes; after 5 minutes when the server doesn't say), and again when the API answers 401 to it: that request is then sent once more with the new token. A code-set `Authorization` header wins, and no token is fetched for that call.
+- **Why:** token servers limit how often a client may ask, and a token can be revoked or forgotten before its time (a server restart); one more try with a new token covers that without failing the message.
+- **What to do:** nothing usually. Two engines get two tokens: if the server allows one active token per client, give each engine its own client. A 401 even to a new token means the client may not do this (its scope, its rights at the server): an `http` destination's message then waits like a network failure (see below); in code, `r.status` is 401.
+
+## When the token server refuses, messages wait: they aren't quarantined (level 2)
+- **What:** a token request that fails (the server down, `invalid_client`, a wrong key) fails the call as a temporary error: an `http` destination's message is retried with its back-off, and `api()` in code throws an error that makes the message wait. The error names the API and the server's answer: "api `epic`: couldn't get a token from https://…/token: 401 invalid_client (…)". After a failure, calls in the next 5 seconds get the same error without asking the server again.
+- **Why:** no message is to blame for a bad secret or a server outage; quarantining every message while it lasts would leave a pile to resend. Waiting 5 s keeps a broken setup from sending the token server one request per message.
+- **What to do:** watch the destination's "failing" alert, and `ductus doctor` (it fetches a token and quotes the answer). Fix the secret or key for that environment, then `ductus reload`; the messages that waited go on their own.

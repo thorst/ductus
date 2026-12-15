@@ -18,10 +18,30 @@ pub enum SendError {
 }
 
 pub enum Sender {
-    Mllp { client: ductus_mllp::Client, ack: AckMode, on_reject: OnReject },
-    File { dir: PathBuf, extension: String, seal: Option<crate::pgp::Seal> },
-    Http { client: reqwest::Client, method: reqwest::Method, url: String, headers: reqwest::header::HeaderMap },
-    Sftp { connection: Box<crate::sftp::Connection>, dir: String, extension: String, seal: Option<crate::pgp::Seal> },
+    Mllp {
+        client: ductus_mllp::Client,
+        ack: AckMode,
+        on_reject: OnReject,
+    },
+    File {
+        dir: PathBuf,
+        extension: String,
+        seal: Option<crate::pgp::Seal>,
+    },
+    Http {
+        client: reqwest::Client,
+        method: reqwest::Method,
+        url: String,
+        headers: reqwest::header::HeaderMap,
+        /// The API's `oauth2:` token, put in `Authorization` at each send (`oauth::source`).
+        token: Option<Arc<crate::oauth::TokenSource>>,
+    },
+    Sftp {
+        connection: Box<crate::sftp::Connection>,
+        dir: String,
+        extension: String,
+        seal: Option<crate::pgp::Seal>,
+    },
 }
 
 /// A file's extension: the format's, then `.pgp`/`.asc` when it's sealed (`1234.hl7.pgp`).
@@ -104,7 +124,7 @@ impl Sender {
             Destination::File { dir, .. } => {
                 Sender::File { dir: config.dir.join(dir), extension: file_extension(output, &seal), seal }
             }
-            Destination::Http { url, api: _, path, method, headers, timeout, .. } => {
+            Destination::Http { url, api: api_name, path, method, headers, timeout, .. } => {
                 let mut map = reqwest::header::HeaderMap::new();
                 map.insert(
                     reqwest::header::CONTENT_TYPE,
@@ -126,12 +146,25 @@ impl Sender {
                         _ => tracing::error!(interface = %config.name, header = %k, "invalid HTTP header ignored"),
                     }
                 }
+                let client = crate::tls::http_client(tls.as_ref(), reqwest::Client::builder().timeout(timeout))
+                    .expect("building HTTP client");
+                // A key that doesn't load stopped the start already (`SharedServices`).
+                let token = match (api_name, &api) {
+                    (Some(name), Some(a)) if !map.contains_key(reqwest::header::AUTHORIZATION) => crate::oauth::source(
+                        name, a, &client,
+                    )
+                    .unwrap_or_else(|e| {
+                        tracing::error!(interface = %config.name, error = %format!("{e:#}"), "OAuth2 settings ignored");
+                        None
+                    }),
+                    _ => None,
+                };
                 Sender::Http {
-                    client: crate::tls::http_client(tls.as_ref(), reqwest::Client::builder().timeout(timeout))
-                        .expect("building HTTP client"),
+                    client,
                     method: method.to_ascii_uppercase().parse().unwrap_or(reqwest::Method::POST),
                     url,
                     headers: map,
+                    token,
                 }
             }
         })
@@ -192,21 +225,43 @@ impl Sender {
                     SendError::Transient(Fault::plain(format!("{e:#}")))
                 })
             }
-            Sender::Http { client, method, url, headers } => {
-                let response = client
-                    .request(method.clone(), url.as_str())
-                    .headers(headers.clone())
-                    .body(payload.to_vec())
-                    .send()
-                    .await
-                    .map_err(|e| SendError::Transient(Fault::plain(e.to_string())))?;
+            Sender::Http { client, method, url, headers, token } => {
+                let send = |bearer: Option<&str>| {
+                    let mut request = client.request(method.clone(), url.as_str()).headers(headers.clone());
+                    if let Some(t) = bearer {
+                        request = request.bearer_auth(t);
+                    }
+                    request.body(payload.to_vec()).send()
+                };
+                let transient = |e: String| SendError::Transient(Fault::plain(e));
+                let fetched = |e: anyhow::Error| {
+                    transient(format!("{e:#}").trim_start_matches(ductus_script::TRANSIENT).trim().to_string())
+                };
+                let response = match token {
+                    None => send(None).await.map_err(|e| transient(e.to_string()))?,
+                    Some(t) => {
+                        let first = t.bearer().await.map_err(fetched)?;
+                        let answer = send(Some(&first)).await.map_err(|e| transient(e.to_string()))?;
+                        if answer.status() == reqwest::StatusCode::UNAUTHORIZED {
+                            // Expired early, or forgotten: once more with a new token.
+                            t.refused(&first).await;
+                            let second = t.bearer().await.map_err(fetched)?;
+                            send(Some(&second)).await.map_err(|e| transient(e.to_string()))?
+                        } else {
+                            answer
+                        }
+                    }
+                };
                 let status = response.status();
                 if status.is_success() {
                     return Ok(());
                 }
                 let body: String = response.text().await.unwrap_or_default().chars().take(500).collect();
                 let error = Fault::quoting(format!("HTTP {status}"), format!("HTTP {status}: {body}"));
-                if status.is_server_error() || status.as_u16() == 408 || status.as_u16() == 429 {
+                // With `oauth2:`, a 401 even to a new token is the setup (scope, the client's rights),
+                // not this message: it waits, as a failed token request does.
+                let refused_token = token.is_some() && status == reqwest::StatusCode::UNAUTHORIZED;
+                if status.is_server_error() || status.as_u16() == 408 || status.as_u16() == 429 || refused_token {
                     Err(SendError::Transient(error))
                 } else {
                     Err(SendError::Permanent(error))

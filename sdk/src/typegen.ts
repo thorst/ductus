@@ -215,6 +215,8 @@ const BASE = `
     query: Record<string, string>;
     /** Header names are lower-case. */
     headers: Record<string, string>;
+    /** Who called, when the source has \`auth\`: the name in \`auth.keys\`, or the token's \`caller_claim\` (\`sub\` by default); \`how\` says which. \`null\` without \`auth\`. */
+    caller?: { name: string; how: "key" | "jwt" } | null;
     /** Raw body text. */
     text: string;
     /** Body parsed by the interface's \`format\`. */

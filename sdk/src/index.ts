@@ -7,7 +7,7 @@ import { isMessage, type Message } from "./hl7.ts";
 import { decode, encode, type FormatSpec } from "./formats.ts";
 import { contentType, HttpResponse, requestFrom } from "./http.ts";
 
-export { html, type HttpRequest, HttpResponse, response } from "./http.ts";
+export { html, type HttpCaller, type HttpRequest, HttpResponse, response } from "./http.ts";
 
 /** What a schedule source's `transform` receives. Times are ISO 8601, server local time. */
 export interface ScheduledRun {

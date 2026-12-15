@@ -160,6 +160,7 @@
     - [ductus cert](reference/cli/cert.md)
     - [ductus service](reference/cli/service.md)
     - [ductus api-spec](reference/cli/api-spec.md)
+    - [ductus api](reference/cli/api.md)
     - [ductus types](reference/cli/types.md)
     - [ductus status](reference/cli/status.md)
     - [ductus bench](reference/cli/bench.md)

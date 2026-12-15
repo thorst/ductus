@@ -51,6 +51,8 @@ pub struct Endpoint {
     pub tls: Option<Arc<rustls::ServerConfig>>,
     /// Who may connect (the port's `allow:`, the same on every endpoint: `check_endpoints`).
     pub admission: crate::tls::Admission,
+    /// Its `auth`, `limit` and `schema`, when it has any (`callers::Callers::new`).
+    pub callers: Option<Arc<crate::callers::Callers>>,
 }
 
 /// An HTTP source's `tls:` and `allow:` as written.
@@ -126,18 +128,54 @@ fn routes(port: u16, endpoints: &[Endpoint]) -> Result<Router> {
         for (method, endpoint) in endpoints {
             let filter = MethodFilter::try_from(Method::from_bytes(method.as_bytes())?)
                 .map_err(|e| anyhow!("unsupported HTTP method: {e}"))?;
-            let (route, max_body) = (endpoint.route.clone(), endpoint.max_body);
-            let answer = move |params: RawPathParams, method: Method, uri: Uri, headers: HeaderMap, body: BodyRead| {
-                let route = route.clone();
+            let (route, max_body, callers) = (endpoint.route.clone(), endpoint.max_body, endpoint.callers.clone());
+            let checks = callers.clone();
+            let answer = move |params: RawPathParams,
+                               method: Method,
+                               uri: Uri,
+                               headers: HeaderMap,
+                               caller: Option<axum::Extension<crate::callers::Caller>>,
+                               body: BodyRead| {
+                let (route, callers) = (route.clone(), callers.clone());
                 async move {
+                    let caller = caller.map(|axum::Extension(c)| c);
                     match body {
-                        Ok(body) => handle(route, params, method, uri, headers, body).await,
+                        Ok(body) => {
+                            if let Some(Err(refused)) = callers.as_ref().map(|c| c.check_body(caller.as_ref(), &body)) {
+                                return *refused;
+                            }
+                            handle(route, params, method, uri, headers, caller, body).await
+                        }
                         Err(e) => refused_body(route.interface(), &e, max_body),
                     }
                 }
             };
             // Each interface's own limit, though several share the port.
-            method_router = method_router.merge(on(filter, answer).layer(DefaultBodyLimit::max(max_body)));
+            let mut handler = on(filter, answer).layer(DefaultBodyLimit::max(max_body));
+            if let Some(callers) = checks {
+                // Who it is and its limit, before the body is read.
+                handler = handler.layer(axum::middleware::from_fn(
+                    move |mut request: axum::extract::Request, next: axum::middleware::Next| {
+                        let callers = callers.clone();
+                        async move {
+                            let peer = request
+                                .extensions()
+                                .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
+                                .map(|c| c.0.ip());
+                            match callers.admit(request.headers(), peer).await {
+                                Ok(caller) => {
+                                    if let Some(caller) = caller {
+                                        request.extensions_mut().insert(caller);
+                                    }
+                                    next.run(request).await
+                                }
+                                Err(refused) => *refused,
+                            }
+                        }
+                    },
+                ));
+            }
+            method_router = method_router.merge(handler);
         }
         router = router.route(path, method_router);
     }
@@ -233,6 +271,7 @@ async fn handle(
     method: Method,
     uri: Uri,
     headers: HeaderMap,
+    caller: Option<crate::callers::Caller>,
     body: Bytes,
 ) -> Response {
     match route {
@@ -273,6 +312,7 @@ async fn handle(
                 "params": params,
                 "query": query,
                 "headers": headers,
+                "caller": caller,
                 "body": String::from_utf8_lossy(&body),
             })
             .to_string();
@@ -368,7 +408,52 @@ mod tests {
             max_body,
             tls: None,
             admission: None,
+            callers: None,
         }
+    }
+
+    /// `auth` on a route: refused before the code runs, and the caller's name in the request the
+    /// code gets.
+    #[tokio::test]
+    async fn a_route_with_auth_refuses_strangers_and_names_its_callers() {
+        let (calls, mut rx) = mpsc::channel::<HttpCall>(8);
+        tokio::spawn(async move {
+            while let Some(call) = rx.recv().await {
+                let caller =
+                    serde_json::from_str::<serde_json::Value>(&call.envelope).unwrap()["caller"]["name"].clone();
+                let _ = call.reply.send(Ok(format!(
+                    r#"{{"status":200,"headers":{{}},"body":"{}"}}"#,
+                    caller.as_str().unwrap_or("-")
+                )));
+            }
+        });
+        let config: ductus_core::config::InterfaceConfig = serde_yaml_ng::from_str(
+            "name: lookup\nsource: { http: { port: 1, path: /p, mode: respond, auth: { keys: { clinic-a: aaaaaaaaaaaaaaaaaaaa } } } }\nformat: json\n",
+        )
+        .unwrap();
+        let mut e = endpoint("/p", 1024);
+        e.route = Route::Respond { interface: "lookup".into(), calls };
+        e.callers = crate::callers::Callers::new(&config).unwrap();
+        let router = routes(0, &[e]).unwrap();
+        let send = |key: Option<&str>| {
+            let mut request = axum::http::Request::post("/p");
+            if let Some(k) = key {
+                request = request.header("x-api-key", k);
+            }
+            let router = router.clone();
+            let request = request.body(axum::body::Body::from("{}")).unwrap();
+            async move {
+                let response = router.oneshot(request).await.unwrap();
+                let status = response.status();
+                let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+                (status, String::from_utf8(body.to_vec()).unwrap())
+            }
+        };
+        assert_eq!(send(Some("aaaaaaaaaaaaaaaaaaaa")).await, (StatusCode::OK, "clinic-a".into()));
+        let (status, body) = send(None).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+        assert!(body.contains("this endpoint needs an API key"), "{body}");
+        assert_eq!(send(Some("wrong")).await.0, StatusCode::UNAUTHORIZED);
     }
 
     async fn post(router: &Router, path: &str, bytes: usize) -> (StatusCode, String) {
