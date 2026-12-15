@@ -1,0 +1,6 @@
+# Code you don't trust to stay inside its isolate's limits, in a process of its own.
+name: vendor-feed
+source: { mllp: { port: 6662 } }
+script: transform.ts
+isolation: process
+destinations: { chart: { transform: transform, file: { dir: out } } }

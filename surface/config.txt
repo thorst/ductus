@@ -906,6 +906,7 @@ interfaces/**/interface.yaml format.xml.names: choice
 interfaces/**/interface.yaml format.xml: XmlOptions
 interfaces/**/interface.yaml format: hl7, json, xml, text, csv, or { csv | xml | fixed: options }
 interfaces/**/interface.yaml isolation = dedicated
+interfaces/**/interface.yaml isolation = process
 interfaces/**/interface.yaml isolation = shared
 interfaces/**/interface.yaml isolation: choice
 interfaces/**/interface.yaml monitor.active_by: time (09:00, Mon-Fri 09:00, or cron)

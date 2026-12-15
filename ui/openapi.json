@@ -9493,7 +9493,7 @@
           },
           "isolation": {
             "type": "string",
-            "description": "`shared` or `dedicated`."
+            "description": "`shared`, `dedicated` or `process` (its code in a process of its own, 1.1.8)."
           },
           "link_paused": {
             "oneOf": [
@@ -9555,7 +9555,7 @@
           "workers": {
             "type": "integer",
             "format": "int32",
-            "description": "Parallel workers (dedicated) or 1 (shared).",
+            "description": "Parallel workers (dedicated) or 1 (shared, process).",
             "minimum": 0
           },
           "worst": {

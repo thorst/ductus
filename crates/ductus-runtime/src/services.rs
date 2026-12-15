@@ -545,6 +545,11 @@ impl EngineServices {
     pub(crate) fn isolates(&self) -> Arc<crate::stats::Isolates> {
         self.shared.isolates()
     }
+
+    /// The name of the environment the code reads now (an `isolation: process` child loads it).
+    pub(crate) fn environment_name(&self) -> String {
+        self.shared.environment().name.clone()
+    }
 }
 
 impl Services for EngineServices {

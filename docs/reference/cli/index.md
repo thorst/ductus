@@ -28,6 +28,8 @@ Options can also come from the environment (the variable each one names), or fro
 | [`ductus user`](user.md) | Manage the people who sign in (in the engine's database; that is how the first admin is made). |
 | [`ductus token`](token.md) | Manage REST API tokens (in the engine's database). |
 | [`ductus audit`](audit.md) | The audit log (who did what), straight from the engine's database. |
+| [`ductus export`](export.md) | Write this engine's database, without its messages, to one file for a new database (`ductus import`): people, tokens, pauses, file pickup's progress, dedupe keys, alerts, the deploy history and the audit log. |
+| [`ductus import`](import.md) | Write a `ductus export` file into a new, empty database, before any engine starts on it: its tables as the export's version had them, the rows, then this version's later migrations. |
 | [`ductus drain`](drain.md) | Stop taking new messages and deliver what's stored (for upgrades without a handover and server moves): MLLP listeners close, queued HTTP answers 503, file pickup and schedules pause. |
 | [`ductus resume`](resume.md) | Take new messages again after `ductus drain`; or, with an interface, resume its paused destination (it sends its backlog in order), with --key one paused key (what it held is sent first, in order), or with --link its paused links. |
 | [`ductus pause`](pause.md) | Pause a destination at once: nothing is sent or retried until `ductus resume <interface> [destination]`; messages keep queueing. |

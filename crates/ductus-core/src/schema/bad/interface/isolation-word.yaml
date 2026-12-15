@@ -1,0 +1,5 @@
+# `isolation` is `shared`, `dedicated` or `process`.
+name: vendor-feed
+source: { mllp: { port: 6662 } }
+isolation: separate
+destinations: { chart: { file: { dir: out } } }

@@ -3369,7 +3369,7 @@ export interface components {
             destinations: components["schemas"]["DestinationStatus"][];
             /** @description What it should have received (`monitor:` in interface.yaml), checked now. */
             health: components["schemas"]["InterfaceHealth"];
-            /** @description `shared` or `dedicated`. */
+            /** @description `shared`, `dedicated` or `process` (its code in a process of its own, 1.1.8). */
             isolation: string;
             link_paused?: components["schemas"]["LinkPauseInfo"] | null;
             /**
@@ -3404,7 +3404,7 @@ export interface components {
             stopped_reason?: string | null;
             /**
              * Format: int32
-             * @description Parallel workers (dedicated) or 1 (shared).
+             * @description Parallel workers (dedicated) or 1 (shared, process).
              */
             workers: number;
             /**

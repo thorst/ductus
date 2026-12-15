@@ -43,6 +43,8 @@ The audit log records who did what, to what, from where, and how it ended: on th
 | `retention.confirm` | Someone confirmed a shorter retention, which deletes messages past the new window. |
 | `doctor.run` | Someone ran the connection checks from the web UI or the API. |
 | `audit.export` | Someone exported the audit log. |
+| `engine.export` | Someone exported the engine's database without its messages (`ductus export`), for a new database: the file's name, whether it's sealed, and how many messages it left unsent. |
+| `engine.import` | A `ductus export` file was imported into this database (`ductus import`), with where it came from: written first in the new database. |
 | `alert.ack` | Someone acknowledged an alert: they're on it, and reminders stop. |
 | `alert.silence` | Someone silenced an alert (or a destination before planned work), with a reason and an end. |
 | `alert.unsilence` | Someone ended an alert's silence early. |

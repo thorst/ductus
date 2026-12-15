@@ -18,6 +18,8 @@ ductus-mllp = { path = "../ductus-mllp" }
 ductus-runtime = { path = "../ductus-runtime" }
 ductus-script = { path = "../ductus-script" }
 ductus-store = { path = "../ductus-store" }
+# `ductus export`'s file is gzip'd before it's sealed (in the binary already, through the runtime).
+flate2 = "1.1.10"
 rpassword = "7.4.0"
 # 0.22: zip 9 underneath (zip 8's extract() advisories, RUSTSEC-2026-0367 and on; 0.9.2).
 postgresql_embedded = { version = "0.22.0", default-features = false, features = ["zonky", "tls-rustls-aws-lc-rs"] }
@@ -57,6 +59,6 @@ sha2 = "0.11.0"
 # it on axum's version, so the tests don't compile a second tungstenite (Dependabot is told so).
 tokio-tungstenite = "0.29.0"
 futures-util = "0.3"
-# The OTLP collector in the CLI tests decodes what the engine pushed (both in the tree already).
+# The OTLP collector in the CLI tests decodes what the engine pushed (in the tree already; it's
+# gunzipped with flate2, a dependency above).
 prost = "0.14.6"
-flate2 = "1.1.10"

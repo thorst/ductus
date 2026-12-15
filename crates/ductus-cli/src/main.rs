@@ -9,6 +9,7 @@ mod envfile;
 mod findings;
 mod history;
 mod init;
+mod moving;
 mod new;
 mod owners;
 mod project;
@@ -819,6 +820,54 @@ enum Command {
         /// The engine's database, as a PostgreSQL URL: `postgres://ductus@db1/ductus?sslmode=verify-full`.
         #[arg(long, env = "DUCTUS_DATABASE_URL", global = true)]
         database_url: Option<String>,
+    },
+    /// Write this engine's database, without its messages, to one file for a new database
+    /// (`ductus import`): people, tokens, pauses, file pickup's progress, dedupe keys, alerts, the
+    /// deploy history and the audit log. Sealed with DUCTUS_SECRET_KEY. Refuses while messages
+    /// wait or sit quarantined (`ductus drain --wait --stop` first). Straight from the database.
+    Export {
+        /// The file to write (refused if it exists): `--out adt-prod.dex`.
+        #[arg(long, short)]
+        out: PathBuf,
+        /// Export even though messages wait, are held or sit quarantined: they stay in this
+        /// database, unsent.
+        #[arg(long)]
+        leave_messages: bool,
+        /// Write the file in the clear, without DUCTUS_SECRET_KEY. It holds password hashes and
+        /// message keys (patient ids): keep it like a password file.
+        #[arg(long)]
+        unsealed: bool,
+        /// The engine's database, as a PostgreSQL URL: `postgres://ductus@db1/ductus?sslmode=verify-full`.
+        #[arg(long, env = "DUCTUS_DATABASE_URL")]
+        database_url: Option<String>,
+    },
+    /// Write a `ductus export` file into a new, empty database, before any engine starts on it:
+    /// its tables as the export's version had them, the rows, then this version's later
+    /// migrations. Needs the old engine's DUCTUS_SECRET_KEY.
+    Import {
+        /// The file `ductus export` wrote.
+        file: PathBuf,
+        /// Read and check the whole file (whole, opens with this key, what it holds), writing
+        /// nothing: no database needed.
+        #[arg(long)]
+        check: bool,
+        /// The new database, as a PostgreSQL URL: `postgres://ductus@db2/ductus?sslmode=verify-full`.
+        #[arg(long, env = "DUCTUS_DATABASE_URL")]
+        database_url: Option<String>,
+    },
+    /// An `isolation: process` interface's code, run by the engine in a child of its own: not for
+    /// starting by hand. It talks to the engine in JSON lines on stdin and stdout.
+    #[command(hide = true)]
+    Isolate {
+        /// The project folder.
+        #[arg(long)]
+        root: PathBuf,
+        /// The environment's name.
+        #[arg(long)]
+        env: String,
+        /// The interface whose code it runs.
+        #[arg(long)]
+        interface: String,
     },
     /// Stop taking new messages and deliver what's stored (for upgrades without a handover and
     /// server moves): MLLP listeners close, queued HTTP answers 503, file pickup and schedules
@@ -1807,6 +1856,14 @@ async fn run(cli: Cli) -> Result<()> {
             .with(tracing_subscriber::fmt::layer().with_writer(writer).with_ansi(terminal).with_filter(filter))
             .with(bench::budget::layer())
             .init();
+    } else if matches!(cli.command, Command::Isolate { .. }) {
+        // The engine relays each line into its own log, which says the time.
+        tracing_subscriber::fmt()
+            .with_writer(std::io::stderr)
+            .with_ansi(false)
+            .without_time()
+            .with_env_filter(filter)
+            .init();
     } else {
         tracing_subscriber::fmt()
             .with_writer(writer)
@@ -2115,6 +2172,15 @@ async fn run(cli: Cli) -> Result<()> {
             let export = admin::AuditExport { since, until, actor, action, interface, message };
             admin::audit_export(&tools::database_url(database_url)?, export).await
         }
+        Command::Export { out, leave_messages, unsealed, database_url } => {
+            let options = moving::ExportOptions { out, leave_messages, unsealed };
+            moving::export(&tools::database_url(database_url)?, options).await
+        }
+        Command::Import { file, check, database_url } => {
+            let url = if check { None } else { Some(tools::database_url(database_url)?) };
+            moving::import(url.as_deref(), &file, check).await
+        }
+        Command::Isolate { root, env, interface } => ductus_runtime::child::serve(&root, &env, &interface).await,
         Command::Drain { stop, wait, api } => admin::drain(admin::Remote::new(&api.api, api.token)?, stop, wait).await,
         Command::Resume { interface: None, api, .. } => admin::resume(admin::Remote::new(&api.api, api.token)?).await,
         Command::Resume { interface: Some(interface), link: true, api, .. } => {

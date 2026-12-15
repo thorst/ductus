@@ -769,7 +769,7 @@ One page of interfaces.
 | `description` (optional) | text or null |  |
 | `destinations` | list of [`DestinationStatus`](#destinationstatus) |  |
 | `health` | [`InterfaceHealth`](#interfacehealth) | What it should have received (`monitor:` in interface.yaml), checked now. |
-| `isolation` | text | `shared` or `dedicated`. |
+| `isolation` | text | `shared`, `dedicated` or `process` (its code in a process of its own, 1.1.8). |
 | `link_paused` (optional) | [`LinkPauseInfo`](#linkpauseinfo) or null |  |
 | `memory` (optional) | text or null | Set while a JavaScript isolate its code runs in keeps more memory each hour of steady traffic (`isolates[].rising`), in words: what rose, on which thread, and what to look for ("this code may keep something per message"). On a pool thread it says the cause may be another interface's code there. |
 | `name` | text |  |
@@ -780,7 +780,7 @@ One page of interfaces.
 | `source_kind` | text | Its source's kind, as interface.yaml names it: `mllp`, `http`, `file`, `sftp`, `schedule`, `internal` or `link`. |
 | `state` | text | `running`, or `stopped` (its code ran away: its messages wait until it's fixed and the engine restarted). |
 | `stopped_reason` (optional) | text or null |  |
-| `workers` | number | Parallel workers (dedicated) or 1 (shared). |
+| `workers` | number | Parallel workers (dedicated) or 1 (shared, process). |
 | `worst` | text | Its worst state, its destinations' included (what the list sorts by): `ok`, `paused`, `keyless`, `behind`, `silent`, `error`, `missed`, `stalled`, `stopped` (best to worst; `keyless` to `silent` rank the same). |
 
 ### `InterfaceTotals`

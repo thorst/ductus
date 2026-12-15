@@ -316,6 +316,7 @@ pub fn threads_for(config: &InterfaceConfig) -> (usize, String) {
         (_, 1) if slots > 1 => (1, format!("{slots} workers, but no ordering key: one message at a time")),
         (_, 1) => (1, "no ordering key: one message at a time".into()),
         (Isolation::Shared, _) => (1, "the shared pool: one worker per interface".into()),
+        (Isolation::Process, _) => (1, "`isolation: process`: one worker, in a process of its own".into()),
         (Isolation::Dedicated, _) if slots > lanes => (lanes, format!("{slots} workers, but {lanes} lanes")),
         (Isolation::Dedicated, _) => (slots, format!("`isolation: dedicated`, `workers: {slots}`")),
     }

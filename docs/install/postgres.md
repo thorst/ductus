@@ -241,3 +241,6 @@ What a backup means for messages:
   ([nuance](../nuances/store.md#a-database-connection-that-broke-in-the-last-second-fails-one-statement-level-4)).
 - **Messages are kept 1, 3 or 7 weeks** by design, not forever: longer history belongs in the
   source systems or an archive, not in backups of this database.
+- **A new database without the messages** (another cloud, a database split out of a shared one)
+  isn't a restore: `ductus export` and `ductus import` carry the people, tokens, pauses, progress
+  and audit log across ([Moving an engine](../operate/moving.md)).

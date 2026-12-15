@@ -496,14 +496,15 @@ Change it whenever you need to, up or down, with messages waiting or not, by a r
 
 ### `isolation`
 
-**Type:** `shared`, `dedicated`
+**Type:** `shared`, `dedicated`, `process`
 
 Where the interface's code runs.
 
 - `shared`: on the engine's shared pool, one thread per CPU core, each running many interfaces. Cheap: most interfaces belong here.
 - `dedicated`: on threads of its own (`workers` of them, each with its own copy of the JavaScript engine), so its load and its runaways touch no other interface, and it can have database connections of its own (`dedicated_pools`).
+- `process` (1.1.8): in a process of its own, a child of the engine's, so even code that brings the JavaScript engine itself down (a native module's crash, an out-of-memory V8 can't stop) ends only that process: the engine starts it again and retries the message, and quarantines one that ended it three times in a row.
 
-Use `dedicated` for a busy interface that needs more than one worker (with an ordering `key`, so there are lanes to share out), or for heavy or untrusted code. Each dedicated worker costs a thread and up to `isolates.heap_mb` of memory. Default: `shared`. Example: `isolation: dedicated`.
+Use `dedicated` for a busy interface that needs more than one worker (with an ordering `key`, so there are lanes to share out), or for heavy code. Use `process` only for code you don't trust to stay inside its isolate's limits: it costs a process (about 60 MB) and a pipe's round trip on every message, has database connections of its own, and runs one worker; not with respond mode. Each dedicated worker costs a thread and up to `isolates.heap_mb` of memory. Default: `shared`. Example: `isolation: dedicated`.
 
 ### `workers`
 

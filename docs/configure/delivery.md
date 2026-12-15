@@ -277,3 +277,55 @@ Most interfaces never need it: one destination of an interface in the shared poo
 messages a day ([measured](../architecture.md#performance-notes-measured-wsl-25-ms-fsync-disk)).
 When one does, in this order: an ordering key, then `dedicated`, then more `workers`, then
 `dedicated_pools`.
+
+### A process of its own: `isolation: process`
+
+`dedicated` keeps an interface's code off other interfaces' threads, but it still runs inside the
+engine: code that brings the JavaScript engine itself down (a crash in native code, memory V8
+can't reclaim past the [runaway guard](../nuances/runaway.md#the-heap-limit-is-shared-by-everything-in-an-isolate-level-4))
+takes every interface with it. `isolation: process` runs the interface's code in a child process
+of the engine's (`ductus isolate`), so such a crash ends only that process.
+
+```yaml
+# interfaces/vendor-feed/interface.yaml, in part
+script: transform.ts
+isolation: process
+```
+
+- **When it ends:** the engine starts a new one within a second (then 2, 4… up to 30 s while
+  starting fails) and tries the messages that were in it again, so their code may run twice
+  ([nuance](../nuances/runaway.md#when-an-interfaces-process-ends-the-messages-in-it-run-again-level-3)).
+  A message that was in it at three of its ends in a row is quarantined as the likely cause. The
+  engine's other interfaces don't notice.
+- **The cost:** a process of about 60 MB, one worker (no `workers`, no `dedicated_pools`), a
+  pipe's round trip on every message, and database connections of its own
+  ([nuance](../nuances/runaway.md#an-interfaces-process-has-its-own-connections-and-its-own-numbers-arent-the-engines-level-4)).
+  Not for respond mode: its caller would wait on a process that may be restarting.
+- **Its code is the recorded code:** a new process that finds the files changed on disk isn't
+  used until a reload or deploy
+  ([nuance](../nuances/runaway.md#a-restarted-process-runs-only-the-code-the-engine-recorded-level-4));
+  under a debugger it runs in the engine
+  ([nuance](../nuances/runaway.md#under-a-debugger-a-process-interface-runs-in-the-engine-level-3)).
+- **When:** code you don't trust to stay inside its isolate's limits, such as a vendor's library
+  you can't read, while you find out. For everything else `shared` or `dedicated` is cheaper.
+
+What it looks like (`scripts/demo-process.sh`: proc-adt in a process, shared-adt in the shared
+pool; proc-adt's code spins on patient 100099 until its process is killed):
+
+```text
+== 1. proc-adt runs in a child of the engine's
+   engine pid 3299, proc-adt's process pid 3325 (57 MB resident)
+   transformed in the child: 5
+   log: INFO ductus_runtime::child: script: transforming 100001 at=interfaces/proc-adt/transform.ts:4:11 interface=proc-adt
+== 2. the child is killed with a message in it: retried in a new one; shared-adt goes on
+   killed proc-adt's process (1)
+   shared-adt delivered 5 meanwhile
+   killed proc-adt's process (2)
+   killed proc-adt's process (3)
+   log: ERROR ductus_runtime::child: its code's process ended; starting a new one interface=proc-adt ended=signal: 9 (SIGKILL) quarantined=0
+== 3. in it three times in a row: quarantined; the next ones go through
+   quarantined: transform failed: its code's process ended 3 times in a row with this message in it (last: signal: 9 (SIGKILL))
+   proc-adt delivered 8 in all
+== 4. the engine stops: no child left
+   processes left: none
+```

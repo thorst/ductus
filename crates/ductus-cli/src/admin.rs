@@ -16,7 +16,7 @@ pub enum TokenCommand {
 
 /// Who is at the keyboard, for the audit log (what the operating system says; commands run on the
 /// server's own database, so whoever may do that is trusted, but the log says who it was).
-fn os_user() -> String {
+pub(crate) fn os_user() -> String {
     std::env::var("USER").or_else(|_| std::env::var("USERNAME")).unwrap_or_else(|_| "unknown".into())
 }
 

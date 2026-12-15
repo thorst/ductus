@@ -76,11 +76,17 @@ pub struct InterfaceConfig {
     /// - `dedicated`: on threads of its own (`workers` of them, each with its own copy of the
     ///   JavaScript engine), so its load and its runaways touch no other interface, and it can
     ///   have database connections of its own (`dedicated_pools`).
+    /// - `process` (1.1.8): in a process of its own, a child of the engine's, so even code that
+    ///   brings the JavaScript engine itself down (a native module's crash, an out-of-memory V8
+    ///   can't stop) ends only that process: the engine starts it again and retries the message,
+    ///   and quarantines one that ended it three times in a row.
     ///
     /// Use `dedicated` for a busy interface that needs more than one worker (with an ordering
-    /// `key`, so there are lanes to share out), or for heavy or untrusted code. Each dedicated
-    /// worker costs a thread and up to `isolates.heap_mb` of memory. Default: `shared`.
-    /// Example: `isolation: dedicated`.
+    /// `key`, so there are lanes to share out), or for heavy code. Use `process` only for code
+    /// you don't trust to stay inside its isolate's limits: it costs a process (about 60 MB) and a
+    /// pipe's round trip on every message, has database connections of its own, and runs one
+    /// worker; not with respond mode. Each dedicated worker costs a thread and up to
+    /// `isolates.heap_mb` of memory. Default: `shared`. Example: `isolation: dedicated`.
     #[serde(default)]
     pub isolation: Isolation,
     /// How many workers a dedicated interface has, each a thread with its own JavaScript engine,
@@ -1249,6 +1255,7 @@ pub enum Isolation {
     #[default]
     Shared,
     Dedicated,
+    Process,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Deserialize)]
@@ -1601,9 +1608,19 @@ impl InterfaceConfig {
                 )
             }
             (Isolation::Dedicated, Some(0)) => refuse!(["workers"], "workers must be at least 1"),
+            (Isolation::Process, Some(_)) => {
+                refuse!(["workers"], "workers only applies with `isolation: dedicated` (a process runs one worker)")
+            }
             _ => {}
         }
-        if !self.dedicated_pools.is_empty() && self.isolation == Isolation::Shared {
+        if self.isolation == Isolation::Process && self.responds() {
+            refuse!(
+                ["isolation"],
+                "`isolation: process` isn't for respond mode: its answer waits on the code, so a process that ended \
+                 would fail every caller in flight. Use `dedicated`"
+            );
+        }
+        if !self.dedicated_pools.is_empty() && self.isolation != Isolation::Dedicated {
             refuse!(
                 ["dedicated_pools"],
                 "dedicated_pools needs `isolation: dedicated` (interfaces in the shared pool use the shared \
@@ -2119,7 +2136,7 @@ impl InterfaceConfig {
     /// one in the shared pool, `workers` when dedicated.
     pub fn slots(&self) -> u32 {
         match self.isolation {
-            Isolation::Shared => 1,
+            Isolation::Shared | Isolation::Process => 1,
             Isolation::Dedicated => self.workers.unwrap_or(defaults::workers()),
         }
     }
@@ -2444,6 +2461,27 @@ rate_limit: { per_minute: 100, burst: 500, over_limit: drop }
         assert!(c.validate().is_ok());
         c.dedicated_pools.insert("patient_db".into(), 0);
         assert!(c.validate().unwrap_err().to_string().contains("at least 1"));
+    }
+
+    #[test]
+    fn a_process_interface_runs_one_worker_and_queues() {
+        let mut c: InterfaceConfig = serde_yaml_ng::from_str(
+            "name: x\nsource: { mllp: { port: 1 } }\nisolation: process\nordering: { key: PID-3.1 }\ndestinations: { files: { file: { dir: o } } }\n",
+        )
+        .unwrap();
+        assert_eq!(c.isolation, Isolation::Process);
+        assert!(c.validate().is_ok());
+        assert_eq!(c.slots(), 1);
+        c.workers = Some(2);
+        assert!(c.validate().unwrap_err().to_string().contains("a process runs one worker"));
+        c.workers = None;
+        c.dedicated_pools.insert("patient_db".into(), 2);
+        assert!(c.validate().unwrap_err().to_string().contains("dedicated_pools needs"));
+        let respond: InterfaceConfig = serde_yaml_ng::from_str(
+            "name: x\nsource: { http: { port: 1, path: /a, mode: respond } }\nisolation: process\n",
+        )
+        .unwrap();
+        assert!(respond.validate().unwrap_err().to_string().contains("isn't for respond mode"));
     }
 
     #[test]

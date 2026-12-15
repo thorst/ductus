@@ -25,6 +25,7 @@ pub mod resources;
 pub mod retention;
 pub mod schedule;
 pub mod schema;
+pub mod sealed;
 pub mod secrets;
 pub mod service_account;
 pub mod settings;

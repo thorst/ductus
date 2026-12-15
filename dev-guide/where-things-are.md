@@ -21,7 +21,8 @@ crates/ductus-store    Postgres store + migrations (crates/ductus-store/migratio
                        actions.rs (resend, edited copies, message_actions, the quarantine list); users.rs (accounts,
                        sign-in bookkeeping, sessions, appearance); api.rs (tokens, sessions, `Principal`, the message browser);
                        audit.rs (the audit log: `Audit`, `By`, reads, trimming); alerts.rs (alert state, events, the outbox);
-                       certificates.rs (certificate_status, doctor_runs); directory.rs (directory accounts: save, refuse, who to check);
+                       certificates.rs (certificate_status, doctor_runs); export.rs (`ductus export`/`import`: which
+                       tables move, `MOVED`/`NOT_MOVED`, the snapshot read and the one-transaction write); directory.rs (directory accounts: save, refuse, who to check);
                        engines.rs (the engine lock, interface claims, `interface_applied`); lanes.rs (lane generations: read,
                        written, retired, taken back; the key hash a resend uses); releases.rs (releases stored by folder, their checks)
 crates/ductus-script   embedded V8, module loader, ops, runaway guard (guard.rs), type checker, errors.rs (an error from interface code as people read it) (+ tests/script.rs)
@@ -41,7 +42,7 @@ crates/ductus-runtime  engine: lib.rs (startup, its phases timed), code.rs (code
                        session (browser sign-in), ui (serves the embedded web UI; build.rs embeds ui/dist)),
                        project.rs (what code uses, via the type checker), ingest.rs (also the receiving
                        side of routes: accept_routed), http.rs, files.rs (file/SFTP sources; records: core's split.rs), sftp.rs,
-                       schedule.rs, worker.rs, health.rs (stopped interfaces), destination.rs, keys.rs (re-exports
+                       schedule.rs, worker.rs, child.rs (`isolation: process`: the engine's side and `ductus isolate`'s, JSON lines over the pipes), health.rs (stopped interfaces), destination.rs, keys.rs (re-exports
                        core's keys.rs and document.rs), key_functions.rs (`{ script: key.ts }`: the
                        engine's one key thread and isolate, loads and calls, why a key failed),
                        allow.rs (who may connect: admissions per listener, the one task keeping host names
@@ -64,6 +65,7 @@ crates/ductus-cli      the `ductus` command (init.rs: `init`, a new project; dev
                        upgrade.rs: `upgrade --check` (runs `validate`/`test --read-only` as child processes for the report);
                        replay.rs: `replay` (the other version as a child, `--emit`; `--baseline` from a Git revision);
                        history.rs: `history` (the project's files now + the database, read-only);
+                       moving.rs: `export`/`import` (the file: plain first line, gzip, sealed with core's sealed.rs);
                        release.rs: `release` (refusals, versions from an unpacked copy, tests as a child) and `release check` (the gate);
                        tests/cli.rs runs the binary on temp projects)
 crates/ductus-service  `ductus-service.exe`, what the Windows service manager runs: keeps the listening sockets, starts,

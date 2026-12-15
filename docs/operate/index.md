@@ -67,7 +67,8 @@ What each state means exactly, and when it shows:
   ([measuring this machine](bench.md)); `ductus doctor` says which of the database's settings
   are a risk. What size of server a workload needs: [sizing a server](sizing.md); which shape
   (one server, a database server, a standby, a second site) and what each costs every ACK:
-  [reference architectures](reference-architectures.md).
+  [reference architectures](reference-architectures.md). Moving to a new database without the
+  messages: `ductus export`, then `ductus import` ([moving an engine](moving.md)).
 - **A shorter retention** deletes messages, so it waits for a confirmation
   ([retention](retention.md#changing-retention)).
 - **A security review or a vendor questionnaire**: what Ductus protects, from whom, what it

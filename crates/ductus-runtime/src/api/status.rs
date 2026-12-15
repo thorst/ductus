@@ -556,9 +556,9 @@ pub struct InterfaceStatus {
     /// Its source's kind, as interface.yaml names it: `mllp`, `http`, `file`, `sftp`,
     /// `schedule`, `internal` or `link`.
     source_kind: &'static str,
-    /// `shared` or `dedicated`.
+    /// `shared`, `dedicated` or `process` (its code in a process of its own, 1.1.8).
     isolation: &'static str,
-    /// Parallel workers (dedicated) or 1 (shared).
+    /// Parallel workers (dedicated) or 1 (shared, process).
     workers: u32,
     /// Days its messages are kept, as configured (none in respond mode: it stores nothing).
     /// `GET /retention` has changes in progress.
@@ -1180,7 +1180,11 @@ fn interface_status(
         console: engine.consoles.momentary(&c.name).map(Into::into),
         source: source_label(&c.source),
         source_kind: c.source.kind(),
-        isolation: if c.isolation == Isolation::Dedicated { "dedicated" } else { "shared" },
+        isolation: match c.isolation {
+            Isolation::Shared => "shared",
+            Isolation::Dedicated => "dedicated",
+            Isolation::Process => "process",
+        },
         workers: c.slots(),
         retention_days: engine.retention.get(&c.name).map(|m| m.configured),
         description: given(&c.about.description).map(Into::into),

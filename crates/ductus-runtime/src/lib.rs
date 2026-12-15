@@ -11,6 +11,7 @@ pub mod callers;
 pub mod cert_show;
 pub mod certificates;
 pub mod changes;
+pub mod child;
 pub mod code;
 pub mod compose;
 pub mod control;
@@ -753,7 +754,8 @@ async fn run_engine(root: &Path, database_url: &str, mut options: EngineOptions)
                     pool[shared_count % pool_threads].push(job);
                     shared_count += 1;
                 }
-                Isolation::Dedicated => dedicated.push((format!("{}-w{slot}", config.name), job)),
+                // A process interface's thread talks to its process (`child.rs`).
+                Isolation::Dedicated | Isolation::Process => dedicated.push((format!("{}-w{slot}", config.name), job)),
             }
         }
         kept.insert(config.name.clone(), parts);
@@ -842,7 +844,7 @@ async fn run_engine(root: &Path, database_url: &str, mut options: EngineOptions)
         let config = &interface_jobs[0].config;
         let own = match config.isolation {
             Isolation::Dedicated => services.dedicated_pools(config),
-            Isolation::Shared => Default::default(),
+            Isolation::Shared | Isolation::Process => Default::default(),
         };
         let engine = services::EngineServices::new(services.clone(), own);
         let (ready, stop) = (ready_tx.clone(), stopping.clone());

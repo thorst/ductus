@@ -12,7 +12,9 @@ audit destination.resume
 audit destination.resume_key
 audit doctor.run
 audit engine.drain
+audit engine.export
 audit engine.handover
+audit engine.import
 audit engine.refused
 audit engine.reload
 audit engine.resume

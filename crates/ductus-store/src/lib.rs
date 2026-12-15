@@ -16,6 +16,7 @@ mod deployments;
 mod directory;
 mod docs;
 mod engines;
+mod export;
 mod history;
 mod key_pauses;
 mod lanes;
@@ -48,6 +49,7 @@ pub use deployments::{
 pub use directory::{DirectoryAccount, DirectoryPerson, DirectoryUpdate};
 pub use docs::DocsRow;
 pub use engines::{EngineLock, EngineRow, NewEngine, Owned};
+pub use export::{Import, MOVED, NOT_MOVED, Snapshot, Waiting, latest_schema};
 pub use history::{AuditEntry, DeploymentEntry, DocsEntry, Page as HistoryPage, Part, VersionFiles};
 pub use key_pauses::{KeyPause, Resumed};
 pub use lanes::{LaneGeneration, LaneWrites, NewGeneration, lane_of};

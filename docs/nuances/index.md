@@ -29,7 +29,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [Writing transforms](transforms.md) (24)
 - [Debugging](debugging.md) (20)
 - [Shared pool](shared-pool.md) (3)
-- [Runaway scripts](runaway.md) (6)
+- [Runaway scripts](runaway.md) (10)
 - [Databases and APIs](databases-and-apis.md) (9)
 - [Impact and `about:`](impact.md) (8)
 - [Checking connections (`ductus doctor`)](doctor.md) (8)
@@ -52,11 +52,12 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [People and access](people.md) (21)
 - [Local development](dev.md) (3)
 - [Upgrades](upgrades.md) (19)
+- [Moving an engine](moving.md) (5)
 - [What runs, recorded](deployments.md) (19)
 - [Releases](releases.md) (44)
 - [Windows](windows.md) (11)
 
-## Level 1: Foundations (51)
+## Level 1: Foundations (53)
 
 - [Retention is 1, 3 or 7 weeks, not any number of days](retention.md#retention-is-1-3-or-7-weeks-not-any-number-of-days-level-1) (Retention)
 - [Missing fields read as "" and never throw](transforms.md#missing-fields-read-as--and-never-throw-level-1) (Writing transforms)
@@ -97,6 +98,8 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [The `typescript` folder goes wherever the program goes](upgrades.md#the-typescript-folder-goes-wherever-the-program-goes-level-1) (Upgrades)
 - [Deploying project changes: `systemctl reload`](upgrades.md#deploying-project-changes-systemctl-reload-level-1) (Upgrades)
 - [`ductus replay` shows what a change would do to real traffic, before you make it](upgrades.md#ductus-replay-shows-what-a-change-would-do-to-real-traffic-before-you-make-it-level-1) (Upgrades)
+- [An export refuses while messages aren't finished](moving.md#an-export-refuses-while-messages-arent-finished-level-1) (Moving an engine)
+- [Everyone signs in again, and a link's sender reconnects](moving.md#everyone-signs-in-again-and-a-links-sender-reconnects-level-1) (Moving an engine)
 - [`systemctl reload` can't say who deployed](deployments.md#systemctl-reload-cant-say-who-deployed-level-1) (What runs, recorded)
 - [A reload applies the folder in place; only what a start reads hands over](deployments.md#a-reload-applies-the-folder-in-place-only-what-a-start-reads-hands-over-level-1) (What runs, recorded)
 - [A release is the commit, not the folder](releases.md#a-release-is-the-commit-not-the-folder-level-1) (Releases)
@@ -110,7 +113,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [The Windows files aren't signed: SmartScreen says "unknown publisher"](windows.md#the-windows-files-arent-signed-smartscreen-says-unknown-publisher-level-1) (Windows)
 - [Certificate files: write the drive](windows.md#certificate-files-write-the-drive-level-1) (Windows)
 
-## Level 2: Practitioner (162)
+## Level 2: Practitioner (165)
 
 - [Stopping the engine: what finishes and what waits](delivery.md#stopping-the-engine-what-finishes-and-what-waits-level-2) (Messages and delivery)
 - [A start waits 30 s for a database that refuses, then says why](store.md#a-start-waits-30-s-for-a-database-that-refuses-then-says-why-level-2) (The store (Postgres))
@@ -234,6 +237,9 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [On Windows an upgrade hands over too: the service's launcher stays](upgrades.md#on-windows-an-upgrade-hands-over-too-the-services-launcher-stays-level-2) (Upgrades)
 - [Without a control socket, the handover runs in the engine's own process](upgrades.md#without-a-control-socket-the-handover-runs-in-the-engines-own-process-level-2) (Upgrades)
 - [SIGHUP reloads the engine; it no longer ends it](upgrades.md#sighup-reloads-the-engine-it-no-longer-ends-it-level-2) (Upgrades)
+- [An export holds what the database does](moving.md#an-export-holds-what-the-database-does-level-2) (Moving an engine)
+- [The new engine needs the old one's key](moving.md#the-new-engine-needs-the-old-ones-key-level-2) (Moving an engine)
+- [An import takes a new database only](moving.md#an-import-takes-a-new-database-only-level-2) (Moving an engine)
 - [The code version counts what the code imports, not the whole folder](deployments.md#the-code-version-counts-what-the-code-imports-not-the-whole-folder-level-2) (What runs, recorded)
 - [Line ends and a byte order mark don't change a version](deployments.md#line-ends-and-a-byte-order-mark-dont-change-a-version-level-2) (What runs, recorded)
 - ["Not committed" means the files differ from HEAD, not `git status`](deployments.md#not-committed-means-the-files-differ-from-head-not-git-status-level-2) (What runs, recorded)
@@ -275,7 +281,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [What goes to the Event Log, and what only to the files](windows.md#what-goes-to-the-event-log-and-what-only-to-the-files-level-2) (Windows)
 - [The Windows service can only touch what you give it](windows.md#the-windows-service-can-only-touch-what-you-give-it-level-2) (Windows)
 
-## Level 3: Professional (133)
+## Level 3: Professional (135)
 
 - [A message can be delivered twice](delivery.md#a-message-can-be-delivered-twice-level-3) (Messages and delivery)
 - [Your transform can run more than once for the same message](delivery.md#your-transform-can-run-more-than-once-for-the-same-message-level-3) (Messages and delivery)
@@ -315,6 +321,8 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [With several `--inspect` interfaces, VS Code attaches to the first](debugging.md#with-several---inspect-interfaces-vs-code-attaches-to-the-first-level-3) (Debugging)
 - [The debugger listens on this machine only, and never in `ductus run`](debugging.md#the-debugger-listens-on-this-machine-only-and-never-in-ductus-run-level-3) (Debugging)
 - [Breakpoints are set on your `.ts` lines; the engine runs JavaScript](debugging.md#breakpoints-are-set-on-your-ts-lines-the-engine-runs-javascript-level-3) (Debugging)
+- [When an interface's process ends, the messages in it run again](runaway.md#when-an-interfaces-process-ends-the-messages-in-it-run-again-level-3) (Runaway scripts)
+- [Under a debugger, a process interface runs in the engine](runaway.md#under-a-debugger-a-process-interface-runs-in-the-engine-level-3) (Runaway scripts)
 - [SQL Server: one result set, one batch per call](databases-and-apis.md#sql-server-one-result-set-one-batch-per-call-level-3) (Databases and APIs)
 - [`fetch()` and `api()` retry 5xx, 408 and 429 by default](databases-and-apis.md#fetch-and-api-retry-5xx-408-and-429-by-default-level-3) (Databases and APIs)
 - [`fetch()` reaches only what `fetch.allow` lists, and never a link-local address](databases-and-apis.md#fetch-reaches-only-what-fetchallow-lists-and-never-a-link-local-address-level-3) (Databases and APIs)
@@ -411,7 +419,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [A refused connection takes about a second on Windows, and `localhost` may be `::1` first](windows.md#a-refused-connection-takes-about-a-second-on-windows-and-localhost-may-be-1-first-level-3) (Windows)
 - [Writing many small files is several times slower on Windows](windows.md#writing-many-small-files-is-several-times-slower-on-windows-level-3) (Windows)
 
-## Level 4: Advanced (46)
+## Level 4: Advanced (48)
 
 - [A query that holds the message tables for days can pause intake](store.md#a-query-that-holds-the-message-tables-for-days-can-pause-intake-level-4) (The store (Postgres))
 - [A synchronous standby adds its flush and round trip to every strict ACK](store.md#a-synchronous-standby-adds-its-flush-and-round-trip-to-every-strict-ack-level-4) (The store (Postgres))
@@ -432,6 +440,8 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [A shared library file is one copy per thread, not one per project](shared-pool.md#a-shared-library-file-is-one-copy-per-thread-not-one-per-project-level-4) (Shared pool)
 - [Neighbours wait while runaway code runs](runaway.md#neighbours-wait-while-runaway-code-runs-level-4) (Runaway scripts)
 - [The heap limit is shared by everything in an isolate](runaway.md#the-heap-limit-is-shared-by-everything-in-an-isolate-level-4) (Runaway scripts)
+- [A restarted process runs only the code the engine recorded](runaway.md#a-restarted-process-runs-only-the-code-the-engine-recorded-level-4) (Runaway scripts)
+- [An interface's process has its own connections, and its own numbers aren't the engine's](runaway.md#an-interfaces-process-has-its-own-connections-and-its-own-numbers-arent-the-engines-level-4) (Runaway scripts)
 - [Dedicated connection pools only for dedicated interfaces](databases-and-apis.md#dedicated-connection-pools-only-for-dedicated-interfaces-level-4) (Databases and APIs)
 - [The commit time is the store's disk, and the ceiling per strict sender](doctor.md#the-commit-time-is-the-stores-disk-and-the-ceiling-per-strict-sender-level-4) (Checking connections (`ductus doctor`))
 - [A Postgres on Windows can acknowledge commits its drive hasn't stored](doctor.md#a-postgres-on-windows-can-acknowledge-commits-its-drive-hasnt-stored-level-4) (Checking connections (`ductus doctor`))

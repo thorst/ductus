@@ -488,7 +488,7 @@ impl Kept {
         let mut existing: Vec<(UnboundedSender<Command>, Vec<Job>)> = Vec::new();
         let mut new: Vec<(String, Vec<Job>, crate::services::Pools)> = Vec::new();
         let mut new_pool = None; // the new pool thread's commands, once registered
-        if interface.config.isolation == Isolation::Dedicated {
+        if interface.config.isolation != Isolation::Shared {
             let spawn = spawn.with_context(|| format!("`{name}`: no worker threads can be made here"))?;
             let own = spawn.services.dedicated_pools(&interface.config);
             new.extend(jobs.into_iter().map(|job| (format!("{name}-w{}", job.slot), vec![job], own.clone())));

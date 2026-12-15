@@ -290,6 +290,12 @@ jobs:
       - name: Ductus link demo (two engines over the link, TLS 1.3 with a certificate on each side; each engine killed mid-stream and started again; every message stored once at the receiver, in order per patient; an unlisted sender refused)
         run: BIN=target/release/ductus bash scripts/demo-link.sh
 
+      - name: Moving demo (export an engine's database without its messages, refused while one is held, sealed, a cut file refused; import into a new database; there the person signs in, the token works, the pauses hold, repeats are found, the audit log has both)
+        run: BIN=target/release/ductus bash scripts/demo-move.sh
+
+      - name: Process isolation demo (an interface's code in a child process; killed with a message in it, retried in a new one while a shared-pool interface goes on; in it three times, quarantined; no child left after the engine stops)
+        run: BIN=target/release/ductus bash scripts/demo-process.sh
+
       - name: Who may connect demo (allow lists on MLLP, MLLP over TLS and the API; a refused address is closed before the handshake, logged once a minute; validate, ports, /ports, doctor; TCP keepalive)
         run: BIN=target/release/ductus bash scripts/demo-allow.sh
 

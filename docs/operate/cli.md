@@ -40,6 +40,7 @@ Use it as `Authorization: Bearer <token>`, or DUCTUS_API_TOKEN for `ductus drain
 | `ductus bench` | What this machine and its database do: messages a second, fan-out, files, respond mode, memory ([measuring](bench.md)) | database, with `CREATE` |
 | `ductus audit export` | The audit log, as JSON lines | database |
 | `ductus user`, `token` | Accounts and tokens | database |
+| `ductus export` / `import` | The database without its messages, to a file and into a new database ([moving an engine](moving.md)) | database, `DUCTUS_SECRET_KEY` |
 
 ## How things are: `ductus status`
 

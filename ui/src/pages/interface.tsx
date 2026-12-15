@@ -156,8 +156,12 @@ function Overview({ i }: { i: Schemas["InterfaceDetail"] }) {
             </Field>
             <Field label="Format">{i.format}</Field>
             <Field label="Runs">
-              {i.isolation === "dedicated" ? `dedicated, ${i.workers} workers` : "shared pool"} · timeout{" "}
-              {ms(i.timeout_ms)}
+              {i.isolation === "dedicated"
+                ? `dedicated, ${i.workers} workers`
+                : i.isolation === "process"
+                  ? "a process of its own"
+                  : "shared pool"}{" "}
+              · timeout {ms(i.timeout_ms)}
             </Field>
             <Field label="Memory">
               <Isolates i={i} />

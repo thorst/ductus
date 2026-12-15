@@ -199,7 +199,7 @@ pub fn spawn_thread(
                 // thread's heap is all its interfaces' together.
                 let own = jobs
                     .first()
-                    .filter(|j| inspector.is_some() || j.config.isolation == ductus_core::config::Isolation::Dedicated);
+                    .filter(|j| inspector.is_some() || j.config.isolation != ductus_core::config::Isolation::Shared);
                 let hosts = kept_services.isolates().add(&name, own.map(|j| j.config.name.clone()), &host.heap_watch());
                 let logging = jobs.first().map(|job| {
                     host.console_to_log(job.config.project_root(), kept_services.consoles());
@@ -207,9 +207,11 @@ pub fn spawn_thread(
                         offer(inspector, &mut host, &job.config);
                     }
                 });
+                // `isolation: process` runs in a child, unless debugged (the debugger needs this isolate).
+                let process = inspector.is_none().then(|| kept_services.environment_name());
                 let mut loaded = Vec::with_capacity(jobs.len());
                 for job in jobs {
-                    match load(&mut host, &job.config, job.generation).await {
+                    match load(&mut host, &job.config, job.generation, process.as_deref()).await {
                         Ok((script, files, cost)) => {
                             let _ = ready.send((job.config.name.clone(), Ok(files)));
                             loaded.push((job, script, cost));
@@ -234,6 +236,7 @@ pub fn spawn_thread(
                     hosted: std::collections::HashMap::new(),
                     held: std::collections::HashMap::new(),
                     services: kept_services,
+                    process,
                     logging: logging.is_some(),
                     budget,
                     superseded: 0,
@@ -284,16 +287,36 @@ pub fn spawn_thread(
         .context("spawning worker thread")
 }
 
-/// An interface's code as loaded into a thread's isolate: its id there and its functions, in
-/// `config.functions()` order (None for a destination without code). None without `script:`.
-type Loaded = Option<(InterfaceId, Vec<Option<FunctionId>>)>;
+/// An interface's code as loaded. Its functions are in `config.functions()` order (None, or
+/// false, for a destination without code).
+enum Loaded {
+    /// No `script:`.
+    None,
+    /// Into the thread's isolate: its id there and its functions.
+    Isolate(InterfaceId, Vec<Option<FunctionId>>),
+    /// Into a child process of its own (`isolation: process`).
+    Process(Rc<crate::child::Process>, Vec<bool>),
+}
 
 /// Load `config`'s code into `host` under `generation`, with the files it loaded (its code
-/// version's) and what the load costs the isolate for its life (`LOAD_COST`).
-async fn load(host: &mut Isolate, config: &InterfaceConfig, generation: u64) -> Result<(Loaded, Vec<CodeFile>, usize)> {
+/// version's) and what the load costs the isolate for its life (`LOAD_COST`). With `process` (the
+/// environment's name), an `isolation: process` interface's code loads into a child of its own
+/// instead, which costs the isolate nothing.
+async fn load(
+    host: &mut Isolate,
+    config: &InterfaceConfig,
+    generation: u64,
+    process: Option<&str>,
+) -> Result<(Loaded, Vec<CodeFile>, usize)> {
     let functions = config.functions();
     if !functions.iter().any(Option::is_some) {
-        return Ok((None, Vec::new(), 0));
+        return Ok((Loaded::None, Vec::new(), 0));
+    }
+    if let Some(env) = process
+        && config.isolation == ductus_core::config::Isolation::Process
+    {
+        let (process, files) = crate::child::Process::start(config, env).await?;
+        return Ok((Loaded::Process(process, functions.iter().map(Option::is_some).collect()), files, 0));
     }
     host.set_generation(generation);
     let before = host.code_bytes_read();
@@ -304,7 +327,7 @@ async fn load(host: &mut Isolate, config: &InterfaceConfig, generation: u64) -> 
         tracing::warn!(interface = %config.name, error = %format!("{e:#}"), "couldn't tell which files its code loaded: its code version counts its interface.yaml only");
         Vec::new()
     });
-    Ok((Some(loaded), files, cost))
+    Ok((Loaded::Isolate(loaded.0, loaded.1), files, cost))
 }
 
 /// A respond-mode interface's requests, handed from its responder to the next one (`Command::Replace`).
@@ -328,6 +351,8 @@ struct Thread {
     held: std::collections::HashMap<String, Vec<(Job, Loaded, usize)>>,
     /// Its isolate's services (a renewal's new thread gets them).
     services: EngineServices,
+    /// The environment's name, when `isolation: process` interfaces run in children (`load`).
+    process: Option<String>,
     /// Interface code's `console` goes to the log (set with the first interface loaded).
     logging: bool,
     budget: Option<Budget>,
@@ -365,16 +390,17 @@ impl Thread {
             cost: 0,
         });
         hosted.cost += cost;
-        let script = |i: usize| {
-            let (interface, functions) = loaded.as_ref()?;
-            Some(Script {
+        let script = |i: usize| match &loaded {
+            Loaded::None => None,
+            Loaded::Isolate(interface, functions) => Some(Script::Isolate(InIsolate {
                 host: self.host.clone(),
                 interface: *interface,
                 function: functions[i]?,
                 kick: self.kick.clone(),
                 interrupted: self.interrupted.clone(),
                 loading: self.loading.clone(),
-            })
+            })),
+            Loaded::Process(process, functions) => functions[i].then(|| Script::Process(process.clone(), i)),
         };
         let given = job.requests.take().or_else(|| if job.config.responds() { requests.take() } else { None });
         if let Some(requests) = given {
@@ -414,7 +440,7 @@ impl Thread {
             let mut files = None;
             let mut failed = None;
             for job in jobs {
-                match load(&mut host, &job.config, job.generation).await {
+                match load(&mut host, &job.config, job.generation, self.process.as_deref()).await {
                     Ok((script, f, cost)) => {
                         files.get_or_insert(f);
                         loaded.push((script, cost));
@@ -522,7 +548,7 @@ impl Thread {
 /// Closed while code loads into a running thread's isolate (`Command::Replace`): loading holds the
 /// isolate across awaits, so nothing else on the thread may borrow it until it opens again.
 #[derive(Clone, Default)]
-struct Gate(Rc<watch::Sender<bool>>);
+pub(crate) struct Gate(Rc<watch::Sender<bool>>);
 
 impl Gate {
     fn close(&self) {
@@ -583,7 +609,7 @@ fn offer(inspector: &Inspector, host: &mut Isolate, config: &InterfaceConfig) {
 ///
 /// While code loads into the isolate (`Command::Replace`, which holds it), a wake-up here polls
 /// nothing: the load runs the event loop itself, and kicks this driver when it's done.
-async fn drive_event_loop(
+pub(crate) async fn drive_event_loop(
     thread: String,
     host: Rc<RefCell<Isolate>>,
     kick: Rc<Notify>,
@@ -610,24 +636,43 @@ async fn drive_event_loop(
     }
 }
 
-/// One of an interface's functions in the thread's shared isolate. The isolate is borrowed
-/// only for synchronous calls, never across an await, so tasks on the thread never contend.
+/// One of an interface's functions, where its code runs.
 #[derive(Clone)]
-struct Script {
-    host: Rc<RefCell<Isolate>>,
-    interface: InterfaceId,
-    function: FunctionId,
-    /// Wakes the event-loop driver when an async transform starts.
-    kick: Rc<Notify>,
-    /// Set when runaway code was stopped in the event loop (see `drive_event_loop`).
-    interrupted: Rc<watch::Sender<Option<Runaway>>>,
-    /// Closed while other code loads into the isolate: wait before borrowing it.
-    loading: Gate,
+enum Script {
+    Isolate(InIsolate),
+    /// In its child process (`isolation: process`): the function's index in `config.functions()`.
+    Process(Rc<crate::child::Process>, usize),
 }
 
 impl Script {
     /// Run the function on `input`; `meta` (JSON) is its second argument.
     async fn transform(&self, input: &str, meta: Option<&str>) -> Result<Option<String>> {
+        match self {
+            Script::Isolate(script) => script.transform(input, meta).await,
+            Script::Process(process, function) => process.transform(*function, input, meta).await,
+        }
+    }
+}
+
+/// One of an interface's functions in an isolate on this thread (shared with other interfaces',
+/// or a child process's own). The isolate is borrowed only for synchronous calls, never across an
+/// await, so tasks on the thread never contend.
+#[derive(Clone)]
+pub(crate) struct InIsolate {
+    pub(crate) host: Rc<RefCell<Isolate>>,
+    pub(crate) interface: InterfaceId,
+    pub(crate) function: FunctionId,
+    /// Wakes the event-loop driver when an async transform starts.
+    pub(crate) kick: Rc<Notify>,
+    /// Set when runaway code was stopped in the event loop (see `drive_event_loop`).
+    pub(crate) interrupted: Rc<watch::Sender<Option<Runaway>>>,
+    /// Closed while other code loads into the isolate: wait before borrowing it.
+    pub(crate) loading: Gate,
+}
+
+impl InIsolate {
+    /// Run the function on `input`; `meta` (JSON) is its second argument.
+    pub(crate) async fn transform(&self, input: &str, meta: Option<&str>) -> Result<Option<String>> {
         self.loading.opened().await;
         let started = self.host.borrow_mut().begin_function(self.function, input, meta)?;
         match started {

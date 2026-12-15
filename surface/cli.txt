@@ -163,6 +163,13 @@ ductus drain --stop
 ductus drain --token <TOKEN>
 ductus drain --token from DUCTUS_API_TOKEN
 ductus drain --wait
+ductus export
+ductus export --database-url <DATABASE_URL>
+ductus export --database-url from DUCTUS_DATABASE_URL
+ductus export --leave-messages
+ductus export --out <OUT>
+ductus export --unsealed
+ductus export -o = --out
 ductus gen
 ductus gen --ca <CA>
 ductus gen --certificate <CERTIFICATE>
@@ -214,6 +221,11 @@ ductus impact --resolve
 ductus impact --root <ROOT>
 ductus impact --root from DUCTUS_PROJECT
 ductus impact --vendor <VENDOR>
+ductus import
+ductus import --check
+ductus import --database-url <DATABASE_URL>
+ductus import --database-url from DUCTUS_DATABASE_URL
+ductus import <FILE>
 ductus init
 ductus init <DIR>
 ductus new
