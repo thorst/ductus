@@ -166,8 +166,10 @@ fn the_service_goes_on_through_an_upgrade_a_bad_version_and_a_crash() {
     assert!(ok, "{out}\n{}\n{}", site.read("logs/service.log"), site.engine_log());
     assert!(out.contains(second.to_str().unwrap()), "from the new version's file: {out}");
     assert!(out.contains("receiving never stopped, sending paused"), "{out}");
+    // The handover returns when the new engine has taken over; the old one may still answer the
+    // control pipe for a moment while it lets go (seen once in CI: the old pid read back).
+    wait_until("the new engine answers the control pipe", 10, || ![0, old].contains(&site.engine()));
     let new = site.engine();
-    assert!(new != 0 && new != old, "{old} -> {new}");
     sender.ends_within(60);
     let sent = site.read("gen-upgrade.log");
     assert!(sent.contains("rejected 0, refused 0,"), "{sent}");
