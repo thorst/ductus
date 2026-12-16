@@ -115,6 +115,13 @@ impl Site {
     }
 }
 
+/// The pid in `(pid N)` after `after` in what a command said.
+fn pid_in(said: &str, after: &str) -> u32 {
+    let rest = &said[said.find(after).unwrap_or_else(|| panic!("no `{after}` in: {said}"))..];
+    let digits = &rest[rest.find("(pid ").unwrap_or_else(|| panic!("no pid after `{after}`: {said}")) + 5..];
+    digits.split(')').next().unwrap().parse().unwrap_or_else(|_| panic!("not a pid after `{after}`: {said}"))
+}
+
 #[test]
 fn the_service_goes_on_through_an_upgrade_a_bad_version_and_a_crash() {
     let Ok(db) = std::env::var("DUCTUS_TEST_DATABASE_URL") else { return };
@@ -166,27 +173,11 @@ fn the_service_goes_on_through_an_upgrade_a_bad_version_and_a_crash() {
     assert!(ok, "{out}\n{}\n{}", site.read("logs/service.log"), site.engine_log());
     assert!(out.contains(second.to_str().unwrap()), "from the new version's file: {out}");
     assert!(out.contains("receiving never stopped, sending paused"), "{out}");
-    // The handover returns when the new engine has taken over; the old one may still answer the
-    // control pipe for a moment while it lets go (seen in CI: the old pid read back, and once no
-    // new pid for 10 s). What the pipe said, and the logs, if it doesn't settle.
-    let mut seen = Vec::new();
-    let until = Instant::now() + Duration::from_secs(10);
-    let new = loop {
-        let pid = site.engine();
-        if seen.last() != Some(&pid) {
-            seen.push(pid);
-        }
-        if ![0, old].contains(&pid) {
-            break pid;
-        }
-        assert!(
-            Instant::now() < until,
-            "no new engine at the control pipe within 10 s (pids seen, 0 = none: {seen:?}; old {old})\n{}\n{}",
-            site.read("logs/service.log"),
-            site.engine_log()
-        );
-        std::thread::sleep(Duration::from_millis(50));
-    };
+    // The new engine's pid from the answer, not the control pipe: Windows names the pipe's first
+    // process for as long as any instance is open, and the old engine's may still be when the new
+    // one opens its own (`handover::windows::engine_at`; seen in CI and here, the old pid for good).
+    let new = pid_in(&out, "handed over to ductus ");
+    assert_ne!(new, old, "{out}");
     sender.ends_within(60);
     let sent = site.read("gen-upgrade.log");
     assert!(sent.contains("rejected 0, refused 0,"), "{sent}");
@@ -199,7 +190,6 @@ fn the_service_goes_on_through_an_upgrade_a_bad_version_and_a_crash() {
     let (ok, out) = site.ductus(&["handover", "--control", &site.control]);
     assert!(!ok && out.contains("the new engine can't take over") && out.contains("unknown field `bogus`"), "{out}");
     assert!(out.contains(&format!("This engine (pid {new}")) && out.contains("goes on."), "{out}");
-    assert_eq!(site.engine(), new);
     std::fs::write(&yaml, &config).unwrap();
 
     // A crash under traffic: senders wait on the ports the service kept, none is refused.

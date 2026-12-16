@@ -818,6 +818,7 @@ jobs:
       # And from 0.9.0's own installer, the last version whose service was ductus.exe itself (not in
       # a dry run, whose version is lower).
       - name: Installer demo (install, service, MLLP over TLS, Event Log, upgrades that refuse nothing, one undone, a crash, going back, a named account, uninstall, from 0.9.0)
+        timeout-minutes: 15
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -830,7 +831,11 @@ jobs:
           }
           ./scripts/demo-windows.ps1 -Msi (Get-Item dist/*.msi).FullName -UpgradeMsi (Get-Item dist-upgrade/*.msi).FullName -NewerMsi (Get-Item dist-newer/*.msi).FullName -DatabaseUrl $env:DEMO_DATABASE_URL -LogDir "$env:RUNNER_TEMP/demo-logs" @released
 
+      # Each demo has its own limit (a few times its usual length: 5 min, 20 s, 2 min): a hang then
+      # fails the step, and the job's log and the demo logs below are kept. A hang that ran to the
+      # job's limit kept neither (2026-12-16, this step).
       - name: Deploys to the service (release mode, a deploy handed over, one in place under traffic, ductus handover, a rollback, uninstall)
+        timeout-minutes: 5
         shell: pwsh
         run: ./scripts/demo-windows-deploy.ps1 -Msi (Get-Item dist/*.msi).FullName -DatabaseUrl $env:DEMO_DATABASE_URL -LogDir "$env:RUNNER_TEMP/demo-logs/deploy"
 
@@ -853,6 +858,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "upgrade --check found problems" }
 
       - name: ductus-postgres demo (install, the service, the engine's doctor against it, an upgrade keeping the data, uninstall keeping it, install again)
+        timeout-minutes: 8
         shell: pwsh
         run: ./scripts/demo-windows-postgres.ps1 -Msi (Get-Item dist-pg/*.msi).FullName -UpgradeMsi (Get-Item dist-pg-upgrade/*.msi).FullName -Ductus target/release/ductus.exe -LogDir "$env:RUNNER_TEMP/demo-logs/postgres"
 

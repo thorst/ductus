@@ -153,6 +153,11 @@ pub enum Answer {
         /// from a handover's answer and from engines before 0.7.5.3.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         report: Option<serde_json::Value>,
+        /// The process of the engine that answered: the one that handed over, when it did (absent
+        /// from engines before 1.0.0). What the Windows installer waits for: the control pipe
+        /// can't say it (`windows::engine_at`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pid: Option<u32>,
     },
 }
 
@@ -162,6 +167,8 @@ pub struct Done {
     pub ok: bool,
     pub text: String,
     pub report: Option<serde_json::Value>,
+    /// The process of the engine that answered (None from engines before 1.0.0).
+    pub pid: Option<u32>,
 }
 
 /// The engine a takeover takes over from.
@@ -349,7 +356,7 @@ impl Requested {
             tracing::error!("{what}: {text}");
         }
         if let Some(mut asker) = self.asker.take() {
-            asker.send(Answer::Done { ok, text, report }).await;
+            asker.send(Answer::Done { ok, text, report, pid: Some(std::process::id()) }).await;
         }
     }
 
@@ -388,7 +395,7 @@ impl Drop for Requested {
     /// stops), and the new one was stopped with it (`Unready`).
     fn drop(&mut self) {
         let text = "this engine stopped before the handover finished (it was asked to stop): a new engine it had started was stopped too";
-        let done = Answer::Done { ok: false, text: text.into(), report: None };
+        let done = Answer::Done { ok: false, text: text.into(), report: None, pid: Some(std::process::id()) };
         match self.asker.take() {
             #[cfg(any(target_os = "linux", windows))]
             Some(Reply::Socket(asker)) => asker.try_send(&done),
@@ -693,7 +700,7 @@ impl Asker {
         while let Some(answer) = rx.recv().await {
             match answer {
                 Answer::Progress(text) => say(&text),
-                Answer::Done { ok, text, report } => return Ok(Ok(Done { ok, text, report })),
+                Answer::Done { ok, text, report, pid } => return Ok(Ok(Done { ok, text, report, pid })),
             }
         }
         bail!("the handover ended without an answer: see the engine's log")
@@ -1133,7 +1140,7 @@ async fn converse(mut engine: system::Lined, request: &Request, mut say: impl Fn
     loop {
         match engine.receive::<Answer>().await.context("reading the engine's answer")? {
             Some(Answer::Progress(text)) => say(&text),
-            Some(Answer::Done { ok, text, report }) => return Ok(Done { ok, text, report }),
+            Some(Answer::Done { ok, text, report, pid }) => return Ok(Done { ok, text, report, pid }),
             None => bail!("the engine closed the connection without an answer: see {ITS_LOG}"),
         }
     }

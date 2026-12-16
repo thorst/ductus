@@ -145,7 +145,7 @@ async fn reload(engine: Eng, caller: Caller, Json(asked): Json<ReloadRequest>) -
             (status, report)
         }
         // The handover took it: its answer is a handover's.
-        Ok(crate::handover::Done { ok, text, report: None }) => {
+        Ok(crate::handover::Done { ok, text, report: None, .. }) => {
             let mut report = handed_over(ok, text, said, started);
             if !ok {
                 report["applied"] = "refused".into();
