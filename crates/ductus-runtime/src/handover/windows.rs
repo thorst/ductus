@@ -169,8 +169,11 @@ async fn open(path: &Path) -> io::Result<NamedPipeClient> {
     Ok(pipe)
 }
 
-/// The process of the engine that answers at `path` (the installer waits for its end after it
-/// handed over: its file can't be removed before).
+/// The process Windows names for the pipe at `path`: the one that made its first instance, kept
+/// for as long as any instance is open, even after that process ended. After a handover where the
+/// new engine opened its instance before the old one closed its last, that's the old engine, for
+/// as long as the new one runs (`windows_service.rs` saw it in CI, and in 2 of 15 runs on a desktop). Right while only
+/// one engine ever listened (after a start); else ask the engine (`Done::pid`).
 pub async fn engine_at(path: &Path) -> io::Result<u32> {
     use std::os::windows::io::AsRawHandle;
     let pipe = open(path).await?;
@@ -253,6 +256,8 @@ mod tests {
         let request = Request { timeout_secs: 7, ..Request::default() };
         let done = ask(&path, &request, |line| said.push(line.to_string())).await.unwrap();
         assert!(done.ok && done.text == "handed over", "{done:?}");
+        // Who answered, which the installer waits for (the pipe can't say it after a handover).
+        assert_eq!(done.pid, Some(std::process::id()));
         assert_eq!(said, ["starting"]);
         let mut requests = engine.await.unwrap();
 

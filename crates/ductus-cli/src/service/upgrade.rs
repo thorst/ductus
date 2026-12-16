@@ -52,7 +52,9 @@ async fn put_in_charge(service: &Service, timeout: Duration) -> Result<()> {
         return Ok(());
     }
     let control = handover::default_control();
-    let old = handover::windows::engine_at(&control)
+    // Only for engines before 1.0.0, whose answer doesn't say their pid: the pipe may name an
+    // engine that handed over earlier (`engine_at`).
+    let named = handover::windows::engine_at(&control)
         .await
         .with_context(|| format!("asking the running engine to hand over, at {}", control.display()))?;
     let request = handover::Request {
@@ -69,6 +71,7 @@ async fn put_in_charge(service: &Service, timeout: Duration) -> Result<()> {
         bail!("{}", done.text);
     }
     println!("{}", done.text);
+    let old = done.pid.unwrap_or(named);
     tokio::task::spawn_blocking(move || wait_for_end(old)).await?;
     Ok(())
 }

@@ -201,11 +201,47 @@ pub struct FileWatcher {
 
 /// A file with `pgp:`, opened.
 enum Opened {
-    /// Its decrypted text, in a temporary file (deleted when dropped), and its size.
-    Text(tempfile::NamedTempFile, u64),
-    /// It can't be taken, and why; the file as received is at the path (a temporary copy, for
-    /// one from SFTP, held by the second).
-    Refused(String, PathBuf, Option<tempfile::NamedTempFile>),
+    /// Its decrypted text, in a temporary file without a name, and its size.
+    Text(std::fs::File, u64),
+    /// It can't be taken, and why, and the file as received.
+    Refused(String, Received),
+}
+
+/// A sealed file as received: in the folder, or (from SFTP) copied to a temporary file without a
+/// name.
+enum Received {
+    At(PathBuf),
+    Copy(std::fs::File),
+}
+
+/// A temporary file the system removes when its last handle closes, however the engine ends, so
+/// a killed engine leaves no decrypted text behind: on Linux it has no name (`O_TMPFILE`), on
+/// Windows a random one, opened delete-on-close. Before 1.0.0 these were ordinary files
+/// (`ductus-pgp-…`), deleted by the engine, and a kill left one.
+fn unnamed() -> Result<std::fs::File> {
+    unnamed_in(&std::env::temp_dir())
+}
+
+fn unnamed_in(dir: &Path) -> Result<std::fs::File> {
+    tempfile::tempfile_in(dir).with_context(|| format!("making a temporary file in {}", dir.display()))
+}
+
+/// What `from` gives, in a temporary file without a name (`dir`: the system's temporary folder).
+async fn copied(mut from: impl AsyncRead + Unpin, dir: &Path) -> Result<std::fs::File> {
+    use tokio::io::AsyncWriteExt;
+    let copy = unnamed_in(dir)?;
+    let mut to = tokio::fs::File::from_std(copy.try_clone().context("opening the temporary file")?);
+    tokio::io::copy(&mut from, &mut to).await?;
+    to.flush().await?;
+    Ok(copy)
+}
+
+/// Another handle to `file`, at its start (handles share their position).
+fn from_start(file: &std::fs::File) -> Result<std::fs::File> {
+    use std::io::{Seek, SeekFrom};
+    let mut again = file.try_clone().context("opening the temporary file again")?;
+    again.seek(SeekFrom::Start(0)).context("going back to the temporary file's start")?;
+    Ok(again)
 }
 
 impl FileWatcher {
@@ -359,8 +395,8 @@ impl FileWatcher {
                 None => (None, e.size),
                 Some(opener) => match self.open_sealed(e, opener.clone()).await? {
                     Opened::Text(file, size) => (Some(file), size),
-                    Opened::Refused(why, path, _copy) => {
-                        if !self.quarantine(e, &key, &mut state, &why, &path).await? {
+                    Opened::Refused(why, received) => {
+                        if !self.quarantine(e, &key, &mut state, &why, &received).await? {
                             return Ok(()); // too big to store: left in place
                         }
                         return self.finish(e, &key).await;
@@ -377,7 +413,7 @@ impl FileWatcher {
                 return Ok(());
             }
             let reader: Box<dyn ReadSeek> = match &text {
-                Some(file) => Box::new(tokio::fs::File::open(file.path()).await?),
+                Some(file) => Box::new(tokio::fs::File::from_std(from_start(file)?)),
                 None => self.backend.open(&e.name).await?,
             };
             let stored = match self.splitter {
@@ -413,32 +449,34 @@ impl FileWatcher {
     /// isn't what `pgp:` asks for is `Refused`.
     async fn open_sealed(&mut self, e: &Entry, opener: crate::pgp::Opener) -> Result<Opened> {
         // A file on SFTP is copied here first: what's read and what may be quarantined is one copy.
-        let (path, copy) = match self.backend.local(&e.name) {
-            Some(path) => (path, None),
+        let received = match self.backend.local(&e.name) {
+            Some(path) => Received::At(path),
             None => {
+                let from = self.backend.open(&e.name).await?;
                 let copy =
-                    tempfile::Builder::new().prefix("ductus-pgp-").tempfile().context("making a temporary file")?;
-                let mut from = self.backend.open(&e.name).await?;
-                let mut to = tokio::fs::File::create(copy.path()).await?;
-                tokio::io::copy(&mut from, &mut to).await.context("copying the file from the SFTP server")?;
-                (copy.path().to_path_buf(), Some(copy))
+                    copied(from, &std::env::temp_dir()).await.context("copying the file from the SFTP server")?;
+                Received::Copy(copy)
             }
         };
-        let text = tempfile::Builder::new().prefix("ductus-pgp-").tempfile().context("making a temporary file")?;
-        let (from, to) = (path.clone(), text.reopen().context("opening the temporary file")?);
+        let input = match &received {
+            Received::At(path) => std::fs::File::open(path).with_context(|| format!("opening {}", path.display()))?,
+            Received::Copy(copy) => from_start(copy)?,
+        };
+        let text = unnamed()?;
+        let to = text.try_clone().context("opening the temporary file")?;
         let opened = tokio::task::spawn_blocking(move || {
-            let input = std::io::BufReader::with_capacity(256 << 10, std::fs::File::open(&from)?);
+            let input = std::io::BufReader::with_capacity(256 << 10, input);
             opener.open(input, std::io::BufWriter::with_capacity(256 << 10, to))
         })
         .await
         .context("decrypting stopped")??;
         Ok(match opened {
             Ok(size) => Opened::Text(text, size),
-            Err(refused) => Opened::Refused(refused.0, path, copy),
+            Err(refused) => Opened::Refused(refused.0, received),
         })
     }
 
-    /// Store `e` as received (at `path`), quarantined with `why` and its progress done; false if
+    /// Store `e` as received, quarantined with `why` and its progress done; false if
     /// it's too big to store (left in place, as an unsplit file would be).
     async fn quarantine(
         &mut self,
@@ -446,7 +484,7 @@ impl FileWatcher {
         key: &str,
         state: &mut FileState,
         why: &str,
-        path: &Path,
+        received: &Received,
     ) -> Result<bool> {
         let why = format!(
             "OpenPGP: {why}. Resending it won't help: fix the file or the key (resources.yaml `pgp:`), then put the archived file back in the folder"
@@ -456,7 +494,17 @@ impl FileWatcher {
             self.refused.insert((e.name.clone(), e.size));
             return Ok(false);
         }
-        let payload = tokio::fs::read(path).await.with_context(|| format!("reading {}", path.display()))?;
+        let payload = match received {
+            Received::At(path) => tokio::fs::read(path).await.with_context(|| format!("reading {}", path.display()))?,
+            Received::Copy(copy) => {
+                let mut payload = Vec::new();
+                tokio::fs::File::from_std(from_start(copy)?)
+                    .read_to_end(&mut payload)
+                    .await
+                    .context("reading the copy of the file from the SFTP server")?;
+                payload
+            }
+        };
         state.offset = e.size;
         state.records = 1;
         state.done = true;
@@ -522,6 +570,26 @@ mod tests {
 
     /// Only regular files are listed: not a folder, and not a symbolic link even to a file (the
     /// SFTP backend follows the same rule; nuances/files.md).
+    /// A sealed file's copy and its decrypted text: nothing left in the folder (nothing to see in
+    /// it on Linux), and each reader starts at the beginning (the handles share one position).
+    #[tokio::test]
+    async fn temporary_files_have_no_name_and_read_from_their_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let listed = || std::fs::read_dir(dir.path()).unwrap().count();
+        let sealed = b"-----BEGIN PGP MESSAGE-----\n...".repeat(10_000);
+        let copy = copied(&sealed[..], dir.path()).await.unwrap();
+        #[cfg(target_os = "linux")]
+        assert_eq!(listed(), 0, "no name in the folder while it's in use");
+        for _ in 0..2 {
+            let mut read = Vec::new();
+            tokio::fs::File::from_std(from_start(&copy).unwrap()).read_to_end(&mut read).await.unwrap();
+            assert_eq!(read, sealed);
+        }
+        drop(copy);
+        assert_eq!(listed(), 0, "and nothing once it's dropped");
+        assert!(unnamed_in(&dir.path().join("missing")).unwrap_err().to_string().contains("missing"));
+    }
+
     #[tokio::test]
     async fn a_folder_lists_its_regular_files_only() {
         let dir = tempfile::tempdir().unwrap();

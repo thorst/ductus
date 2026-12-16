@@ -11,7 +11,8 @@
 #      and the folder goes on to the second (3 more messages); an unsigned one is quarantined too
 #   5. `ductus try` takes the encrypted file as the payer sent it
 #   6. a big encrypted CSV (ROWS rows, made with gpg), the engine killed (kill -9) mid-file and
-#      restarted: it decrypts again, resumes, and stores every row exactly once (skipped without gpg)
+#      restarted: nothing decrypted is left behind, it decrypts again, resumes, and stores every
+#      row exactly once (skipped without gpg)
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/dev/db.sh"
 
@@ -83,9 +84,11 @@ echo "== validate"
 check "our key listed" "yes" "$(grep -q 'pgp key `ours`: our secret key, Ductus Test <ductus@example.org>' validate.txt && echo yes || echo no)"
 check "the payer's key listed" "yes" "$(grep -q 'pgp key `payer`: a partner.s public key, Payer EDI' validate.txt && echo yes || echo no)"
 
+# The engine's temporary folder, of its own: what's left there is this run's.
+mkdir -p "$P/tmp"
 start() { # log file
   LOG=$1
-  "$BIN" run >"$LOG" 2>&1 &
+  TMPDIR="$P/tmp" "$BIN" run >"$LOG" 2>&1 &
   ENGINE=$!
   wait_for 30 'grep -q "started interfaces=" "$LOG"' || { cat "$LOG"; exit 1; }
 }
@@ -99,7 +102,7 @@ check "3 messages decrypted, checked and split" "3" "$(count $OUT)"
 check "PID 100, 200, 300 in order" "100 200 300" "$(for f in $(ls $OUT | sort -n); do tr '\r' '\n' <"$OUT/$f" | grep '^PID' | cut -d'|' -f4; done | tr '\n' ' ' | sed 's/ $//')"
 wait_for 5 '[ -f interfaces/claims/in/archive/batch1.hl7.pgp ]' || true
 check "archived" "yes" "$([ -f interfaces/claims/in/archive/batch1.hl7.pgp ] && echo yes || echo no)"
-check "no decrypted text left in the temporary folder" "0" "$(ls "${TMPDIR:-/tmp}" | grep -c '^ductus-pgp-' || true)"
+check "no decrypted text left in the temporary folder" "0" "$(ls -A "$P/tmp" | wc -l)"
 
 echo "== sent back: signed with ours, encrypted to the payer's"
 SEALED=interfaces/claims/to-payer
@@ -155,6 +158,8 @@ PY
   kill -9 $ENGINE; wait $ENGINE 2>/dev/null || true
   PARTIAL=$(sql "SELECT count(*) FROM messages WHERE interface = 'big-pgp'")
   echo "  killed after $PARTIAL of $ROWS rows were stored"
+  # Its temporary files have no names (O_TMPFILE): the system removed them with the process.
+  check "the killed engine left no decrypted text behind" "0" "$(ls -A "$P/tmp" | wc -l)"
   start run2.log
   wait_for 180 '[ -f interfaces/big/in/archive/labs.csv.pgp ]' || true
   wait_for 10 '[ "$(sql "SELECT count(*) FROM source_state WHERE interface = '"'big-pgp'"'")" = 0 ]' || true

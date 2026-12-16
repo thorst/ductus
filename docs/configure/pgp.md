@@ -68,8 +68,8 @@ format: hl7
   both. Armored (`.asc`) and binary (`.pgp`, `.gpg`) files both work, compressed or not, as GnuPG
   and partners' tools make them.
 - **Nothing in a file is stored until its signature is checked**: it's decrypted into a
-  temporary file only the engine's account can read
-  ([nuance](../nuances/pgp.md#decrypted-text-is-in-a-temporary-file-while-a-file-is-read-level-3)),
+  temporary file only the engine's account can read, which the system removes when the engine
+  ends, even killed ([nuance](../nuances/pgp.md#decrypted-text-is-in-a-temporary-file-while-a-file-is-read-level-3)),
   checked to its end, then read like any file. `split: records` splits the decrypted text, and
   after a stop carries on from the last record stored
   ([nuance](../nuances/pgp.md#a-resumed-file-is-decrypted-again-level-4)).
