@@ -167,9 +167,26 @@ fn the_service_goes_on_through_an_upgrade_a_bad_version_and_a_crash() {
     assert!(out.contains(second.to_str().unwrap()), "from the new version's file: {out}");
     assert!(out.contains("receiving never stopped, sending paused"), "{out}");
     // The handover returns when the new engine has taken over; the old one may still answer the
-    // control pipe for a moment while it lets go (seen once in CI: the old pid read back).
-    wait_until("the new engine answers the control pipe", 10, || ![0, old].contains(&site.engine()));
-    let new = site.engine();
+    // control pipe for a moment while it lets go (seen in CI: the old pid read back, and once no
+    // new pid for 10 s). What the pipe said, and the logs, if it doesn't settle.
+    let mut seen = Vec::new();
+    let until = Instant::now() + Duration::from_secs(10);
+    let new = loop {
+        let pid = site.engine();
+        if seen.last() != Some(&pid) {
+            seen.push(pid);
+        }
+        if ![0, old].contains(&pid) {
+            break pid;
+        }
+        assert!(
+            Instant::now() < until,
+            "no new engine at the control pipe within 10 s (pids seen, 0 = none: {seen:?}; old {old})\n{}\n{}",
+            site.read("logs/service.log"),
+            site.engine_log()
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    };
     sender.ends_within(60);
     let sent = site.read("gen-upgrade.log");
     assert!(sent.contains("rejected 0, refused 0,"), "{sent}");
