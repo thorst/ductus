@@ -2931,9 +2931,22 @@ async fn otlp_pushes_what_metrics_serves() {
             .find(|p| attribute(&p.attributes, "interface").as_deref() == Some(&name))
             .and_then(int)
     };
+    // The destination's latency for the interface: a histogram point, once a message was sent.
+    let latency_of = |request: &proto::ExportMetricsServiceRequest| {
+        let metrics = &request.resource_metrics[0].scope_metrics[0].metrics;
+        let m = metrics.iter().find(|m| m.name == "ductus_delivery_latency_seconds")?;
+        m.histogram
+            .as_ref()?
+            .data_points
+            .iter()
+            .find(|p| attribute(&p.attributes, "interface").as_deref() == Some(&name))
+            .cloned()
+    };
+    // Received is counted at the ACK, latency at the send a moment later: a push between the two
+    // (seen on CI's Windows runner) has 3 received and fewer sent, so wait for one with both.
     let (headers, request) = loop {
         let (headers, request) = collector.next().await;
-        if received(&request) == Some(3) {
+        if received(&request) == Some(3) && latency_of(&request).is_some_and(|p| p.count == 3) {
             break (headers, request);
         }
     };
@@ -2948,15 +2961,7 @@ async fn otlp_pushes_what_metrics_serves() {
     let metrics = &request.resource_metrics[0].scope_metrics[0].metrics;
     let sum = metrics.iter().find(|m| m.name == "ductus_messages_received_total").unwrap().sum.clone().unwrap();
     assert!(sum.is_monotonic && sum.aggregation_temporality == 2, "a cumulative counter");
-    let latency = metrics.iter().find(|m| m.name == "ductus_delivery_latency_seconds").unwrap();
-    let point = latency
-        .histogram
-        .as_ref()
-        .unwrap()
-        .data_points
-        .iter()
-        .find(|p| attribute(&p.attributes, "interface").as_deref() == Some(&name));
-    let point = point.expect("the destination's latency");
+    let point = latency_of(&request).expect("the destination's latency");
     assert_eq!((point.count, point.bucket_counts.iter().sum::<u64>(), point.explicit_bounds.len()), (3, 3, 17));
     assert_eq!(attribute(&point.attributes, "destination").as_deref(), Some("out"));
 
