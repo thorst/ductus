@@ -65,6 +65,7 @@ mod serve;
 mod services;
 mod sftp;
 pub mod sources;
+pub mod standby;
 pub mod stats;
 pub mod systemd;
 pub mod tls;
@@ -188,6 +189,9 @@ pub struct EngineOptions {
     /// Release mode (`ductus run --releases DIR`, 0.7.4.4): run the release deployed here, not
     /// the project folder `run` is given.
     pub releases: Option<deploy::Mode>,
+    /// A standby's start (1.2.2, `standby`): interfaces run by a live engine are `NotYet`, not a
+    /// refused start: nothing recorded, and the standby waits again.
+    pub standby: bool,
 }
 
 /// What an engine was started with that its settings outside the project can change (ductus.env,
@@ -254,6 +258,7 @@ impl Default for EngineOptions {
             takeover: None,
             inspect: None,
             releases: None,
+            standby: false,
         }
     }
 }
@@ -550,11 +555,15 @@ async fn run_engine(root: &Path, database_url: &str, mut options: EngineOptions)
     // claims once the engine it takes over from let go.
     let instance = audit::new_instance();
     let me = ownership::Me { instance: instance.clone(), host: audit::host_name(), environment: options.env.clone() };
+    // Every delivery status this engine saves passes the fence (`Store::for_engine`): if another
+    // engine took one of its interfaces over while it was cut off, the save fails and it stops.
+    let store = store.for_engine(&instance);
     let queued: Vec<String> = configs.iter().filter(|c| !c.responds()).map(|c| c.name.clone()).collect();
     let wanted: Vec<_> = configs.iter().filter_map(lanes::Wanted::of).collect();
     let takeover = options.takeover.clone();
+    let standby = options.standby;
     let owner = Arc::new(match &takeover {
-        None => ownership::Owner::claim(&store, me, queued.clone()).await?,
+        None => ownership::Owner::claim(&store, me, queued.clone(), standby).await?,
         Some(t) => {
             let from = t.predecessor().await?;
             tracing::info!(pid = from.pid, version = %from.version, "taking over from the running engine: getting ready beside it");
@@ -1139,7 +1148,7 @@ async fn run_engine(root: &Path, database_url: &str, mut options: EngineOptions)
         let told: Vec<String> = warnings
             .map(|w| w.iter().map(|(interface, warning)| format!("⚠ {interface}: {warning}")).collect())
             .unwrap_or_default();
-        t.ready(phases.total(), told).await?;
+        t.ready(phases.total(), told, &instance).await?;
         tracing::info!("ready: receiving beside the engine being taken over, which stops now");
         let stop_took = t.released().await;
         let released = std::time::Instant::now();
@@ -1305,7 +1314,10 @@ async fn run_engine(root: &Path, database_url: &str, mut options: EngineOptions)
         }
     }
     let stop_took = started.elapsed();
-    owner.release(&store).await;
+    match successor.as_ref().and_then(|s| s.instance()) {
+        Some(to) => owner.pass(&store, to).await,
+        None => owner.release(&store).await,
+    }
     // Before the new engine takes over: its start reads how this run ended.
     let why = match &successor {
         Some(s) if s.in_process() => format!("handed over to a new engine in this process (ductus {})", s.version()),
@@ -1326,6 +1338,8 @@ async fn run_engine(root: &Path, database_url: &str, mut options: EngineOptions)
         tracing::warn!(limit = ?API_ANSWERS_WITHIN, "stopping with REST API requests still unanswered");
     }
     match (owner.taken_why(), next) {
+        // A standby pair's engine goes back to waiting: the other one runs the interfaces now.
+        (Some(why), _) if standby => Err(ownership::NotYet { why, owners: Vec::new() }.into()),
         (Some(why), _) => Err(ownership::Refused(why).into()),
         (None, Some(next)) => Ok(Ended::HandedOver(next)),
         (None, None) => Ok(Ended::Stopped),

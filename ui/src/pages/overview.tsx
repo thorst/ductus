@@ -86,7 +86,8 @@ function LostLockBanner() {
 
 /**
  * Other engines on this database and what each runs (only when there are any). An interface runs
- * on one engine at a time: a second engine with the same interface refuses to start.
+ * on one engine at a time: a second engine with the same interface refuses to start. A standby
+ * (the official build's automatic failover) runs nothing until it takes over.
  */
 function OtherEngines({ others }: { others: Schemas["OtherEngine"][] }) {
   if (others.length === 0) return null;
@@ -104,9 +105,11 @@ function OtherEngines({ others }: { others: Schemas["OtherEngine"][] }) {
               Ductus {e.version} · {e.environment} · since {timestamp(e.started_at)} · pid {e.pid}
             </span>
             <span className="basis-full text-muted">
-              {e.interfaces.length === 0
-                ? "Runs no queued interfaces."
-                : `Runs ${e.interfaces.length === 1 ? "" : `${count(e.interfaces.length)} interfaces: `}${e.interfaces.slice(0, 8).join(", ")}${e.interfaces.length > 8 ? ` and ${count(e.interfaces.length - 8)} more` : ""}`}
+              {e.standby
+                ? "Standby: takes this environment's interfaces over if the engine running them ends."
+                : e.interfaces.length === 0
+                  ? "Runs no queued interfaces."
+                  : `Runs ${e.interfaces.length === 1 ? "" : `${count(e.interfaces.length)} interfaces: `}${e.interfaces.slice(0, 8).join(", ")}${e.interfaces.length > 8 ? ` and ${count(e.interfaces.length - 8)} more` : ""}`}
             </span>
           </li>
         ))}

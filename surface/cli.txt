@@ -397,6 +397,8 @@ ductus run --releases from DUCTUS_RELEASES
 ductus run --root <ROOT>
 ductus run --root from DUCTUS_PROJECT
 ductus run --service
+ductus run --standby
+ductus run --standby from DUCTUS_STANDBY
 ductus run --stop-timeout <DURATION>
 ductus run --stop-timeout from DUCTUS_STOP_TIMEOUT
 ductus run --threads <THREADS>

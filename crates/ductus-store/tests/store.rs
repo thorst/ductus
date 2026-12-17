@@ -2113,7 +2113,14 @@ async fn partition_maintenance_waits_when_the_day_is_close() {
 
 /// Lock an engine named `instance` (as `ductus_runtime` does at start).
 async fn lock(store: &Store, instance: &str, host: &str) -> ductus_store::EngineLock {
-    let engine = ductus_store::NewEngine { instance, host, pid: 4120, version: "0.6.0-test", environment: "test" };
+    let engine = ductus_store::NewEngine {
+        instance,
+        host,
+        pid: 4120,
+        version: "0.6.0-test",
+        environment: "test",
+        standby: false,
+    };
     store.lock_engine(&engine, None).await.unwrap()
 }
 
@@ -2269,14 +2276,124 @@ async fn a_lost_lock_connection_is_taken_again_with_the_claims() {
     assert!(killed);
     assert!(lock_a.check(std::time::Duration::from_secs(3)).await.is_err(), "the engine notices");
     // Meanwhile another engine could take the interface (the engine looks dead); none did here.
-    let engine =
-        ductus_store::NewEngine { instance: &a, host: "host-a", pid: 4120, version: "0.6.0-test", environment: "test" };
+    let engine = ductus_store::NewEngine {
+        instance: &a,
+        host: "host-a",
+        pid: 4120,
+        version: "0.6.0-test",
+        environment: "test",
+        standby: false,
+    };
     let again = store.lock_engine(&engine, Some(lock_a.key)).await.unwrap();
     assert_eq!(again.key, lock_a.key, "the same lock again");
     assert!(store.lost_claims(&a, std::slice::from_ref(&name)).await.unwrap().is_empty(), "still its own");
     assert!(store.claim(&a, std::slice::from_ref(&name)).await.unwrap().is_empty());
     store.release_engine(&a).await.unwrap();
     again.release().await;
+}
+
+/// Automatic failover's store side (1.2.2): a standby is listed but isn't waited on; it waits on
+/// the running engine's lock and wakes when that engine ends; a handover passes the interfaces to
+/// the new engine in one statement, so a standby's claim finds them run by a live engine; and the
+/// fence refuses the status saves of an engine another took over from.
+#[tokio::test]
+async fn a_standby_waits_for_the_running_engine_and_the_fence_stops_the_one_taken_over() {
+    use std::time::Duration;
+    let Some(store) = store().await else { return };
+    let t = Iface::single(&store, "failover").await;
+    let names = [t.name.clone()];
+    let environment = format!("{}-env", t.name);
+    let (a, b, s) = (format!("{}-a", t.name), format!("{}-b", t.name), format!("{}-s", t.name));
+    let lock_a = store
+        .lock_engine(
+            &ductus_store::NewEngine {
+                instance: &a,
+                host: "host-a",
+                pid: 1,
+                version: "1.2-test",
+                environment: &environment,
+                standby: false,
+            },
+            None,
+        )
+        .await
+        .unwrap();
+    assert!(store.running_engine_keys(&environment).await.unwrap().is_empty(), "owning nothing, it runs nothing");
+    assert!(store.claim(&a, &names).await.unwrap().is_empty());
+    let lock_s = store
+        .lock_engine(
+            &ductus_store::NewEngine {
+                instance: &s,
+                host: "host-s",
+                pid: 2,
+                version: "1.2-test",
+                environment: &environment,
+                standby: true,
+            },
+            None,
+        )
+        .await
+        .unwrap();
+    let running = store.running_engine_keys(&environment).await.unwrap();
+    assert_eq!(running, [(a.clone(), lock_a.key)], "the standby isn't waited on");
+    let listed = store.live_engines().await.unwrap();
+    assert!(listed.iter().any(|e| e.instance == s && e.standby && e.interfaces.is_empty()), "listed, as a standby");
+
+    // A handover: a's interfaces become b's in one statement; the standby wakes (a ended) and
+    // finds them run by a live engine.
+    let lock_b = store
+        .lock_engine(
+            &ductus_store::NewEngine {
+                instance: &b,
+                host: "host-a",
+                pid: 3,
+                version: "1.2-test",
+                environment: &environment,
+                standby: false,
+            },
+            None,
+        )
+        .await
+        .unwrap();
+    let waiting = tokio::spawn({
+        let (store, running) = (store.clone(), running.clone());
+        async move { store.wait_for_locks(&running).await }
+    });
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(!waiting.is_finished(), "a runs: still waiting");
+    store.pass_engine(&a, &b).await.unwrap();
+    lock_a.release().await;
+    let ended = tokio::time::timeout(Duration::from_secs(5), waiting).await.expect("woken when a ended").unwrap();
+    assert_eq!(ended.unwrap(), a);
+    let owned = store.claim(&s, &names).await.unwrap();
+    assert_eq!(owned.iter().map(|o| o.instance.as_str()).collect::<Vec<_>>(), [b.as_str()], "b runs it now");
+
+    // b crashes (its lock's connection gone): the standby wakes and claims.
+    let running = store.running_engine_keys(&environment).await.unwrap();
+    assert_eq!(running, [(b.clone(), lock_b.key)]);
+    let waiting = tokio::spawn({
+        let (store, running) = (store.clone(), running.clone());
+        async move { store.wait_for_locks(&running).await }
+    });
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    drop(lock_b);
+    let ended = tokio::time::timeout(Duration::from_secs(5), waiting).await.expect("woken when b ended").unwrap();
+    assert_eq!(ended.unwrap(), b);
+    assert!(store.claim(&s, &names).await.unwrap().is_empty(), "the standby runs it");
+
+    // The fence: b (taken over) can't record a status; s and tools (no engine) can.
+    let one = store.insert(t.msg(1, b"one")).await.unwrap();
+    let refused = store.for_engine(&b).finish(t.dest(), &[sent(one)]).await.unwrap_err();
+    assert!(ductus_store::fenced(&refused), "{refused:#}");
+    assert!(format!("{refused:#}").contains(&format!("engine {s} took it over")), "{refused:#}");
+    store.for_engine(&s).finish(t.dest(), &[sent(one)]).await.unwrap();
+    let two = store.insert(t.msg(2, b"two")).await.unwrap();
+    store.finish(t.dest(), &[sent(two)]).await.unwrap();
+    assert!(!ductus_store::fenced(&anyhow::anyhow!("another error")));
+
+    store.release_engine(&s).await.unwrap();
+    lock_s.release().await;
+    assert!(store.running_engine_keys(&environment).await.unwrap().is_empty());
 }
 
 #[tokio::test]

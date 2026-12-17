@@ -25,4 +25,5 @@ ductus run [OPTIONS]
 | `--api-listen <API_LISTEN>` | Where the REST API listens (`host:port`, or `off`), instead of `api.listen` in ductus.yaml (default 127.0.0.1:7700). |  | `DUCTUS_API_LISTEN` |
 | `--stop-timeout <DURATION>` | On Ctrl-C or SIGTERM, how long to finish the messages in hand before exiting anyway (they stay pending for the next start). Service managers should wait longer. | `30s` | `DUCTUS_STOP_TIMEOUT` |
 | `--service` | Run as the Windows service's engine: ductus-service.exe, which the installer sets up, starts it this way. Never by hand. |  |  |
+| `--standby` | Automatic failover (the official build): while another engine runs this environment, wait (no API, no listener, no database work), and take its interfaces over when it ends. Run every server of the pair with it, with the same project and database: the first to start runs, the others wait. Linux and containers (not yet the Windows service). |  | `DUCTUS_STANDBY` |
 

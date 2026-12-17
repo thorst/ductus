@@ -307,9 +307,33 @@ const BEGIN_RELAXED: &str = "BEGIN; SET LOCAL synchronous_commit = off";
 #[derive(Clone)]
 pub struct Store {
     pool: PgPool,
+    /// The engine this store records deliveries for (`for_engine`): each delivery's status passes
+    /// the fence (`ductus_fence`, migration 0048). None: tools and tests, unfenced.
+    engine: Option<std::sync::Arc<str>>,
+}
+
+/// The fence's error (SQLSTATE DU001, `ductus_fence`): another engine took this one's interface
+/// over while it was cut off; it must stop sending (1.2.2).
+pub const FENCED: &str = "DU001";
+
+/// Whether `e` is the fence's: this engine no longer runs the interface (`FENCED`).
+pub fn fenced(e: &anyhow::Error) -> bool {
+    e.chain().any(|cause| {
+        cause
+            .downcast_ref::<sqlx::Error>()
+            .and_then(|e| e.as_database_error())
+            .is_some_and(|e| e.code().as_deref() == Some(FENCED))
+    })
 }
 
 impl Store {
+    /// This store, recording deliveries for engine `instance`: a status is saved only while the
+    /// engine still owns the destination's interface (no owner passes too), else the save fails
+    /// with the fence's error (`fenced`). One check per flush, in the same statement.
+    pub fn for_engine(&self, instance: &str) -> Self {
+        Self { pool: self.pool.clone(), engine: Some(instance.into()) }
+    }
+
     /// Connect, apply migrations, and make sure upcoming partitions exist. The URL's TLS is
     /// libpq's (`sslmode`, `sslrootcert`, `sslcert`, `sslkey`; `prefer` by default), trusting the
     /// system's certificates plus `sslrootcert`; a refusal says why in words.
@@ -320,7 +344,7 @@ impl Store {
         // expand-only, so older binaries keep working: that's what makes rollback safe.
         migrator.set_ignore_missing(true);
         migrations::run(&pool, &migrator).await?;
-        let store = Self { pool };
+        let store = Self { pool, engine: None };
         // Today's partition must exist before anything is received, so keep trying for a while
         // if a long query holds the tables (each try gives up quickly; see ensure_partitions).
         let mut tries = 0;
@@ -340,13 +364,13 @@ impl Store {
     /// engines on that database, before it is deployed.
     pub async fn connect_read_only(url: &str) -> Result<Self> {
         let pool = tls::connect_pool(url, tls::pool_options().max_connections(2)).await?;
-        Ok(Self { pool })
+        Ok(Self { pool, engine: None })
     }
 
     /// A store that connects on its first query, with nothing checked, migrated or made: for
     /// tests of code that holds a store but doesn't reach the database.
     pub fn lazy(url: &str) -> Result<Self> {
-        Ok(Self { pool: PgPoolOptions::new().max_connections(1).connect_lazy(url)? })
+        Ok(Self { pool: PgPoolOptions::new().max_connections(1).connect_lazy(url)?, engine: None })
     }
 
     /// The TLS version of a connection to this database as the server reports it (`TLSv1.3`),
@@ -561,7 +585,7 @@ impl Store {
         let (finished, stored) = retrying(|| async {
             let mut tx = self.pool.begin_with(BEGIN_RELAXED).await.context("starting transaction")?;
             let finished: std::collections::HashSet<i64> =
-                update_deliveries(&mut tx, destination, done).await?.into_iter().collect();
+                update_deliveries(&mut tx, destination, done, self.engine.as_deref()).await?.into_iter().collect();
             let messages = routed.messages.iter().filter(|m| fresh(&finished, m)).cloned().collect();
             let stored = insert_batch_stored_in(&mut tx, &Batch { messages, ..*routed }).await.context("routing")?;
             tx.commit().await.context("committing routed messages")?;
@@ -698,7 +722,7 @@ impl Store {
         }
         retrying(|| async {
             let mut connection = self.pool.acquire().await.context("connecting")?;
-            update_deliveries(&mut connection, destination, done).await
+            update_deliveries(&mut connection, destination, done, self.engine.as_deref()).await
         })
         .await?;
         let messages: Vec<MessageRef> = done.iter().map(|d| d.message).collect();
@@ -1257,8 +1281,14 @@ pub(crate) async fn insert_batch_stored_in(
 
 /// Record a destination's statuses for messages (not their overall status: see `Store::settle`).
 /// Only deliveries still pending change (a final status is never overwritten, so a retried call
-/// changes nothing twice); returns the ids of their messages.
-async fn update_deliveries(tx: &mut sqlx::PgConnection, destination: DestinationId, done: &[Done]) -> Result<Vec<i64>> {
+/// changes nothing twice); returns the ids of their messages. With `engine`, the fence first
+/// (`ductus_fence`, once per statement: a materialized CTE).
+async fn update_deliveries(
+    tx: &mut sqlx::PgConnection,
+    destination: DestinationId,
+    done: &[Done],
+    engine: Option<&str>,
+) -> Result<Vec<i64>> {
     let ids: Vec<i64> = done.iter().map(|d| d.message.id).collect();
     let times: Vec<DateTime<Utc>> = done.iter().map(|d| d.message.received_at).collect();
     let statuses: Vec<i16> = done.iter().map(|d| d.status as i16).collect();
@@ -1267,12 +1297,13 @@ async fn update_deliveries(tx: &mut sqlx::PgConnection, destination: Destination
     let versions: Vec<Option<i32>> = done.iter().map(|d| d.code_version).collect();
     let Some((first, last)) = span(&times) else { return Ok(Vec::new()) };
     sqlx::query_scalar(
-        "UPDATE deliveries d
+        "WITH fence AS MATERIALIZED (SELECT ductus_fence($1, $10) AS ok)
+         UPDATE deliveries d
          SET status = u.status, last_error = COALESCE(u.reason, d.last_error), output = u.output,
              code_version = u.code_version, updated_at = now()
          FROM unnest($2::bigint[], $3::timestamptz[], $4::smallint[], $5::text[], $6::bytea[], $9::int[])
-              AS u(id, received_at, status, reason, output, code_version)
-         WHERE d.message_id = u.id AND d.received_at = u.received_at AND d.destination_id = $1 AND d.status = 0
+              AS u(id, received_at, status, reason, output, code_version), fence
+         WHERE fence.ok AND d.message_id = u.id AND d.received_at = u.received_at AND d.destination_id = $1 AND d.status = 0
            AND d.received_at BETWEEN $7 AND $8
          RETURNING d.message_id",
     )
@@ -1285,6 +1316,7 @@ async fn update_deliveries(tx: &mut sqlx::PgConnection, destination: Destination
     .bind(first)
     .bind(last)
     .bind(&versions)
+    .bind(engine)
     .fetch_all(tx)
     .await
     .context("updating delivery statuses")

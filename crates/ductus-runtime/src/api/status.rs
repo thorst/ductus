@@ -351,6 +351,9 @@ pub struct OtherEngine {
     started_at: DateTime<Utc>,
     /// The interfaces it runs (respond-mode HTTP interfaces aren't claimed, so not listed).
     interfaces: Vec<String>,
+    /// A standby (`ductus run --standby`, the official build): it runs nothing and takes this
+    /// environment's interfaces over if the engine running them ends.
+    standby: bool,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -522,6 +525,7 @@ async fn engine(engine: Eng, _caller: Caller) -> ApiResult<EngineInfo> {
                 environment: e.environment,
                 started_at: e.started_at,
                 interfaces: e.interfaces,
+                standby: e.standby,
             })
             .collect(),
         handover: engine.handed_over.get().map(|h| Handover {

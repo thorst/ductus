@@ -115,6 +115,12 @@ struct RunArgs {
     /// handover`) passes the descriptor. Never by hand.
     #[arg(long, env = "DUCTUS_TAKEOVER", hide = true)]
     takeover: Option<i32>,
+    /// Automatic failover (the official build): while another engine runs this environment, wait
+    /// (no API, no listener, no database work), and take its interfaces over when it ends. Run
+    /// every server of the pair with it, with the same project and database: the first to start
+    /// runs, the others wait. Linux and containers (not yet the Windows service).
+    #[arg(long, env = "DUCTUS_STANDBY")]
+    standby: bool,
 }
 
 impl RunArgs {
@@ -162,6 +168,7 @@ impl RunArgs {
             rebuild: Some(Self::rebuild()),
             takeover: self.takeover.map(ductus_runtime::handover::Takeover::new).transpose()?,
             releases,
+            standby: self.standby,
             ..defaults
         };
         Ok((self.root.unwrap_or_else(|| PathBuf::from(".")), tools::database_url(self.database_url)?, options))
@@ -1820,6 +1827,12 @@ pub fn main() -> Result<()> {
     if let Command::Run(args) = &cli.command
         && args.service
     {
+        if args.standby {
+            anyhow::bail!(
+                "`--standby` doesn't run as the Windows service yet: a later 1.2 release brings it. Until then, a \
+                 standby on Windows is started by hand (see the high availability guide)"
+            );
+        }
         #[cfg(windows)]
         std::process::exit(service::run(args.clone())?);
         #[cfg(not(windows))]
@@ -1908,6 +1921,9 @@ async fn run(cli: Cli) -> Result<()> {
     }
 
     match cli.command {
+        Command::Run(args) if args.standby && args.takeover.is_none() => {
+            exit_if_refused(ductus_runtime::standby::standby(|| args.clone().parts()).await)
+        }
         Command::Run(args) => {
             let (root, database_url, options) = args.parts()?;
             exit_if_refused(ductus_runtime::run(&root, &database_url, options).await)

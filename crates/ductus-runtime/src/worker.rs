@@ -1516,6 +1516,11 @@ impl Worker {
             })
         };
         while let Err(e) = flush().await {
+            if ductus_store::fenced(&e) {
+                // Another engine runs this interface now: these stay pending for it to send.
+                self.fence(&e);
+                break;
+            }
             tracing::error!(interface = %self.config.name, destination = %self.destination, error = %format!("{e:#}"), "saving statuses failed; retrying");
             tokio::time::sleep(DB_RETRY).await;
         }
@@ -1538,9 +1543,25 @@ impl Worker {
             self.db(move |store| async move { store.finish(destination, &[done]).await })
         };
         while let Err(e) = save().await {
+            if ductus_store::fenced(&e) {
+                self.fence(&e);
+                break;
+            }
             tracing::error!(interface = %self.config.name, destination = %self.destination, id = reference.id, error = %e, "saving status failed; retrying");
             tokio::time::sleep(DB_RETRY).await;
         }
+    }
+
+    /// A status save met the fence: another engine took this interface over while this one was
+    /// cut off. Every worker pauses and the engine stops (`Ownership::fenced`).
+    fn fence(&self, e: &anyhow::Error) {
+        let why = format!(
+            "another engine took over interface {} while this engine was cut off from the database (the fence: {}); \
+             stopping. What this engine sent and didn't record stays pending, and the engine running it now sends it",
+            self.config.name,
+            e.root_cause()
+        );
+        self.ownership.fenced(why);
     }
 }
 

@@ -785,6 +785,7 @@ OtherEngine.environment: text
 OtherEngine.host: text
 OtherEngine.interfaces: list of text
 OtherEngine.pid: integer
+OtherEngine.standby: boolean
 OtherEngine.started_at: text
 OtherEngine.version: text
 OutboundPage.connects_to: list of OutboundPort

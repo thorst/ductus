@@ -79,7 +79,7 @@ A risk analysis starts from this list.
   and log service are, when patient data reaches them. So is anyone who helps you with access to
   your engine or database.
 - **Backups and recovery**: the database is the DBA's to back up ([backups](../install/postgres.md#backups-are-the-dbas)),
-  and a [standby](high-availability.md#a-standby-server-disaster-recovery) is yours to practice.
+  and a [standby](high-availability.md#a-standby-server-started-by-hand-community-edition) is yours to practice.
 - **Patching**: watch for advisories and act on them ([when a vulnerability is announced](vulnerabilities.md)).
 - **A breach**: the audit log says who read which message through Ductus. Export the period
   (`ductus audit export --since 2026-12-01`) before anything else, and keep it outside the engine.

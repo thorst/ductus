@@ -29,13 +29,31 @@ pub struct Extensions {
     pub edition: &'static str,
     pub licenses: Arc<dyn Licenses>,
     pub coordinator: Arc<dyn Coordinator>,
+    /// Automatic failover (`ductus run --standby`, 1.2.2): what a standby waits for. None (the
+    /// community edition): `--standby` is refused, saying what to do instead.
+    pub failover: Option<Arc<dyn Failover>>,
 }
 
 impl Extensions {
-    /// The open core's: no paid features, every lane here.
+    /// The open core's: no paid features, every lane here, no standby.
     pub fn community() -> Self {
-        Self { edition: "community", licenses: Arc::new(NoLicenses), coordinator: Arc::new(EveryLane) }
+        Self { edition: "community", licenses: Arc::new(NoLicenses), coordinator: Arc::new(EveryLane), failover: None }
     }
+}
+
+/// What a standby (`ductus run --standby`, `crate::standby`) waits for before it tries an ordinary
+/// start, which takes the interfaces if their engine ended and else sends it back here.
+pub trait Failover: Send + Sync {
+    /// Return when this standby should try to start: once one of `owners` ended (the engines its
+    /// last start found running its interfaces, whatever their environment), or with none named,
+    /// once a running engine of `environment` ended; at once when none of them runs. An error is a
+    /// reason not to stand by at all (a license that doesn't include it), said to whoever started it.
+    fn wait<'a>(
+        &'a self,
+        store: &'a ductus_store::Store,
+        environment: &'a str,
+        owners: &'a [String],
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = anyhow::Result<()>> + Send + 'a>>;
 }
 
 static INSTALLED: OnceLock<Extensions> = OnceLock::new();
@@ -143,5 +161,6 @@ mod tests {
         assert!(refused.contains("community edition") && refused.contains("official build"), "{refused}");
         assert_eq!(community.coordinator.share("adt", &Layout::single(8, "PID-3.1")), Share::All);
         assert!(Share::All.runs(7) && Share::Only([1, 3].into()).runs(3) && !Share::Only([1, 3].into()).runs(2));
+        assert!(community.failover.is_none(), "no standby in the community edition");
     }
 }

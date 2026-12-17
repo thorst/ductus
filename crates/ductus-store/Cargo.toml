@@ -21,7 +21,7 @@ sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio
 sqlx-core = { version = "0.9.1", default-features = false, features = ["rustls-native-certs"] }
 # Already in the tree through sqlx: its errors, read for plain words (`tls::refusal`).
 rustls = { version = "0.23.48", default-features = false }
-tokio = { version = "1.54.1", features = ["time"] }
+tokio = { version = "1.54.1", features = ["rt", "time"] }
 tracing = "0.1.44"
 url = "2.5.9"
 

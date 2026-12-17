@@ -10828,7 +10828,8 @@
           "version",
           "environment",
           "started_at",
-          "interfaces"
+          "interfaces",
+          "standby"
         ],
         "properties": {
           "environment": {
@@ -10847,6 +10848,10 @@
           "pid": {
             "type": "integer",
             "format": "int32"
+          },
+          "standby": {
+            "type": "boolean",
+            "description": "A standby (`ductus run --standby`, the official build): it runs nothing and takes this\nenvironment's interfaces over if the engine running them ends."
           },
           "started_at": {
             "type": "string",

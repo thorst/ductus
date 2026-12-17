@@ -951,6 +951,7 @@ A link-sourced interface's pause: its sending engines hold their messages.
 | `host` | text |  |
 | `interfaces` | list of text | The interfaces it runs (respond-mode HTTP interfaces aren't claimed, so not listed). |
 | `pid` | number |  |
+| `standby` | true or false | A standby (`ductus run --standby`, the official build): it runs nothing and takes this environment's interfaces over if the engine running them ends. |
 | `started_at` | time (RFC 3339) |  |
 | `version` | text |  |
 

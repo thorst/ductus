@@ -52,34 +52,71 @@ impl std::fmt::Display for Refused {
 
 impl std::error::Error for Refused {}
 
+/// A standby's start (1.2.2) found its interfaces run by a live engine: not a refusal, nothing to
+/// tell anyone; it waits again (`crate::standby`), on `owners` (the engines running them; empty
+/// when it was taken over from, then on its environment's).
+#[derive(Debug)]
+pub struct NotYet {
+    pub why: String,
+    pub owners: Vec<String>,
+}
+
+impl std::fmt::Display for NotYet {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.why)
+    }
+}
+
+impl std::error::Error for NotYet {}
+
 /// Whether this engine holds its interfaces right now: false while its lock connection is lost.
 /// Workers, file pickup and schedules wait while it is false.
 #[derive(Debug)]
-pub struct Ownership(watch::Sender<bool>);
+pub struct Ownership {
+    held: watch::Sender<bool>,
+    /// Cancelled when a worker found another engine owns its interface now (the fence): the
+    /// engine stops (`Owner::taken_over`), with `why`.
+    fenced: CancellationToken,
+    why: std::sync::Mutex<Option<String>>,
+}
 
 impl Default for Ownership {
     fn default() -> Self {
-        Self(watch::Sender::new(true))
+        Self::new(true)
     }
 }
 
 impl Ownership {
     pub(crate) fn new(held: bool) -> Self {
-        Self(watch::Sender::new(held))
+        Self { held: watch::Sender::new(held), fenced: CancellationToken::new(), why: std::sync::Mutex::new(None) }
+    }
+
+    /// A worker's status save met the fence (`ductus_store::fenced`): another engine took this
+    /// one's interface over while it was cut off (a frozen VM, a lost network, long enough for a
+    /// standby to claim). Every worker pauses now and the engine stops; what was sent and not
+    /// recorded stays pending, and the engine that owns it now sends it (at least once).
+    pub fn fenced(&self, why: String) {
+        self.set(false);
+        let mut said = self.why.lock().unwrap_or_else(|e| e.into_inner());
+        if said.is_none() {
+            tracing::error!("{why}");
+            *said = Some(why);
+        }
+        self.fenced.cancel();
     }
 
     pub fn is_held(&self) -> bool {
-        *self.0.borrow()
+        *self.held.borrow()
     }
 
     /// Returns once held (at once if it is).
     pub async fn until_held(&self) {
-        let mut state = self.0.subscribe();
+        let mut state = self.held.subscribe();
         let _ = state.wait_for(|held| *held).await;
     }
 
     fn set(&self, held: bool) {
-        self.0.send_replace(held);
+        self.held.send_replace(held);
     }
 }
 
@@ -98,6 +135,7 @@ impl Me {
             pid: std::process::id(),
             version: env!("CARGO_PKG_VERSION"),
             environment: &self.environment,
+            standby: false,
         }
     }
 }
@@ -118,8 +156,9 @@ pub struct Owner {
 impl Owner {
     /// Take the engine's lock and claim `interfaces` (the queued ones). Refused (a `Refused`
     /// error) when a live engine runs any of them: then nothing is claimed, the refusal is in the
-    /// audit log, and the engine leaves no record.
-    pub async fn claim(store: &Store, me: Me, interfaces: Vec<String>) -> Result<Self> {
+    /// audit log, and the engine leaves no record. A standby's start (`standby`) gets `NotYet`
+    /// instead, with nothing written: it waits again.
+    pub async fn claim(store: &Store, me: Me, interfaces: Vec<String>, standby: bool) -> Result<Self> {
         let started = std::time::Instant::now();
         let lock = store.lock_engine(&me.row(), None).await?;
         let owned = store.claim(&me.instance, &interfaces).await?;
@@ -133,6 +172,12 @@ impl Owner {
             why: std::sync::Mutex::new(None),
             me,
         };
+        if !owned.is_empty() && standby {
+            owner.let_go(store).await;
+            let mut owners: Vec<String> = owned.iter().map(|o| o.instance.clone()).collect();
+            owners.dedup();
+            return Err(NotYet { why: owned_message(&owned), owners }.into());
+        }
         if !owned.is_empty() {
             let detail = json!({
                 "reason": "owned",
@@ -235,13 +280,18 @@ impl Owner {
         if let Err(e) = store.record(&Audit::new(By::engine(), "engine.refused").detail(detail)).await {
             tracing::error!(error = %format!("{e:#}"), "could not write the audit log (start refused)");
         }
+        self.let_go(store).await;
+        Refused(message).into()
+    }
+
+    /// Leave no record and free the lock: a start that didn't happen.
+    async fn let_go(&self, store: &Store) {
         if let Err(e) = store.forget_engine(&self.me.instance).await {
             tracing::warn!(error = %format!("{e:#}"), "could not remove the refused engine's record");
         }
         if let Some(lock) = self.lock.lock().await.take() {
             lock.release().await;
         }
-        Refused(message).into()
     }
 
     /// Check the lock every few seconds until `stop`; see the module.
@@ -311,20 +361,39 @@ impl Owner {
         }
     }
 
-    /// Resolves when another engine took this one's interfaces over (see `regain`).
+    /// Resolves when another engine took this one's interfaces over: found when the lock came back
+    /// (`regain`), or by a worker's status save (the fence, `Ownership::fenced`).
     pub async fn taken_over(&self) {
-        self.taken.cancelled().await
+        tokio::select! {
+            _ = self.taken.cancelled() => {}
+            _ = self.ownership.fenced.cancelled() => {}
+        }
     }
 
     /// Why the engine had to stop, if another took it over.
     pub fn taken_why(&self) -> Option<String> {
-        self.why.lock().unwrap().clone()
+        let fenced = || self.ownership.why.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        self.why.lock().unwrap().clone().or_else(fenced)
     }
 
     /// A clean stop, after the workers finished: let go of the interfaces and the lock.
     pub async fn release(&self, store: &Store) {
         if let Err(e) = store.release_engine(&self.me.instance).await {
             tracing::warn!(error = %format!("{e:#}"), "could not record the engine's stop (its interfaces are free anyway: its lock goes with it)");
+        }
+        if let Some(lock) = self.lock.lock().await.take() {
+            lock.release().await;
+        }
+    }
+
+    /// A handover's end, after the workers finished: the interfaces become engine `to`'s (the new
+    /// engine, whose start claims them as its own already), then the lock goes. A standby waiting
+    /// for this engine to end finds them owned by a live engine and waits on that one. If passing
+    /// fails, they're released as a stop releases them: the new engine claims them all the same.
+    pub async fn pass(&self, store: &Store, to: &str) {
+        if let Err(e) = store.pass_engine(&self.me.instance, to).await {
+            tracing::warn!(error = %format!("{e:#}"), "could not pass the interfaces to the new engine; releasing them for it to claim");
+            return self.release(store).await;
         }
         if let Some(lock) = self.lock.lock().await.take() {
             lock.release().await;

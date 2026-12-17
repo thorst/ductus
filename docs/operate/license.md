@@ -9,7 +9,8 @@ Ductus comes as two builds of the same engine:
 - **The official build**, from [getductus.com](https://getductus.com). The same engine with the
   paid features for large, multi-site organizations added ([LICENSING.md](https://github.com/thorst/ductus/blob/main/LICENSING.md)
   lists them). Those features read a **license file**: who it's for, until when, how many
-  production engines, which features.
+  production engines, which features (today `failover`: [a standby that takes over by
+  itself](high-availability.md#a-standby-that-takes-over-by-itself-official-build)).
 
 Which build is running is the first line of `ductus license`, and the top of the console's
 **License** page.
@@ -47,7 +48,7 @@ On the official build, with a file installed:
 $ ductus license
 edition: enterprise
 license: lic_2027_0042 for Mercy Health, valid until 2027-12-31 (380 days)
-features: clustering
+features: failover
 production engines: 2
 installed: 2026-12-16 21:04 by todd
 ```

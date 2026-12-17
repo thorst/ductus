@@ -2,8 +2,9 @@
 
 What keeps interfaces running through a restart, an upgrade, a dead server or a database
 failover, and how the work inside an interface is spread so one slow patient or one bad message
-doesn't hold up the rest. Read the first section before you plan a second server: what Ductus
-does today is **one engine per interface, a standby you start**, and no automatic failover yet.
+doesn't hold up the rest. Read the first section before you plan a second server: Ductus runs
+**one engine per interface**; a standby server **takes over by itself** in the official build
+(`ductus run --standby`), and is started by hand in the community edition.
 
 ## What protects what
 
@@ -18,7 +19,7 @@ does today is **one engine per interface, a standby you start**, and no automati
 | An upgrade, or a change only a start reads (Windows) | the MSI, `ductus reload`: the new engine starts beside the old one and takes over | nothing refused ([measured](../nuances/upgrades.md#on-windows-an-upgrade-hands-over-too-the-services-launcher-stays-level-2)); only the upgrade from 0.9 stops the service |
 | The database restarts or fails over | sending, file pickup and schedules pause; receiving goes on; the engine reconnects and catches up | nothing, as long as the database takes writes ([nuance](../nuances/engines.md#losing-the-database-connection-pauses-sending-not-receiving-level-3)) |
 | A receiver is down | its destination retries, in order, until it's back; other destinations carry on | nothing |
-| The engine's server dies | nothing runs until an engine is started on another server | refused until then |
+| The engine's server dies | with a standby (official build): it takes over, at once after a crash and within ~25 s when the host vanished ([below](#a-standby-that-takes-over-by-itself-official-build)); without: nothing runs until an engine is started on another server | refused until the standby runs |
 
 Nothing acknowledged is lost in any of these: a message is stored in the database before its
 sender gets the ACK, and stays until every destination has finished with it. What a *sender*
@@ -40,7 +41,70 @@ them. A refused start is in the audit log (`engine.refused`).
 The exception is an HTTP source in `respond` mode: it has no queue, so several engines can answer
 it behind your load balancer.
 
-## A standby server (disaster recovery)
+## A standby that takes over by itself (official build)
+
+Run the engine on two servers (or more), with the same project, database and environment, each
+with `--standby` (`DUCTUS_STANDBY=1` in ductus.env). The first to start finds nothing running its
+environment and runs as any engine does; the others wait. When the running engine ends, a waiting
+one starts and takes its interfaces over:
+
+- **A crash, a `kill -9`, a stop**: at once (its database lock goes with its process). Measured
+  with one interface on one machine (the official build's `demo-failover.sh`): the standby was
+  running 0.26 s after the `kill -9`, and had sent the 50 messages that were waiting 0.37 s after
+  it. A larger project takes as long as its start.
+- **A host that vanished** (powered off, network gone): within about 25 s, when the database's
+  keepalive probes notice (the same window as by hand), then as fast.
+- **The engine that ended**, started again by its service manager, finds the interfaces run and
+  waits in turn: the pair swaps roles, nobody intervenes.
+- **A handover** on the running server (an upgrade, `systemctl reload`) doesn't wake the standby
+  for good: the old engine passes the interfaces to the new one in one statement, and the standby
+  waits on the new one.
+
+```text
+$ ductus run --standby --env failover-demo
+INFO ductus_runtime::standby: standby: waiting until nothing runs environment failover-demo (no API or listener until then) environment=failover-demo
+INFO ductus_enterprise: standby: waiting for the engine running this environment to end engines=["18f1ee868b687104-546a"]
+INFO ductus_enterprise: standby: the running engine ended engine=18f1ee868b687104-546a
+INFO ductus_runtime::standby: standby: starting, to take over environment failover-demo
+```
+
+**While it waits, a standby runs nothing**: no interface, no listener, no REST API, and it asks
+the database nothing (it waits on the running engine's lock, which Postgres hands over the moment
+that engine's session ends). So a load balancer that checks a listener's port sends only to the
+running engine. The Overview's **other engines on this database** card, `GET /api/v1/engine`
+`others` (`standby: true`) and `ductus upgrade --check` list it.
+
+**What it starts with** is what the project, the release and the settings are when it takes over,
+read then, as any start reads them: deploy to both servers in folder mode; in release mode the
+standby runs the release deployed to its environment. Check the standby's copy with `ductus
+validate` on it: a project it can't load is found when it takes over
+([nuance](../nuances/engines.md#a-standby-reads-its-project-when-it-takes-over-not-when-it-starts-level-3)).
+
+**Senders** follow through the site's virtual IP or DNS name (keepalived, a cloud load balancer,
+a Kubernetes Service): Ductus doesn't move addresses. With a load balancer that health-checks the
+listener's port, nothing else is needed.
+
+**Two engines never send for the same interface:**
+
+- An engine cut off from the database pauses sending within ~2 s (its lock check), long before a
+  standby can take over (~25 s after a host vanishes).
+- **The fence**, for what that can't cover (a frozen VM that wakes and sends before its check
+  notices): each status an engine saves checks it still runs that interface, in the same
+  statement. An engine another took over from stops at its first save, saying so, and goes back to
+  waiting. At most the messages it had in hand are sent twice, which [at least
+  once](../nuances/engines.md#an-engine-cut-off-by-a-frozen-vm-sends-what-it-had-in-hand-once-more-level-4)
+  allows; the receiving end's dedupe, or the link's ids, take care of them.
+
+**Licensing:** in production (`--env prod`), a license that includes `failover`
+([editions and license files](license.md)); one that ends keeps the standby standing by (nothing
+stops messages), with a warning. Other environments need none, so test the switch freely. The
+community edition refuses `--standby` and runs the standby below.
+
+**Not yet:** `--standby` as the Windows service (a later 1.2 release; until then the standby below,
+by hand); a standby that's loaded and ready before it takes over (it starts then: a quarter of a
+second for one interface, measured above, more for a large project).
+
+## A standby server started by hand (community edition)
 
 Keep a second server installed and configured with the same project and database, **with the
 service stopped**. When the first server is gone:
@@ -59,11 +123,8 @@ Practice it: start the standby against a test database with the same project, an
 switch. Where the standby server fits with a standby database and a second site, and what each
 costs: [reference architectures](reference-architectures.md#4-redundant-a-standby-engine-server-and-a-standby-database).
 
-**Not yet: a standby that takes over by itself.** An automatic failover, where a waiting engine
-claims a dead one's interfaces with nobody starting it, is planned with clustering (v1.2).
-Until then the switch is a person's (or your cluster manager's) decision, on purpose: a split
-network that started a second engine automatically could make the duplicates the one-owner rule
-prevents.
+In the official build, `--standby` does this by itself (above), with a fence against the split
+network a person guards against here.
 
 ## The database is the single point to protect
 

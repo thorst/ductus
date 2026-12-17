@@ -3931,6 +3931,11 @@ export interface components {
             interfaces: string[];
             /** Format: int32 */
             pid: number;
+            /**
+             * @description A standby (`ductus run --standby`, the official build): it runs nothing and takes this
+             *     environment's interfaces over if the engine running them ends.
+             */
+            standby: boolean;
             /** Format: date-time */
             started_at: string;
             version: string;

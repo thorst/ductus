@@ -33,6 +33,9 @@ pub struct NewEngine<'a> {
     pub pid: u32,
     pub version: &'a str,
     pub environment: &'a str,
+    /// A standby (1.2.2): alive, owning nothing, waiting to take over its environment's
+    /// interfaces from an engine that ends.
+    pub standby: bool,
 }
 
 /// Another engine, alive on this database.
@@ -46,6 +49,8 @@ pub struct EngineRow {
     pub started_at: DateTime<Utc>,
     /// The interfaces it owns, by name.
     pub interfaces: Vec<String>,
+    /// Waiting to take over (`ductus run --standby`); it owns nothing while it waits.
+    pub standby: bool,
 }
 
 /// An interface a claim found owned by a live engine.
@@ -135,7 +140,8 @@ impl Store {
             tokio::time::sleep(Duration::from_secs(1)).await;
         };
         sqlx::query(
-            "INSERT INTO engines (instance, lock_key, host, pid, version, environment) VALUES ($1, $2, $3, $4, $5, $6)
+            "INSERT INTO engines (instance, lock_key, host, pid, version, environment, standby)
+             VALUES ($1, $2, $3, $4, $5, $6, $7)
              ON CONFLICT (instance) DO UPDATE SET lock_key = excluded.lock_key, stopped_at = NULL",
         )
         .bind(engine.instance)
@@ -144,6 +150,7 @@ impl Store {
         .bind(engine.pid as i32)
         .bind(engine.version)
         .bind(engine.environment)
+        .bind(engine.standby)
         .execute(&mut conn)
         .await
         .context("recording the engine")?;
@@ -257,6 +264,102 @@ impl Store {
         tx.commit().await.context("releasing interfaces")
     }
 
+    /// A handover's end (1.2.2): the old engine's interfaces become the new engine's in one
+    /// statement, so a standby waiting for the old engine to end finds them owned by a live engine
+    /// and keeps waiting, instead of claiming them between the old engine's release and the new
+    /// one's claim. Records the old engine's stop, as `release_engine`.
+    pub async fn pass_engine(&self, from: &str, to: &str) -> Result<()> {
+        let mut tx = self.pool.begin().await.context("passing interfaces to the new engine")?;
+        sqlx::query("UPDATE interface_owners SET instance = $2, since = now() WHERE instance = $1")
+            .bind(from)
+            .bind(to)
+            .execute(&mut *tx)
+            .await
+            .context("passing interfaces to the new engine")?;
+        sqlx::query("UPDATE engines SET stopped_at = now() WHERE instance = $1")
+            .bind(from)
+            .execute(&mut *tx)
+            .await
+            .context("recording the stop")?;
+        tx.commit().await.context("passing interfaces to the new engine")
+    }
+
+    /// The lock keys of the live engines in `environment` that own interfaces (not standbys):
+    /// those a standby waits on (`wait_for_locks`). Empty: nothing runs there now.
+    pub async fn running_engine_keys(&self, environment: &str) -> Result<Vec<(String, i64)>> {
+        sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "SELECT e.instance, e.lock_key FROM engines e
+             WHERE e.environment = $1 AND NOT e.standby AND e.stopped_at IS NULL AND {ALIVE}
+               AND EXISTS (SELECT 1 FROM interface_owners o WHERE o.instance = e.instance)
+             ORDER BY e.started_at"
+        )))
+        .bind(environment)
+        .fetch_all(&self.pool)
+        .await
+        .context("reading the engines running in this environment")
+    }
+
+    /// The lock keys of those of `instances` still alive: the engines a standby's start found
+    /// running its interfaces, waited on next (`wait_for_locks`).
+    pub async fn engine_keys(&self, instances: &[String]) -> Result<Vec<(String, i64)>> {
+        sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "SELECT e.instance, e.lock_key FROM engines e
+             WHERE e.instance = ANY($1) AND e.stopped_at IS NULL AND {ALIVE}
+             ORDER BY e.started_at"
+        )))
+        .bind(instances)
+        .fetch_all(&self.pool)
+        .await
+        .context("reading the engines running the interfaces")
+    }
+
+    /// Wait, doing no work, until one of the engines holding `keys` ends (Postgres frees its lock
+    /// with its session: a crash at once, a vanished host within ~25 s). Each key is waited on with
+    /// `pg_advisory_lock` on a connection of its own, released the moment it's granted. Returns the
+    /// instance whose lock came free; an error when a connection failed (then look again).
+    ///
+    /// The connections have the engine lock's keepalives, and `client_connection_check_interval`:
+    /// a wait abandoned (the standby stopping) ends on the server within seconds, instead of being
+    /// granted the lock later with nobody to release it.
+    pub async fn wait_for_locks(&self, keys: &[(String, i64)]) -> Result<String> {
+        if keys.is_empty() {
+            bail!("nothing to wait for");
+        }
+        let options = self.pool.connect_options().as_ref().clone().application_name("ductus standby (waiting)");
+        let mut waits = tokio::task::JoinSet::new();
+        for (instance, key) in keys {
+            let (instance, key, options) = (instance.clone(), *key, options.clone());
+            waits.spawn(async move {
+                let mut conn = PgConnection::connect_with(&options).await.context("connecting to wait")?;
+                for setting in [
+                    "SET tcp_keepalives_idle = 10",
+                    "SET tcp_keepalives_interval = 5",
+                    "SET tcp_keepalives_count = 3",
+                    "SET idle_session_timeout = 0",
+                    "SET statement_timeout = 0",
+                    "SET lock_timeout = 0",
+                    "SET client_connection_check_interval = '2s'",
+                ] {
+                    sqlx::query(setting).execute(&mut conn).await.with_context(|| format!("setting up: {setting}"))?;
+                }
+                sqlx::query("SELECT pg_advisory_lock($1)")
+                    .bind(key)
+                    .execute(&mut conn)
+                    .await
+                    .context("waiting for the running engine")?;
+                let _ = sqlx::query("SELECT pg_advisory_unlock($1)").bind(key).execute(&mut conn).await;
+                let _ = conn.close().await;
+                anyhow::Ok(instance)
+            });
+        }
+        // The first to end; dropping the set aborts the other waits (their connections close).
+        match waits.join_next().await {
+            Some(Ok(result)) => result,
+            Some(Err(e)) => Err(anyhow::anyhow!("waiting for the running engine: {e}")),
+            None => bail!("nothing to wait for"),
+        }
+    }
+
     /// A refused start: the engine never ran, so it leaves no row (nor claims).
     pub async fn forget_engine(&self, instance: &str) -> Result<()> {
         sqlx::query("DELETE FROM engines WHERE instance = $1")
@@ -270,7 +373,7 @@ impl Store {
     /// The live engines on this database other than `instance`, oldest first, with what they own.
     pub async fn other_engines(&self, instance: &str) -> Result<Vec<EngineRow>> {
         sqlx::query_as(sqlx::AssertSqlSafe(format!(
-            "SELECT e.instance, e.host, e.pid, e.version, e.environment, e.started_at,
+            "SELECT e.instance, e.host, e.pid, e.version, e.environment, e.started_at, e.standby,
                     coalesce(array_agg(o.interface ORDER BY o.interface) FILTER (WHERE o.interface IS NOT NULL), '{{}}') AS interfaces
              FROM engines e LEFT JOIN interface_owners o ON o.instance = e.instance
              WHERE e.instance <> $1 AND e.stopped_at IS NULL AND {ALIVE}

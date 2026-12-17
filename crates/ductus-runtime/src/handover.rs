@@ -205,6 +205,10 @@ enum ToOld {
         took_ms: u64,
         #[serde(default)]
         warnings: Vec<String>,
+        /// Its instance (1.2.2; absent from engines before): the old engine passes its interfaces
+        /// to it (`Owner::pass`), so a standby never claims them in between.
+        #[serde(default)]
+        instance: Option<String>,
     },
     /// It can't take over, and ends: why.
     Failed(String),
@@ -783,6 +787,8 @@ struct Started {
 pub struct Successor {
     pid: u32,
     version: String,
+    /// Its instance, when it said (engines from 1.2.2 do).
+    instance: Option<String>,
     link: Link<ToNew, ToOld>,
     requested: Requested,
     /// In this process: the new engine's task.
@@ -807,6 +813,11 @@ impl Successor {
 
     pub fn version(&self) -> &str {
         &self.version
+    }
+
+    /// The new engine's instance, to pass the interfaces to (None: an engine before 1.2.2).
+    pub fn instance(&self) -> Option<&str> {
+        self.instance.as_deref()
     }
 
     /// In this process (an in-process handover).
@@ -905,7 +916,7 @@ async fn start(mut requested: Requested, engine: &Engine, how: &How) -> Option<S
     let limit = Duration::from_secs(requested.request.timeout_secs.max(1));
     let said = tokio::time::timeout(limit, started.link.receive()).await;
     let failure = match said {
-        Ok(Ok(Some(ToOld::Ready { pid, version, warnings, .. }))) => {
+        Ok(Ok(Some(ToOld::Ready { pid, version, warnings, instance, .. }))) => {
             for warning in warnings {
                 requested.say(warning).await;
             }
@@ -936,7 +947,7 @@ async fn start(mut requested: Requested, engine: &Engine, how: &How) -> Option<S
                     task.take().map(|task| Next { task, releases })
                 }
             };
-            return Some(Successor { pid, version, link: started.link, requested, next, requests: None });
+            return Some(Successor { pid, version, instance, link: started.link, requested, next, requests: None });
         }
         Ok(Ok(Some(ToOld::Failed(error)))) => {
             started.unready.end().await;
@@ -1048,13 +1059,15 @@ impl Takeover {
             .cloned()
     }
 
-    /// Ready: the old engine stops now (and tells the asker `warnings` first).
-    pub async fn ready(&self, took: Duration, warnings: Vec<String>) -> Result<()> {
+    /// Ready: the old engine stops now (and tells the asker `warnings` first). `instance`: this
+    /// engine's, which the old one passes its interfaces to.
+    pub async fn ready(&self, took: Duration, warnings: Vec<String>, instance: &str) -> Result<()> {
         let ready = ToOld::Ready {
             pid: std::process::id(),
             version: env!("CARGO_PKG_VERSION").into(),
             took_ms: took.as_millis() as u64,
             warnings,
+            instance: Some(instance.to_string()),
         };
         self.link.lock().await.send(ready).await.context("telling the engine to take over from")
     }
@@ -1351,5 +1364,31 @@ mod linux {
             let said = old.receive::<ToOld>().await.unwrap();
             assert!(matches!(said, Some(ToOld::Failed(why)) if why.contains("bogus")));
         }
+    }
+}
+
+#[cfg(test)]
+mod ready_tests {
+    use super::*;
+
+    /// The old engine passes its interfaces to the new one by the instance its `Ready` names
+    /// (1.2.2); an engine before 1.2.2 names none, and the old engine releases them as before.
+    #[test]
+    fn a_ready_names_the_new_engine_from_1_2_2_and_older_ones_still_read() {
+        let older = r#"{"ready":{"pid":7,"version":"1.1.10","took_ms":900,"warnings":[]}}"#;
+        let Ok(ToOld::Ready { instance, .. }) = serde_json::from_str::<ToOld>(older) else {
+            panic!("an older Ready reads")
+        };
+        assert_eq!(instance, None);
+        let newer = ToOld::Ready {
+            pid: 8,
+            version: "1.2.2".into(),
+            took_ms: 1,
+            warnings: Vec::new(),
+            instance: Some("abc-1".into()),
+        };
+        let text = serde_json::to_string(&newer).unwrap();
+        let Ok(ToOld::Ready { instance, .. }) = serde_json::from_str::<ToOld>(&text) else { panic!("{text}") };
+        assert_eq!(instance.as_deref(), Some("abc-1"));
     }
 }

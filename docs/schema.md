@@ -296,7 +296,8 @@ Every run of an engine on this database (migration 0023). While it runs, an engi
 | `version` | text | The engine's version. |
 | `environment` | text | `--env`. |
 | `started_at` | timestamptz | When it started. |
-| `stopped_at` | timestamptz | Set by a clean stop. NULL and not alive: it crashed. |
+| `stopped_at` | timestamptz | Set by a clean stop (and by a handover, which passes its `interface_owners` rows to the new engine). NULL and not alive: it crashed. |
+| `standby` | boolean | A standby waiting to take over (`ductus run --standby`, the official build, migration 0048): alive, owning nothing. Its row goes when it starts (a new row) or stops. |
 
 Indexes: primary key `instance`; unique `lock_key`.
 
@@ -777,6 +778,7 @@ Index: primary key `seq`.
 
 ## Functions
 
+- `ductus_fence(destination, engine)`: true, or the error SQLSTATE `DU001` when an engine other than `engine` owns the destination's interface in `interface_owners` (migration 0048). Every delivery status an engine saves passes it, in the same statement: an engine another took over from while it was cut off stops sending. NULL `engine` (tools) and an unowned interface pass.
 - `ductus_tiers()`: the tiers in days, `{7,21,49}`. `ductus_tier_unit(tier)`: the period one partition of a tier covers (`day` for 7, else `week`).
 - `ductus_create_tier_partition(table, tier, day)`: the partition of `messages` or `deliveries` holding that tier's rows of that day, created if missing.
 - `ductus_create_held_partition(table, day)`: the held area's partition of `messages` or `deliveries` for that day's month (and the held table itself), created if missing.

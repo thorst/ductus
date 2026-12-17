@@ -127,7 +127,9 @@ service allows) as the engines.
 
 Split, with a second engine server installed and configured the same, its service stopped, and a
 standby database the DBA can promote. Senders reach the engine through a name or address that
-moves ([a standby server](high-availability.md#a-standby-server-disaster-recovery)).
+moves ([a standby started by hand](high-availability.md#a-standby-server-started-by-hand-community-edition);
+with the official build, `ductus run --standby` on both servers makes the switch by itself:
+[a standby that takes over by itself](high-availability.md#a-standby-that-takes-over-by-itself-official-build)).
 
 - **Buys:** a dead engine server is replaced by starting the other one: it claims the interfaces at
   once if the first engine's process ended, within about 25 s if its host vanished, and sends what

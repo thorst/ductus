@@ -19,7 +19,8 @@ async fn the_store_connects_over_verified_tls_and_refuses_the_wrong_ca_or_name()
     // connection all over TLS.
     let store = Store::connect(&pg.verified_url(), 2).await.unwrap();
     assert_eq!(store.tls_version().await.unwrap().as_deref(), Some("TLSv1.3"));
-    let engine = NewEngine { instance: "tls-test", host: "here", pid: 1, version: "test", environment: "dev" };
+    let engine =
+        NewEngine { instance: "tls-test", host: "here", pid: 1, version: "test", environment: "dev", standby: false };
     store.lock_engine(&engine, None).await.unwrap().release().await;
 
     let ca = |file: &str| format!("sslmode=verify-full&sslrootcert={}", pg.file(file));
