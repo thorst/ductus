@@ -993,11 +993,14 @@ impl Worker {
 
     async fn run(mut self) {
         let slot = self.slot as u32;
-        if self.lanes.of_slot(slot).is_empty() {
+        if !self.lanes.slot_has_lanes(slot) {
             return; // more workers than lanes: nothing to own
         }
+        self.lanes.arrived(slot, self.index);
         // While lanes change: an old lane drained for this destination (a lane held here may open).
         let mut opened = self.lanes.watch(self.index);
+        // A cluster member's lanes taken or given up (1.2.3): read again.
+        let mut share = self.lanes.watch_share();
         // A stopped interface's messages stay pending until it's fixed and restarted.
         while self.health.stopped().is_none() && self.hold_while_paused().await {
             // Known by now: the engine holds its interfaces (`hold_while_paused`).
@@ -1008,12 +1011,12 @@ impl Worker {
                 // has woken this worker (its permit is kept), so reading now would find nothing;
                 // and old lanes, if lanes are changing, are empty for good.
                 self.lanes.nothing_waiting(slot, self.index);
-                self.idle(&mut opened).await;
+                self.idle(&mut opened, &mut share).await;
                 continue;
             }
             let readable = self.lanes.readable(slot, self.index);
             if readable.lanes.is_empty() {
-                self.idle(&mut opened).await; // every lane held (or drained) for now
+                self.idle(&mut opened, &mut share).await; // every lane held, drained or another member's
                 continue;
             }
             let (destination, lanes) = (self.destination_id, readable.lanes.clone());
@@ -1034,7 +1037,7 @@ impl Worker {
                 self.lanes.read_short(self.index, &readable.lanes, &found);
             }
             if batch.is_empty() {
-                self.idle(&mut opened).await;
+                self.idle(&mut opened, &mut share).await;
                 continue;
             }
             for message in batch {
@@ -1042,6 +1045,8 @@ impl Worker {
                     || self.pause.is_paused()
                     || !self.ownership.is_held()
                     || self.stop.is_cancelled()
+                    // A lane of this slot moves to another member: save, and let it go.
+                    || self.lanes.asked(slot, self.index)
                 {
                     break;
                 }
@@ -1055,6 +1060,7 @@ impl Worker {
         }
         self.settle_link().await;
         self.flush().await;
+        self.lanes.gone(slot, self.index);
     }
 
     /// A Ductus link's answers for what this worker handed it, in the order sent: stored ones
@@ -1135,7 +1141,7 @@ impl Worker {
     /// Nothing to read: wait for a message stored in this slot's lanes, a held lane opening
     /// (`opened`, while lanes change), the engine's queue check finding work another process
     /// wrote (`queue_check.rs`: no timer per worker, since 0.8.4), or the engine stopping.
-    async fn idle(&self, opened: &mut Option<watch::Receiver<u64>>) {
+    async fn idle(&self, opened: &mut Option<watch::Receiver<u64>>, share: &mut watch::Receiver<u64>) {
         let opening = async {
             match opened {
                 // The sender lives as long as the lanes, which this worker holds.
@@ -1148,16 +1154,29 @@ impl Worker {
         tokio::select! {
             _ = self.wake.get(self.slot, self.index).notified() => {}
             _ = opening => {}
+            _ = share.changed() => {}
             _ = self.stop.cancelled() => {}
         }
     }
 
     /// Wait `delay` (a retry's back-off, a rate limit), unless the engine stops meanwhile: then
-    /// `false`, and the message in hand stays pending (taken again at the next start).
+    /// `false`, and the message in hand stays pending (taken again at the next start). Also
+    /// `false` when a lane of this worker's slot moves to another member of the cluster (1.2.3):
+    /// the message stays pending (its attempt recorded) and the worker saves and lets the lane go,
+    /// so a receiver that's down doesn't hold the move, and with it the lane's other destinations.
     async fn wait(&self, delay: Duration) -> bool {
+        let (slot, mut share) = (self.slot as u32, self.lanes.watch_share());
+        let asked = async {
+            while !self.lanes.asked(slot, self.index) {
+                if share.changed().await.is_err() {
+                    std::future::pending::<()>().await;
+                }
+            }
+        };
         tokio::select! {
             _ = tokio::time::sleep(delay) => !self.stop.is_cancelled(),
             _ = self.stop.cancelled() => false,
+            _ = asked => false,
         }
     }
 
@@ -1427,11 +1446,19 @@ impl Worker {
             if self.pause.is_paused() {
                 self.flush().await;
                 tracing::info!(interface = %self.config.name, destination = %self.destination, slot = self.slot, "paused: waiting to be resumed");
-                tokio::select! {
-                    _ = self.pause.until_resumed() => {
-                        tracing::info!(interface = %self.config.name, destination = %self.destination, slot = self.slot, "resumed");
+                // Nothing in hand while paused: a cluster's lane moving away needn't wait for the
+                // resume (1.2.3); looked at again whenever this member's lanes change.
+                let mut share = self.lanes.watch_share();
+                loop {
+                    self.lanes.holding_nothing(self.slot as u32, self.index);
+                    tokio::select! {
+                        _ = self.pause.until_resumed() => {
+                            tracing::info!(interface = %self.config.name, destination = %self.destination, slot = self.slot, "resumed");
+                        }
+                        _ = self.stop.cancelled() => {}
+                        _ = share.changed() => continue,
                     }
-                    _ = self.stop.cancelled() => {}
+                    break;
                 }
             } else if !self.ownership.is_held() {
                 self.flush().await;

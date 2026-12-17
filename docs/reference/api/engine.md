@@ -488,6 +488,7 @@ An interface's own `console` level for a while.
 
 | Field | Type | |
 |---|---|---|
+| `cluster` (optional) | text or null | The cluster this engine is a member of (`ductus run --cluster`, the official build): its interfaces' lanes are shared with the other members. Absent: an engine on its own. |
 | `deployment` (optional) | [`DeploymentInfo`](#deploymentinfo) or null |  |
 | `drain` | [`DrainStatus`](#drainstatus) |  |
 | `environment` | text |  |
@@ -947,6 +948,7 @@ A link-sourced interface's pause: its sending engines hold their messages.
 
 | Field | Type | |
 |---|---|---|
+| `cluster` (optional) | text or null | The cluster it's a member of (`ductus run --cluster`, the official build). Absent: none. |
 | `environment` | text |  |
 | `host` | text |  |
 | `interfaces` | list of text | The interfaces it runs (respond-mode HTTP interfaces aren't claimed, so not listed). |

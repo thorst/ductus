@@ -20,6 +20,10 @@ use std::time::Duration;
 /// Whether the engine owning `e.lock_key` (an `engines` row aliased `e`) still holds its lock.
 /// A bigint advisory lock shows in `pg_locks` as its high half in `classid` and its low half in
 /// `objid` (keys are positive and below 2^62, so the high half never reaches the sign bit).
+/// An owner row's engine (`e`) isn't a member of the cluster bound as `$3` (NULL: none): what a
+/// claim counts as owned by someone else.
+const NOT_MY_CLUSTER: &str = "NOT (e.cluster IS NOT NULL AND e.cluster IS NOT DISTINCT FROM $3)";
+
 pub(crate) const ALIVE: &str = "EXISTS (SELECT 1 FROM pg_locks l
      WHERE l.locktype = 'advisory' AND l.granted AND l.objsubid = 1
        AND l.database = (SELECT oid FROM pg_database WHERE datname = current_database())
@@ -36,6 +40,9 @@ pub struct NewEngine<'a> {
     /// A standby (1.2.2): alive, owning nothing, waiting to take over its environment's
     /// interfaces from an engine that ends.
     pub standby: bool,
+    /// The cluster it's a member of (1.2.3, `ductus run --cluster`): its interfaces are the
+    /// cluster's, their lanes shared between the members. None: an engine on its own.
+    pub cluster: Option<&'a str>,
 }
 
 /// Another engine, alive on this database.
@@ -51,6 +58,8 @@ pub struct EngineRow {
     pub interfaces: Vec<String>,
     /// Waiting to take over (`ductus run --standby`); it owns nothing while it waits.
     pub standby: bool,
+    /// The cluster it's a member of (`ductus run --cluster`), if any.
+    pub cluster: Option<String>,
 }
 
 /// An interface a claim found owned by a live engine.
@@ -68,7 +77,7 @@ pub struct Owned {
 /// connection is handed back and forth, and the lock would go with it). Dropping it closes the
 /// connection, which frees the lock.
 pub struct EngineLock {
-    conn: PgConnection,
+    pub(crate) conn: PgConnection,
     pub instance: String,
     pub key: i64,
 }
@@ -140,8 +149,8 @@ impl Store {
             tokio::time::sleep(Duration::from_secs(1)).await;
         };
         sqlx::query(
-            "INSERT INTO engines (instance, lock_key, host, pid, version, environment, standby)
-             VALUES ($1, $2, $3, $4, $5, $6, $7)
+            "INSERT INTO engines (instance, lock_key, host, pid, version, environment, standby, cluster)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
              ON CONFLICT (instance) DO UPDATE SET lock_key = excluded.lock_key, stopped_at = NULL",
         )
         .bind(engine.instance)
@@ -151,6 +160,7 @@ impl Store {
         .bind(engine.version)
         .bind(engine.environment)
         .bind(engine.standby)
+        .bind(engine.cluster)
         .execute(&mut conn)
         .await
         .context("recording the engine")?;
@@ -163,17 +173,35 @@ impl Store {
     ///
     /// Rows are written in name order, so two engines claiming overlapping sets at once wait for
     /// each other instead of deadlocking; the later one then sees the earlier one's rows.
-    pub async fn claim(&self, instance: &str, interfaces: &[String]) -> Result<Vec<Owned>> {
+    ///
+    /// A member of `cluster` (1.2.3) may also claim what another member of it owns: it joins,
+    /// listed in `interface_members` (whom the cluster's coordinator leases lanes to). An owner
+    /// that ended while another member of its cluster lives still owns (the coordinator passes
+    /// its rows on), so an engine outside the cluster can't claim an interface the cluster runs.
+    /// An engine on its own that claims an interface drops what a cluster that ran it before
+    /// leased (nobody alive holds it).
+    pub async fn claim(&self, instance: &str, interfaces: &[String], cluster: Option<&str>) -> Result<Vec<Owned>> {
         let mut tx = self.pool.begin().await.context("claiming interfaces")?;
+        let member_alive = ALIVE.replace("e.lock_key", "m.lock_key");
         sqlx::query(sqlx::AssertSqlSafe(format!(
             "DELETE FROM interface_owners o USING engines e
-             WHERE o.instance = e.instance AND o.interface = ANY($1) AND o.instance <> $2 AND NOT {ALIVE}"
+             WHERE o.instance = e.instance AND o.interface = ANY($1) AND o.instance <> $2 AND NOT {ALIVE}
+               AND NOT EXISTS (SELECT 1 FROM interface_members im JOIN engines m ON m.instance = im.instance
+                               WHERE im.interface = o.interface AND im.instance <> o.instance AND {member_alive})"
         )))
         .bind(interfaces)
         .bind(instance)
         .execute(&mut *tx)
         .await
         .context("taking interfaces over from engines that stopped")?;
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "DELETE FROM interface_members im USING engines e
+             WHERE im.instance = e.instance AND im.interface = ANY($1) AND NOT {ALIVE}"
+        )))
+        .bind(interfaces)
+        .execute(&mut *tx)
+        .await
+        .context("forgetting cluster members that ended")?;
         sqlx::query(
             "INSERT INTO interface_owners (interface, instance)
              SELECT n, $2 FROM unnest($1::text[]) n ORDER BY n
@@ -184,17 +212,39 @@ impl Store {
         .execute(&mut *tx)
         .await
         .context("claiming interfaces")?;
-        let owned: Vec<Owned> = sqlx::query_as(
+        let owned: Vec<Owned> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "SELECT o.interface, e.instance, e.host, e.pid, e.version, e.started_at
              FROM interface_owners o JOIN engines e ON e.instance = o.instance
-             WHERE o.interface = ANY($1) AND o.instance <> $2
-             ORDER BY e.started_at, e.instance, o.interface",
-        )
+             WHERE o.interface = ANY($1) AND o.instance <> $2 AND {NOT_MY_CLUSTER}
+             ORDER BY e.started_at, e.instance, o.interface"
+        )))
         .bind(interfaces)
         .bind(instance)
+        .bind(cluster)
         .fetch_all(&mut *tx)
         .await
         .context("reading who owns the interfaces")?;
+        match cluster {
+            Some(_) => {
+                sqlx::query(
+                    "INSERT INTO interface_members (interface, instance)
+                     SELECT n, $2 FROM unnest($1::text[]) n ORDER BY n
+                     ON CONFLICT DO NOTHING",
+                )
+                .bind(interfaces)
+                .bind(instance)
+                .execute(&mut *tx)
+                .await
+                .context("joining the cluster")?;
+            }
+            None => {
+                sqlx::query("DELETE FROM lane_leases WHERE interface = ANY($1)")
+                    .bind(interfaces)
+                    .execute(&mut *tx)
+                    .await
+                    .context("dropping the lane leases of a cluster that ran the interfaces before")?;
+            }
+        }
         if owned.is_empty() {
             tx.commit().await.context("claiming interfaces")?;
         } else {
@@ -204,16 +254,22 @@ impl Store {
     }
 
     /// Does engine `instance` still own every one of `interfaces` (after its lock connection came
-    /// back)? Returns those owned by another engine now.
-    pub async fn lost_claims(&self, instance: &str, interfaces: &[String]) -> Result<Vec<Owned>> {
-        sqlx::query_as(
+    /// back)? Returns those owned by another engine now (another member of `cluster` may).
+    pub async fn lost_claims(
+        &self,
+        instance: &str,
+        interfaces: &[String],
+        cluster: Option<&str>,
+    ) -> Result<Vec<Owned>> {
+        sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "SELECT o.interface, e.instance, e.host, e.pid, e.version, e.started_at
              FROM interface_owners o JOIN engines e ON e.instance = o.instance
-             WHERE o.interface = ANY($1) AND o.instance <> $2
-             ORDER BY e.started_at, e.instance, o.interface",
-        )
+             WHERE o.interface = ANY($1) AND o.instance <> $2 AND {NOT_MY_CLUSTER}
+             ORDER BY e.started_at, e.instance, o.interface"
+        )))
         .bind(interfaces)
         .bind(instance)
+        .bind(cluster)
         .fetch_all(&self.pool)
         .await
         .context("reading who owns the interfaces")
@@ -248,9 +304,32 @@ impl Store {
         Ok(())
     }
 
-    /// A clean stop: let go of the interfaces and record when.
+    /// A clean stop: let go of the interfaces and record when. A cluster member's interfaces go to
+    /// another live member that runs them (the oldest), and its lanes become nobody's until the
+    /// coordinator leases them again; each is let go only once the engine's workers ended.
     pub async fn release_engine(&self, instance: &str) -> Result<()> {
         let mut tx = self.pool.begin().await.context("releasing interfaces")?;
+        let member_alive = ALIVE.replace("e.lock_key", "m.lock_key");
+        let another = format!(
+            "SELECT im.instance FROM interface_members im JOIN engines m ON m.instance = im.instance
+             WHERE im.interface = o.interface AND im.instance <> $1 AND m.stopped_at IS NULL AND {member_alive}
+             ORDER BY m.started_at, m.instance LIMIT 1"
+        );
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "UPDATE interface_owners o SET instance = ({another}), since = now()
+             WHERE o.instance = $1 AND EXISTS ({another})"
+        )))
+        .bind(instance)
+        .execute(&mut *tx)
+        .await
+        .context("passing interfaces to another member of the cluster")?;
+        for (sql, what) in [
+            ("DELETE FROM interface_members WHERE instance = $1", "leaving the cluster"),
+            ("DELETE FROM lane_leases WHERE instance = $1", "letting go of lanes"),
+            ("UPDATE lane_leases SET moving_to = NULL WHERE moving_to = $1", "refusing lanes moving here"),
+        ] {
+            sqlx::query(sql).bind(instance).execute(&mut *tx).await.context(what)?;
+        }
         sqlx::query("DELETE FROM interface_owners WHERE instance = $1")
             .bind(instance)
             .execute(&mut *tx)
@@ -318,9 +397,10 @@ impl Store {
     /// `pg_advisory_lock` on a connection of its own, released the moment it's granted. Returns the
     /// instance whose lock came free; an error when a connection failed (then look again).
     ///
-    /// The connections have the engine lock's keepalives, and `client_connection_check_interval`:
-    /// a wait abandoned (the standby stopping) ends on the server within seconds, instead of being
-    /// granted the lock later with nobody to release it.
+    /// The connections have the engine lock's keepalives, and `client_connection_check_interval`
+    /// where the server has it: a wait abandoned (the standby stopping) ends on the server within
+    /// seconds. Postgres on Windows refuses that setting; there an abandoned wait ends when it's
+    /// granted (the server can't send the answer to the closed connection, and frees the lock).
     pub async fn wait_for_locks(&self, keys: &[(String, i64)]) -> Result<String> {
         if keys.is_empty() {
             bail!("nothing to wait for");
@@ -338,10 +418,12 @@ impl Store {
                     "SET idle_session_timeout = 0",
                     "SET statement_timeout = 0",
                     "SET lock_timeout = 0",
-                    "SET client_connection_check_interval = '2s'",
                 ] {
                     sqlx::query(setting).execute(&mut conn).await.with_context(|| format!("setting up: {setting}"))?;
                 }
+                // Where the server supports it (not Postgres on Windows, which refuses any value but 0):
+                // an abandoned wait ends on the server within seconds, not when it would be granted.
+                let _ = sqlx::query("SET client_connection_check_interval = '2s'").execute(&mut conn).await;
                 sqlx::query("SELECT pg_advisory_lock($1)")
                     .bind(key)
                     .execute(&mut conn)
@@ -373,7 +455,7 @@ impl Store {
     /// The live engines on this database other than `instance`, oldest first, with what they own.
     pub async fn other_engines(&self, instance: &str) -> Result<Vec<EngineRow>> {
         sqlx::query_as(sqlx::AssertSqlSafe(format!(
-            "SELECT e.instance, e.host, e.pid, e.version, e.environment, e.started_at, e.standby,
+            "SELECT e.instance, e.host, e.pid, e.version, e.environment, e.started_at, e.standby, e.cluster,
                     coalesce(array_agg(o.interface ORDER BY o.interface) FILTER (WHERE o.interface IS NOT NULL), '{{}}') AS interfaces
              FROM engines e LEFT JOIN interface_owners o ON o.instance = e.instance
              WHERE e.instance <> $1 AND e.stopped_at IS NULL AND {ALIVE}

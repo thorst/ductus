@@ -540,7 +540,7 @@ impl Engine {
                 stats: Arc::new(crate::stats::DestinationStats::new(d).traced(traces.clone())),
             })
             .collect();
-        let lanes = Arc::new(crate::lanes::Lanes::new(layout, config.slots(), ids.len()).shared_for(&config.name));
+        let lanes = Arc::new(crate::lanes::Lanes::new(layout, config.slots(), ids.len()));
         let retiring = self.ended.child_token();
         crate::lanes::retire_when_settled(store.clone(), name.clone(), lanes.clone(), retiring.clone());
         // Respond mode: no queue, so no intake, retention or stored activity (as at a start); its
@@ -788,7 +788,7 @@ impl Engine {
             .collect();
         let ids: Vec<DestinationId> = outlets.iter().map(|o| o.id).collect();
         let wake = Arc::new(crate::Wake::new(config.slots(), ids.len()));
-        let lanes = Arc::new(crate::lanes::Lanes::new(layout, config.slots(), ids.len()).shared_for(&config.name));
+        let lanes = Arc::new(crate::lanes::Lanes::new(layout, config.slots(), ids.len()));
         // Its intake stores with the new settings; one made when it becomes queued.
         let intake = match queued {
             false => None,

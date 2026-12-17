@@ -136,7 +136,7 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ),
     (
         "engine.refused",
-        "A start was refused: another live engine runs some of its interfaces (before 0.7.4.4.4 also: its lanes would strand waiting messages, or a handover would lower lanes).",
+        "A start was refused: another live engine runs some of its interfaces, or (a cluster's member, 1.2.3) its `ordering` differs from the running members' (before 0.7.4.4.4 also: its lanes would strand waiting messages, or a handover would lower lanes).",
     ),
     ("interface.stopped", "An interface's code was stopped (it ran away or ran out of memory): its messages wait."),
     (

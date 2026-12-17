@@ -200,6 +200,10 @@ pub struct EngineInfo {
     /// False while the engine has lost the database connection that holds its interfaces:
     /// sending, file pickup and schedules wait until it is back (receiving goes on).
     holds_interfaces: bool,
+    /// The cluster this engine is a member of (`ductus run --cluster`, the official build): its
+    /// interfaces' lanes are shared with the other members. Absent: an engine on its own.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cluster: Option<String>,
     /// Other engines running on this database, oldest first, and the interfaces each runs.
     /// An interface runs on one engine at a time.
     others: Vec<OtherEngine>,
@@ -354,6 +358,9 @@ pub struct OtherEngine {
     /// A standby (`ductus run --standby`, the official build): it runs nothing and takes this
     /// environment's interfaces over if the engine running them ends.
     standby: bool,
+    /// The cluster it's a member of (`ductus run --cluster`, the official build). Absent: none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cluster: Option<String>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -516,6 +523,7 @@ async fn engine(engine: Eng, _caller: Caller) -> ApiResult<EngineInfo> {
             .collect(),
         isolates: engine.isolates.read().into_iter().map(IsolateInfo::of).collect(),
         holds_interfaces: engine.ownership.is_held(),
+        cluster: engine.owner.cluster().map(str::to_string),
         others: others
             .into_iter()
             .map(|e| OtherEngine {
@@ -526,6 +534,7 @@ async fn engine(engine: Eng, _caller: Caller) -> ApiResult<EngineInfo> {
                 started_at: e.started_at,
                 interfaces: e.interfaces,
                 standby: e.standby,
+                cluster: e.cluster,
             })
             .collect(),
         handover: engine.handed_over.get().map(|h| Handover {

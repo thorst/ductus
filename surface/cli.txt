@@ -374,6 +374,8 @@ ductus retention confirm <INTERFACE>
 ductus run
 ductus run --api-listen <API_LISTEN>
 ductus run --api-listen from DUCTUS_API_LISTEN
+ductus run --cluster <NAME>
+ductus run --cluster from DUCTUS_CLUSTER
 ductus run --database-connections <DATABASE_CONNECTIONS>
 ductus run --database-connections from DUCTUS_DATABASE_CONNECTIONS
 ductus run --database-url <DATABASE_URL>

@@ -2120,6 +2120,7 @@ async fn lock(store: &Store, instance: &str, host: &str) -> ductus_store::Engine
         version: "0.6.0-test",
         environment: "test",
         standby: false,
+        cluster: None,
     };
     store.lock_engine(&engine, None).await.unwrap()
 }
@@ -2130,16 +2131,16 @@ async fn an_interface_runs_on_one_engine_and_a_dead_ones_are_taken_over() {
     let (a, b) = (unique("engine-a"), unique("engine-b"));
     let [x, y, z] = ["x", "y", "z"].map(|n| unique(&format!("owned-{n}")));
     let lock_a = lock(&store, &a, "host-a").await;
-    assert!(store.claim(&a, &[x.clone(), y.clone()]).await.unwrap().is_empty(), "nobody owned them");
-    assert!(store.claim(&a, &[x.clone(), y.clone()]).await.unwrap().is_empty(), "claiming its own again is fine");
+    assert!(store.claim(&a, &[x.clone(), y.clone()], None).await.unwrap().is_empty(), "nobody owned them");
+    assert!(store.claim(&a, &[x.clone(), y.clone()], None).await.unwrap().is_empty(), "claiming its own again is fine");
 
     let lock_b = lock(&store, &b, "host-b").await;
     // Overlapping: refused, naming the owner, and nothing of the set is claimed (all or none).
-    let owned = store.claim(&b, &[y.clone(), z.clone()]).await.unwrap();
+    let owned = store.claim(&b, &[y.clone(), z.clone()], None).await.unwrap();
     assert_eq!(owned.len(), 1);
     assert_eq!((owned[0].interface.as_str(), owned[0].host.as_str(), owned[0].pid), (y.as_str(), "host-a", 4120));
     assert!(
-        store.claim(&b, std::slice::from_ref(&z)).await.unwrap().is_empty(),
+        store.claim(&b, std::slice::from_ref(&z), None).await.unwrap().is_empty(),
         "z was left free: disjoint sets share a database"
     );
     let others = store.other_engines(&b).await.unwrap();
@@ -2156,7 +2157,7 @@ async fn an_interface_runs_on_one_engine_and_a_dead_ones_are_taken_over() {
     lock_a.release().await;
     let mut free = false;
     for _ in 0..40 {
-        if store.claim(&b, std::slice::from_ref(&y)).await.unwrap().is_empty() {
+        if store.claim(&b, std::slice::from_ref(&y), None).await.unwrap().is_empty() {
             free = true;
             break;
         }
@@ -2167,7 +2168,7 @@ async fn an_interface_runs_on_one_engine_and_a_dead_ones_are_taken_over() {
     // A refused start leaves no record; a clean stop lets go and says when.
     store.forget_engine(&a).await.unwrap();
     store.release_engine(&b).await.unwrap();
-    assert!(store.lost_claims(&b, &[y.clone(), z.clone()]).await.unwrap().is_empty());
+    assert!(store.lost_claims(&b, &[y.clone(), z.clone()], None).await.unwrap().is_empty());
     lock_b.release().await;
 }
 
@@ -2180,14 +2181,14 @@ async fn an_engine_lets_go_of_one_interface_while_it_runs() {
     let [x, y, z] = ["x", "y", "z"].map(|n| unique(&format!("let-go-{n}")));
     let lock_a = lock(&store, &a, "host-a").await;
     let lock_b = lock(&store, &b, "host-b").await;
-    assert!(store.claim(&a, &[x.clone(), y.clone()]).await.unwrap().is_empty());
-    assert!(store.claim(&b, std::slice::from_ref(&z)).await.unwrap().is_empty());
-    assert_eq!(store.claim(&b, std::slice::from_ref(&x)).await.unwrap().len(), 1, "A runs x");
+    assert!(store.claim(&a, &[x.clone(), y.clone()], None).await.unwrap().is_empty());
+    assert!(store.claim(&b, std::slice::from_ref(&z), None).await.unwrap().is_empty());
+    assert_eq!(store.claim(&b, std::slice::from_ref(&x), None).await.unwrap().len(), 1, "A runs x");
 
     store.unclaim(&a, &[x.clone(), z.clone()]).await.unwrap();
-    assert!(store.claim(&b, std::slice::from_ref(&x)).await.unwrap().is_empty(), "x let go: B may claim it");
-    assert!(store.lost_claims(&b, std::slice::from_ref(&z)).await.unwrap().is_empty(), "B's z untouched by A");
-    let owned = store.claim(&b, std::slice::from_ref(&y)).await.unwrap();
+    assert!(store.claim(&b, std::slice::from_ref(&x), None).await.unwrap().is_empty(), "x let go: B may claim it");
+    assert!(store.lost_claims(&b, std::slice::from_ref(&z), None).await.unwrap().is_empty(), "B's z untouched by A");
+    let owned = store.claim(&b, std::slice::from_ref(&y), None).await.unwrap();
     assert_eq!(owned.len(), 1, "A still runs y");
     assert_eq!(owned[0].instance, a);
 
@@ -2207,8 +2208,8 @@ async fn a_takeover_sees_only_other_live_owners() {
     let lock_old = lock(&store, &old, "host").await;
     let lock_new = lock(&store, &new, "host").await;
     let lock_third = lock(&store, &third, "host").await;
-    assert!(store.claim(&old, std::slice::from_ref(&x)).await.unwrap().is_empty());
-    assert!(store.claim(&third, std::slice::from_ref(&y)).await.unwrap().is_empty());
+    assert!(store.claim(&old, std::slice::from_ref(&x), None).await.unwrap().is_empty());
+    assert!(store.claim(&third, std::slice::from_ref(&y), None).await.unwrap().is_empty());
     let both = [x.clone(), y.clone()];
     let owned = store.live_owners(&both, &[&new, &old]).await.unwrap();
     assert_eq!(
@@ -2242,7 +2243,7 @@ async fn two_engines_claiming_the_same_interfaces_at_once_one_wins() {
         let (lock_a, lock_b) = (lock(&store, &a, "host-a").await, lock(&store, &b, "host-b").await);
         // Opposite orders: the claim sorts them, so they wait for each other instead of deadlocking.
         let reversed: Vec<String> = names.iter().rev().cloned().collect();
-        let (ra, rb) = tokio::join!(store.claim(&a, &names), store.claim(&b, &reversed));
+        let (ra, rb) = tokio::join!(store.claim(&a, &names, None), store.claim(&b, &reversed, None));
         let (ra, rb) = (ra.unwrap(), rb.unwrap());
         assert!(ra.is_empty() != rb.is_empty(), "exactly one engine wins: {} / {}", ra.len(), rb.len());
         let loser = if ra.is_empty() { rb } else { ra };
@@ -2261,7 +2262,7 @@ async fn a_lost_lock_connection_is_taken_again_with_the_claims() {
     let a = unique("lost");
     let name = unique("lost-iface");
     let mut lock_a = lock(&store, &a, "host-a").await;
-    assert!(store.claim(&a, std::slice::from_ref(&name)).await.unwrap().is_empty());
+    assert!(store.claim(&a, std::slice::from_ref(&name), None).await.unwrap().is_empty());
     lock_a.check(std::time::Duration::from_secs(3)).await.unwrap();
 
     // A database restart or failover, as far as this engine's session goes: it is killed.
@@ -2283,11 +2284,12 @@ async fn a_lost_lock_connection_is_taken_again_with_the_claims() {
         version: "0.6.0-test",
         environment: "test",
         standby: false,
+        cluster: None,
     };
     let again = store.lock_engine(&engine, Some(lock_a.key)).await.unwrap();
     assert_eq!(again.key, lock_a.key, "the same lock again");
-    assert!(store.lost_claims(&a, std::slice::from_ref(&name)).await.unwrap().is_empty(), "still its own");
-    assert!(store.claim(&a, std::slice::from_ref(&name)).await.unwrap().is_empty());
+    assert!(store.lost_claims(&a, std::slice::from_ref(&name), None).await.unwrap().is_empty(), "still its own");
+    assert!(store.claim(&a, std::slice::from_ref(&name), None).await.unwrap().is_empty());
     store.release_engine(&a).await.unwrap();
     again.release().await;
 }
@@ -2313,13 +2315,14 @@ async fn a_standby_waits_for_the_running_engine_and_the_fence_stops_the_one_take
                 version: "1.2-test",
                 environment: &environment,
                 standby: false,
+                cluster: None,
             },
             None,
         )
         .await
         .unwrap();
     assert!(store.running_engine_keys(&environment).await.unwrap().is_empty(), "owning nothing, it runs nothing");
-    assert!(store.claim(&a, &names).await.unwrap().is_empty());
+    assert!(store.claim(&a, &names, None).await.unwrap().is_empty());
     let lock_s = store
         .lock_engine(
             &ductus_store::NewEngine {
@@ -2329,6 +2332,7 @@ async fn a_standby_waits_for_the_running_engine_and_the_fence_stops_the_one_take
                 version: "1.2-test",
                 environment: &environment,
                 standby: true,
+                cluster: None,
             },
             None,
         )
@@ -2350,6 +2354,7 @@ async fn a_standby_waits_for_the_running_engine_and_the_fence_stops_the_one_take
                 version: "1.2-test",
                 environment: &environment,
                 standby: false,
+                cluster: None,
             },
             None,
         )
@@ -2365,7 +2370,7 @@ async fn a_standby_waits_for_the_running_engine_and_the_fence_stops_the_one_take
     lock_a.release().await;
     let ended = tokio::time::timeout(Duration::from_secs(5), waiting).await.expect("woken when a ended").unwrap();
     assert_eq!(ended.unwrap(), a);
-    let owned = store.claim(&s, &names).await.unwrap();
+    let owned = store.claim(&s, &names, None).await.unwrap();
     assert_eq!(owned.iter().map(|o| o.instance.as_str()).collect::<Vec<_>>(), [b.as_str()], "b runs it now");
 
     // b crashes (its lock's connection gone): the standby wakes and claims.
@@ -2379,7 +2384,7 @@ async fn a_standby_waits_for_the_running_engine_and_the_fence_stops_the_one_take
     drop(lock_b);
     let ended = tokio::time::timeout(Duration::from_secs(5), waiting).await.expect("woken when b ended").unwrap();
     assert_eq!(ended.unwrap(), b);
-    assert!(store.claim(&s, &names).await.unwrap().is_empty(), "the standby runs it");
+    assert!(store.claim(&s, &names, None).await.unwrap().is_empty(), "the standby runs it");
 
     // The fence: b (taken over) can't record a status; s and tools (no engine) can.
     let one = store.insert(t.msg(1, b"one")).await.unwrap();
@@ -2394,6 +2399,117 @@ async fn a_standby_waits_for_the_running_engine_and_the_fence_stops_the_one_take
     store.release_engine(&s).await.unwrap();
     lock_s.release().await;
     assert!(store.running_engine_keys(&environment).await.unwrap().is_empty());
+}
+
+/// Clustering's store side (1.2.3): members of one cluster claim the same interface (an engine
+/// outside it is refused, also once the member that owns it ended while another lives); the
+/// coordinator's plan leases lanes, a move hands a lane over only from its holder, each member reads
+/// its own; the lane fence stops a member saving in a lane that moved; and a member's clean stop
+/// passes the interface to another member and frees its lanes.
+#[tokio::test]
+async fn cluster_members_share_an_interface_and_each_lane_has_one_reader() {
+    use ductus_store::{ClusterPlan, Lease};
+    let Some(store) = store().await else { return };
+    let t = Iface::single(&store, "cluster").await;
+    let names = [t.name.clone()];
+    let cluster = format!("{}-c", t.name);
+    let environment = format!("{}-env", t.name);
+    let engine = |instance: &str, cluster: Option<&str>| {
+        let (store, instance, cluster, environment) =
+            (store.clone(), instance.to_string(), cluster.map(str::to_string), environment.clone());
+        async move {
+            store
+                .lock_engine(
+                    &ductus_store::NewEngine {
+                        instance: &instance,
+                        host: "here",
+                        pid: 1,
+                        version: "1.2-test",
+                        environment: &environment,
+                        standby: false,
+                        cluster: cluster.as_deref(),
+                    },
+                    None,
+                )
+                .await
+                .unwrap()
+        }
+    };
+    let (a, b, c, n) =
+        (format!("{}-a", t.name), format!("{}-b", t.name), format!("{}-c", t.name), format!("{}-n", t.name));
+    let lock_a = engine(&a, Some(&cluster)).await;
+    let lock_b = engine(&b, Some(&cluster)).await;
+    let lock_n = engine(&n, None).await;
+    assert!(store.claim(&a, &names, Some(&cluster)).await.unwrap().is_empty());
+    assert!(store.claim(&b, &names, Some(&cluster)).await.unwrap().is_empty(), "b joins a's cluster");
+    let owned = store.claim(&n, &names, None).await.unwrap();
+    assert_eq!(owned.iter().map(|o| o.instance.as_str()).collect::<Vec<_>>(), [a.as_str()], "not a member: refused");
+    assert_eq!(store.claim(&n, &names, Some("another")).await.unwrap().len(), 1, "another cluster: refused");
+
+    let state = store.cluster_state(&cluster).await.unwrap();
+    assert_eq!(state.members.iter().map(|m| m.instance.as_str()).collect::<Vec<_>>(), [a.as_str(), b.as_str()]);
+    assert_eq!(state.runs.len(), 2);
+    assert_eq!(state.owners, [(t.name.clone(), a.clone())]);
+    let plan = ClusterPlan {
+        assign: vec![(t.name.clone(), 0, a.clone()), (t.name.clone(), 1, b.clone())],
+        ..Default::default()
+    };
+    store.apply_cluster_plan(&plan).await.unwrap();
+    let (leases, owns) = store.my_leases(&a).await.unwrap();
+    assert_eq!(leases, [Lease { interface: t.name.clone(), lane: 0, instance: a.clone(), moving_to: None }]);
+    assert_eq!(owns, names);
+
+    // The lane fence: b can't save in a's lane 0; a can; an engine on its own isn't checked per lane.
+    let zero = store.insert(t.msg(0, b"lane 0")).await.unwrap();
+    let refused = store.for_engine(&b).in_cluster().finish(t.dest(), &[sent(zero)]).await.unwrap_err();
+    assert!(ductus_store::fenced(&refused), "{refused:#}");
+    assert!(
+        format!("{refused:#}").contains(&format!("no longer reads lane 0 of this interface: engine {a}")),
+        "{refused:#}"
+    );
+    // With b's lane 1 pending too: only the rows saved are checked (the check once ran on every
+    // pending row of the destination, so each member stopped at its first save).
+    let _pending = store.insert(t.msg(1, b"b's, waiting")).await.unwrap();
+    store.for_engine(&a).in_cluster().finish(t.dest(), &[sent(zero)]).await.unwrap();
+
+    // A move: only its holder hands it over, and only while it's moving.
+    let plan = ClusterPlan { r#move: vec![(t.name.clone(), 0, b.clone())], ..Default::default() };
+    store.apply_cluster_plan(&plan).await.unwrap();
+    assert!(store.hand_lanes_over(&b, &[(t.name.clone(), 0)]).await.unwrap().is_empty(), "b doesn't hold it");
+    let one = store.insert(t.msg(0, b"still a's")).await.unwrap();
+    store.for_engine(&a).in_cluster().finish(t.dest(), &[sent(one)]).await.unwrap();
+    assert_eq!(store.hand_lanes_over(&a, &[(t.name.clone(), 0)]).await.unwrap(), [(t.name.clone(), 0)]);
+    assert!(store.hand_lanes_over(&a, &[(t.name.clone(), 0)]).await.unwrap().is_empty(), "once");
+    let two = store.insert(t.msg(0, b"b's now")).await.unwrap();
+    assert!(ductus_store::fenced(&store.for_engine(&a).in_cluster().finish(t.dest(), &[sent(two)]).await.unwrap_err()));
+    store.for_engine(&b).in_cluster().finish(t.dest(), &[sent(two)]).await.unwrap();
+
+    // a (the owner) ends while b lives: still the cluster's, n is refused; a new member joins.
+    drop(lock_a);
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    assert_eq!(store.claim(&n, &names, None).await.unwrap().len(), 1, "b, a member, still runs it");
+    let state = store.cluster_state(&cluster).await.unwrap();
+    assert_eq!(state.ended, std::slice::from_ref(&a), "a ended with rows left: the next plan forgets it");
+    let lock_c = engine(&c, Some(&cluster)).await;
+    assert!(store.claim(&c, &names, Some(&cluster)).await.unwrap().is_empty());
+    assert!(store.cluster_state(&cluster).await.unwrap().ended.is_empty(), "a joining member's claim forgets it too");
+    let passed = ClusterPlan { owners: vec![(t.name.clone(), b.clone())], ..Default::default() };
+    store.apply_cluster_plan(&passed).await.unwrap();
+
+    // b stops cleanly: the interface is c's, b's lanes nobody's (the coordinator leases them again).
+    store.release_engine(&b).await.unwrap();
+    let state = store.cluster_state(&cluster).await.unwrap();
+    assert_eq!(state.owners, [(t.name.clone(), c.clone())]);
+    assert!(state.leases.is_empty(), "{:?}", state.leases);
+    drop(lock_b);
+    // The whole cluster gone: an engine on its own claims it, and old leases can't fence it.
+    store.release_engine(&c).await.unwrap();
+    lock_c.release().await;
+    assert!(store.claim(&n, &names, None).await.unwrap().is_empty());
+    let three = store.insert(t.msg(1, b"n's")).await.unwrap();
+    store.for_engine(&n).finish(t.dest(), &[sent(three)]).await.unwrap();
+    store.release_engine(&n).await.unwrap();
+    lock_n.release().await;
 }
 
 #[tokio::test]
@@ -2926,7 +3042,7 @@ async fn everything_at_once_without_lock_errors() {
             while !stop.load(Relaxed) {
                 let (a, b) = (unique("stress-a"), unique("stress-b"));
                 let (lock_a, lock_b) = (lock(&store, &a, "host-a").await, lock(&store, &b, "host-b").await);
-                let (ra, rb) = tokio::join!(store.claim(&a, &names), store.claim(&b, &names));
+                let (ra, rb) = tokio::join!(store.claim(&a, &names, None), store.claim(&b, &names, None));
                 let (ra, rb) = (ra.unwrap(), rb.unwrap());
                 assert!(ra.is_empty() != rb.is_empty(), "exactly one engine claims them");
                 claimed += 1;
@@ -4403,7 +4519,7 @@ async fn the_docs_snapshot_follows_the_project() {
     // database); once that engine is gone, a save without it removes it.
     let other = unique("docs-other");
     let held = lock(&store, &other, "host-other").await;
-    assert!(store.claim(&other, std::slice::from_ref(&lab)).await.unwrap().is_empty());
+    assert!(store.claim(&other, std::slice::from_ref(&lab), None).await.unwrap().is_empty());
     store.save_docs_snapshot(&[row("interface", &adt, r#"{"custom": {"baa_signed": "yes"}}"#)]).await.unwrap();
     let names: Vec<String> = read().await.into_iter().map(|r| r.1).collect();
     assert_eq!(names, [adt.clone(), lab.clone()], "orders went, lab is the other engine's");

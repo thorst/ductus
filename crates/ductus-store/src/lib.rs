@@ -12,6 +12,7 @@ mod alerts;
 mod api;
 mod audit;
 mod certificates;
+mod clusters;
 mod deployments;
 mod directory;
 mod docs;
@@ -44,6 +45,7 @@ pub use api::{
 };
 pub use audit::{ACTIONS as AUDIT_ACTIONS, Audit, AuditFilter, AuditRow, By, PreviousRun};
 pub use certificates::{CertificateRow, DOCTOR_RUNS_KEPT, DoctorRunRow};
+pub use clusters::{ClusterPlan, ClusterState, Lease, Member, cluster_channel, coordinator_key};
 pub use deployments::{
     Brought, Changed, Current, Deployed, NewDeployment, NewVariables, NewVersion, Running, Since, VersionIds,
 };
@@ -310,6 +312,9 @@ pub struct Store {
     /// The engine this store records deliveries for (`for_engine`): each delivery's status passes
     /// the fence (`ductus_fence`, migration 0048). None: tools and tests, unfenced.
     engine: Option<std::sync::Arc<str>>,
+    /// The engine is a member of a cluster (1.2.3): each delivery's status also passes its lane's
+    /// fence (`ductus_lane_fence`, migration 0049), so a member whose lane moved stops sending it.
+    clustered: bool,
 }
 
 /// The fence's error (SQLSTATE DU001, `ductus_fence`): another engine took this one's interface
@@ -327,11 +332,22 @@ pub fn fenced(e: &anyhow::Error) -> bool {
 }
 
 impl Store {
+    /// What `update_deliveries` checks: this store's engine, and whether it's a cluster member.
+    fn fence(&self) -> (Option<&str>, bool) {
+        (self.engine.as_deref(), self.clustered)
+    }
+
     /// This store, recording deliveries for engine `instance`: a status is saved only while the
     /// engine still owns the destination's interface (no owner passes too), else the save fails
     /// with the fence's error (`fenced`). One check per flush, in the same statement.
     pub fn for_engine(&self, instance: &str) -> Self {
-        Self { pool: self.pool.clone(), engine: Some(instance.into()) }
+        Self { pool: self.pool.clone(), engine: Some(instance.into()), clustered: self.clustered }
+    }
+
+    /// This store as a cluster member's (1.2.3): each saved status also passes its lane's fence,
+    /// one lookup per row (a clustered engine's only: others skip it).
+    pub fn in_cluster(&self) -> Self {
+        Self { clustered: true, ..self.clone() }
     }
 
     /// Connect, apply migrations, and make sure upcoming partitions exist. The URL's TLS is
@@ -344,7 +360,7 @@ impl Store {
         // expand-only, so older binaries keep working: that's what makes rollback safe.
         migrator.set_ignore_missing(true);
         migrations::run(&pool, &migrator).await?;
-        let store = Self { pool, engine: None };
+        let store = Self { pool, engine: None, clustered: false };
         // Today's partition must exist before anything is received, so keep trying for a while
         // if a long query holds the tables (each try gives up quickly; see ensure_partitions).
         let mut tries = 0;
@@ -364,13 +380,13 @@ impl Store {
     /// engines on that database, before it is deployed.
     pub async fn connect_read_only(url: &str) -> Result<Self> {
         let pool = tls::connect_pool(url, tls::pool_options().max_connections(2)).await?;
-        Ok(Self { pool, engine: None })
+        Ok(Self { pool, engine: None, clustered: false })
     }
 
     /// A store that connects on its first query, with nothing checked, migrated or made: for
     /// tests of code that holds a store but doesn't reach the database.
     pub fn lazy(url: &str) -> Result<Self> {
-        Ok(Self { pool: PgPoolOptions::new().max_connections(1).connect_lazy(url)?, engine: None })
+        Ok(Self { pool: PgPoolOptions::new().max_connections(1).connect_lazy(url)?, engine: None, clustered: false })
     }
 
     /// The TLS version of a connection to this database as the server reports it (`TLSv1.3`),
@@ -585,7 +601,7 @@ impl Store {
         let (finished, stored) = retrying(|| async {
             let mut tx = self.pool.begin_with(BEGIN_RELAXED).await.context("starting transaction")?;
             let finished: std::collections::HashSet<i64> =
-                update_deliveries(&mut tx, destination, done, self.engine.as_deref()).await?.into_iter().collect();
+                update_deliveries(&mut tx, destination, done, self.fence()).await?.into_iter().collect();
             let messages = routed.messages.iter().filter(|m| fresh(&finished, m)).cloned().collect();
             let stored = insert_batch_stored_in(&mut tx, &Batch { messages, ..*routed }).await.context("routing")?;
             tx.commit().await.context("committing routed messages")?;
@@ -722,7 +738,7 @@ impl Store {
         }
         retrying(|| async {
             let mut connection = self.pool.acquire().await.context("connecting")?;
-            update_deliveries(&mut connection, destination, done, self.engine.as_deref()).await
+            update_deliveries(&mut connection, destination, done, self.fence()).await
         })
         .await?;
         let messages: Vec<MessageRef> = done.iter().map(|d| d.message).collect();
@@ -1281,13 +1297,14 @@ pub(crate) async fn insert_batch_stored_in(
 
 /// Record a destination's statuses for messages (not their overall status: see `Store::settle`).
 /// Only deliveries still pending change (a final status is never overwritten, so a retried call
-/// changes nothing twice); returns the ids of their messages. With `engine`, the fence first
-/// (`ductus_fence`, once per statement: a materialized CTE).
+/// changes nothing twice); returns the ids of their messages. With an engine, the fence first
+/// (`ductus_fence`, once per statement: a materialized CTE); a cluster member's, each row's lane's
+/// too (`ductus_lane_fence`).
 async fn update_deliveries(
     tx: &mut sqlx::PgConnection,
     destination: DestinationId,
     done: &[Done],
-    engine: Option<&str>,
+    (engine, clustered): (Option<&str>, bool),
 ) -> Result<Vec<i64>> {
     let ids: Vec<i64> = done.iter().map(|d| d.message.id).collect();
     let times: Vec<DateTime<Utc>> = done.iter().map(|d| d.message.received_at).collect();
@@ -1296,30 +1313,36 @@ async fn update_deliveries(
     let outputs: Vec<Option<&[u8]>> = done.iter().map(|d| d.output.as_deref()).collect();
     let versions: Vec<Option<i32>> = done.iter().map(|d| d.code_version).collect();
     let Some((first, last)) = span(&times) else { return Ok(Vec::new()) };
-    sqlx::query_scalar(
-        "WITH fence AS MATERIALIZED (SELECT ductus_fence($1, $10) AS ok)
+    const UPDATE: &str = "WITH fence AS MATERIALIZED (SELECT ductus_fence($1, $10) AS ok)
          UPDATE deliveries d
          SET status = u.status, last_error = COALESCE(u.reason, d.last_error), output = u.output,
              code_version = u.code_version, updated_at = now()
          FROM unnest($2::bigint[], $3::timestamptz[], $4::smallint[], $5::text[], $6::bytea[], $9::int[])
               AS u(id, received_at, status, reason, output, code_version), fence
          WHERE fence.ok AND d.message_id = u.id AND d.received_at = u.received_at AND d.destination_id = $1 AND d.status = 0
-           AND d.received_at BETWEEN $7 AND $8
-         RETURNING d.message_id",
-    )
-    .bind(destination)
-    .bind(&ids)
-    .bind(&times)
-    .bind(&statuses)
-    .bind(&reasons)
-    .bind(&outputs)
-    .bind(first)
-    .bind(last)
-    .bind(&versions)
-    .bind(engine)
-    .fetch_all(tx)
-    .await
-    .context("updating delivery statuses")
+           AND d.received_at BETWEEN $7 AND $8";
+    // The lane fence in RETURNING, not WHERE: a condition on `d` alone is pushed down to the scan
+    // of `deliveries` and evaluated for every pending row of the destination (raising for other
+    // members' lanes); RETURNING runs only for the rows updated, and its error undoes the update.
+    let sql = if clustered && engine.is_some() {
+        format!("{UPDATE} RETURNING CASE WHEN ductus_lane_fence($1, d.partition_key, $10) THEN d.message_id END")
+    } else {
+        format!("{UPDATE} RETURNING d.message_id")
+    };
+    sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+        .bind(destination)
+        .bind(&ids)
+        .bind(&times)
+        .bind(&statuses)
+        .bind(&reasons)
+        .bind(&outputs)
+        .bind(first)
+        .bind(last)
+        .bind(&versions)
+        .bind(engine)
+        .fetch_all(tx)
+        .await
+        .context("updating delivery statuses")
 }
 
 async fn save_state(tx: &mut sqlx::PgConnection, interface: &str, key: &str, value: &str) -> Result<()> {

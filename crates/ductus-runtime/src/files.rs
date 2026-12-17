@@ -305,9 +305,10 @@ impl FileWatcher {
                 self.intake.gate.opened().await;
                 continue;
             }
-            if !self.ownership.is_held() {
+            if !self.ownership.leads(self.intake.name()) {
                 // Cut off from the database: another engine may be picking these files up soon.
-                self.ownership.until_held().await;
+                // In a cluster: another member owns the interface, and picks them up.
+                self.ownership.until_leads(self.intake.name()).await;
                 continue;
             }
             match self.poll().await {

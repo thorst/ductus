@@ -74,6 +74,9 @@ impl std::error::Error for NotYet {}
 #[derive(Debug)]
 pub struct Ownership {
     held: watch::Sender<bool>,
+    /// The interfaces whose file pickup and schedules run here (a cluster member's: those it
+    /// owns, `crate::cluster`); None: every one it holds (an engine on its own).
+    leads: watch::Sender<Option<std::collections::BTreeSet<String>>>,
     /// Cancelled when a worker found another engine owns its interface now (the fence): the
     /// engine stops (`Owner::taken_over`), with `why`.
     fenced: CancellationToken,
@@ -88,7 +91,12 @@ impl Default for Ownership {
 
 impl Ownership {
     pub(crate) fn new(held: bool) -> Self {
-        Self { held: watch::Sender::new(held), fenced: CancellationToken::new(), why: std::sync::Mutex::new(None) }
+        Self {
+            held: watch::Sender::new(held),
+            leads: watch::Sender::new(None),
+            fenced: CancellationToken::new(),
+            why: std::sync::Mutex::new(None),
+        }
     }
 
     /// A worker's status save met the fence (`ductus_store::fenced`): another engine took this
@@ -109,6 +117,11 @@ impl Ownership {
         *self.held.borrow()
     }
 
+    /// Changes when the engine starts or stops holding its interfaces (a lost lock taken back).
+    pub fn watch_held(&self) -> watch::Receiver<bool> {
+        self.held.subscribe()
+    }
+
     /// Returns once held (at once if it is).
     pub async fn until_held(&self) {
         let mut state = self.held.subscribe();
@@ -118,6 +131,34 @@ impl Ownership {
     fn set(&self, held: bool) {
         self.held.send_replace(held);
     }
+
+    /// Whether `interface`'s file pickup and schedules run here now: held, and (in a cluster)
+    /// this member owns it. In a cluster every member stores what its listeners receive, but a
+    /// directory is picked up and a schedule fires on one member only.
+    pub fn leads(&self, interface: &str) -> bool {
+        self.is_held() && self.leads.borrow().as_ref().is_none_or(|leads| leads.contains(interface))
+    }
+
+    /// Returns once `interface`'s file pickup and schedules run here (`leads`).
+    pub async fn until_leads(&self, interface: &str) {
+        let mut held = self.held.subscribe();
+        let mut leads = self.leads.subscribe();
+        while !self.leads(interface) {
+            tokio::select! {
+                r = held.changed() => if r.is_err() { return },
+                r = leads.changed() => if r.is_err() { return },
+            }
+        }
+    }
+
+    /// A cluster member's interfaces to lead now (`crate::cluster`): those it owns.
+    pub fn set_leads(&self, leads: std::collections::BTreeSet<String>) {
+        self.leads.send_if_modified(|now| {
+            let changed = now.as_ref() != Some(&leads);
+            *now = Some(leads);
+            changed
+        });
+    }
 }
 
 /// This engine, as the database knows it.
@@ -125,6 +166,8 @@ pub struct Me {
     pub instance: String,
     pub host: String,
     pub environment: String,
+    /// The cluster it's a member of (`ductus run --cluster`, 1.2.3), if any.
+    pub cluster: Option<String>,
 }
 
 impl Me {
@@ -136,6 +179,7 @@ impl Me {
             version: env!("CARGO_PKG_VERSION"),
             environment: &self.environment,
             standby: false,
+            cluster: self.cluster.as_deref(),
         }
     }
 }
@@ -161,7 +205,7 @@ impl Owner {
     pub async fn claim(store: &Store, me: Me, interfaces: Vec<String>, standby: bool) -> Result<Self> {
         let started = std::time::Instant::now();
         let lock = store.lock_engine(&me.row(), None).await?;
-        let owned = store.claim(&me.instance, &interfaces).await?;
+        let owned = store.claim(&me.instance, &interfaces, me.cluster.as_deref()).await?;
         let count = interfaces.len();
         let owner = Self {
             key: lock.key,
@@ -221,7 +265,7 @@ impl Owner {
     /// A takeover, once the engine it took over from let go: claim, as a start does (refused only
     /// if a third engine took one of them meanwhile).
     pub async fn claim_now(&self, store: &Store) -> Result<()> {
-        let owned = store.claim(&self.me.instance, &self.claimed()).await?;
+        let owned = store.claim(&self.me.instance, &self.claimed(), self.me.cluster.as_deref()).await?;
         if owned.is_empty() {
             return Ok(());
         }
@@ -246,7 +290,7 @@ impl Owner {
         if names.is_empty() {
             return Ok(());
         }
-        let owned = store.claim(&self.me.instance, names).await?;
+        let owned = store.claim(&self.me.instance, names, self.me.cluster.as_deref()).await?;
         if !owned.is_empty() {
             return Err(Refused(owned_message(&owned)).into());
         }
@@ -273,6 +317,21 @@ impl Owner {
 
     pub fn instance(&self) -> &str {
         &self.me.instance
+    }
+
+    /// The cluster this engine is a member of, if any.
+    pub fn cluster(&self) -> Option<&str> {
+        self.me.cluster.as_deref()
+    }
+
+    /// Refuse the start after the claim, for `why`: what it claimed is let go (a cluster member's
+    /// interfaces stay the other members'), the refusal written to the audit log.
+    pub async fn refused(&self, store: &Store, why: String) -> anyhow::Error {
+        if let Err(e) = store.release_engine(&self.me.instance).await {
+            tracing::warn!(error = %format!("{e:#}"), "could not let go of the interfaces (start refused)");
+        }
+        let detail = json!({ "reason": "cluster_lanes", "instance": self.me.instance, "why": why });
+        self.refuse(store, detail, why).await
     }
 
     /// Write the refusal to the audit log, let go of everything, and make the error to return.
@@ -340,7 +399,7 @@ impl Owner {
                 }
             };
             *self.lock.lock().await = Some(lock);
-            match store.claim(&self.me.instance, &self.claimed()).await {
+            match store.claim(&self.me.instance, &self.claimed(), self.me.cluster.as_deref()).await {
                 Ok(owned) if owned.is_empty() => {
                     self.ownership.set(true);
                     tracing::info!("the engine's lock is back: sending, file pickup and schedules go on");

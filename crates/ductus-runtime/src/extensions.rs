@@ -11,11 +11,12 @@
 //! - `Licenses`: what a license file grants, or why it's refused. The community edition has
 //!   no paid features and refuses every file; storage, the API, the CLI and the console's License
 //!   page are open (`crate::licensing`), so a site sees its license the same way in either build.
-//! - `Coordinator`: which of an interface's lanes this engine runs. The community edition runs
-//!   every lane of every interface it claimed (one engine per interface); clustering (1.2.3)
-//!   shares them between engines.
+//! - `Coordinator`: which member of a cluster reads which lane (1.2.3, `crate::cluster`). The
+//!   community edition has none: each interface runs on one engine, every lane of it, and
+//!   `--cluster` is refused.
+//! - `Failover`: what a standby waits for (1.2.2, `crate::standby`); none in the community
+//!   edition.
 
-use crate::lanes::Layout;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -28,16 +29,18 @@ pub struct Extensions {
     /// (this repository), or the official build's.
     pub edition: &'static str,
     pub licenses: Arc<dyn Licenses>,
-    pub coordinator: Arc<dyn Coordinator>,
+    /// Clusters (`ductus run --cluster`, 1.2.3): who reads which lane. None (the community
+    /// edition): `--cluster` is refused, saying what to do instead.
+    pub coordinator: Option<Arc<dyn Coordinator>>,
     /// Automatic failover (`ductus run --standby`, 1.2.2): what a standby waits for. None (the
     /// community edition): `--standby` is refused, saying what to do instead.
     pub failover: Option<Arc<dyn Failover>>,
 }
 
 impl Extensions {
-    /// The open core's: no paid features, every lane here, no standby.
+    /// The open core's: no paid features, no clusters, no standby.
     pub fn community() -> Self {
-        Self { edition: "community", licenses: Arc::new(NoLicenses), coordinator: Arc::new(EveryLane), failover: None }
+        Self { edition: "community", licenses: Arc::new(NoLicenses), coordinator: None, failover: None }
     }
 }
 
@@ -131,21 +134,19 @@ impl Share {
     }
 }
 
-/// Decides which lanes of an interface this engine runs, when the interface's lanes are set up
-/// (its start, a deploy that changes its `ordering`), not per message: workers read only their
-/// share (`lanes::Lanes::of_slot`). Intake is never shared out: any engine running the interface
-/// stores what it receives, for whichever lane.
+/// A boxed future, as the traits here return them.
+pub type Boxed<'a, T> = std::pin::Pin<Box<dyn std::future::Future<Output = T> + Send + 'a>>;
+
+/// Decides which member of a cluster reads which lane (1.2.3). Each member follows its leases
+/// itself (`crate::cluster::Member`); the coordinator is whichever member this decides, and
+/// writes the leases.
 pub trait Coordinator: Send + Sync {
-    fn share(&self, interface: &str, layout: &Layout) -> Share;
-}
-
-/// The community edition's: one engine per interface, every lane.
-struct EveryLane;
-
-impl Coordinator for EveryLane {
-    fn share(&self, _interface: &str, _layout: &Layout) -> Share {
-        Share::All
-    }
+    /// Whether an engine of `environment` may join a cluster (the license, in production): asked
+    /// once, before the start claims anything; an error is the refusal, said to whoever started it.
+    fn allowed<'a>(&'a self, store: &'a ductus_store::Store, environment: &'a str) -> Boxed<'a, anyhow::Result<()>>;
+    /// Coordinate `member`'s cluster (when this member is the one that decides) until its engine
+    /// ends: started once the engine started.
+    fn coordinate(&self, member: Arc<crate::cluster::Member>) -> Boxed<'static, ()>;
 }
 
 #[cfg(test)]
@@ -153,13 +154,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_community_edition_takes_no_license_and_runs_every_lane() {
+    fn the_community_edition_takes_no_license_and_has_no_cluster() {
         let community = Extensions::community();
         assert_eq!(community.edition, "community");
         assert!(!community.licenses.takes_licenses());
         let refused = community.licenses.check(b"{}").unwrap_err();
         assert!(refused.contains("community edition") && refused.contains("official build"), "{refused}");
-        assert_eq!(community.coordinator.share("adt", &Layout::single(8, "PID-3.1")), Share::All);
+        assert!(community.coordinator.is_none(), "no clusters in the community edition");
         assert!(Share::All.runs(7) && Share::Only([1, 3].into()).runs(3) && !Share::Only([1, 3].into()).runs(2));
         assert!(community.failover.is_none(), "no standby in the community edition");
     }

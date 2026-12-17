@@ -121,6 +121,24 @@ struct RunArgs {
     /// runs, the others wait. Linux and containers (not yet the Windows service).
     #[arg(long, env = "DUCTUS_STANDBY")]
     standby: bool,
+    /// Clustering (the official build): run as a member of the cluster NAME. Every member started
+    /// with the same name, project and database listens and stores what it receives, and the
+    /// interfaces' lanes are shared between the members, each read by one of them; when a member
+    /// ends, the others read its lanes within seconds. Members may be added or stopped at any time.
+    /// Example: `--cluster east`. Default: none (one engine runs each interface).
+    #[arg(long, value_name = "NAME", env = "DUCTUS_CLUSTER", value_parser = parse_cluster_name)]
+    cluster: Option<String>,
+}
+
+/// A cluster's name: what operators tell its members apart by in logs and on the Overview.
+fn parse_cluster_name(name: &str) -> Result<String, String> {
+    let ok = !name.is_empty()
+        && name.len() <= 63
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'));
+    match ok {
+        true => Ok(name.to_string()),
+        false => Err("a cluster's name is 1 to 63 letters, digits, `-`, `_` or `.` (e.g. `east`)".into()),
+    }
 }
 
 impl RunArgs {
@@ -169,6 +187,7 @@ impl RunArgs {
             takeover: self.takeover.map(ductus_runtime::handover::Takeover::new).transpose()?,
             releases,
             standby: self.standby,
+            cluster: self.cluster.clone(),
             ..defaults
         };
         Ok((self.root.unwrap_or_else(|| PathBuf::from(".")), tools::database_url(self.database_url)?, options))

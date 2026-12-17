@@ -736,6 +736,9 @@ pub async fn apply_in_place(
     who: &Who,
     warnings: &HashMap<String, String>,
 ) -> Result<InPlace> {
+    if let Some(cluster) = engine.owner.cluster() {
+        return Err(crate::ownership::Refused(crate::cluster::changes_refused(cluster)).into());
+    }
     let started = std::time::Instant::now();
     let load = |name: &str| -> Result<ductus_core::InterfaceConfig> {
         let yaml = next.interfaces.get(name).and_then(interface_yaml);

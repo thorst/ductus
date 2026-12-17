@@ -60,7 +60,7 @@ impl Generation {
         (self.first..self.end()).contains(&lane)
     }
 
-    fn of(row: &LaneGeneration) -> Self {
+    pub fn of(row: &LaneGeneration) -> Self {
         Self { first: row.first_lane, lanes: row.lanes, key: row.key.clone(), mixed: row.mixed }
     }
 
@@ -145,9 +145,32 @@ pub struct Lanes {
     pub layout: Layout,
     slots: u32,
     changing: Option<Changing>,
-    /// The lanes this engine runs (`extensions::Coordinator`): all of them, unless a
-    /// coordinator shares the interface between engines.
-    share: crate::extensions::Share,
+    /// The lanes this engine reads now: all of them, unless the engine is a cluster's member
+    /// (1.2.3), whose coordinator leases each lane to one member (`take`, `give_up`).
+    share: std::sync::RwLock<crate::extensions::Share>,
+    /// Lanes being handed to another member: each waits until every destination's worker of its
+    /// slot has saved what it had in hand (`confirm`), then is `released`.
+    moves: std::sync::Mutex<Moves>,
+    /// `[slot * destinations + destination]`: that worker is asked to stop reading a lane (it ends
+    /// its batch early and confirms at its next read).
+    asked: Box<[AtomicBool]>,
+    destinations: usize,
+    /// Bumped when the share changes: idle workers read again.
+    changed: watch::Sender<u64>,
+    /// Bumped when a lane is released: the cluster hands it over (`take_released`).
+    released: watch::Sender<u64>,
+    /// Told too when a lane is released (a cluster member's: one for all its interfaces).
+    on_release: Option<Arc<tokio::sync::Notify>>,
+}
+
+/// Lanes being given up, and those given up.
+#[derive(Debug, Default)]
+struct Moves {
+    /// Each lane given up, with the destinations whose worker hasn't confirmed yet.
+    pending: std::collections::BTreeMap<i32, std::collections::BTreeSet<usize>>,
+    /// Workers that ended (`gone`): they confirm everything.
+    gone: HashSet<(u32, usize)>,
+    released: Vec<i32>,
 }
 
 #[derive(Debug)]
@@ -185,19 +208,198 @@ impl Lanes {
                 settled: watch::Sender::new(old * destinations == 0),
             }
         });
-        Self { layout, slots: slots.max(1), changing, share: crate::extensions::Share::All }
+        let slots = slots.max(1);
+        Self {
+            layout,
+            slots,
+            changing,
+            share: std::sync::RwLock::new(crate::extensions::Share::All),
+            moves: Default::default(),
+            asked: (0..slots as usize * destinations.max(1)).map(|_| AtomicBool::new(false)).collect(),
+            destinations,
+            changed: watch::Sender::new(0),
+            released: watch::Sender::new(0),
+            on_release: None,
+        }
     }
 
-    /// The lanes of `interface` this engine runs, as the build's coordinator decides
-    /// (`extensions::get().coordinator`): asked once, here, not per read.
-    pub fn shared_for(self, interface: &str) -> Self {
-        let share = crate::extensions::get().coordinator.share(interface, &self.layout);
-        self.with_share(share)
-    }
-
-    fn with_share(mut self, share: crate::extensions::Share) -> Self {
-        self.share = share;
+    /// Tell `notify` too when a lane is released.
+    pub fn notify_releases(mut self, notify: Arc<tokio::sync::Notify>) -> Self {
+        self.on_release = Some(notify);
         self
+    }
+
+    fn tell_released(&self) {
+        self.released.send_modify(|n| *n += 1);
+        if let Some(notify) = &self.on_release {
+            notify.notify_one();
+        }
+    }
+
+    /// Whether `lane` was given up and waits for its workers to confirm.
+    pub fn pending(&self, lane: i32) -> bool {
+        self.moves.lock().unwrap_or_else(|e| e.into_inner()).pending.contains_key(&lane)
+    }
+
+    /// Release `lanes` at once: leased here and moving away, but never read here (nothing in hand).
+    pub fn release_unread(&self, lanes: &[i32]) {
+        if lanes.is_empty() {
+            return;
+        }
+        self.moves.lock().unwrap_or_else(|e| e.into_inner()).released.extend(lanes);
+        self.tell_released();
+    }
+
+    /// A cluster member's lanes (1.2.3): none until its coordinator leases it some (`take`).
+    pub fn clustered(self) -> Self {
+        self.with_share(crate::extensions::Share::Only(Default::default()))
+    }
+
+    fn with_share(self, share: crate::extensions::Share) -> Self {
+        *self.share.write().unwrap_or_else(|e| e.into_inner()) = share;
+        self
+    }
+
+    /// Whether this engine reads `lane` now.
+    pub fn runs(&self, lane: i32) -> bool {
+        self.share.read().unwrap_or_else(|e| e.into_inner()).runs(lane)
+    }
+
+    /// The lanes this engine reads now (None: every lane).
+    pub fn share(&self) -> Option<std::collections::BTreeSet<i32>> {
+        match &*self.share.read().unwrap_or_else(|e| e.into_inner()) {
+            crate::extensions::Share::All => None,
+            crate::extensions::Share::Only(lanes) => Some(lanes.clone()),
+        }
+    }
+
+    /// Read `lanes` from now on (leased to this member). A lane taken back while it was being given
+    /// up (the coordinator called the move off) is read again; its release, when it comes, hands
+    /// nothing over (the lease isn't moving any more).
+    pub fn take(&self, lanes: &[i32]) {
+        let mut share = self.share.write().unwrap_or_else(|e| e.into_inner());
+        let crate::extensions::Share::Only(held) = &mut *share else { return };
+        let before = held.len();
+        held.extend(lanes.iter().copied().filter(|l| self.layout.generation_of(*l).is_some()));
+        if held.len() != before {
+            drop(share);
+            self.changed.send_modify(|n| *n += 1);
+        }
+    }
+
+    /// Stop reading `lanes` (the coordinator moves them, or their lease is gone): each is released
+    /// (`take_released`) once every destination's worker of its slot has saved what it had in
+    /// hand, at once for a destination whose worker ended. Lanes not read here are ignored.
+    pub fn give_up(&self, lanes: &[i32]) {
+        let mut share = self.share.write().unwrap_or_else(|e| e.into_inner());
+        let crate::extensions::Share::Only(held) = &mut *share else { return };
+        let lanes: Vec<i32> = lanes.iter().copied().filter(|l| held.remove(l)).collect();
+        drop(share);
+        if lanes.is_empty() {
+            return;
+        }
+        let mut moves = self.moves.lock().unwrap_or_else(|e| e.into_inner());
+        for lane in lanes {
+            let slot = self.slot_of(lane);
+            let waiting: std::collections::BTreeSet<usize> =
+                (0..self.destinations).filter(|d| !moves.gone.contains(&(slot, *d))).collect();
+            for &d in &waiting {
+                self.asked[slot as usize * self.destinations.max(1) + d].store(true, Relaxed);
+            }
+            match waiting.is_empty() {
+                true => moves.released.push(lane),
+                false => {
+                    moves.pending.insert(lane, waiting);
+                }
+            }
+        }
+        let released = !moves.released.is_empty();
+        drop(moves);
+        self.changed.send_modify(|n| *n += 1);
+        if released {
+            self.tell_released();
+        }
+    }
+
+    fn slot_of(&self, lane: i32) -> u32 {
+        (lane % self.slots as i32) as u32
+    }
+
+    /// Whether `slot`'s worker for `destination` is asked to stop reading a lane: it ends its
+    /// batch now, saves, and confirms at its next read.
+    pub fn asked(&self, slot: u32, destination: usize) -> bool {
+        self.asked.get(slot as usize * self.destinations.max(1) + destination).is_some_and(|a| a.load(Relaxed))
+    }
+
+    /// `slot`'s worker for `destination` has nothing in hand (paused, everything saved): the lanes
+    /// of its slot being given up no longer wait for it.
+    pub fn holding_nothing(&self, slot: u32, destination: usize) {
+        self.confirm(slot, destination);
+    }
+
+    /// `slot`'s worker for `destination` has nothing in hand (it's about to read): the lanes of its
+    /// slot being given up no longer wait for it.
+    fn confirm(&self, slot: u32, destination: usize) {
+        let Some(asked) = self.asked.get(slot as usize * self.destinations.max(1) + destination) else { return };
+        if !asked.swap(false, Relaxed) {
+            return;
+        }
+        self.confirmed(|lane, d| self.slot_of(lane) == slot && d == destination);
+    }
+
+    fn confirmed(&self, matches: impl Fn(i32, usize) -> bool) {
+        let mut moves = self.moves.lock().unwrap_or_else(|e| e.into_inner());
+        let mut done = Vec::new();
+        for (&lane, waiting) in moves.pending.iter_mut() {
+            waiting.retain(|&d| !matches(lane, d));
+            if waiting.is_empty() {
+                done.push(lane);
+            }
+        }
+        for lane in &done {
+            moves.pending.remove(lane);
+        }
+        moves.released.extend(&done);
+        drop(moves);
+        if !done.is_empty() {
+            self.tell_released();
+        }
+    }
+
+    /// `slot`'s worker for `destination` started (again).
+    pub fn arrived(&self, slot: u32, destination: usize) {
+        self.moves.lock().unwrap_or_else(|e| e.into_inner()).gone.remove(&(slot, destination));
+    }
+
+    /// `slot`'s worker for `destination` ended (the engine stopping, its interface stopped): it
+    /// holds nothing, now or later.
+    pub fn gone(&self, slot: u32, destination: usize) {
+        self.moves.lock().unwrap_or_else(|e| e.into_inner()).gone.insert((slot, destination));
+        if let Some(asked) = self.asked.get(slot as usize * self.destinations.max(1) + destination) {
+            asked.store(false, Relaxed);
+        }
+        self.confirmed(|lane, d| self.slot_of(lane) == slot && d == destination);
+    }
+
+    /// The lanes given up and released since last asked: the cluster hands them over.
+    pub fn take_released(&self) -> Vec<i32> {
+        std::mem::take(&mut self.moves.lock().unwrap_or_else(|e| e.into_inner()).released)
+    }
+
+    /// Changes when a lane is released (`take_released`).
+    pub fn watch_released(&self) -> watch::Receiver<u64> {
+        self.released.subscribe()
+    }
+
+    /// Changes when this engine's share changes (a lane taken or given up): idle workers read.
+    pub fn watch_share(&self) -> watch::Receiver<u64> {
+        self.changed.subscribe()
+    }
+
+    /// Whether `slot` has any lane at all, in any generation, whoever reads it (more workers than
+    /// lanes: a slot with none never reads).
+    pub fn slot_has_lanes(&self, slot: u32) -> bool {
+        !self.layout.lanes_of_slot(slot, self.slots).is_empty()
     }
 
     pub fn lane_of(&self, key: &str) -> i32 {
@@ -207,8 +409,9 @@ impl Lanes {
     /// Every lane of `slot` this engine runs, held or not.
     pub fn of_slot(&self, slot: u32) -> Vec<i32> {
         let mut lanes = self.layout.lanes_of_slot(slot, self.slots);
-        if let crate::extensions::Share::Only(_) = &self.share {
-            lanes.retain(|l| self.share.runs(*l));
+        let share = self.share.read().unwrap_or_else(|e| e.into_inner());
+        if let crate::extensions::Share::Only(_) = &*share {
+            lanes.retain(|l| share.runs(*l));
         }
         lanes
     }
@@ -233,6 +436,8 @@ impl Lanes {
     /// The lanes `slot`'s worker for `destination` reads now: its lanes but drained old ones (empty
     /// for good) and held ones (see the module).
     pub fn readable(&self, slot: u32, destination: usize) -> Readable {
+        // About to read: whatever it read before is saved, so lanes given up needn't wait for it.
+        self.confirm(slot, destination);
         let mut readable = Readable::default();
         for (lane, holders) in self.assess(slot, destination) {
             if !holders.is_empty() {
@@ -712,20 +917,52 @@ mod tests {
         assert_eq!(same.readable(3, 1).lanes, (0..64).filter(|l| l % 4 == 3).collect::<Vec<_>>());
     }
 
-    /// A coordinator's share (`extensions::Coordinator`, clustering): each slot reads only the
-    /// lanes this engine was given; the community edition's (`shared_for`) leaves every lane.
+    /// Which lanes an engine reads: every one on its own; a cluster member's (1.2.3) only those
+    /// leased to it, as they're taken and given up while it runs.
     #[test]
     fn workers_read_only_the_lanes_their_engine_runs() {
-        let every = Lanes::new(Layout::single(8, "PID-3.1"), 2, 1).shared_for("adt");
+        let every = Lanes::new(Layout::single(8, "PID-3.1"), 2, 1);
         assert_eq!(every.of_slot(1), vec![1, 3, 5, 7]);
-        let some = Lanes::new(Layout::single(8, "PID-3.1"), 2, 1)
-            .with_share(crate::extensions::Share::Only([0, 1, 2, 3].into()));
-        assert_eq!((some.of_slot(0), some.of_slot(1)), (vec![0, 2], vec![1, 3]));
+        assert!(every.runs(5) && every.share().is_none());
+        let some = Lanes::new(Layout::single(8, "PID-3.1"), 2, 1).clustered();
+        assert!(some.of_slot(0).is_empty() && some.slot_has_lanes(0), "nothing leased yet, but the slot has lanes");
+        some.take(&[0, 1, 2, 3, 99]);
+        assert_eq!((some.of_slot(0), some.of_slot(1)), (vec![0, 2], vec![1, 3]), "99 isn't a lane: ignored");
         assert_eq!(some.readable(1, 0).lanes, vec![1, 3]);
-        let none = Lanes::new(Layout::single(8, "PID-3.1"), 2, 1).with_share(crate::extensions::Share::Only([].into()));
-        // Its worker ends at once (`worker.rs`, as with more workers than lanes): a share that
-        // changes while the interface runs (1.2.3) must start it again.
-        assert!(none.of_slot(0).is_empty());
+    }
+
+    /// A lane given up is released only once every destination's worker of its slot has nothing
+    /// in hand (it confirms when it next reads), at once for a worker that ended; workers of other
+    /// slots aren't asked.
+    #[test]
+    fn a_lane_given_up_is_released_once_its_workers_saved_what_they_had() {
+        let lanes = Lanes::new(Layout::single(4, "PID-3.1"), 2, 2).clustered();
+        lanes.take(&[0, 1, 2, 3]);
+        let released = lanes.watch_released();
+        lanes.give_up(&[2]);
+        assert_eq!(lanes.of_slot(0), vec![0], "not read from now on");
+        assert!(lanes.asked(0, 0) && lanes.asked(0, 1) && !lanes.asked(1, 0), "only slot 0's workers are asked");
+        assert!(lanes.take_released().is_empty());
+        let _ = lanes.readable(0, 0);
+        assert!(lanes.take_released().is_empty(), "destination 1's worker hasn't confirmed");
+        assert!(!lanes.asked(0, 0) && lanes.asked(0, 1));
+        lanes.gone(0, 1);
+        assert!(released.has_changed().unwrap());
+        assert_eq!(lanes.take_released(), vec![2]);
+        // A worker that ended confirms at once; one that starts again is asked again.
+        lanes.give_up(&[0]);
+        assert!(lanes.take_released().is_empty(), "destination 0's worker still runs");
+        lanes.arrived(0, 1);
+        lanes.take(&[2]);
+        lanes.give_up(&[2]);
+        let _ = lanes.readable(0, 0);
+        assert_eq!(lanes.take_released(), vec![0], "lane 2 waits for destination 1's worker, which runs again");
+        let _ = lanes.readable(0, 1);
+        assert_eq!(lanes.take_released(), vec![2]);
+        // An engine on its own never gives anything up.
+        let alone = Lanes::new(Layout::single(4, "PID-3.1"), 2, 1);
+        alone.give_up(&[1]);
+        assert_eq!(alone.of_slot(1), vec![1, 3]);
     }
 
     fn wanted(name: &str, lanes: i32, key: &str) -> Wanted {

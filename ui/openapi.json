@@ -7988,6 +7988,13 @@
           "others"
         ],
         "properties": {
+          "cluster": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The cluster this engine is a member of (`ductus run --cluster`, the official build): its\ninterfaces' lanes are shared with the other members. Absent: an engine on its own."
+          },
           "deployment": {
             "oneOf": [
               {
@@ -10832,6 +10839,13 @@
           "standby"
         ],
         "properties": {
+          "cluster": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The cluster it's a member of (`ductus run --cluster`, the official build). Absent: none."
+          },
           "environment": {
             "type": "string"
           },

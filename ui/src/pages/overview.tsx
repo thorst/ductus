@@ -87,7 +87,8 @@ function LostLockBanner() {
 /**
  * Other engines on this database and what each runs (only when there are any). An interface runs
  * on one engine at a time: a second engine with the same interface refuses to start. A standby
- * (the official build's automatic failover) runs nothing until it takes over.
+ * (the official build's automatic failover) runs nothing until it takes over. Members of a cluster
+ * (the official build's clustering) run the same interfaces, each reading its share of the lanes.
  */
 function OtherEngines({ others }: { others: Schemas["OtherEngine"][] }) {
   if (others.length === 0) return null;
@@ -105,6 +106,7 @@ function OtherEngines({ others }: { others: Schemas["OtherEngine"][] }) {
               Ductus {e.version} · {e.environment} · since {timestamp(e.started_at)} · pid {e.pid}
             </span>
             <span className="basis-full text-muted">
+              {e.cluster && `Member of cluster ${e.cluster}. `}
               {e.standby
                 ? "Standby: takes this environment's interfaces over if the engine running them ends."
                 : e.interfaces.length === 0

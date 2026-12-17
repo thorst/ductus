@@ -597,6 +597,12 @@ impl Control {
         if let (Some(requests), Some(how)) = (self.requests.as_mut(), self.how.as_ref()) {
             while let Some(mut requested) = requests.recv().await {
                 self.busy.store(true, Ordering::SeqCst);
+                if let Some(cluster) = engine.owner.cluster() {
+                    // A member's lanes are the cluster's: it neither hands over nor changes in place.
+                    requested.done(false, crate::cluster::changes_refused(cluster)).await;
+                    self.busy.store(false, Ordering::SeqCst);
+                    continue;
+                }
                 if requested.request.in_place {
                     // A new binary is picked up only by a new process: in this one, a handover
                     // would run the same binary again, so it isn't a reason for one.

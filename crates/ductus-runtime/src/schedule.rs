@@ -67,6 +67,12 @@ async fn next_run(intake: &Intake, timing: &Timing, zone: Zone, ownership: &crat
 
     intake.gate.opened().await;
     ownership.until_held().await;
+    if !ownership.leads(name) {
+        // A cluster's member that doesn't own the interface: another runs its schedule. Once
+        // this one owns it, the state is read again (the other may have run this one already).
+        ownership.until_leads(name).await;
+        return Ok(());
+    }
     let now = Utc::now();
     let local = |t: DateTime<Utc>| zone.at(t).to_rfc3339();
     let payload = serde_json::json!({ "due": local(due), "previous": state.previous.map(local) }).to_string();

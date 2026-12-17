@@ -12,6 +12,7 @@ pub mod cert_show;
 pub mod certificates;
 pub mod changes;
 pub mod child;
+pub mod cluster;
 pub mod code;
 pub mod compose;
 pub mod control;
@@ -192,6 +193,9 @@ pub struct EngineOptions {
     /// A standby's start (1.2.2, `standby`): interfaces run by a live engine are `NotYet`, not a
     /// refused start: nothing recorded, and the standby waits again.
     pub standby: bool,
+    /// The cluster this engine is a member of (1.2.3, `ductus run --cluster`, `cluster`): its
+    /// interfaces' lanes are shared with the other members. None: an engine on its own.
+    pub cluster: Option<String>,
 }
 
 /// What an engine was started with that its settings outside the project can change (ductus.env,
@@ -259,6 +263,7 @@ impl Default for EngineOptions {
             inspect: None,
             releases: None,
             standby: false,
+            cluster: None,
         }
     }
 }
@@ -554,10 +559,26 @@ async fn run_engine(root: &Path, database_url: &str, mut options: EngineOptions)
     // applied, workers started): it must be this engine's. A takeover only checks that now, and
     // claims once the engine it takes over from let go.
     let instance = audit::new_instance();
-    let me = ownership::Me { instance: instance.clone(), host: audit::host_name(), environment: options.env.clone() };
+    // A cluster's member (1.2.3): the build must have a coordinator, and allow it here (the
+    // license, in production), before anything is claimed.
+    let coordinator = match &options.cluster {
+        None => None,
+        Some(cluster) => Some((
+            cluster.clone(),
+            cluster_allowed(&store, options.standby, options.takeover.is_some(), &options.env).await?,
+        )),
+    };
+    let me = ownership::Me {
+        instance: instance.clone(),
+        host: audit::host_name(),
+        environment: options.env.clone(),
+        cluster: options.cluster.clone(),
+    };
     // Every delivery status this engine saves passes the fence (`Store::for_engine`): if another
-    // engine took one of its interfaces over while it was cut off, the save fails and it stops.
+    // engine took one of its interfaces over while it was cut off, the save fails and it stops. A
+    // cluster member's passes its lane's fence too.
     let store = store.for_engine(&instance);
+    let store = if coordinator.is_some() { store.in_cluster() } else { store };
     let queued: Vec<String> = configs.iter().filter(|c| !c.responds()).map(|c| c.name.clone()).collect();
     let wanted: Vec<_> = configs.iter().filter_map(lanes::Wanted::of).collect();
     let takeover = options.takeover.clone();
@@ -571,6 +592,9 @@ async fn run_engine(root: &Path, database_url: &str, mut options: EngineOptions)
         }
     });
     phases.mark(if takeover.is_some() { "ready to take the interfaces" } else { "interfaces claimed" });
+    if coordinator.is_some() {
+        lanes_unchanged_in_cluster(&store, &owner, &wanted).await?;
+    }
     // Each interface's lanes, a generation added where `ordering` changed: after the claim, and in
     // a takeover before it receives (what it stores goes to the new lanes, which only it reads; a
     // takeover that fails leaves them listed, for the next start to read).
@@ -637,6 +661,7 @@ async fn run_engine(root: &Path, database_url: &str, mut options: EngineOptions)
     // Every queued interface's intake first: routes need their target's.
     let mut intakes = std::collections::HashMap::new();
     let mut parts = Vec::with_capacity(configs.len());
+    let mut joining = coordinator.as_ref().map(|_| cluster::Builder::new());
     for config in configs {
         let config = Arc::new(config);
         let wake = Arc::new(Wake::new(config.slots(), config.destinations().count()));
@@ -649,8 +674,16 @@ async fn run_engine(root: &Path, database_url: &str, mut options: EngineOptions)
             .collect();
         // Respond mode has no queue: one lane, never read.
         let layout = layouts.remove(&config.name).unwrap_or_else(|| lanes::Layout::single(1, ""));
-        let lanes =
-            Arc::new(lanes::Lanes::new(layout, config.slots(), config.destinations().count()).shared_for(&config.name));
+        let lanes = lanes::Lanes::new(layout, config.slots(), config.destinations().count());
+        let lanes = Arc::new(match &joining {
+            Some(cluster) if !config.responds() => cluster.lanes(lanes),
+            _ => lanes,
+        });
+        if let Some(cluster) = joining.as_mut()
+            && !config.responds()
+        {
+            cluster.add(&config.name, lanes.clone(), wake.clone());
+        }
         // Its own, so a restart in place (new lanes) stops the old lanes' watch.
         let retiring = ended.child_token();
         lanes::retire_when_settled(store.clone(), config.name.clone(), lanes.clone(), retiring.clone());
@@ -1251,6 +1284,19 @@ async fn run_engine(root: &Path, database_url: &str, mut options: EngineOptions)
         engine.tidy_releases();
     }
     owner.watch(store.clone(), stopping.clone());
+    // Its part of the cluster, and the coordinator's when it's this member that decides.
+    if let (Some(joining), Some((cluster, coordinator))) = (joining, coordinator) {
+        let member = joining.build(cluster::Engine {
+            store: store.clone(),
+            instance: instance.clone(),
+            cluster,
+            environment: options.env.clone(),
+            ownership: owner.ownership.clone(),
+            ended: ended.clone(),
+        });
+        tokio::spawn(member.clone().run());
+        tokio::spawn(coordinator.coordinate(member));
+    }
     let mut control = match options.control || !options.reloads_in_place {
         true => handover::Control::listen(options.control, options.rebuild.clone(), options.stop_request.clone()),
         false => handover::Control::in_place_only(debugged_names),
@@ -1344,6 +1390,68 @@ async fn run_engine(root: &Path, database_url: &str, mut options: EngineOptions)
         (None, Some(next)) => Ok(Ended::HandedOver(next)),
         (None, None) => Ok(Ended::Stopped),
     }
+}
+
+/// Whether this engine may join its cluster (`options.cluster`): the build has a coordinator,
+/// which allows it here, and the start isn't a standby's or a takeover's (a cluster's members take
+/// over from each other already; one is stopped and started again, not handed over). Returns the
+/// coordinator. (Not given the options: they aren't `Sync`, and the start's future must be `Send`.)
+async fn cluster_allowed(
+    store: &Store,
+    standby: bool,
+    takeover: bool,
+    environment: &str,
+) -> Result<Arc<dyn extensions::Coordinator>> {
+    if standby {
+        return Err(ownership::Refused(
+            "a member of a cluster can't be a standby too: the cluster's other members read its lanes when it ends; \
+             start it without --standby"
+                .into(),
+        )
+        .into());
+    }
+    if takeover {
+        return Err(ownership::Refused(
+            "a member of a cluster isn't handed over: stop it and start the new version (the other members read its \
+             lanes meanwhile)"
+                .into(),
+        )
+        .into());
+    }
+    let Some(coordinator) = extensions::get().coordinator.clone() else {
+        return Err(ownership::Refused(cluster::NOT_IN_THIS_BUILD.into()).into());
+    };
+    coordinator.allowed(store, environment).await?;
+    Ok(coordinator)
+}
+
+/// A cluster member's start with other members running (1.2.3): its interfaces' lanes must be
+/// theirs. A change of `ordering` would add lanes the others' workers don't know; it's refused,
+/// saying to stop the cluster's members and start them with the new project (rolling a change
+/// through a running cluster comes with 1.2.6).
+async fn lanes_unchanged_in_cluster(store: &Store, owner: &ownership::Owner, wanted: &[lanes::Wanted]) -> Result<()> {
+    let decided = lanes::read(store, wanted).await?;
+    if decided.changes.is_empty() {
+        return Ok(());
+    }
+    let others: Vec<String> = store
+        .other_engines(owner.instance())
+        .await?
+        .into_iter()
+        .filter(|e| e.cluster.as_deref() == owner.cluster())
+        .map(|e| e.instance)
+        .collect();
+    if others.is_empty() {
+        return Ok(());
+    }
+    let changed: Vec<&str> = decided.changes.iter().map(|c| c.interface.as_str()).collect();
+    let why = format!(
+        "the `ordering` of {} differs from what the cluster's running members ({}) read: stop them all and start them \
+         with this project (a member can't read lanes the others don't know)",
+        changed.join(", "),
+        others.join(", ")
+    );
+    Err(owner.refused(store, why).await)
 }
 
 /// How long a stopping engine waits for the REST API's requests in flight before it ends. The
@@ -1533,20 +1641,42 @@ pub async fn stop_signal() -> &'static str {
 pub(crate) struct Wake {
     destinations: usize,
     notify: Box<[Notify]>,
+    /// A cluster member's (1.2.3): a lane another member reads is woken there (`cluster`).
+    elsewhere: std::sync::OnceLock<cluster::Elsewhere>,
 }
 
 impl Wake {
     pub(crate) fn new(slots: u32, destinations: usize) -> Self {
         let destinations = destinations.max(1); // respond mode has none, and no queue
-        Self { destinations, notify: (0..slots as usize * destinations).map(|_| Notify::new()).collect() }
+        Self {
+            destinations,
+            notify: (0..slots as usize * destinations).map(|_| Notify::new()).collect(),
+            elsewhere: std::sync::OnceLock::new(),
+        }
+    }
+
+    /// Wake lanes this engine doesn't read on the cluster's member that does (`cluster`).
+    pub(crate) fn send_elsewhere(&self, elsewhere: cluster::Elsewhere) {
+        let _ = self.elsewhere.set(elsewhere);
     }
 
     pub(crate) fn slots(&self) -> usize {
         self.notify.len() / self.destinations
     }
 
-    /// Wake the owners of a lane (same assignment as `lanes::Layout::lanes_of_slot`).
+    /// Wake the owners of a lane (same assignment as `lanes::Layout::lanes_of_slot`): this
+    /// engine's workers, or in a cluster the member that reads it.
     pub(crate) fn lane(&self, partition: i32) {
+        if let Some(elsewhere) = self.elsewhere.get()
+            && elsewhere.wake(partition)
+        {
+            return;
+        }
+        self.local_lane(partition);
+    }
+
+    /// Wake this engine's workers of a lane.
+    pub(crate) fn local_lane(&self, partition: i32) {
         let slot = partition as usize % self.slots();
         self.notify[slot * self.destinations..][..self.destinations].iter().for_each(Notify::notify_one);
     }

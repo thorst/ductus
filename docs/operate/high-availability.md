@@ -4,7 +4,8 @@ What keeps interfaces running through a restart, an upgrade, a dead server or a 
 failover, and how the work inside an interface is spread so one slow patient or one bad message
 doesn't hold up the rest. Read the first section before you plan a second server: Ductus runs
 **one engine per interface**; a standby server **takes over by itself** in the official build
-(`ductus run --standby`), and is started by hand in the community edition.
+(`ductus run --standby`), and is started by hand in the community edition; the official build's
+**clusters** (`ductus run --cluster`) share an interface's lanes between engines.
 
 ## What protects what
 
@@ -33,7 +34,9 @@ spread a large project over servers (feeds on one, APIs on another). **An interf
 engine at a time**: an engine started with an interface another live engine is running refuses
 to start, exit 3, naming the other engine's host and pid
 ([nuance](../nuances/engines.md#an-interface-runs-on-one-engine-at-a-time-a-second-one-is-refused-level-2)).
-Two engines on one interface would both send each message, and one patient's order would break.
+Two engines on one interface would both send each message, and one patient's order would break. (The
+official build's [clusters](#a-cluster-engines-that-share-interfaces-official-build) share an
+interface between engines, each lane read by one of them.)
 
 The Overview's **other engines on this database** card, and `GET /api/v1/engine` `others`, list
 them. A refused start is in the audit log (`engine.refused`).
@@ -103,6 +106,74 @@ community edition refuses `--standby` and runs the standby below.
 **Not yet:** `--standby` as the Windows service (a later 1.2 release; until then the standby below,
 by hand); a standby that's loaded and ready before it takes over (it starts then: a quarter of a
 second for one interface, measured above, more for a large project).
+
+## A cluster: engines that share interfaces (official build)
+
+A standby waits while one engine does the work. A **cluster** shares it: start the engine on two
+servers or more with the same project, database and environment, each with `--cluster NAME`
+(`DUCTUS_CLUSTER=east` in ductus.env). Every member runs every interface:
+
+- **Every member listens and stores** what it receives, so senders (through your load balancer)
+  may connect to any of them.
+- **Each lane is read by one member**: an interface's lanes (`ordering.partitions`) are shared out,
+  so a patient's messages are sent in order by one member, whichever member stored them. A
+  message stored on a member that doesn't read its lane wakes the member that does, over the
+  database (`NOTIFY`); measured below
+  ([nuance](../nuances/engines.md#in-a-cluster-a-message-stored-on-one-member-may-be-sent-by-another-level-2)).
+- **When a member ends**, the others read its lanes at once (a crash, a `kill -9`, a stop; within
+  ~25 s when its host vanished, as for a standby). Measured below.
+- **When a member starts** (a new server, or one back after a restart), lanes move to it until
+  the members read about as many each. A lane moves only once the member reading it has saved
+  what it had in hand: never read by two at once
+  ([nuance](../nuances/engines.md#a-lane-moves-only-once-its-member-saved-what-it-had-in-hand-level-4)).
+- **File pickup and schedules** run on one member, the one listed as running the interface; when
+  it ends, another takes them
+  ([nuance](../nuances/engines.md#file-pickup-and-schedules-run-on-one-member-of-a-cluster-level-3)).
+
+```text
+$ ductus run --cluster east --env prod
+INFO ductus_runtime::cluster: joined the cluster cluster=east
+INFO ductus_enterprise::cluster: coordinating the cluster: this engine decides which member reads which lane cluster=east
+INFO ductus_runtime::cluster: this engine's lanes changed interface=adt takes=[0, 1, 2, 3, 4, 5, 6, 7] gives_up=[]
+```
+
+**Who decides:** one member, the cluster's coordinator, leases the lanes; the others wait to take
+that role, asking the database nothing (as a standby waits). It plans when a member starts or
+ends, never on a timer. The Overview's **other engines on this database** card and `GET
+/api/v1/engine` (`cluster`, and each of `others`) say which engines are members; the table
+`lane_leases` says who reads each lane ([schema](../schema.md)).
+
+**Measured** (the official build's `demo-cluster.sh`, two members on one machine, one interface of
+8 lanes, 800 messages in through both members' listeners): from the ACK to the send, the 400 messages read by the other member took 12–14 ms on average (p95 26–31 ms) and the 400 read where they were stored 12–13 ms (p95 23–27 ms), over two runs: the wake costs about a millisecond. A member killed with
+60 messages waiting in its lanes: the other member read all 8 lanes 0.05–0.07 s after the kill, and sent the 60 about 1 s after (the receiver had been down: the member waited out its retry back-off before sending, see [retries](../configure/delivery.md#failures-retry)). Lanes moving back to a member that started again
+while 600 messages flowed lost none and kept every patient's order.
+
+**Two members never send the same lane:** a member reads only the lanes leased to it, and a lane
+moves only when its holder lets go. For what that can't cover (a member cut off from the database
+long enough for its lanes to go to the others, then waking), each status a member saves checks,
+in the same statement, that it still reads that lane, and the member stops at its first save in
+a lane that moved
+([nuance](../nuances/engines.md#a-member-cut-off-from-the-database-stops-at-its-first-save-in-a-lane-that-moved-level-4)).
+
+**Changing a cluster:** members take no deploy in place, reload or handover yet: stop each member
+and start it with the new project or binary, one at a time; the others read its lanes meanwhile. A
+change of an interface's `ordering` needs every member stopped first: a member that would read
+lanes the others don't know is refused while they run
+([nuance](../nuances/engines.md#a-clusters-members-change-one-at-a-time-by-a-restart-level-3)).
+Rolling changes through a running cluster comes with 1.2.6.
+
+**Licensing:** in production, a license that includes `clustering`; one that ends lets the
+cluster go on (nothing stops messages), with a warning. Other environments need none. The
+community edition refuses `--cluster`.
+
+**When to use which:** a standby when one server carries the load and you want another to step in;
+a cluster when you want the servers to share the work too, or to add one without stopping
+anything. The database still stores every message: a cluster spreads sending (your interfaces'
+code, the receivers' round trips), not storing ([the database is the single point to
+protect](#the-database-is-the-single-point-to-protect)).
+
+**Not yet:** lanes weighed by their backlog and send time (1.2.4: today they're shared by count);
+members that run only some interfaces, or only intake (1.2.5); rolling deploys (1.2.6).
 
 ## A standby server started by hand (community edition)
 

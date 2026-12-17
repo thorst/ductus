@@ -2767,6 +2767,11 @@ export interface components {
             ended: number;
         };
         EngineInfo: {
+            /**
+             * @description The cluster this engine is a member of (`ductus run --cluster`, the official build): its
+             *     interfaces' lanes are shared with the other members. Absent: an engine on its own.
+             */
+            cluster?: string | null;
             deployment?: components["schemas"]["DeploymentInfo"] | null;
             drain: components["schemas"]["DrainStatus"];
             environment: string;
@@ -3925,6 +3930,8 @@ export interface components {
             lanes: number;
         };
         OtherEngine: {
+            /** @description The cluster it's a member of (`ductus run --cluster`, the official build). Absent: none. */
+            cluster?: string | null;
             environment: string;
             host: string;
             /** @description The interfaces it runs (respond-mode HTTP interfaces aren't claimed, so not listed). */

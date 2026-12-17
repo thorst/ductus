@@ -19,7 +19,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 
 - [Messages and delivery](delivery.md) (6)
 - [The store (Postgres)](store.md) (9)
-- [Several engines on one database](engines.md) (7)
+- [Several engines on one database](engines.md) (12)
 - [Retention](retention.md) (7)
 - [Several destinations](destinations.md) (10)
 - [Order, retries and durability](ordering.md) (12)
@@ -113,12 +113,13 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [The Windows files aren't signed: SmartScreen says "unknown publisher"](windows.md#the-windows-files-arent-signed-smartscreen-says-unknown-publisher-level-1) (Windows)
 - [Certificate files: write the drive](windows.md#certificate-files-write-the-drive-level-1) (Windows)
 
-## Level 2: Practitioner (165)
+## Level 2: Practitioner (166)
 
 - [Stopping the engine: what finishes and what waits](delivery.md#stopping-the-engine-what-finishes-and-what-waits-level-2) (Messages and delivery)
 - [A start waits 30 s for a database that refuses, then says why](store.md#a-start-waits-30-s-for-a-database-that-refuses-then-says-why-level-2) (The store (Postgres))
 - [The Postgres setup rewrites its own settings file; your changes go in one of your own](store.md#the-postgres-setup-rewrites-its-own-settings-file-your-changes-go-in-one-of-your-own-level-2) (The store (Postgres))
 - [An interface runs on one engine at a time; a second one is refused](engines.md#an-interface-runs-on-one-engine-at-a-time-a-second-one-is-refused-level-2) (Several engines on one database)
+- [In a cluster, a message stored on one member may be sent by another](engines.md#in-a-cluster-a-message-stored-on-one-member-may-be-sent-by-another-level-2) (Several engines on one database)
 - [Messages are kept at least their window, and gone within a period after](retention.md#messages-are-kept-at-least-their-window-and-gone-within-a-period-after-level-2) (Retention)
 - [Pending messages are never purged; past the window they're held](retention.md#pending-messages-are-never-purged-past-the-window-theyre-held-level-2) (Retention)
 - [Quarantined messages are kept until resolved, unless you say `purge`](retention.md#quarantined-messages-are-kept-until-resolved-unless-you-say-purge-level-2) (Retention)
@@ -281,7 +282,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [What goes to the Event Log, and what only to the files](windows.md#what-goes-to-the-event-log-and-what-only-to-the-files-level-2) (Windows)
 - [The Windows service can only touch what you give it](windows.md#the-windows-service-can-only-touch-what-you-give-it-level-2) (Windows)
 
-## Level 3: Professional (136)
+## Level 3: Professional (138)
 
 - [A message can be delivered twice](delivery.md#a-message-can-be-delivered-twice-level-3) (Messages and delivery)
 - [Your transform can run more than once for the same message](delivery.md#your-transform-can-run-more-than-once-for-the-same-message-level-3) (Messages and delivery)
@@ -295,6 +296,8 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [Losing the database connection pauses sending, not receiving](engines.md#losing-the-database-connection-pauses-sending-not-receiving-level-3) (Several engines on one database)
 - [PgBouncer in transaction mode can't hold the engine's lock](engines.md#pgbouncer-in-transaction-mode-cant-hold-the-engines-lock-level-3) (Several engines on one database)
 - [A standby reads its project when it takes over, not when it starts](engines.md#a-standby-reads-its-project-when-it-takes-over-not-when-it-starts-level-3) (Several engines on one database)
+- [File pickup and schedules run on one member of a cluster](engines.md#file-pickup-and-schedules-run-on-one-member-of-a-cluster-level-3) (Several engines on one database)
+- [A cluster's members change one at a time, by a restart](engines.md#a-clusters-members-change-one-at-a-time-by-a-restart-level-3) (Several engines on one database)
 - [One retention change at a time per interface](retention.md#one-retention-change-at-a-time-per-interface-level-3) (Retention)
 - [A destination's own file has its own module-level values](destinations.md#a-destinations-own-file-has-its-own-module-level-values-level-3) (Several destinations)
 - [Pausing one key: that patient waits, in order, and everyone else goes on](destinations.md#pausing-one-key-that-patient-waits-in-order-and-everyone-else-goes-on-level-3) (Several destinations)
@@ -420,13 +423,15 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [A refused connection takes about a second on Windows, and `localhost` may be `::1` first](windows.md#a-refused-connection-takes-about-a-second-on-windows-and-localhost-may-be-1-first-level-3) (Windows)
 - [Writing many small files is several times slower on Windows](windows.md#writing-many-small-files-is-several-times-slower-on-windows-level-3) (Windows)
 
-## Level 4: Advanced (49)
+## Level 4: Advanced (51)
 
 - [A query that holds the message tables for days can pause intake](store.md#a-query-that-holds-the-message-tables-for-days-can-pause-intake-level-4) (The store (Postgres))
 - [A synchronous standby adds its flush and round trip to every strict ACK](store.md#a-synchronous-standby-adds-its-flush-and-round-trip-to-every-strict-ack-level-4) (The store (Postgres))
 - [Turning synchronous_commit off on the server makes every interface relaxed](store.md#turning-synchronous_commit-off-on-the-server-makes-every-interface-relaxed-level-4) (The store (Postgres))
 - [A database connection that broke in the last second fails one statement](store.md#a-database-connection-that-broke-in-the-last-second-fails-one-statement-level-4) (The store (Postgres))
 - [An engine cut off by a frozen VM sends what it had in hand once more](engines.md#an-engine-cut-off-by-a-frozen-vm-sends-what-it-had-in-hand-once-more-level-4) (Several engines on one database)
+- [A lane moves only once its member saved what it had in hand](engines.md#a-lane-moves-only-once-its-member-saved-what-it-had-in-hand-level-4) (Several engines on one database)
+- [A member cut off from the database stops at its first save in a lane that moved](engines.md#a-member-cut-off-from-the-database-stops-at-its-first-save-in-a-lane-that-moved-level-4) (Several engines on one database)
 - [Shortening frees disk when partitions go, not at once](retention.md#shortening-frees-disk-when-partitions-go-not-at-once-level-4) (Retention)
 - [After a change of `ordering`, new messages of a key wait for its older ones](ordering.md#after-a-change-of-ordering-new-messages-of-a-key-wait-for-its-older-ones-level-4) (Order, retries and durability)
 - [`durability: relaxed` can lose the last fraction of a second](ordering.md#durability-relaxed-can-lose-the-last-fraction-of-a-second-level-4) (Order, retries and durability)

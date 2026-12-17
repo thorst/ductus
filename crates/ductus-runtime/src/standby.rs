@@ -51,6 +51,7 @@ pub async fn standby(make: impl Fn() -> Result<(PathBuf, String, EngineOptions)>
             version: env!("CARGO_PKG_VERSION"),
             environment: &options.env,
             standby: true,
+            cluster: None,
         };
         // Listed as a standby while it waits; the lock goes, and the record with it, before the start.
         let lock = store.lock_engine(&me, None).await.context("recording this standby")?;

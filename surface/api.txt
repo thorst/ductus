@@ -360,6 +360,7 @@ EditResult.interface: text
 EditResult.original: integer
 EditResult.replaced: list of text
 EndedSessions.ended: integer
+EngineInfo.cluster: text
 EngineInfo.deployment: DeploymentInfo
 EngineInfo.drain: DrainStatus
 EngineInfo.environment: text
@@ -781,6 +782,7 @@ NewUserRequest.role: text
 NewUserRequest.username: text
 OldLanes.key: text
 OldLanes.lanes: integer
+OtherEngine.cluster: text
 OtherEngine.environment: text
 OtherEngine.host: text
 OtherEngine.interfaces: list of text
