@@ -5,6 +5,15 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
+# Not a native library: the name under which build.rs tells a crate that builds its own binary of
+# this command (the official build) where the Event Log's message table is (DEP_DUCTUS_MESSAGES_RC).
+links = "ductus_messages"
+
+[lib]
+# The command as a library (`ductus_cli::main`), so another binary can run it with its own
+# implementations registered first (`ductus_runtime::extensions`); src/main.rs is this crate's.
+name = "ductus_cli"
+path = "src/lib.rs"
 
 [dependencies]
 anyhow = "1.0.104"

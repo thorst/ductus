@@ -12,6 +12,7 @@ The audit log records who did what, to what, from where, and how it ended: on th
 | `second_factor.enrol` | Someone set up a second factor for their account (an authenticator app's codes, and ten recovery codes). |
 | `second_factor.remove` | Someone removed their own second factor (allowed while `auth.second_factor` is `optional`). |
 | `second_factor.recovery_codes` | Someone made new recovery codes: the ones they had stop working. |
+| `license.install` | Someone installed a license file (`ductus license install`, the console's License page): its id is the subject, what it grants the detail. |
 | `user.reset_second_factor` | An admin (on the Users page, or `ductus user reset-second-factor` on the server) removed someone's second factor: their next sign-in asks for the password only. |
 | `user.create` | An account was made: by an admin, at the command line, at a directory person's first sign-in, or by the engine for a directory person who owns something (`"reason": "owner"`). |
 | `user.update` | An admin changed an account's role, permissions, name or email. |

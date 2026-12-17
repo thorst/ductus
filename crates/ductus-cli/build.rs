@@ -19,4 +19,7 @@ fn main() {
     let path = bin.display().to_string().replace('\\', "\\\\");
     std::fs::write(&rc, format!("1 MESSAGETABLE \"{path}\"\n")).unwrap();
     embed_resource::compile(&rc, embed_resource::NONE).manifest_optional().unwrap();
+    // For a crate that builds its own binary of this command (the official build): it embeds the
+    // same table, read from DEP_DUCTUS_MESSAGES_RC (Cargo.toml's `links`).
+    println!("cargo:rc={}", rc.display());
 }

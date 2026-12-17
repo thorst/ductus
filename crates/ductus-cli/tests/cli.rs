@@ -69,6 +69,36 @@ fn a_commands_log_never_reaches_its_output() {
     assert!(stdout.starts_with("dux_") && stdout.trim().is_ascii(), "{stdout}");
 }
 
+/// The community edition says there's nothing to license and refuses license files (1.2.1):
+/// storage, the command and the API are open; reading a file is the official build's.
+#[test]
+fn the_community_edition_takes_no_license() {
+    let Ok(db) = std::env::var("DUCTUS_TEST_DATABASE_URL") else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let run = |args: &[&str]| {
+        let out =
+            Command::new(env!("CARGO_BIN_EXE_ductus")).args(args).env("DUCTUS_DATABASE_URL", &db).output().unwrap();
+        (
+            out.status.success(),
+            format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)),
+        )
+    };
+    let (ok, out) = run(&["license"]);
+    assert!(ok && out.contains("edition: community") && out.contains("license: none needed"), "{out}");
+    let (ok, out) = run(&["license", "show", "--json"]);
+    let status = parse_json(&out);
+    assert!(ok, "{out}");
+    assert_eq!(
+        (&status["edition"], &status["takes_licenses"], &status["state"]),
+        (&"community".into(), &false.into(), &"none".into())
+    );
+    assert!(status["banner"].is_null(), "{out}");
+    let file = dir.path().join("mercy.ductus-license");
+    std::fs::write(&file, r#"{"ductus_license": 1}"#).unwrap();
+    let (ok, out) = run(&["license", "install", file.to_str().unwrap()]);
+    assert!(!ok && out.contains("wasn't installed") && out.contains("community edition"), "{out}");
+}
+
 /// The docs' reference pages are made by `ductus reference docs` and committed: a change to a
 /// command, an API operation, a setting, an Event Log ID, a metric or an audit action that isn't
 /// written into them fails here.

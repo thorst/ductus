@@ -145,6 +145,9 @@ pub struct Lanes {
     pub layout: Layout,
     slots: u32,
     changing: Option<Changing>,
+    /// The lanes this engine runs (`extensions::Coordinator`): all of them, unless a
+    /// coordinator shares the interface between engines.
+    share: crate::extensions::Share,
 }
 
 #[derive(Debug)]
@@ -182,16 +185,32 @@ impl Lanes {
                 settled: watch::Sender::new(old * destinations == 0),
             }
         });
-        Self { layout, slots: slots.max(1), changing }
+        Self { layout, slots: slots.max(1), changing, share: crate::extensions::Share::All }
+    }
+
+    /// The lanes of `interface` this engine runs, as the build's coordinator decides
+    /// (`extensions::get().coordinator`): asked once, here, not per read.
+    pub fn shared_for(self, interface: &str) -> Self {
+        let share = crate::extensions::get().coordinator.share(interface, &self.layout);
+        self.with_share(share)
+    }
+
+    fn with_share(mut self, share: crate::extensions::Share) -> Self {
+        self.share = share;
+        self
     }
 
     pub fn lane_of(&self, key: &str) -> i32 {
         self.layout.lane_of(key)
     }
 
-    /// Every lane of `slot`, held or not.
+    /// Every lane of `slot` this engine runs, held or not.
     pub fn of_slot(&self, slot: u32) -> Vec<i32> {
-        self.layout.lanes_of_slot(slot, self.slots)
+        let mut lanes = self.layout.lanes_of_slot(slot, self.slots);
+        if let crate::extensions::Share::Only(_) = &self.share {
+            lanes.retain(|l| self.share.runs(*l));
+        }
+        lanes
     }
 
     pub fn is_changing(&self) -> bool {
@@ -691,6 +710,22 @@ mod tests {
         let same = Lanes::new(Layout::single(64, "PID-3.1"), 4, 2);
         assert!(!same.is_changing() && same.watch(0).is_none());
         assert_eq!(same.readable(3, 1).lanes, (0..64).filter(|l| l % 4 == 3).collect::<Vec<_>>());
+    }
+
+    /// A coordinator's share (`extensions::Coordinator`, clustering): each slot reads only the
+    /// lanes this engine was given; the community edition's (`shared_for`) leaves every lane.
+    #[test]
+    fn workers_read_only_the_lanes_their_engine_runs() {
+        let every = Lanes::new(Layout::single(8, "PID-3.1"), 2, 1).shared_for("adt");
+        assert_eq!(every.of_slot(1), vec![1, 3, 5, 7]);
+        let some = Lanes::new(Layout::single(8, "PID-3.1"), 2, 1)
+            .with_share(crate::extensions::Share::Only([0, 1, 2, 3].into()));
+        assert_eq!((some.of_slot(0), some.of_slot(1)), (vec![0, 2], vec![1, 3]));
+        assert_eq!(some.readable(1, 0).lanes, vec![1, 3]);
+        let none = Lanes::new(Layout::single(8, "PID-3.1"), 2, 1).with_share(crate::extensions::Share::Only([].into()));
+        // Its worker ends at once (`worker.rs`, as with more workers than lanes): a share that
+        // changes while the interface runs (1.2.3) must start it again.
+        assert!(none.of_slot(0).is_empty());
     }
 
     fn wanted(name: &str, lanes: i32, key: &str) -> Wanted {

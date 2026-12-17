@@ -20,6 +20,7 @@ mod export;
 mod history;
 mod key_pauses;
 mod lanes;
+mod licenses;
 mod link;
 pub mod migrations;
 mod releases;
@@ -53,6 +54,7 @@ pub use export::{Import, MOVED, NOT_MOVED, Snapshot, Waiting, latest_schema};
 pub use history::{AuditEntry, DeploymentEntry, DocsEntry, Page as HistoryPage, Part, VersionFiles};
 pub use key_pauses::{KeyPause, Resumed};
 pub use lanes::{LaneGeneration, LaneWrites, NewGeneration, lane_of};
+pub use licenses::InstalledLicense;
 pub use link::{LinkFirst, LinkId, LinkOrigin, LinkPauseRow, LinkStored};
 pub use releases::{
     CheckRow, LastDeployed, NewCheck, NewRelease, Place, ProjectRunning, ReleaseContents, ReleaseFile, ReleaseRow,

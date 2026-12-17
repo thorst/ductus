@@ -228,6 +228,11 @@ ductus import --database-url from DUCTUS_DATABASE_URL
 ductus import <FILE>
 ductus init
 ductus init <DIR>
+ductus license
+ductus license install
+ductus license install <FILE>
+ductus license show
+ductus license show --json
 ductus new
 ductus new interface
 ductus new interface --format <FORMAT>

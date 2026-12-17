@@ -26,6 +26,7 @@ Options can also come from the environment (the variable each one names), or fro
 | [`ductus docs`](docs.md) | The company-defined documentation fields (`docs-schema.yaml`) and their values (`custom:`) for every interface, destination and resource. |
 | [`ductus owners`](owners.md) | Who owns which interface, destination and resources.yaml entry (`about.owner`, `owner` on a destination someone else owns, `owner` in resources.yaml), and, with a database, whether each owner is an account (username, email or display name), a team in `owners:` or nobody. |
 | [`ductus user`](user.md) | Manage the people who sign in (in the engine's database; that is how the first admin is made). |
+| [`ductus license`](license.md) | The license: which build this is and what its installed license file grants, or install one (`ductus license install FILE`). |
 | [`ductus token`](token.md) | Manage REST API tokens (in the engine's database). |
 | [`ductus audit`](audit.md) | The audit log (who did what), straight from the engine's database. |
 | [`ductus export`](export.md) | Write this engine's database, without its messages, to one file for a new database (`ductus import`): people, tokens, pauses, file pickup's progress, dedupe keys, alerts, the deploy history and the audit log. |

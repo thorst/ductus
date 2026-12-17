@@ -3588,6 +3588,24 @@ async fn password_changes_end_other_sessions() {
     people.forget().await.unwrap();
 }
 
+/// License files (1.2.1): the newest installed is the one in force, its bytes kept as given (what
+/// they grant is the build's to read), with who installed it and its audit row.
+#[tokio::test]
+async fn the_newest_license_file_is_the_one_in_force() {
+    let Some(store) = store().await else { return };
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+    let (first, second) = (format!("lic_test_{nanos}_a"), format!("lic_test_{nanos}_b"));
+    let audit = |id| ductus_store::Audit::new(ductus_store::By::cli("ann"), "license.install").subject(id);
+    store.install_license(&first, b"first file", &audit(first.as_str())).await.unwrap();
+    let kept = store.install_license(&second, b"second \x00 file", &audit(second.as_str())).await.unwrap();
+    assert_eq!((kept.id.as_str(), kept.installed_by.as_str()), (second.as_str(), "ann"));
+    let now = store.license().await.unwrap().unwrap();
+    assert_eq!((now.id, now.file), (second.clone(), b"second \x00 file".to_vec()));
+    let filter = ductus_store::AuditFilter { action: Some("license.install"), limit: 50, ..Default::default() };
+    let rows = store.audit_log(&filter).await.unwrap();
+    assert!(rows.iter().any(|r| r.subject.as_deref() == Some(second.as_str())), "recorded with the file");
+}
+
 /// A second factor (1.0.2): a key shown becomes the account's only when the code confirms that
 /// same key; each code's time step is taken once and never an older one; a recovery code works
 /// once; a reset clears it all, and only a local account can start one. The store keeps what it's

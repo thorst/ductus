@@ -45,6 +45,7 @@ const AXE_PAGES = [
   "/connections",
   "/tokens",
   "/users",
+  "/license",
   "/account",
   "/api-reference",
   "/appearance",
@@ -335,6 +336,21 @@ test("retention, the shorter window waiting, drain and connection checks, as a v
   await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Tokens" })).toHaveCount(0);
   await page.goto("/tokens");
   await expect(page.getByText("Managing tokens needs an admin token.")).toBeVisible();
+});
+
+// The demo runs the community edition (1.2.1): the page says there's nothing to license, offers no
+// install, and no page carries a license banner.
+test("the License page says which build this is", async ({ page }) => {
+  await signIn(page, "/license");
+  await expect(page.getByRole("heading", { level: 1, name: "License" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "This build" })).toContainText("community edition");
+  await expect(page.getByRole("button", { name: "Install a license file" })).toHaveCount(0);
+  await expect(page.getByRole("status", { name: "License" })).toHaveCount(0);
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Overview" }).first().click();
+  await expect(page.getByRole("status", { name: "License" })).toHaveCount(0);
+  await expect(
+    page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "License" }).first(),
+  ).toBeVisible();
 });
 
 test("the API reference is in the binary and loads only when opened", async ({ page }) => {

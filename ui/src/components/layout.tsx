@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Outlet, useNavigate, type LinkProps } from "@tanstack/react-router";
 import {
   Archive,
+  BadgeCheck,
   Bell,
   BookOpen,
   Check,
@@ -30,7 +31,7 @@ import { useCanAudit, useIsAdmin } from "@/api/actions";
 import { api } from "@/api/client";
 import { useLiveUpdates, type LiveState } from "@/api/live";
 import { forgetSync } from "@/api/appearance";
-import { engine, interfaceTotals, session } from "@/api/queries";
+import { engine, interfaceTotals, license, session } from "@/api/queries";
 import { useOpenAlerts } from "@/components/alerts";
 import { Logo } from "@/components/logo";
 import { count } from "@/lib/format";
@@ -84,6 +85,7 @@ const NAV: { heading?: string; links: NavLink[] }[] = [
       { to: "/users", label: "Users", icon: Users, admin: true },
       { to: "/tokens", label: "Tokens", icon: KeyRound, admin: true },
       { to: "/audit", label: "Audit", icon: ScrollText, audit: true },
+      { to: "/license", label: "License", icon: BadgeCheck },
       { to: "/api-reference", label: "API reference", icon: BookOpen },
     ],
   },
@@ -128,9 +130,27 @@ export function Layout() {
           <NavLinks wide />
         </nav>
         <main id="main" className="min-w-0 flex-1 p-4 md:p-6">
+          <LicenseBanner />
           <Outlet />
         </main>
       </div>
+    </div>
+  );
+}
+
+/**
+ * While a license is ending or has ended (or the installed file isn't accepted): one sentence on
+ * every page, with the way to the License page. Nothing stops messages; it says what gets locked.
+ */
+function LicenseBanner() {
+  const { data } = useQuery(license);
+  if (!data?.banner) return null;
+  return (
+    <div role="status" aria-label="License" className="mb-4 rounded-md border border-warn/50 bg-warn/10 p-3 text-sm">
+      {data.banner}{" "}
+      <Link to="/license" className="font-medium">
+        License page
+      </Link>
     </div>
   );
 }

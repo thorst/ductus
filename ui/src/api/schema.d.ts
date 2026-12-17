@@ -802,6 +802,34 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/license": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The license: this build's edition, what the installed file grants, and a banner's sentence
+         *     when it's ending (within 30 days) or has ended. Nothing stops messages either way: a lapsed
+         *     license only locks changes to paid features' settings. Any signed-in caller (every page shows
+         *     the banner).
+         */
+        get: operations["license"];
+        /**
+         * Install a license file: checked by this build, kept in the database (every engine on it reads
+         *     the same one), and in force at once. Refused (422, saying why) when this build doesn't accept
+         *     it: the community edition takes none, and a file that's damaged, not signed by Ductus or already
+         *     ended is refused by the official build. Admin.
+         */
+        put: operations["install_license"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/me": {
         parameters: {
             query?: never;
@@ -3248,6 +3276,10 @@ export interface components {
             /** @description Every hit. */
             total: number;
         };
+        InstallLicense: {
+            /** @description The license file's whole text, as received (it's JSON; its signature covers what it grants). */
+            file: string;
+        };
         InterfaceCounts: {
             /**
              * Format: int64
@@ -3594,6 +3626,56 @@ export interface components {
              *     at interfaces/adt/route.ts:6:11`); the message has the full text (`GET /messages/{id}`).
              */
             error: string;
+        };
+        /**
+         * @description What a license file grants: what its signature covers, as the build that checked it read it.
+         *     The file format is the official build's (served unchanged, later, by the customer site).
+         */
+        License: {
+            /** @description Who it's for, as the site shows it. */
+            customer: string;
+            /**
+             * Format: date-time
+             * @description When it ends. None: it doesn't.
+             */
+            expires?: string | null;
+            /** @description The paid features it turns on (`failover`, `clustering`, …). */
+            features: string[];
+            /** @description Its id, `lic_…`: the same file installed twice is one license. */
+            id: string;
+            /** Format: date-time */
+            issued: string;
+            /**
+             * Format: int32
+             * @description Production engines it covers (engines outside production need none).
+             */
+            production_nodes: number;
+        };
+        /**
+         * @description Where the license stands.
+         * @enum {string}
+         */
+        LicenseState: "none" | "valid" | "ending" | "lapsed" | "refused";
+        /** @description The license, as the page shows it. */
+        LicenseStatus: {
+            /** @description A sentence for every page's banner, when someone should act. None: nothing to do. */
+            banner?: string | null;
+            /**
+             * Format: int64
+             * @description Whole days until it ends (negative once it has). None: no end, or no license.
+             */
+            days_left?: number | null;
+            /** @description This build: `community`, or the official build's name. */
+            edition: string;
+            /** Format: date-time */
+            installed_at?: string | null;
+            installed_by?: string | null;
+            license?: components["schemas"]["License"] | null;
+            /** @description Why the installed file isn't accepted (`refused`). */
+            refused?: string | null;
+            state: components["schemas"]["LicenseState"];
+            /** @description Whether this build has paid features to license (false: the community edition). */
+            takes_licenses: boolean;
         };
         LinkFirstInfo: {
             engine: string;
@@ -6801,6 +6883,56 @@ export interface operations {
             };
             /** @description Another try runs on this engine */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    license: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LicenseStatus"];
+                };
+            };
+        };
+    };
+    install_license: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InstallLicense"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LicenseStatus"];
+                };
+            };
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

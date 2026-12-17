@@ -20,6 +20,7 @@ pub mod deployment;
 mod destination;
 pub mod doctor;
 pub mod events;
+pub mod extensions;
 pub mod fault;
 mod fetch_guard;
 mod files;
@@ -41,6 +42,7 @@ pub mod lanes;
 #[cfg(windows)]
 pub mod launcher;
 pub mod ldap;
+pub mod licensing;
 mod limiter;
 pub mod link;
 pub mod load_test;
@@ -638,7 +640,8 @@ async fn run_engine(root: &Path, database_url: &str, mut options: EngineOptions)
             .collect();
         // Respond mode has no queue: one lane, never read.
         let layout = layouts.remove(&config.name).unwrap_or_else(|| lanes::Layout::single(1, ""));
-        let lanes = Arc::new(lanes::Lanes::new(layout, config.slots(), config.destinations().count()));
+        let lanes =
+            Arc::new(lanes::Lanes::new(layout, config.slots(), config.destinations().count()).shared_for(&config.name));
         // Its own, so a restart in place (new lanes) stops the old lanes' watch.
         let retiring = ended.child_token();
         lanes::retire_when_settled(store.clone(), config.name.clone(), lanes.clone(), retiring.clone());

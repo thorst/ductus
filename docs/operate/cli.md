@@ -306,6 +306,17 @@ Each interface's retention, and, when there are any, changes in progress, shorte
 for `ductus retention confirm <interface>`, and expired partitions that had to stay because they
 held messages someone still needs ([retention and storage](retention.md)).
 
+## License
+
+```text
+$ ductus license
+edition: community
+license: none needed (the community edition has no paid features; the official build from getductus.com runs the same engine and takes license files)
+```
+
+Which build this is and, on the official build, the license in force; `ductus license install
+FILE` installs a renewed one ([editions and license files](license.md)).
+
 ## On the server: the service
 
 | | Linux | Windows |

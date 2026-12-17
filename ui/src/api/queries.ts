@@ -27,6 +27,17 @@ export const engine = queryOptions({
   refetchInterval: HEALTH_REFRESH_MS,
 });
 
+/**
+ * The license: this build's edition, what its installed file grants, and a banner's sentence when
+ * someone should act (it's ending or has ended). Read rarely: it changes when a file is installed.
+ */
+export const license = queryOptions({
+  queryKey: ["license"],
+  queryFn: async () => unwrap(await api.GET("/license")),
+  staleTime: 10 * 60_000,
+  refetchInterval: 60 * 60_000,
+});
+
 /** Which interfaces a list shows: searched and filtered by the engine (`GET /interfaces`). */
 export interface InterfaceFilter {
   q?: string;

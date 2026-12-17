@@ -1,0 +1,147 @@
+//! What the build that runs adds to the open core (1.2.1): the seam paid code plugs into without
+//! a fork. The open core is a whole engine on its own (the community edition); the official build
+//! is the same `main` with other implementations registered here first (`ductus-enterprise`,
+//! which depends on this crate, never the other way round).
+//!
+//! One build is one edition, so this is set once per process, before anything reads it
+//! (`install`, from the binary's `main`), and read everywhere after (`get`). Nothing is set in the
+//! community edition: `get` gives its implementations, which behave exactly as 1.1 did.
+//!
+//! Each seam answers one question:
+//! - `Licenses`: what a license file grants, or why it's refused. The community edition has
+//!   no paid features and refuses every file; storage, the API, the CLI and the console's License
+//!   page are open (`crate::licensing`), so a site sees its license the same way in either build.
+//! - `Coordinator`: which of an interface's lanes this engine runs. The community edition runs
+//!   every lane of every interface it claimed (one engine per interface); clustering (1.2.3)
+//!   shares them between engines.
+
+use crate::lanes::Layout;
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
+use std::sync::{Arc, OnceLock};
+use utoipa::ToSchema;
+
+/// The implementations this build runs with.
+pub struct Extensions {
+    /// The build's name, as the console's License page and `ductus license` say it: `community`
+    /// (this repository), or the official build's.
+    pub edition: &'static str,
+    pub licenses: Arc<dyn Licenses>,
+    pub coordinator: Arc<dyn Coordinator>,
+}
+
+impl Extensions {
+    /// The open core's: no paid features, every lane here.
+    pub fn community() -> Self {
+        Self { edition: "community", licenses: Arc::new(NoLicenses), coordinator: Arc::new(EveryLane) }
+    }
+}
+
+static INSTALLED: OnceLock<Extensions> = OnceLock::new();
+
+/// Run with `extensions` instead of the community edition's: once, from `main`, before anything
+/// reads them. A second call (or one after something read them) is refused, so a process never
+/// mixes two editions' answers.
+pub fn install(extensions: Extensions) -> anyhow::Result<()> {
+    INSTALLED.set(extensions).map_err(|_| anyhow::anyhow!("this build's extensions were set already"))
+}
+
+/// The implementations in force.
+pub fn get() -> &'static Extensions {
+    INSTALLED.get_or_init(Extensions::community)
+}
+
+/// What a license file grants: what its signature covers, as the build that checked it read it.
+/// The file format is the official build's (served unchanged, later, by the customer site).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+pub struct License {
+    /// Its id, `lic_…`: the same file installed twice is one license.
+    pub id: String,
+    /// Who it's for, as the site shows it.
+    pub customer: String,
+    pub issued: DateTime<Utc>,
+    /// When it ends. None: it doesn't.
+    pub expires: Option<DateTime<Utc>>,
+    /// Production engines it covers (engines outside production need none).
+    pub production_nodes: u32,
+    /// The paid features it turns on (`failover`, `clustering`, …).
+    pub features: BTreeSet<String>,
+}
+
+/// Reads license files. Called when one is installed and each time the license is read again
+/// (cheap: a signature check), never on the message path.
+pub trait Licenses: Send + Sync {
+    /// Whether this build has paid features to license at all.
+    fn takes_licenses(&self) -> bool;
+    /// What `file` grants, or why it isn't a license this build accepts, in a sentence that says
+    /// what to do. Expiry is judged by the caller (`crate::licensing`): a lapsed file is still
+    /// read, so the page can say whose it was and when it ended.
+    fn check(&self, file: &[u8]) -> Result<License, String>;
+}
+
+/// The community edition's: nothing to license.
+struct NoLicenses;
+
+impl Licenses for NoLicenses {
+    fn takes_licenses(&self) -> bool {
+        false
+    }
+
+    fn check(&self, _file: &[u8]) -> Result<License, String> {
+        Err("this is the community edition, which has no paid features to license: license files are for the \
+             official build (getductus.com), which runs the same engine and keeps this database as it is"
+            .into())
+    }
+}
+
+/// Which of an interface's lanes this engine runs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Share {
+    /// Every lane (the community edition, and any interface a coordinator doesn't share).
+    All,
+    /// These lanes only; the others are other engines'.
+    Only(BTreeSet<i32>),
+}
+
+impl Share {
+    pub fn runs(&self, lane: i32) -> bool {
+        match self {
+            Share::All => true,
+            Share::Only(lanes) => lanes.contains(&lane),
+        }
+    }
+}
+
+/// Decides which lanes of an interface this engine runs, when the interface's lanes are set up
+/// (its start, a deploy that changes its `ordering`), not per message: workers read only their
+/// share (`lanes::Lanes::of_slot`). Intake is never shared out: any engine running the interface
+/// stores what it receives, for whichever lane.
+pub trait Coordinator: Send + Sync {
+    fn share(&self, interface: &str, layout: &Layout) -> Share;
+}
+
+/// The community edition's: one engine per interface, every lane.
+struct EveryLane;
+
+impl Coordinator for EveryLane {
+    fn share(&self, _interface: &str, _layout: &Layout) -> Share {
+        Share::All
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_community_edition_takes_no_license_and_runs_every_lane() {
+        let community = Extensions::community();
+        assert_eq!(community.edition, "community");
+        assert!(!community.licenses.takes_licenses());
+        let refused = community.licenses.check(b"{}").unwrap_err();
+        assert!(refused.contains("community edition") && refused.contains("official build"), "{refused}");
+        assert_eq!(community.coordinator.share("adt", &Layout::single(8, "PID-3.1")), Share::All);
+        assert!(Share::All.runs(7) && Share::Only([1, 3].into()).runs(3) && !Share::Only([1, 3].into()).runs(2));
+    }
+}

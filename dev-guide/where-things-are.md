@@ -30,6 +30,7 @@ crates/ductus-runtime  engine: lib.rs (startup, its phases timed), code.rs (code
                        and uncommitted files, gix; an interface's commits; HEAD's ancestry), deployment.rs (who and why; recording each start's deployment; the folder-mode warning), release.rs (a release's files from git, its id, the manifest, the archive), changes.rs (what a deploy changes per interface, by kind: in place or only by the handover), in_place.rs (each running interface's parts and threads, kept to give it new code and settings while it runs), sources.rs (each interface's MLLP listener, file pickup, schedule or HTTP route, started, changed and stopped alone; when a deploy can't do that in place), accepting.rs (what a listener accepts with, TLS and `allow:`, swapped while it listens; refused open connections closed after their answer), history.rs (one timeline per interface: git, deployments, audit, documentation), ownership.rs (one engine per interface: lock, claims, the
                        watch, refusal texts), lanes.rs (lane generations: the start's decision, which lanes a worker reads
                        and which are held, drained old lanes, retiring, a failed handover's take-back), control.rs (engine state for the API: health, queues, drain, pauses),
+                       extensions.rs (1.2.1: the seam the official build plugs into: `Licenses`, `Coordinator`, installed once before `ductus_cli::main`), licensing.rs (the license in force: status, banner, `allows`, install),
                        stats.rs (counts and timings in memory: histograms, Prometheus text format),
                        activity.rs (last activity and pauses, kept in the database across restarts),
                        gate.rs (drain gate), retention.rs (applies retention, runs changes, drops partitions),
@@ -58,8 +59,8 @@ crates/ductus-runtime  engine: lib.rs (startup, its phases timed), code.rs (code
                        services.rs + mssql.rs (DB calls), limiter.rs, doctor.rs (connection checks: also SMTP STARTTLS,
                        the certificate seen, `Mode::Certificates`, `judge_chain`), cert_show.rs (`ductus cert show`'s judgement);
                        examples/cert-server.rs (TLS servers for demos), examples/tls-bench.rs (bench-tls.sh)
-crates/ductus-cli      the `ductus` command (init.rs: `init`, a new project; dev.rs: `dev`, the engine with an embedded Postgres; project.rs: test/validate/ports/impact/types/secret; spread.rs: interfaces spread over threads, results in order; findings.rs: validate's findings, text or JSON, and their codes; new.rs: `new interface`;
-                       admin.rs: `user`, `token`, `drain`, `resume`, `pause`, `retention`, `hotspots`;
+crates/ductus-cli      the `ductus` command, a library since 1.2.1 (lib.rs: the commands and `main`; main.rs only calls it, so the official build's binary can too; init.rs: `init`, a new project; dev.rs: `dev`, the engine with an embedded Postgres; project.rs: test/validate/ports/impact/types/secret; spread.rs: interfaces spread over threads, results in order; findings.rs: validate's findings, text or JSON, and their codes; new.rs: `new interface`;
+                       admin.rs: `user`, `token`, `drain`, `resume`, `pause`, `retention`, `hotspots`, `license`;
                        doctor.rs: runs `doctor` (what to check is runtime's `doctor::plan`); owners.rs: `owners` report and reassign;
                        tools.rs: gen/sink (both `--tls`)/status; sinks.rs: `sink --smtp`/`--http`; cert.rs: `cert request|show|self-signed`;
                        upgrade.rs: `upgrade --check` (runs `validate`/`test --read-only` as child processes for the report);

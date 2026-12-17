@@ -20,6 +20,7 @@ mod certificates;
 pub(crate) mod deployments;
 pub(crate) use deployments::RECORDED_WITHIN;
 mod hotspots;
+mod license;
 mod me;
 mod messages;
 pub(crate) mod metrics;
@@ -78,7 +79,8 @@ pub type Shared = Arc<Engine>;
         (name = "audit", description = "Who did what: the audit log (the `audit` permission) and your own activity"),
         (name = "retention", description = "How long messages are kept, and changes to it"),
         (name = "releases", description = "Releases made by `ductus release`: stored here, and checked against this engine's environment (the `deploy` permission)"),
-        (name = "tokens", description = "API tokens (admin)")
+        (name = "tokens", description = "API tokens (admin)"),
+        (name = "license", description = "Which build runs, and the license file it reads (the official build's paid features)")
     )
 )]
 struct ApiDoc;
@@ -115,6 +117,7 @@ fn parts() -> (axum::Router<Shared>, utoipa::openapi::OpenApi) {
         .merge(upstream::routes())
         .merge(reports::routes())
         .merge(retention::routes())
+        .merge(license::routes())
         .merge(tokens::routes())
         .merge(trying::routes())
         .split_for_parts()
@@ -156,6 +159,8 @@ pub const ACCESS: &[(&str, &str, &str)] = &[
     ("POST", "/owners/reassign/preview", "signed"),
     ("GET", "/docs", "signed"),
     ("GET", "/retention", "signed"),
+    ("GET", "/license", "signed"),
+    ("PUT", "/license", "admin"),
     ("GET", "/drain", "signed"),
     ("POST", "/drain", "operator"),
     ("DELETE", "/drain", "operator"),

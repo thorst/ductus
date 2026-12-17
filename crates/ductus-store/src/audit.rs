@@ -36,6 +36,10 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ),
     ("second_factor.recovery_codes", "Someone made new recovery codes: the ones they had stop working."),
     (
+        "license.install",
+        "Someone installed a license file (`ductus license install`, the console's License page): its id is the subject, what it grants the detail.",
+    ),
+    (
         "user.reset_second_factor",
         "An admin (on the Users page, or `ductus user reset-second-factor` on the server) removed someone's second factor: their next sign-in asks for the password only.",
     ),

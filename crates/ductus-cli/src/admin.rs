@@ -14,6 +14,80 @@ pub enum TokenCommand {
     Revoke { name: String },
 }
 
+pub enum LicenseCommand {
+    Show { json: bool },
+    Install { file: std::path::PathBuf },
+}
+
+/// `ductus license`: show the license in force, or install a file (`ductus_runtime::licensing`).
+pub async fn license(database_url: &str, command: LicenseCommand) -> Result<()> {
+    use ductus_runtime::licensing;
+    let store = Store::connect(database_url, 2).await?;
+    let status = match command {
+        LicenseCommand::Show { json: true } => {
+            println!("{}", serde_json::to_string_pretty(&licensing::status(&store).await?)?);
+            return Ok(());
+        }
+        LicenseCommand::Show { json: false } => licensing::status(&store).await?,
+        LicenseCommand::Install { file } => {
+            let bytes = std::fs::read(&file).with_context(|| format!("reading {}", file.display()))?;
+            let who = os_user();
+            match licensing::install(&store, &bytes, By::cli(&who)).await? {
+                Ok(status) => {
+                    eprintln!("installed: in force now for every engine on this database");
+                    status
+                }
+                Err(why) => bail!("{} wasn't installed: {why}", file.display()),
+            }
+        }
+    };
+    print!("{}", describe_license(&status));
+    Ok(())
+}
+
+/// The license as `ductus license` prints it.
+fn describe_license(s: &ductus_runtime::licensing::LicenseStatus) -> String {
+    use ductus_runtime::licensing::LicenseState;
+    let day = |t: chrono::DateTime<chrono::Utc>| t.format("%Y-%m-%d").to_string();
+    let mut out = format!("edition: {}\n", s.edition);
+    if !s.takes_licenses {
+        out += "license: none needed (the community edition has no paid features; the official build from \
+                getductus.com runs the same engine and takes license files)\n";
+        return out;
+    }
+    match (&s.license, s.state) {
+        (None, LicenseState::Refused) => {
+            out += &format!("license: the installed file isn't accepted: {}\n", s.refused.as_deref().unwrap_or(""))
+        }
+        (None, _) => {
+            out += "license: none installed (paid features are off; install one with `ductus license install FILE`)\n"
+        }
+        (Some(l), state) => {
+            let until = match (l.expires, s.days_left) {
+                (Some(end), Some(days)) if days >= 0 => format!("until {} ({days} days)", day(end)),
+                (Some(end), _) => format!("ended {}", day(end)),
+                (None, _) => "with no end".into(),
+            };
+            let word = match state {
+                LicenseState::Lapsed => "lapsed",
+                LicenseState::Ending => "ending",
+                _ => "valid",
+            };
+            out += &format!("license: {} for {}, {word} {until}\n", l.id, l.customer);
+            let features: Vec<&str> = l.features.iter().map(String::as_str).collect();
+            out += &format!("features: {}\n", if features.is_empty() { "none".into() } else { features.join(", ") });
+            out += &format!("production engines: {}\n", l.production_nodes);
+        }
+    }
+    if let (Some(at), Some(by)) = (s.installed_at, &s.installed_by) {
+        out += &format!("installed: {} by {by}\n", at.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M"));
+    }
+    if let Some(banner) = &s.banner {
+        out += &format!("\n{banner}\n");
+    }
+    out
+}
+
 /// Who is at the keyboard, for the audit log (what the operating system says; commands run on the
 /// server's own database, so whoever may do that is trusted, but the log says who it was).
 pub(crate) fn os_user() -> String {

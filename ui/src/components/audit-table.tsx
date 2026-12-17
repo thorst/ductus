@@ -15,6 +15,7 @@ export const ACTIONS: Record<string, string> = {
   "second_factor.enrol": "Set up a second factor",
   "second_factor.remove": "Removed their second factor",
   "second_factor.recovery_codes": "Made new recovery codes",
+  "license.install": "Installed a license file",
   "user.reset_second_factor": "Reset a second factor",
   "user.create": "Created a user",
   "user.update": "Changed a user",

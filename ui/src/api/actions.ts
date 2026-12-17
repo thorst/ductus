@@ -265,6 +265,11 @@ export async function previewReassign(from: string, to: string, interfaces: stri
   return unwrap(await api.POST("/owners/reassign/preview", { body: { from, to, interfaces, resources } }));
 }
 
+/** Install a license file (its whole text); refused, saying why, when this build doesn't take it. */
+export async function installLicense(file: string) {
+  return unwrap(await api.PUT("/license", { body: { file } }));
+}
+
 /** Confirm a shorter retention: deletes the interface's messages past it. */
 export async function confirmRetention(name: string) {
   return unwrap(await api.POST("/retention/{name}/confirm", { params: { path: { name } } }));

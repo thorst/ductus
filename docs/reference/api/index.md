@@ -35,3 +35,4 @@ A token acts with its own role, and a person's token never above that person. Re
 | [Retention](retention.md) | How long messages are kept, and changes to it. |
 | [Releases](releases.md) | Releases made by `ductus release`: stored here, and checked against this engine's environment (the `deploy` permission). |
 | [Tokens](tokens.md) | API tokens (admin). |
+| [License](license.md) | Which build runs, and the license file it reads (the official build's paid features). |

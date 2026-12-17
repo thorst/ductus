@@ -414,6 +414,7 @@ GET /interfaces/{name}/history get_interface_history
 GET /interfaces/{name}/messages list_messages
 GET /interfaces/{name}/openapi interface_openapi
 GET /interfaces/{name}/tests interface_tests
+GET /license license
 GET /me get_me
 GET /me/activity list_my_activity
 GET /me/second-factor get_my_second_factor
@@ -572,6 +573,7 @@ ImpactReport.matched: integer
 ImpactReport.next_before: text
 ImpactReport.query: text
 ImpactReport.total: integer
+InstallLicense.file: text
 InterfaceCounts.duplicates: integer
 InterfaceCounts.receive: Timing
 InterfaceCounts.received: integer
@@ -677,6 +679,26 @@ LanesInfo.lanes: integer
 LanesInfo.old: list of OldLanes
 LastError.at: text
 LastError.error: text
+License.customer: text
+License.expires: text
+License.features: list of text
+License.id: text
+License.issued: text
+License.production_nodes: integer
+LicenseState = ending
+LicenseState = lapsed
+LicenseState = none
+LicenseState = refused
+LicenseState = valid
+LicenseStatus.banner: text
+LicenseStatus.days_left: integer
+LicenseStatus.edition: text
+LicenseStatus.installed_at: text
+LicenseStatus.installed_by: text
+LicenseStatus.license: License
+LicenseStatus.refused: text
+LicenseStatus.state: LicenseState
+LicenseStatus.takes_licenses: boolean
 LinkFirstInfo.engine: text
 LinkFirstInfo.id: integer
 LinkFirstInfo.received_at: text
@@ -844,6 +866,7 @@ POST /upstream/releases/{id} pull_release
 POST /users create_user
 POST /users/{id}/password reset_password
 POST /users/{id}/unlock unlock_user
+PUT /license install_license
 PUT /me/settings save_my_settings
 PasswordChange.current: text
 PasswordChange.new: text
@@ -1351,6 +1374,9 @@ get_retention query limit: integer
 get_retention query q: text
 get_session answers 200 application/json: Session
 get_session answers 401 application/json: ErrorBody
+install_license answers 200 application/json: LicenseStatus
+install_license answers 422 application/json: ErrorBody
+install_license takes application/json: InstallLicense
 interface_openapi answers 200 application/json: object
 interface_openapi answers 404 application/json: ErrorBody
 interface_openapi answers 409 application/json: ErrorBody
@@ -1358,6 +1384,7 @@ interface_openapi path name: text
 interface_tests answers 200 application/json: InterfaceTests
 interface_tests answers 404 application/json: ErrorBody
 interface_tests path name: text
+license answers 200 application/json: LicenseStatus
 list_alert_channels answers 200 application/json: ChannelsOverview
 list_alert_channels answers 403 application/json: ErrorBody
 list_alerts answers 200 application/json: AlertsOverview

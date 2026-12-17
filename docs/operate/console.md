@@ -123,7 +123,7 @@ this message", "every worker blocked: the receiver is down")
 - **Documentation**: the company's own documentation fields for every interface, destination
   and resource, and which are missing.
 
-### Engine: Retention, Drain, Connections, Releases, Users, Tokens, Audit
+### Engine: Retention, Drain, Connections, Releases, Users, Tokens, Audit, License
 
 - **Retention**: each interface's retention, changes in progress, shorter values waiting for a
   confirmation (type the interface's name to confirm), and what the held area keeps
@@ -142,6 +142,9 @@ this message", "every worker blocked: the receiver is down")
 - **Users** and **Tokens** (admins): accounts, roles, permissions, lockouts; API tokens.
 - **Audit** (the `audit` permission): who did what, filtered by person, action, interface or
   message.
+- **License**: which build this is and, on the official build, the license in force, when it
+  ends, and (admins) **Install a license file**; a banner above every page says when one is
+  ending or has lapsed ([editions and license files](license.md)).
 - **API reference**: every REST operation, with who may call it.
 
 ### Your account

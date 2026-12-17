@@ -182,6 +182,12 @@ const doctor = createRoute({
   component: lazyRouteComponent(() => import("@/pages/doctor"), "DoctorPage"),
 });
 const tokens = createRoute({ getParentRoute: () => app, path: "/tokens", component: TokensPage });
+/** Its own chunk: opened when someone installs or checks a license. */
+const licensePage = createRoute({
+  getParentRoute: () => app,
+  path: "/license",
+  component: lazyRouteComponent(() => import("@/pages/license"), "LicensePage"),
+});
 const users = createRoute({ getParentRoute: () => app, path: "/users", component: UsersPage });
 
 /** Its own chunk: the audit log is read by a few people, now and then. */
@@ -271,6 +277,7 @@ const tree = root.addChildren([
     releasePage,
     tokens,
     users,
+    licensePage,
     auditPage,
     accountPage,
     apiReference,

@@ -2695,6 +2695,63 @@
         }
       }
     },
+    "/license": {
+      "get": {
+        "tags": [
+          "license"
+        ],
+        "summary": "The license: this build's edition, what the installed file grants, and a banner's sentence\nwhen it's ending (within 30 days) or has ended. Nothing stops messages either way: a lapsed\nlicense only locks changes to paid features' settings. Any signed-in caller (every page shows\nthe banner).",
+        "operationId": "license",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LicenseStatus"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "license"
+        ],
+        "summary": "Install a license file: checked by this build, kept in the database (every engine on it reads\nthe same one), and in force at once. Refused (422, saying why) when this build doesn't accept\nit: the community edition takes none, and a file that's damaged, not signed by Ductus or already\nended is refused by the official build. Admin.",
+        "operationId": "install_license",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InstallLicense"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LicenseStatus"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/me": {
       "get": {
         "tags": [
@@ -9143,6 +9200,19 @@
           }
         }
       },
+      "InstallLicense": {
+        "type": "object",
+        "required": [
+          "file"
+        ],
+        "properties": {
+          "file": {
+            "type": "string",
+            "description": "The license file's whole text, as received (it's JSON; its signature covers what it grants)."
+          }
+        },
+        "additionalProperties": false
+      },
       "InterfaceCounts": {
         "type": "object",
         "required": [
@@ -9981,6 +10051,132 @@
           "error": {
             "type": "string",
             "description": "In words that can't quote a message (`HTTP 400 Bad Request`, `transform failed: TypeError\nat interfaces/adt/route.ts:6:11`); the message has the full text (`GET /messages/{id}`)."
+          }
+        }
+      },
+      "License": {
+        "type": "object",
+        "description": "What a license file grants: what its signature covers, as the build that checked it read it.\nThe file format is the official build's (served unchanged, later, by the customer site).",
+        "required": [
+          "id",
+          "customer",
+          "issued",
+          "production_nodes",
+          "features"
+        ],
+        "properties": {
+          "customer": {
+            "type": "string",
+            "description": "Who it's for, as the site shows it."
+          },
+          "expires": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When it ends. None: it doesn't."
+          },
+          "features": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The paid features it turns on (`failover`, `clustering`, …).",
+            "uniqueItems": true
+          },
+          "id": {
+            "type": "string",
+            "description": "Its id, `lic_…`: the same file installed twice is one license."
+          },
+          "issued": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "production_nodes": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Production engines it covers (engines outside production need none).",
+            "minimum": 0
+          }
+        }
+      },
+      "LicenseState": {
+        "type": "string",
+        "description": "Where the license stands.",
+        "enum": [
+          "none",
+          "valid",
+          "ending",
+          "lapsed",
+          "refused"
+        ]
+      },
+      "LicenseStatus": {
+        "type": "object",
+        "description": "The license, as the page shows it.",
+        "required": [
+          "edition",
+          "takes_licenses",
+          "state"
+        ],
+        "properties": {
+          "banner": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A sentence for every page's banner, when someone should act. None: nothing to do."
+          },
+          "days_left": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Whole days until it ends (negative once it has). None: no end, or no license."
+          },
+          "edition": {
+            "type": "string",
+            "description": "This build: `community`, or the official build's name."
+          },
+          "installed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "installed_by": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "license": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/License",
+                "description": "What the installed file grants, as this build read it (also when it ended)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "refused": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the installed file isn't accepted (`refused`)."
+          },
+          "state": {
+            "$ref": "#/components/schemas/LicenseState"
+          },
+          "takes_licenses": {
+            "type": "boolean",
+            "description": "Whether this build has paid features to license (false: the community edition)."
           }
         }
       },
@@ -13650,6 +13846,10 @@
     {
       "name": "tokens",
       "description": "API tokens (admin)"
+    },
+    {
+      "name": "license",
+      "description": "Which build runs, and the license file it reads (the official build's paid features)"
     }
   ]
 }

@@ -28,6 +28,7 @@ audit interface.link_pause
 audit interface.link_resume
 audit interface.partitions_raised
 audit interface.stopped
+audit license.install
 audit message.dismiss
 audit message.edit
 audit message.payload.read
