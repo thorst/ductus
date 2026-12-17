@@ -277,7 +277,7 @@ dependencies = [
 
 [[package]]
 name = "ductus-core"
-version = "1.0.0-rc.1"
+version = "1.0.0-rc.2"
 dependencies = [
  "anyhow",
  "argon2",
@@ -318,14 +318,14 @@ dependencies = [
 
 [[package]]
 name = "ductus-hl7"
-version = "1.0.0-rc.1"
+version = "1.0.0-rc.2"
 dependencies = [
  "thiserror",
 ]
 
 [[package]]
 name = "ductus-link"
-version = "1.0.0-rc.1"
+version = "1.0.0-rc.2"
 dependencies = [
  "bytes",
  "serde",
@@ -335,7 +335,7 @@ dependencies = [
 
 [[package]]
 name = "ductus-mllp"
-version = "1.0.0-rc.1"
+version = "1.0.0-rc.2"
 dependencies = [
  "bytes",
  "tokio",
