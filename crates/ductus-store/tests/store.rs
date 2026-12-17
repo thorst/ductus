@@ -2395,12 +2395,21 @@ async fn old_engine_records_are_trimmed_live_ones_kept() {
         .execute(&pool)
         .await
         .unwrap();
-    store.trim_engines(std::time::Duration::from_secs(6 * 365 * 86_400)).await.unwrap();
-    let left: Vec<String> = sqlx::query_scalar("SELECT instance FROM engines WHERE instance = ANY($1)")
-        .bind([&old, &live])
-        .fetch_all(&pool)
-        .await
-        .unwrap();
+    // A closed connection's server process lets go of its lock a moment after `release` returns
+    // (once it has read the goodbye), so the trim is tried until the released engine is gone.
+    let mut left: Vec<String> = Vec::new();
+    for _ in 0..50 {
+        store.trim_engines(std::time::Duration::from_secs(6 * 365 * 86_400)).await.unwrap();
+        left = sqlx::query_scalar("SELECT instance FROM engines WHERE instance = ANY($1)")
+            .bind([&old, &live])
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+        if left.len() < 2 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
     assert_eq!(left, std::slice::from_ref(&live), "a running engine stays however long it has run");
     live_lock.release().await;
     store.forget_engine(&live).await.unwrap();
