@@ -16,8 +16,13 @@
 //!   connection dropped) reads its leases again and wakes every worker, and the queue check finds
 //!   anything else within 30 s, as for messages any other process wrote.
 //! - **Membership.** A member that starts says `M`; the coordinator plans again then, and when a
-//!   member's lock comes free (it ended). Nothing here runs while the cluster doesn't change: no
-//!   timer, no polling.
+//!   member's lock comes free (it ended).
+//! - **Load (1.2.4).** Each worker times the messages it handles, by lane (`Lanes::add_work`:
+//!   handling them, not waiting out a retry, a rate limit or a pause). Every `REPORT_EVERY` a
+//!   member that did any work says `S`: how much of that time each lane kept its busiest
+//!   destination's worker busy (a lane gone quiet: 0, once). Every member keeps the last reports
+//!   (`Member::loads`); the coordinator moves lanes by them. A member with nothing to report says
+//!   nothing, so an idle cluster sends nothing at all.
 //!
 //! All of it goes over one channel per cluster (`ductus_store::cluster_channel`).
 
@@ -27,12 +32,46 @@ use crate::ownership::Ownership;
 use ductus_store::{Lease, Store};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::sync::{Notify, mpsc, watch};
 use tokio_util::sync::CancellationToken;
 
-/// At most this many lanes in one wake (a notification's payload is limited to 8,000 bytes).
+/// At most this many lanes in one wake or load report (a notification's payload is limited to
+/// 8,000 bytes).
 const LANES_PER_WAKE: usize = 400;
+
+/// How often a member that did any work reports how busy its lanes kept their workers (`S`).
+pub const REPORT_EVERY: Duration = Duration::from_secs(10);
+
+/// A lane's last report is forgotten after this long (its member ended, or it went quiet and its
+/// member had nothing more to say about it): three reports missed.
+pub const REPORT_KEPT: Duration = Duration::from_secs(30);
+
+/// How busy one lane keeps its worker, as its reader last said.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LaneLoad {
+    /// The member that reads it.
+    pub reader: String,
+    /// The share of the report's time its busiest destination's worker spent on its messages,
+    /// 0 to 1.
+    pub busy: f64,
+}
+
+/// What the members last reported (`S`, kept `REPORT_KEPT`): what the coordinator moves lanes by.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Loads {
+    /// Each reported interface's workers per destination: lane `l` is read by worker `l % slots`.
+    pub slots: HashMap<String, u32>,
+    /// Each reported lane, by `(interface, lane)`.
+    pub lanes: HashMap<(String, i32), LaneLoad>,
+}
+
+impl Loads {
+    /// How busy `lane` keeps its worker (0 when nobody reported it: quiet).
+    pub fn busy(&self, interface: &str, lane: i32) -> f64 {
+        self.lanes.get(&(interface.to_string(), lane)).map_or(0.0, |l| l.busy)
+    }
+}
 
 /// What the community edition says to `--cluster`.
 pub const NOT_IN_THIS_BUILD: &str = "clusters (`ductus run --cluster`) are part of the official build (getductus.com), \
@@ -107,6 +146,8 @@ impl Builder {
             released: self.released,
             membership: watch::Sender::new(0),
             wakes: std::sync::Mutex::new(Some(self.wakes.1)),
+            reports: Default::default(),
+            reported: watch::Sender::new(0),
         })
     }
 }
@@ -130,9 +171,19 @@ pub struct Member {
     /// Bumped on `M`: a member started (the coordinator plans again).
     membership: watch::Sender<u64>,
     wakes: std::sync::Mutex<Option<WakesIn>>,
+    /// The members' load reports as heard (`S`), each lane's with when it was heard.
+    reports: std::sync::Mutex<Reports>,
+    /// Bumped when a report is heard.
+    reported: watch::Sender<u64>,
 }
 
 type WakesIn = mpsc::UnboundedReceiver<(Arc<str>, i32)>;
+
+#[derive(Debug, Default)]
+struct Reports {
+    slots: HashMap<String, u32>,
+    lanes: HashMap<(String, i32), (LaneLoad, Instant)>,
+}
 
 impl Member {
     pub fn store(&self) -> &Store {
@@ -161,6 +212,21 @@ impl Member {
         self.membership.subscribe()
     }
 
+    /// What the members reported in the last `REPORT_KEPT` (see the module).
+    pub fn loads(&self) -> Loads {
+        let mut reports = self.reports.lock().unwrap_or_else(|e| e.into_inner());
+        reports.lanes.retain(|_, (_, heard)| heard.elapsed() < REPORT_KEPT);
+        Loads {
+            slots: reports.slots.clone(),
+            lanes: reports.lanes.iter().map(|(k, (load, _))| (k.clone(), load.clone())).collect(),
+        }
+    }
+
+    /// Changes when a member's load report is heard (`S`).
+    pub fn watch_loads(&self) -> watch::Receiver<u64> {
+        self.reported.subscribe()
+    }
+
     /// Tell every member that leases changed (`L`): each reads its own.
     pub async fn leases_changed(&self) -> anyhow::Result<()> {
         self.tell("L").await
@@ -178,6 +244,7 @@ impl Member {
             tokio::spawn(ended.clone().run_until_cancelled_owned(self.clone().send_wakes(wakes)));
         }
         tokio::spawn(ended.clone().run_until_cancelled_owned(self.clone().hand_over()));
+        tokio::spawn(ended.clone().run_until_cancelled_owned(self.clone().report()));
         ended.clone().run_until_cancelled_owned(self.listen()).await;
     }
 
@@ -243,7 +310,56 @@ impl Member {
                     }
                 }
             }
+            ("S", rest) => {
+                let Some(report) = Report::parse(rest) else { return };
+                let mut reports = self.reports.lock().unwrap_or_else(|e| e.into_inner());
+                let heard = Instant::now();
+                reports.slots.insert(report.interface.clone(), report.slots);
+                for (lane, busy) in report.lanes {
+                    let load = LaneLoad { reader: report.reader.clone(), busy };
+                    reports.lanes.insert((report.interface.clone(), lane), (load, heard));
+                }
+                drop(reports);
+                self.reported.send_modify(|n| *n = n.wrapping_add(1));
+            }
             _ => tracing::debug!(%payload, "unknown cluster notification ignored"),
+        }
+    }
+
+    /// Every `REPORT_EVERY`, say how busy this member's lanes kept their workers (`S`), if they
+    /// did anything; a report that can't be sent is dropped (the next one says what's true then).
+    async fn report(self: Arc<Self>) {
+        let (mut since, mut failing) = (Instant::now(), false);
+        // The lanes each interface's last report said were busy: one gone quiet is said once, as
+        // 0, so the coordinator doesn't go on by its old load.
+        let mut busy: HashMap<&str, BTreeSet<i32>> = HashMap::new();
+        loop {
+            tokio::time::sleep(REPORT_EVERY).await;
+            let window = since.elapsed();
+            since = Instant::now();
+            let mut payloads = Vec::new();
+            for (name, running) in &self.interfaces {
+                let work = running.lanes.take_work();
+                let mut report = Report::of(&self.engine.instance, name, running.lanes.slots(), &work, window);
+                let said: BTreeSet<i32> = report.lanes.iter().map(|(lane, _)| *lane).collect();
+                for &quiet in busy.get(name.as_str()).into_iter().flatten().filter(|l| !said.contains(l)) {
+                    report.lanes.push((quiet, 0.0));
+                }
+                report.lanes.sort_by_key(|(lane, _)| *lane);
+                busy.insert(name, said);
+                payloads.extend(report.payloads());
+            }
+            if payloads.is_empty() {
+                continue;
+            }
+            match self.engine.store.notify_cluster(&self.channel, &payloads).await {
+                Ok(()) => failing = false,
+                Err(e) if !failing => {
+                    failing = true;
+                    tracing::warn!(error = %format!("{e:#}"), "could not tell the cluster how busy this engine's lanes are");
+                }
+                Err(_) => {}
+            }
         }
     }
 
@@ -349,6 +465,55 @@ fn wake_payloads(by: &BTreeMap<Arc<str>, BTreeSet<i32>>) -> Vec<String> {
     payloads
 }
 
+/// One interface's load report (`S`): `S\t<reader>\t<interface>\t<slots>\t<lane>:<permille>,…`,
+/// each lane's busy share in thousandths. Lanes under a thousandth aren't said (quiet), but for a 0 in
+/// the report after one that said they were busy.
+#[derive(Debug, PartialEq)]
+struct Report {
+    reader: String,
+    interface: String,
+    slots: u32,
+    lanes: Vec<(i32, f64)>,
+}
+
+impl Report {
+    /// From the time workers spent on each lane (`Lanes::take_work`) over `window`.
+    fn of(reader: &str, interface: &str, slots: u32, work: &BTreeMap<i32, Duration>, window: Duration) -> Self {
+        let window = window.as_secs_f64().max(0.001);
+        let lanes = work
+            .iter()
+            .map(|(&lane, took)| (lane, (took.as_secs_f64() / window).min(1.0)))
+            .filter(|(_, busy)| *busy >= 0.0005)
+            .collect();
+        Self { reader: reader.to_string(), interface: interface.to_string(), slots, lanes }
+    }
+
+    fn payloads(&self) -> Vec<String> {
+        let lanes: Vec<String> =
+            self.lanes.iter().map(|(lane, busy)| format!("{lane}:{}", (busy * 1000.0).round() as u32)).collect();
+        lanes
+            .chunks(LANES_PER_WAKE)
+            .map(|chunk| format!("S\t{}\t{}\t{}\t{}", self.reader, self.interface, self.slots, chunk.join(",")))
+            .collect()
+    }
+
+    /// From a payload without its `S\t`; `None` if it isn't one.
+    fn parse(rest: &str) -> Option<Self> {
+        let mut parts = rest.splitn(4, '\t');
+        let (reader, interface) = (parts.next()?.to_string(), parts.next()?.to_string());
+        let slots = parts.next()?.parse().ok()?;
+        let lanes = parts
+            .next()?
+            .split(',')
+            .filter_map(|l| {
+                let (lane, permille) = l.split_once(':')?;
+                Some((lane.parse().ok()?, f64::from(permille.parse::<u32>().ok()?.min(1000)) / 1000.0))
+            })
+            .collect();
+        Some(Self { reader, interface, slots, lanes })
+    }
+}
+
 /// What a member changes for one interface when its leases are read (`Member::apply`).
 #[derive(Debug, Default, PartialEq)]
 struct Change {
@@ -385,7 +550,13 @@ mod tests {
     use super::*;
 
     fn lease(lane: i32, moving_to: Option<&str>) -> Lease {
-        Lease { interface: "adt".into(), lane, instance: "me".into(), moving_to: moving_to.map(Into::into) }
+        Lease {
+            interface: "adt".into(),
+            lane,
+            instance: "me".into(),
+            moving_to: moving_to.map(Into::into),
+            since: chrono::Utc::now(),
+        }
     }
 
     #[test]
@@ -400,6 +571,27 @@ mod tests {
             "0 is new; 1 moves away and 5 is no longer its own; 2 was never read here; 3 is on its way"
         );
         assert!(Change::of(&[&a], &[0].into(), |_| false).is_empty(), "nothing changed");
+    }
+
+    #[test]
+    fn a_load_report_says_each_busy_lane_in_thousandths_and_reads_back() {
+        let work: BTreeMap<i32, Duration> = [
+            (0, Duration::from_millis(2_500)), // a quarter of 10 s
+            (1, Duration::from_micros(100)),   // under a thousandth: quiet, not said
+            (7, Duration::from_secs(12)),      // more than the window (rounding): all of it
+        ]
+        .into();
+        let report = Report::of("e1", "adt", 4, &work, Duration::from_secs(10));
+        let payloads = report.payloads();
+        assert_eq!(payloads, vec!["S\te1\tadt\t4\t0:250,7:1000".to_string()]);
+        let back = Report::parse(payloads[0].strip_prefix("S\t").unwrap()).unwrap();
+        assert_eq!(back, Report { lanes: vec![(0, 0.25), (7, 1.0)], ..report });
+        assert!(Report::of("e1", "adt", 4, &BTreeMap::new(), REPORT_EVERY).payloads().is_empty(), "idle: nothing");
+        assert_eq!(Report::parse("e1\tadt\tfour\t0:1"), None, "not a report");
+        // Many lanes: split within the payload limit.
+        let many: BTreeMap<i32, Duration> = (0..1000).map(|l| (l, Duration::from_secs(1))).collect();
+        let payloads = Report::of("e1", "adt", 1, &many, Duration::from_secs(10)).payloads();
+        assert!(payloads.len() == 3 && payloads.iter().all(|p| p.len() < 8000));
     }
 
     #[test]

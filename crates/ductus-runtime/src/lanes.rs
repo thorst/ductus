@@ -35,9 +35,10 @@ use anyhow::Result;
 use ductus_core::{InterfaceConfig, partition_of};
 use ductus_store::{Audit, By, LaneGeneration, LaneWrites, NewGeneration, Store};
 use serde_json::json;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
+use std::time::Duration;
 use tokio::sync::watch;
 
 /// One generation of an interface's lanes: `first .. first + lanes`.
@@ -161,6 +162,9 @@ pub struct Lanes {
     released: watch::Sender<u64>,
     /// Told too when a lane is released (a cluster member's: one for all its interfaces).
     on_release: Option<Arc<tokio::sync::Notify>>,
+    /// How long each destination's worker spent on each lane since the cluster's last report
+    /// (1.2.4): kept only on a cluster member (`clustered`), whose coordinator moves lanes by it.
+    work: Option<std::sync::Mutex<HashMap<(usize, i32), Duration>>>,
 }
 
 /// Lanes being given up, and those given up.
@@ -220,7 +224,41 @@ impl Lanes {
             changed: watch::Sender::new(0),
             released: watch::Sender::new(0),
             on_release: None,
+            work: None,
         }
+    }
+
+    /// How many workers each destination has: lane `l` is read by worker `l % slots`.
+    pub fn slots(&self) -> u32 {
+        self.slots
+    }
+
+    /// Whether workers measure the time they spend on each lane (`add_work`): a cluster member's do.
+    pub fn measures_work(&self) -> bool {
+        self.work.is_some()
+    }
+
+    /// Destination `destination`'s worker spent `took` on each of these lanes' messages (handling
+    /// them, not waiting out a retry, a rate limit or a pause).
+    pub fn add_work(&self, destination: usize, work: &[(i32, Duration)]) {
+        let Some(tally) = &self.work else { return };
+        let mut tally = tally.lock().unwrap_or_else(|e| e.into_inner());
+        for &(lane, took) in work {
+            *tally.entry((destination, lane)).or_default() += took;
+        }
+    }
+
+    /// The time spent on each lane since the last call, by its busiest destination's worker (each
+    /// destination's worker reads the lane's messages on its own), and starting over.
+    pub fn take_work(&self) -> BTreeMap<i32, Duration> {
+        let Some(tally) = &self.work else { return BTreeMap::new() };
+        let tally = std::mem::take(&mut *tally.lock().unwrap_or_else(|e| e.into_inner()));
+        let mut by_lane: BTreeMap<i32, Duration> = BTreeMap::new();
+        for ((_, lane), took) in tally {
+            let most = by_lane.entry(lane).or_default();
+            *most = (*most).max(took);
+        }
+        by_lane
     }
 
     /// Tell `notify` too when a lane is released.
@@ -251,7 +289,8 @@ impl Lanes {
     }
 
     /// A cluster member's lanes (1.2.3): none until its coordinator leases it some (`take`).
-    pub fn clustered(self) -> Self {
+    pub fn clustered(mut self) -> Self {
+        self.work = Some(Default::default());
         self.with_share(crate::extensions::Share::Only(Default::default()))
     }
 

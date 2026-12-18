@@ -35,7 +35,7 @@ use std::cell::RefCell;
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::sync::{Notify, mpsc, watch};
 use tokio_util::sync::CancellationToken;
 
@@ -812,6 +812,9 @@ struct Worker {
     /// (so exactly once), and when the oldest of them was ready.
     routed: Vec<Routed>,
     routed_since: Option<std::time::Instant>,
+    /// Time spent waiting (a retry's back-off, a rate limit, a pause): not work on any lane, so
+    /// left out of what a cluster member reports (`Lanes::add_work`, 1.2.4).
+    waited: std::cell::Cell<Duration>,
     health: Arc<Health>,
     stats: Arc<DestinationStats>,
     pause: Arc<Pause>,
@@ -978,6 +981,7 @@ impl Worker {
             done: Vec::with_capacity(FLUSH),
             routed: Vec::new(),
             routed_since: None,
+            waited: Default::default(),
             health: job.health.clone(),
             stats: outlet.stats,
             pause: outlet.pause,
@@ -1040,6 +1044,10 @@ impl Worker {
                 self.idle(&mut opened, &mut share).await;
                 continue;
             }
+            // A cluster member's workers time each lane's messages (1.2.4): its coordinator moves
+            // lanes by how busy they keep their worker.
+            let (measure, began, waited) = (self.lanes.measures_work(), Instant::now(), self.waited.get());
+            let mut work: Vec<(i32, Duration)> = Vec::new();
             for message in batch {
                 if self.health.stopped().is_some()
                     || self.pause.is_paused()
@@ -1050,13 +1058,25 @@ impl Worker {
                 {
                     break;
                 }
-                if !self.process(message, keys_ended).await {
+                let (lane, started, waited) = (message.lane, Instant::now(), self.waited.get());
+                let went_on = self.process(message, keys_ended).await;
+                if measure {
+                    work.push((lane, started.elapsed().saturating_sub(self.waited.get() - waited)));
+                }
+                if !went_on {
                     break; // a key pause ended: what it held may now come before the rest
                 }
             }
             // Must happen before the next read, or those messages would be read again as pending.
             self.settle_link().await;
             self.flush().await;
+            if !work.is_empty() {
+                // Saving the batch is work too: shared evenly among its messages.
+                let all = began.elapsed().saturating_sub(self.waited.get() - waited);
+                let shared = all.saturating_sub(work.iter().map(|w| w.1).sum()) / work.len() as u32;
+                work.iter_mut().for_each(|w| w.1 += shared);
+                self.lanes.add_work(self.index, &work);
+            }
         }
         self.settle_link().await;
         self.flush().await;
@@ -1173,11 +1193,14 @@ impl Worker {
                 }
             }
         };
-        tokio::select! {
+        let began = Instant::now();
+        let went_on = tokio::select! {
             _ = tokio::time::sleep(delay) => !self.stop.is_cancelled(),
             _ = self.stop.cancelled() => false,
             _ = asked => false,
-        }
+        };
+        self.waited.set(self.waited.get() + began.elapsed());
+        went_on
     }
 
     /// Check the message's key against the destination's key pauses, then handle it. False: a
@@ -1439,6 +1462,13 @@ impl Worker {
     /// The same while the engine doesn't hold its interfaces (its lock connection was lost): a
     /// send under way finishes, and what was sent is saved before waiting.
     async fn hold_while_paused(&mut self) -> bool {
+        let began = Instant::now();
+        let held = self.until_resumed_and_held().await;
+        self.waited.set(self.waited.get() + began.elapsed());
+        held
+    }
+
+    async fn until_resumed_and_held(&mut self) -> bool {
         loop {
             if self.stop.is_cancelled() {
                 return false;

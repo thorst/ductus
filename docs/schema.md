@@ -338,7 +338,7 @@ Which member of a cluster reads each lane of a clustered interface (1.2.3, migra
 | `lane` | integer | The lane (`messages.partition_key`), of any of its generations (`lane_generations`). |
 | `instance` | text | The member that reads it (`engines.instance`). |
 | `moving_to` | text | The member it's moving to; NULL: not moving. |
-| `since` | timestamptz | When `instance` got it. |
+| `since` | timestamptz | When `instance` got it (assigned, or handed over). The coordinator moves a lane by load at most once a minute by it (1.2.4). |
 
 Indexes: primary key `(interface, lane)`; `lane_leases_instance (instance)`.
 

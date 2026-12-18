@@ -405,7 +405,10 @@ impl Store {
         if keys.is_empty() {
             bail!("nothing to wait for");
         }
-        let options = self.pool.connect_options().as_ref().clone().application_name("ductus standby (waiting)");
+        // Not logged: a wait that lasts is the point, not a slow statement.
+        let options = sqlx::ConnectOptions::disable_statement_logging(
+            self.pool.connect_options().as_ref().clone().application_name("ductus standby (waiting)"),
+        );
         let mut waits = tokio::task::JoinSet::new();
         for (instance, key) in keys {
             let (instance, key, options) = (instance.clone(), *key, options.clone());

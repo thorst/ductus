@@ -139,7 +139,7 @@ INFO ductus_runtime::cluster: this engine's lanes changed interface=adt takes=[0
 
 **Who decides:** one member, the cluster's coordinator, leases the lanes; the others wait to take
 that role, asking the database nothing (as a standby waits). It plans when a member starts or
-ends, never on a timer. The Overview's **other engines on this database** card and `GET
+ends, and when the members' load reports show a busy worker (below). The Overview's **other engines on this database** card and `GET
 /api/v1/engine` (`cluster`, and each of `others`) say which engines are members; the table
 `lane_leases` says who reads each lane ([schema](../schema.md)).
 
@@ -147,6 +147,42 @@ ends, never on a timer. The Overview's **other engines on this database** card a
 8 lanes, 800 messages in through both members' listeners): from the ACK to the send, the 400 messages read by the other member took 12–14 ms on average (p95 26–31 ms) and the 400 read where they were stored 12–13 ms (p95 23–27 ms), over two runs: the wake costs about a millisecond. A member killed with
 60 messages waiting in its lanes: the other member read all 8 lanes 0.05–0.07 s after the kill, and sent the 60 about 1 s after (the receiver had been down: the member waited out its retry back-off before sending, see [retries](../configure/delivery.md#failures-retry)). Lanes moving back to a member that started again
 while 600 messages flowed lost none and kept every patient's order.
+
+**Lanes move by load, not only by count.** What a busy interface runs out of first is a
+destination's worker: it sends one message at a time, for every lane of its slot its member reads
+(a shared interface has one per destination; one with `isolation: dedicated` has `workers:`). So each member times
+how long its workers spend on each lane's messages (handling them: not waiting out a retry, a rate
+limit or a pause) and, every 10 s it did any work, tells the cluster. The coordinator uses it
+twice:
+
+- **Which lanes move** when the counts say some should (a member started or ended): those that
+  leave the workers on each side closest to even, not simply the newest.
+- **A busy worker gives a lane away.** While a worker is at least half busy, one of its lanes moves
+  to another member, or swaps with one of that member's lanes so the counts stay even, when that
+  lowers the busiest worker involved by 10 points or more. A lane moves this way at most once a
+  minute, and below half busy nothing moves at all: moving costs a lane a short pause while its
+  worker saves and lets go, and buys little when messages rarely wait for one another
+  ([nuance](../nuances/engines.md#in-a-cluster-lanes-move-while-messages-flow-level-3)).
+
+```text
+INFO ductus_enterprise::cluster: lanes move to even out their workers' load interface=adt lanes=[2, 7] from=… to=… busiest_before=89% busiest_after=46%
+```
+
+**A lane that keeps its worker busy on its own** (80% or more) can't be helped by moving it, and
+isn't split: a lane is how a patient's messages keep their order. The coordinator says so, once in
+ten minutes per lane, and moves nothing for it
+([nuance](../nuances/engines.md#a-lane-that-keeps-its-worker-busy-on-its-own-isnt-split-level-3)):
+
+```text
+WARN ductus_enterprise::cluster: one lane keeps its worker busy on its own: moving it wouldn't help, and a lane isn't split (its keys keep their order); a few keys carry most of the interface's messages, or its code or receiver is slow interface=adt lane=5 reader=… busy=92%
+```
+
+What to do then is what you'd do with one engine: more lanes (`ordering.partitions`) spread keys
+thinner, `isolation: dedicated` with more `workers:` gives a member's lanes more workers, and a faster receiver or code makes
+each message take less. A single key (one patient) can't be spread at all.
+
+**Measured, by load** (the official build's `demo-rebalance.sh`, two members on one machine, one
+interface of 8 lanes, a receiver taking 10 ms a message): two patients whose lanes one member read, 20 messages a second each, kept its worker about 70% busy (the other member's idle); the coordinator swapped one of those lanes for one of the other member's 8.5–8.9 s after the traffic started (its first report: busiest worker 65–74% → 33–37%), and from the ACK to the send messages took 26–28 ms on average (p95 41–43 ms) before the swap and 15–16 ms (p95 17–18 ms) after, over six runs. One patient at 70 a second kept its lane's worker 82–84% busy: said within 20 s, nothing moved. Every message sent, each patient's in order.
 
 **Two members never send the same lane:** a member reads only the lanes leased to it, and a lane
 moves only when its holder lets go. For what that can't cover (a member cut off from the database
@@ -172,8 +208,8 @@ anything. The database still stores every message: a cluster spreads sending (yo
 code, the receivers' round trips), not storing ([the database is the single point to
 protect](#the-database-is-the-single-point-to-protect)).
 
-**Not yet:** lanes weighed by their backlog and send time (1.2.4: today they're shared by count);
-members that run only some interfaces, or only intake (1.2.5); rolling deploys (1.2.6).
+**Not yet:** members that run only some interfaces, or only intake (1.2.5); rolling deploys
+(1.2.6); counts of the busiest keys (1.2.7: today the warning names the lane, not the key).
 
 ## A standby server started by hand (community edition)
 

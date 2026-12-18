@@ -2456,7 +2456,9 @@ async fn cluster_members_share_an_interface_and_each_lane_has_one_reader() {
     };
     store.apply_cluster_plan(&plan).await.unwrap();
     let (leases, owns) = store.my_leases(&a).await.unwrap();
-    assert_eq!(leases, [Lease { interface: t.name.clone(), lane: 0, instance: a.clone(), moving_to: None }]);
+    let since = leases.first().map(|l| l.since).unwrap_or_default();
+    assert!((chrono::Utc::now() - since).num_seconds() < 60, "since: when it was leased");
+    assert_eq!(leases, [Lease { interface: t.name.clone(), lane: 0, instance: a.clone(), moving_to: None, since }]);
     assert_eq!(owns, names);
 
     // The lane fence: b can't save in a's lane 0; a can; an engine on its own isn't checked per lane.

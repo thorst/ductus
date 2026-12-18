@@ -26,6 +26,9 @@ pub struct Lease {
     pub lane: i32,
     pub instance: String,
     pub moving_to: Option<String>,
+    /// When it was leased to `instance` (assigned, or handed over to it): the coordinator moves a
+    /// lane by load at most once a minute (1.2.4).
+    pub since: DateTime<Utc>,
 }
 
 /// What the coordinator decides from: one statement's worth each, read in one transaction.
@@ -119,7 +122,7 @@ impl Store {
         .await
         .context("reading the lanes")?;
         let leases: Vec<Lease> = sqlx::query_as(
-            "SELECT interface, lane, instance, moving_to FROM lane_leases
+            "SELECT interface, lane, instance, moving_to, since FROM lane_leases
              WHERE interface = ANY($1) ORDER BY interface, lane",
         )
         .bind(&interfaces)
@@ -211,7 +214,7 @@ impl Store {
     /// something.
     pub async fn my_leases(&self, instance: &str) -> Result<(Vec<Lease>, Vec<String>)> {
         let leases = sqlx::query_as(
-            "SELECT interface, lane, instance, moving_to FROM lane_leases WHERE instance = $1 ORDER BY interface, lane",
+            "SELECT interface, lane, instance, moving_to, since FROM lane_leases WHERE instance = $1 ORDER BY interface, lane",
         )
         .bind(instance)
         .fetch_all(&self.pool)
@@ -272,7 +275,10 @@ impl Store {
     /// dropping it (or `release`) frees it; `check` says whether it still is.
     pub async fn wait_for_lock(&self, key: i64, name: &str) -> Result<super::EngineLock> {
         use sqlx::Connection;
-        let options = self.pool.connect_options().as_ref().clone().application_name(name);
+        // Not logged: a wait that lasts is the point, not a slow statement.
+        let options = sqlx::ConnectOptions::disable_statement_logging(
+            self.pool.connect_options().as_ref().clone().application_name(name),
+        );
         let mut conn = sqlx::PgConnection::connect_with(&options).await.context("connecting for a lock")?;
         for setting in [
             "SET tcp_keepalives_idle = 10",
