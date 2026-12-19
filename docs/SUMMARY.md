@@ -11,6 +11,7 @@
   - [Windows installer](install/windows.md)
   - [The portable archive](install/archive.md)
   - [Docker](install/docker.md)
+  - [Kubernetes (Helm)](install/kubernetes.md)
   - [On your laptop: ductus dev](install/dev.md)
   - [PostgreSQL](install/postgres.md)
     - [Postgres with Ductus, without a DBA](install/postgres-with-ductus.md)

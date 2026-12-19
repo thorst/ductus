@@ -1,0 +1,141 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "title": "The Ductus chart's settings (docs/operate/kubernetes.md)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["image", "database", "members"],
+  "definitions": {
+    "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z0-9]([-a-z0-9]{0,23}[a-z0-9])?$",
+      "description": "lower-case letters, digits and -, at most 25 (it ends a Kubernetes name)"
+    },
+    "pool": {
+      "type": "string",
+      "pattern": "^[a-z0-9_-]{1,63}$",
+      "description": "an interface's pool: lower-case letters, digits, - and _"
+    },
+    "map": { "type": "object" },
+    "list": { "type": "array" }
+  },
+  "properties": {
+    "global": { "type": "object" },
+    "image": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["repository"],
+      "properties": {
+        "repository": { "type": "string", "minLength": 1 },
+        "tag": { "type": "string" },
+        "pullPolicy": { "enum": ["IfNotPresent", "Always", "Never"] }
+      }
+    },
+    "imagePullSecrets": { "$ref": "#/definitions/list" },
+    "env": {
+      "type": "string",
+      "minLength": 1,
+      "description": "DUCTUS_ENV: the project's environments/<env>.yaml"
+    },
+    "database": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["existingSecret", "key"],
+      "properties": {
+        "existingSecret": {
+          "type": "string",
+          "minLength": 1,
+          "description": "the Secret holding the database URL (kubectl create secret generic ductus-database --from-literal=url=postgres://...)"
+        },
+        "key": { "type": "string", "minLength": 1 }
+      }
+    },
+    "secretKey": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "existingSecret": { "type": "string" },
+        "key": { "type": "string", "minLength": 1 }
+      }
+    },
+    "cluster": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_.-]{0,63}$",
+      "description": "the cluster's name (DUCTUS_CLUSTER), or empty for one engine"
+    },
+    "members": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "replicas"],
+        "properties": {
+          "name": { "$ref": "#/definitions/name" },
+          "pools": { "type": "array", "items": { "$ref": "#/definitions/pool" }, "uniqueItems": true },
+          "role": { "enum": ["both", "intake", "deliver"] },
+          "replicas": { "type": "integer", "minimum": 0 },
+          "resources": { "$ref": "#/definitions/map" },
+          "nodeSelector": { "$ref": "#/definitions/map" },
+          "tolerations": { "$ref": "#/definitions/list" },
+          "affinity": { "$ref": "#/definitions/map" }
+        }
+      }
+    },
+    "listeners": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "port"],
+        "properties": {
+          "name": { "$ref": "#/definitions/name" },
+          "port": { "$ref": "#/definitions/port" },
+          "pool": { "$ref": "#/definitions/pool" },
+          "protocol": { "enum": ["TCP", "UDP"] },
+          "nodePort": { "type": "integer", "minimum": 30000, "maximum": 32767 }
+        }
+      }
+    },
+    "service": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": { "enum": ["ClusterIP", "NodePort", "LoadBalancer"] },
+        "annotations": { "$ref": "#/definitions/map" },
+        "externalTrafficPolicy": { "enum": ["", "Cluster", "Local"] }
+      }
+    },
+    "api": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "service": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": { "enum": ["ClusterIP", "NodePort", "LoadBalancer"] },
+            "port": { "$ref": "#/definitions/port" },
+            "nodePort": { "type": ["integer", "null"], "minimum": 30000, "maximum": 32767 },
+            "annotations": { "$ref": "#/definitions/map" }
+          }
+        }
+      }
+    },
+    "stopTimeoutSeconds": { "type": "integer", "minimum": 1 },
+    "preStopSeconds": { "type": "integer", "minimum": 0 },
+    "project": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "volume": { "$ref": "#/definitions/map" } }
+    },
+    "extraEnv": { "$ref": "#/definitions/list" },
+    "extraVolumes": { "$ref": "#/definitions/list" },
+    "extraVolumeMounts": { "$ref": "#/definitions/list" },
+    "podAnnotations": { "$ref": "#/definitions/map" },
+    "podLabels": { "$ref": "#/definitions/map" },
+    "serviceAccountName": { "type": "string" },
+    "podSecurityContext": { "$ref": "#/definitions/map" },
+    "securityContext": { "$ref": "#/definitions/map" }
+  }
+}

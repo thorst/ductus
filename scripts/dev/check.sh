@@ -79,6 +79,14 @@ if command -v mdbook >/dev/null && command -v lychee >/dev/null; then
 else
   echo "(docs check skipped: mdBook and lychee aren't installed; bash scripts/dev/docs-tools.sh installs them)"
 fi
+# The Helm chart: lint, render each mode, refusals (scripts/dev/check-helm.sh; CI's supply-chain
+# job always runs it). Only when helm is installed (scripts/dev/k8s-tools.sh puts it in ~/.local/bin).
+if command -v helm >/dev/null; then
+  echo "== helm chart"
+  bash scripts/dev/check-helm.sh >/tmp/ductus-helm.log 2>&1 || { cat /tmp/ductus-helm.log; echo "HELM CHART CHECK FAILED"; exit 1; }
+else
+  echo "(helm chart check skipped: helm isn't installed; bash scripts/dev/k8s-tools.sh installs it)"
+fi
 echo "== clippy"; cargo clippy --release --all-targets -- -D warnings 2>&1 | grep -E '^(warning|error)|-->' || true
 # The fuzz targets (fuzz/, a workspace of their own) still compile against the parsers' API; they
 # run in CI (fuzz.yml) and by hand (fuzz/README.md).

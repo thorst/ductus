@@ -1,0 +1,57 @@
+{{- range .Values.listeners }}
+{{- $pool := .pool | default "default" }}
+---
+# The listener `{{ .name }}`: sends to the ready pods that take input for pool {{ $pool }}.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "ductus.fullname" $ }}-{{ .name }}
+  labels:
+    {{- include "ductus.labels" $ | nindent 4 }}
+  {{- with $.Values.service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ $.Values.service.type }}
+  {{- with $.Values.service.externalTrafficPolicy }}
+  externalTrafficPolicy: {{ . }}
+  {{- end }}
+  selector:
+    {{- include "ductus.selector" $ | nindent 4 }}
+    {{- if $.Values.cluster }}
+    pool.getductus.com/{{ $pool }}: "true"
+    getductus.com/takes-input: "true"
+    {{- end }}
+  ports:
+    - name: {{ .name | trunc 15 }}
+      port: {{ .port }}
+      targetPort: {{ .port }}
+      protocol: {{ .protocol | default "TCP" }}
+      {{- if .nodePort }}
+      nodePort: {{ .nodePort }}
+      {{- end }}
+{{- end }}
+---
+# The API and web UI, on every member.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "ductus.fullname" . }}-api
+  labels:
+    {{- include "ductus.labels" . | nindent 4 }}
+  {{- with .Values.api.service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ .Values.api.service.type }}
+  selector:
+    {{- include "ductus.selector" . | nindent 4 }}
+  ports:
+    - name: api
+      port: {{ .Values.api.service.port }}
+      targetPort: api
+      {{- with .Values.api.service.nodePort }}
+      nodePort: {{ . }}
+      {{- end }}

@@ -341,6 +341,10 @@ Everything the engine knows is in Postgres: the messages, the queues, the audit 
   ([releases](releases.md#deploy-a-release)). The same binary runs on: a new version still
   needs a restart, a short gap, so pick a quiet moment for those
   ([nuance](../nuances/upgrades.md#without-a-control-socket-the-handover-runs-in-the-engines-own-process-level-2)).
+- **Kubernetes**: the [Helm chart](../install/kubernetes.md)'s cluster rolls a new image one pod at
+  a time: a new pod joins the cluster and is ready before an old one stops, so receiving goes on
+  and sending pauses only on the old pod's lanes ([measured](../install/kubernetes.md#upgrading-a-new-image)).
+  One engine there is replaced (Recreate), a gap of one start.
 - **Before every upgrade**: `ductus upgrade --check` with the new version, and `ductus replay`
   for what it does to real traffic ([replay](resend.md#replay-a-period-before-a-change)).
 

@@ -1,0 +1,111 @@
+# The Ductus chart's settings. Every one is described in docs/operate/kubernetes.md; the chart
+# refuses a setting it doesn't know (values.schema.json), so a typo is said at install, not
+# silently ignored.
+
+# The engine's image. Your project is built into it (FROM ghcr.io/thorst/ductus:<version>, then
+# COPY . /project), so a new version of your interfaces is a new tag and a rolling update; or
+# mount it with project.volume below. A cluster needs the official build's binary in the image.
+image:
+  repository: ghcr.io/thorst/ductus
+  # Empty: the chart's appVersion (the engine released with this chart).
+  tag: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+# DUCTUS_ENV: which environments/<name>.yaml the project uses. `prod` needs a license for the
+# official build's paid features (a cluster among them).
+env: dev
+
+# The database URL (DUCTUS_DATABASE_URL), from a Secret you create:
+#   kubectl create secret generic ductus-database --from-literal=url=postgres://user:pw@host/ductus
+database:
+  existingSecret: ductus-database
+  key: url
+
+# DUCTUS_SECRET_KEY, which encrypts the secrets stored in the database (configure/environments.md),
+# from a Secret. Empty: none (an engine without stored secrets).
+secretKey:
+  existingSecret: ""
+  key: key
+
+# The cluster's name (DUCTUS_CLUSTER): engines started with it share the project's interfaces
+# (the official build). Empty: one engine, one pod, replaced on an upgrade (Recreate).
+cluster: ""
+
+# The kinds of member, each a Deployment: its pools (DUCTUS_POOL; empty: `default`, the
+# interfaces without `pool:`), its role (DUCTUS_ROLE: both, intake or deliver) and how many pods.
+# Without a cluster: exactly one entry, without pools or role, and replicas 1.
+members:
+  - name: engine
+    pools: []
+    role: both
+    # In a cluster, 2 or more: each pod a member, a lost one's lanes moving to the others.
+    replicas: 1
+    resources: {}
+    nodeSelector: {}
+    tolerations: []
+    affinity: {}
+
+# Each interface listener to reach from outside the pods: a Service each, sending to the pods
+# that take input for its pool (role both or intake). The port is the interface's own
+# (`source: { mllp: { port: 6661 } }`).
+listeners: []
+#  - name: adt          # the Service is <release>-<name>
+#    port: 6661
+#    pool: default      # the interface's `pool:` (only matters in a cluster)
+#    protocol: TCP
+#    nodePort: 30661    # with service.type NodePort
+
+# The listeners' Services.
+service:
+  type: ClusterIP
+  annotations: {}
+  # Local: a sender's own address reaches the engine (an interface's `allow:` list), at the cost
+  # of sending only to pods on the node the connection came in on.
+  externalTrafficPolicy: ""
+
+# The API and web UI (port 7700 in the pod), a ClusterIP Service: put an Ingress with TLS in
+# front, or kubectl port-forward. Readiness (/api/v1/ready) and liveness (/api/v1/health) use it too.
+api:
+  service:
+    type: ClusterIP
+    port: 7700
+    nodePort: null
+    annotations: {}
+
+# DUCTUS_STOP_TIMEOUT: how long a stopping engine waits for its workers to save what they hold.
+# The pod is given this plus preStopSeconds plus 15 s before Kubernetes kills it.
+stopTimeoutSeconds: 30
+# How long a stopping pod keeps serving before the engine is told to stop: the time Kubernetes
+# takes to stop sending it new connections (its Services' endpoints).
+preStopSeconds: 5
+
+# Your project as a volume at /project instead of the image's (any volume: a PersistentVolumeClaim,
+# a configMap with items, ...). Empty: the image's /project.
+project:
+  volume: {}
+
+# More environment variables for every member (variables your project's environment uses, ...).
+extraEnv: []
+# More volumes and where they're mounted (certificates, ...).
+extraVolumes: []
+extraVolumeMounts: []
+
+podAnnotations: {}
+podLabels: {}
+serviceAccountName: ""
+
+# The engine runs as user ductus (10001), never root, with a read-only root filesystem (it
+# writes only to /tmp, an emptyDir).
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+  seccompProfile:
+    type: RuntimeDefault
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: [ALL]

@@ -86,6 +86,7 @@ scripts/               demos (end-to-end, PASS/FAIL) and scripts/dev (check.sh, 
 Dockerfile, packaging/ the image, the .deb/.rpm and the portable .tar.gz from one engine build (packaging/README.md: layout,
                        upgrades; packaging/archive/README.md goes in both archives; windows/archive.ps1 makes the zip);
                        demo-docker.sh, demo-packages.sh (systemd in containers) run in CI's `packaging` job
+packaging/helm/ductus  the Helm chart (1.2.6): check-helm.sh (CI's supply-chain job), demo-helm.sh on kind (by hand); tools: k8s-tools.sh
 docs/                  architecture.md, nuances/ (one page per subject, index.md by level), schema.md (every table/column; a store test fails if one
                        isn't described), shared-pool.md
 examples/adt-relay     example project

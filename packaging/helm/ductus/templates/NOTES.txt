@@ -1,0 +1,14 @@
+Ductus {{ .Chart.AppVersion }} ({{ include "ductus.image" . }}), environment {{ .Values.env }}.
+{{- if .Values.cluster }}
+Cluster {{ .Values.cluster }}: {{ range $i, $m := .Values.members }}{{ if $i }}, {{ end }}{{ $m.replicas }} × {{ $m.name }} (pools {{ include "ductus.pools" $m }}, role {{ $m.role | default "both" }}){{ end }}.
+{{- else }}
+One engine (no cluster): an upgrade stops it, then starts the new one.
+{{- end }}
+
+Ready when every pod is:   kubectl get pods -l app.kubernetes.io/instance={{ .Release.Name }} -w
+The engine's log:          kubectl logs deploy/{{ include "ductus.fullname" . }}-{{ (index .Values.members 0).name }}
+The web UI and API:        kubectl port-forward svc/{{ include "ductus.fullname" . }}-api 7700:{{ .Values.api.service.port }}
+                           then http://127.0.0.1:7700 (a token: kubectl exec deploy/{{ include "ductus.fullname" . }}-{{ (index .Values.members 0).name }} -- ductus token create me --role admin)
+{{- range .Values.listeners }}
+Listener {{ .name }}:     svc/{{ include "ductus.fullname" $ }}-{{ .name }} port {{ .port }}{{ with .nodePort }} (node port {{ . }}){{ end }}
+{{- end }}

@@ -1,0 +1,21 @@
+{{- if .Values.cluster }}
+{{- range $m := .Values.members }}
+{{- if gt (int $m.replicas) 1 }}
+---
+# A node drained for maintenance takes this member's pods one at a time: each one's lanes move
+# to the others before the next goes.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "ductus.fullname" $ }}-{{ $m.name }}
+  labels:
+    {{- include "ductus.labels" $ | nindent 4 }}
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      {{- include "ductus.selector" $ | nindent 6 }}
+      app.kubernetes.io/component: {{ $m.name }}
+{{- end }}
+{{- end }}
+{{- end }}

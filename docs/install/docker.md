@@ -8,7 +8,8 @@ never root. The project is mounted read-only at `/project`.
 production where everything else already runs in them. **Don't** where senders can't wait a moment:
 replacing a container closes its ports while the new one starts, and the Linux package's service
 refuses none ([nuance](../nuances/upgrades.md#windows-and-containers-a-restart-is-a-short-gap-level-2)).
-Kubernetes, with rolling upgrades, is planned for v1.2.
+On Kubernetes, use the [Helm chart](kubernetes.md): a cluster there rolls a new image one pod at
+a time with nothing lost.
 
 ## The image
 

@@ -1,0 +1,16 @@
+apiVersion: v2
+name: ductus
+description: >-
+  The Ductus integration engine on Kubernetes: one engine, or a cluster of engines that share
+  interfaces (the official build), with a Deployment per kind of member, a Service per listener,
+  readiness on /api/v1/ready and rolling updates that lose nothing.
+type: application
+# The same as Cargo.toml's [workspace.package] version (scripts/dev/check-helm.sh checks it): the
+# chart and the engine are released together, and the image's tag defaults to appVersion.
+version: 0.9.0
+appVersion: "0.9.0"
+kubeVersion: ">=1.30.0-0"
+home: https://getductus.com
+sources:
+  - https://github.com/thorst/ductus
+keywords: [integration-engine, hl7, fhir, mllp, healthcare]

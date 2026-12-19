@@ -14,6 +14,7 @@ there are no cron jobs or scheduled tasks to set up.
 | `.msi` | A Windows server: the service, its account, the Event Log, upgrades in place | [Windows installer](windows.md) |
 | `.tar.gz` / `.zip` | Checking an upgrade before installing it; servers where the packages can't be used | [The portable archive](archive.md) |
 | Docker image | Trying it with Compose; containers in development | [Docker](docker.md) |
+| Helm chart | Kubernetes: one engine, or a cluster that rolls upgrades one pod at a time | [Kubernetes (Helm)](kubernetes.md) |
 | `ductus dev` | Your own laptop: the engine with a Postgres of its own, nothing else to install | [On your laptop](dev.md) |
 
 Not sure between Linux and Windows? [Choosing Linux or Windows](../choosing-linux-or-windows.md)

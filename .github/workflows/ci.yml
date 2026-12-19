@@ -71,6 +71,10 @@ jobs:
       - name: The VS Code extension's packages (npm audit, what it ships)
         working-directory: editors/vscode
         run: npm audit --omit=dev
+      # The runner image has helm (its tool list); the chart is checked without a Kubernetes
+      # (scripts/demo-helm.sh installs it on kind, by hand).
+      - name: The Helm chart (lint, render each mode, refusals)
+        run: bash scripts/dev/check-helm.sh
 
   test:
     runs-on: ${{ inputs.runner || 'ubuntu-latest' }}
@@ -376,6 +380,12 @@ jobs:
       # a fix (in Debian's packages or the binary's crates); lists the ones without.
       - name: Image scan (Grype; scripts/dev/scan-image.sh)
         run: bash scripts/dev/scan-image.sh ductus:dev
+      # The same image on Kubernetes (kind) through the Helm chart: installed, ready on
+      # /api/v1/ready, a new tag rolled out while a sender streams; nothing lost, order kept.
+      - name: The Helm chart on kind (install; roll a new image under traffic; nothing lost)
+        run: |
+          bash scripts/dev/k8s-tools.sh
+          PATH=$HOME/.local/bin:$PATH IMAGE=ductus:dev bash scripts/demo-helm.sh
 
       - name: Linux packages (systemd in containers; install, upgrade under traffic, stop, remove; Ubuntu and Rocky; the portable archive's upgrade --check)
         run: bash scripts/demo-packages.sh

@@ -171,9 +171,13 @@ impl Store {
             let lanes: Vec<i32> = w.added.iter().map(|g| g.lanes).collect();
             let keys: Vec<&str> = w.added.iter().map(|g| g.key.as_str()).collect();
             let mixed: Vec<bool> = w.added.iter().map(|g| g.mixed).collect();
+            // Members of a cluster starting at the same moment (a Kubernetes install's pods) each
+            // decide a new interface's first lanes, the same ones from the same project: the second
+            // to write finds them there (1.2.6; before, its start failed on the primary key).
             sqlx::query(
                 "INSERT INTO lane_generations (interface, first_lane, lanes, key, mixed)
-                 SELECT * FROM unnest($1::text[], $2::int[], $3::int[], $4::text[], $5::bool[])",
+                 SELECT * FROM unnest($1::text[], $2::int[], $3::int[], $4::text[], $5::bool[]) ORDER BY 1, 2
+                 ON CONFLICT (interface, first_lane) DO NOTHING",
             )
             .bind(&interfaces)
             .bind(&firsts)
@@ -183,6 +187,29 @@ impl Store {
             .execute(&mut *tx)
             .await
             .context("adding lanes")?;
+            // What another engine wrote must be what this one decided. A statement of its own: the
+            // insert's snapshot doesn't see a row committed while it waited on that row's key.
+            let differ: Vec<String> = sqlx::query_scalar(
+                "SELECT DISTINCT w.interface FROM unnest($1::text[], $2::int[], $3::int[], $4::text[], $5::bool[])
+                   AS w(interface, first_lane, lanes, key, mixed)
+                 JOIN lane_generations g ON g.interface = w.interface AND g.first_lane = w.first_lane
+                 WHERE (g.lanes, g.key, g.mixed) IS DISTINCT FROM (w.lanes, w.key, w.mixed) ORDER BY 1",
+            )
+            .bind(&interfaces)
+            .bind(&firsts)
+            .bind(&lanes)
+            .bind(&keys)
+            .bind(&mixed)
+            .fetch_all(&mut *tx)
+            .await
+            .context("checking the lanes recorded")?;
+            if !differ.is_empty() {
+                anyhow::bail!(
+                    "another engine recorded different lanes for {} at the same moment (its `ordering` differs from this \
+                     project's): give every member of the cluster the same project, then start this one again",
+                    differ.join(", ")
+                );
+            }
         }
         if !w.keys.is_empty() {
             let interfaces: Vec<&str> = w.keys.iter().map(|k| k.0.as_str()).collect();

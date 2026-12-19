@@ -1,0 +1,170 @@
+{{- include "ductus.check" . -}}
+{{- range $m := .Values.members }}
+{{- $role := $m.role | default "both" }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "ductus.fullname" $ }}-{{ $m.name }}
+  labels:
+    {{- include "ductus.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: {{ $m.name }}
+spec:
+  replicas: {{ $m.replicas }}
+  selector:
+    matchLabels:
+      {{- include "ductus.selector" $ | nindent 6 }}
+      app.kubernetes.io/component: {{ $m.name }}
+  {{- if $.Values.cluster }}
+  # A new pod joins the cluster and is ready (/api/v1/ready) before an old one is stopped; the old one's
+  # lanes then move to the members, so sending pauses only on those lanes, for one plan.
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  {{- else }}
+  # One engine: the old pod stops (cleanly, saving what it holds) before the new one starts, since
+  # two engines outside a cluster never run the same interfaces.
+  strategy:
+    type: Recreate
+  {{- end }}
+  template:
+    metadata:
+      labels:
+        {{- include "ductus.labels" $ | nindent 8 }}
+        app.kubernetes.io/component: {{ $m.name }}
+        {{- if $.Values.cluster }}
+        {{- range splitList "," (include "ductus.pools" $m) }}
+        pool.getductus.com/{{ . }}: "true"
+        {{- end }}
+        getductus.com/takes-input: {{ ne $role "deliver" | quote }}
+        {{- end }}
+        {{- with $.Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- with $.Values.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      # Longer than the engine's stop (preStop, then DUCTUS_STOP_TIMEOUT), so a stop is never cut
+      # short by a kill.
+      terminationGracePeriodSeconds: {{ add $.Values.stopTimeoutSeconds $.Values.preStopSeconds 15 }}
+      {{- with $.Values.serviceAccountName }}
+      serviceAccountName: {{ . }}
+      {{- end }}
+      {{- with $.Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml $.Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: ductus
+          image: {{ include "ductus.image" $ }}
+          imagePullPolicy: {{ $.Values.image.pullPolicy }}
+          args: [run]
+          env:
+            - name: DUCTUS_ENV
+              value: {{ $.Values.env | quote }}
+            - name: DUCTUS_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $.Values.database.existingSecret }}
+                  key: {{ $.Values.database.key }}
+            {{- with $.Values.secretKey.existingSecret }}
+            - name: DUCTUS_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ . }}
+                  key: {{ $.Values.secretKey.key }}
+            {{- end }}
+            - name: DUCTUS_API_LISTEN
+              value: "0.0.0.0:7700"
+            - name: DUCTUS_STOP_TIMEOUT
+              value: "{{ $.Values.stopTimeoutSeconds }}s"
+            {{- if $.Values.cluster }}
+            - name: DUCTUS_CLUSTER
+              value: {{ $.Values.cluster | quote }}
+            {{- if $m.pools }}
+            - name: DUCTUS_POOL
+              value: {{ join "," $m.pools | quote }}
+            {{- end }}
+            - name: DUCTUS_ROLE
+              value: {{ $role | quote }}
+            {{- end }}
+            {{- with $.Values.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          ports:
+            - name: api
+              containerPort: 7700
+            {{- range $.Values.listeners }}
+            - name: {{ .name | trunc 15 }}
+              containerPort: {{ .port }}
+              protocol: {{ .protocol | default "TCP" }}
+            {{- end }}
+          # The start: up to 5 minutes before liveness counts (a start reads what was waiting).
+          startupProbe:
+            httpGet: { path: /api/v1/health, port: api }
+            periodSeconds: 2
+            failureThreshold: 150
+          # Ready: started and holding its interfaces (in a cluster: joined it); not while
+          # stopping. Services send only to ready pods, and a rolling update waits for it.
+          readinessProbe:
+            httpGet: { path: /api/v1/ready, port: api }
+            periodSeconds: 2
+            failureThreshold: 2
+          # Alive: the process answers.
+          livenessProbe:
+            httpGet: { path: /api/v1/health, port: api }
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
+          lifecycle:
+            # Kubernetes stops sending new connections while the engine still listens; then the
+            # engine is told to stop (SIGTERM) and saves what it holds.
+            preStop:
+              sleep:
+                seconds: {{ $.Values.preStopSeconds }}
+          {{- with $m.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          securityContext:
+            {{- toYaml $.Values.securityContext | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            {{- if $.Values.project.volume }}
+            - name: project
+              mountPath: /project
+              readOnly: true
+            {{- end }}
+            {{- with $.Values.extraVolumeMounts }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        {{- with $.Values.project.volume }}
+        - name: project
+          {{- toYaml . | nindent 10 }}
+        {{- end }}
+        {{- with $.Values.extraVolumes }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- with $m.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $m.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $m.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}

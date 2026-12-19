@@ -2631,6 +2631,38 @@ async fn lane_generations_are_recorded_retired_and_resends_go_to_the_newest() {
 }
 
 #[tokio::test]
+async fn members_starting_together_write_the_same_first_lanes() {
+    use ductus_store::{LaneWrites, NewGeneration};
+    let Some(store) = store().await else { return };
+    let t = Iface::single(&store, "lanes-together").await;
+    let names = [t.name.clone()];
+    store.write_lanes(&LaneWrites { replaced: names.to_vec(), ..Default::default() }).await.unwrap();
+    let first = |lanes, key: &str| LaneWrites {
+        added: vec![NewGeneration { interface: t.name.clone(), first_lane: 0, lanes, key: key.into(), mixed: false }],
+        applied: vec![(t.name.clone(), lanes)],
+        ..Default::default()
+    };
+    // Two members of a cluster, started at the same moment for a new interface (a Kubernetes
+    // install's pods), each write the first lanes they decided: both starts go on (1.2.6; the
+    // second failed on lane_generations' primary key before).
+    let same = first(8, "PID-3.1");
+    let (a, b) = tokio::join!(store.write_lanes(&same), store.write_lanes(&same));
+    a.unwrap();
+    b.unwrap();
+    store.write_lanes(&same).await.unwrap();
+    let rows = store.lane_generations(&names).await.unwrap();
+    assert_eq!(rows.iter().map(|g| (g.first_lane, g.lanes)).collect::<Vec<_>>(), [(0, 8)]);
+    // One that decided other lanes (another `ordering`) is refused, saying why; nothing changes.
+    let err = store.write_lanes(&first(16, "PID-3.1")).await.unwrap_err();
+    assert!(format!("{err:#}").contains("another engine recorded different lanes for"), "{err:#}");
+    let err = store.write_lanes(&first(8, "PID-18")).await.unwrap_err();
+    assert!(format!("{err:#}").contains(&t.name), "{err:#}");
+    assert_eq!(store.lane_generations(&names).await.unwrap(), rows);
+    assert_eq!(store.applied_lanes(&names).await.unwrap(), [(t.name.clone(), 8)]);
+    store.write_lanes(&LaneWrites { replaced: names.to_vec(), ..Default::default() }).await.unwrap();
+}
+
+#[tokio::test]
 async fn with_waiting_finds_interfaces_with_anything_pending() {
     let Some(store) = store().await else { return };
     let busy = Iface::single(&store, "waiting-busy").await;

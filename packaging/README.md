@@ -174,6 +174,21 @@ PROJECT=$PWD/examples/adt-relay docker compose -f packaging/docker/compose.yaml 
   fails, `gh workflow run image.yml -f tag=v1.0.0` does it again.
 - Test: `scripts/demo-docker.sh`.
 
+## Helm chart (Kubernetes)
+
+`packaging/helm/ductus` (1.2.6): the image on Kubernetes, one engine (Recreate) or a cluster of
+the official build (a Deployment per entry of `members:`, RollingUpdate with `maxSurge: 1,
+maxUnavailable: 0`). The guide is `docs/install/kubernetes.md`.
+
+- **Its version is the engine's**: `Chart.yaml`'s `version` and `appVersion` equal Cargo.toml's
+  `[workspace.package] version` (check-helm.sh fails otherwise), so bump them together.
+- **`values.schema.json` refuses unknown settings**: a new setting goes in values.yaml, the
+  schema, the guide's table, and a check in check-helm.sh.
+- **Test**: `scripts/dev/check-helm.sh` (lint, render each mode, refusals; check.sh when helm is
+  installed, CI's supply-chain job always) and `scripts/demo-helm.sh` on kind (by hand; with
+  `CLUSTER=east` and the official binary for a cluster). Tools: `scripts/dev/k8s-tools.sh`.
+- Not published to a chart repository yet: installed from a checkout at the release's tag.
+
 ## Linux packages (.deb, .rpm)
 
 ```sh
