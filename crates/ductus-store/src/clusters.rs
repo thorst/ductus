@@ -17,7 +17,26 @@ pub struct Member {
     pub instance: String,
     pub lock_key: i64,
     pub started_at: DateTime<Utc>,
+    /// What it does (1.2.5, `ductus run --role`): `intake`, `deliver`, or None for both.
+    pub role: Option<String>,
 }
+
+impl Member {
+    /// It reads lanes: the coordinator may lease it some (not `--role intake`).
+    pub fn delivers(&self) -> bool {
+        self.role.as_deref() != Some(INTAKE)
+    }
+
+    /// It listens, and may run file pickup and schedules (not `--role deliver`).
+    pub fn takes_input(&self) -> bool {
+        self.role.as_deref() != Some(DELIVER)
+    }
+}
+
+/// The role of a cluster member that listens and stores, and reads no lane (`engines.role`).
+pub const INTAKE: &str = "intake";
+/// The role of a cluster member that reads lanes, and listens for nothing (`engines.role`).
+pub const DELIVER: &str = "deliver";
 
 /// A lane leased to a member, and where the coordinator moves it, if anywhere.
 #[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
@@ -83,7 +102,7 @@ impl Store {
             .await
             .context("reading the cluster")?;
         let members: Vec<Member> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-            "SELECT e.instance, e.lock_key, e.started_at FROM engines e
+            "SELECT e.instance, e.lock_key, e.started_at, e.role FROM engines e
              WHERE e.cluster = $1 AND e.stopped_at IS NULL AND {ALIVE}
              ORDER BY e.started_at, e.instance"
         )))

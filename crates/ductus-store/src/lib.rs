@@ -45,7 +45,7 @@ pub use api::{
 };
 pub use audit::{ACTIONS as AUDIT_ACTIONS, Audit, AuditFilter, AuditRow, By, PreviousRun};
 pub use certificates::{CertificateRow, DOCTOR_RUNS_KEPT, DoctorRunRow};
-pub use clusters::{ClusterPlan, ClusterState, Lease, Member, cluster_channel, coordinator_key};
+pub use clusters::{ClusterPlan, ClusterState, DELIVER, INTAKE, Lease, Member, cluster_channel, coordinator_key};
 pub use deployments::{
     Brought, Changed, Current, Deployed, NewDeployment, NewVariables, NewVersion, Running, Since, VersionIds,
 };

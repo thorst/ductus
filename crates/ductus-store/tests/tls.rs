@@ -27,6 +27,8 @@ async fn the_store_connects_over_verified_tls_and_refuses_the_wrong_ca_or_name()
         environment: "dev",
         standby: false,
         cluster: None,
+        pools: &[],
+        role: None,
     };
     store.lock_engine(&engine, None).await.unwrap().release().await;
 

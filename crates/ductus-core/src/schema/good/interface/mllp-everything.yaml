@@ -20,6 +20,7 @@ isolation: dedicated
 workers: 8
 dedicated_pools: { patient_db: 4 }
 durability: relaxed
+pool: epic
 destinations:
   lab:
     mllp:

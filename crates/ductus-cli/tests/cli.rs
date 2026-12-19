@@ -10326,3 +10326,37 @@ fn bench_interface_answers_requests_and_reaches_real_systems_only_when_asked() {
     // The warm-up's calls and the 20 measured ones all reached it.
     assert!(served.load(Ordering::Relaxed) > 20, "{}", served.load(Ordering::Relaxed));
 }
+
+/// `--pool` and `--role` (1.2.5) are a cluster member's: alone they're refused before anything
+/// connects, saying what to add; a pool's name is checked as `pool:` checks it.
+#[test]
+fn pools_and_roles_need_a_cluster() {
+    let project = tempfile::tempdir().unwrap();
+    let run = |args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_ductus"))
+            .args(["run", "--root"])
+            .arg(project.path())
+            .args(args)
+            .env_remove("DUCTUS_CLUSTER")
+            .env_remove("DUCTUS_POOL")
+            .env_remove("DUCTUS_ROLE")
+            .env("DUCTUS_DATABASE_URL", "postgres://nobody@127.0.0.1:1/none")
+            .output()
+            .unwrap();
+        (out.status.success(), String::from_utf8_lossy(&out.stderr).into_owned())
+    };
+    for args in [&["--pool", "epic"][..], &["--role", "deliver"], &["--role", "intake", "--pool", "a,b"]] {
+        let (ok, said) = run(args);
+        assert!(
+            !ok && said.contains("`--pool` and `--role` are for members of a cluster: add `--cluster NAME`"),
+            "{said}"
+        );
+    }
+    let (ok, said) = run(&["--cluster", "east", "--pool", "Epic"]);
+    assert!(!ok && said.contains("a pool's name is 1 to 63 lower-case letters"), "{said}");
+    let (ok, said) = run(&["--cluster", "east", "--role", "ingest"]);
+    assert!(
+        !ok && said.contains("a role is `intake` (listen and store), `deliver` (read lanes and send) or `both`"),
+        "{said}"
+    );
+}

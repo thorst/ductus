@@ -948,6 +948,7 @@ interfaces/**/interface.yaml output.xml.names = qualified
 interfaces/**/interface.yaml output.xml.names: choice
 interfaces/**/interface.yaml output.xml: XmlOptions
 interfaces/**/interface.yaml output: hl7, json, xml, text, csv, or { csv | xml | fixed: options }
+interfaces/**/interface.yaml pool: text
 interfaces/**/interface.yaml quarantined = keep
 interfaces/**/interface.yaml quarantined = purge
 interfaces/**/interface.yaml quarantined: choice

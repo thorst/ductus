@@ -168,6 +168,10 @@ pub struct Me {
     pub environment: String,
     /// The cluster it's a member of (`ductus run --cluster`, 1.2.3), if any.
     pub cluster: Option<String>,
+    /// A member's pools and role (1.2.5, `--pool`, `--role`), as the coordinator and the Overview
+    /// see them.
+    pub pools: Vec<String>,
+    pub role: crate::cluster::Role,
 }
 
 impl Me {
@@ -180,6 +184,8 @@ impl Me {
             environment: &self.environment,
             standby: false,
             cluster: self.cluster.as_deref(),
+            pools: &self.pools,
+            role: self.role.as_db(),
         }
     }
 }
@@ -322,6 +328,16 @@ impl Owner {
     /// The cluster this engine is a member of, if any.
     pub fn cluster(&self) -> Option<&str> {
         self.me.cluster.as_deref()
+    }
+
+    /// A cluster member's pools (`--pool`, 1.2.5): empty for `default`.
+    pub fn pools(&self) -> &[String] {
+        &self.me.pools
+    }
+
+    /// A cluster member's role (`--role`, 1.2.5).
+    pub fn role(&self) -> crate::cluster::Role {
+        self.me.role
     }
 
     /// Refuse the start after the claim, for `why`: what it claimed is let go (a cluster member's

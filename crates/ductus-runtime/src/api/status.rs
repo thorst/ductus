@@ -204,6 +204,14 @@ pub struct EngineInfo {
     /// interfaces' lanes are shared with the other members. Absent: an engine on its own.
     #[serde(skip_serializing_if = "Option::is_none")]
     cluster: Option<String>,
+    /// A cluster member's pools (`ductus run --pool`): it runs only the interfaces whose `pool:` is
+    /// one of them. Absent: the pool `default`, or not in a cluster.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pools: Option<Vec<String>>,
+    /// A cluster member's role (`ductus run --role`): `intake` (listens and stores, sends nothing)
+    /// or `deliver` (sends, listens for nothing). Absent: both, or not in a cluster.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    role: Option<String>,
     /// Other engines running on this database, oldest first, and the interfaces each runs.
     /// An interface runs on one engine at a time.
     others: Vec<OtherEngine>,
@@ -361,6 +369,12 @@ pub struct OtherEngine {
     /// The cluster it's a member of (`ductus run --cluster`, the official build). Absent: none.
     #[serde(skip_serializing_if = "Option::is_none")]
     cluster: Option<String>,
+    /// A cluster member's pools (`ductus run --pool`). Absent: the pool `default`, or none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pools: Option<Vec<String>>,
+    /// A cluster member's role (`ductus run --role`): `intake` or `deliver`. Absent: both.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    role: Option<String>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -524,6 +538,8 @@ async fn engine(engine: Eng, _caller: Caller) -> ApiResult<EngineInfo> {
         isolates: engine.isolates.read().into_iter().map(IsolateInfo::of).collect(),
         holds_interfaces: engine.ownership.is_held(),
         cluster: engine.owner.cluster().map(str::to_string),
+        pools: Some(engine.owner.pools().to_vec()).filter(|p| !p.is_empty()),
+        role: engine.owner.role().as_db().map(str::to_string),
         others: others
             .into_iter()
             .map(|e| OtherEngine {
@@ -535,6 +551,8 @@ async fn engine(engine: Eng, _caller: Caller) -> ApiResult<EngineInfo> {
                 interfaces: e.interfaces,
                 standby: e.standby,
                 cluster: e.cluster,
+                pools: e.pools,
+                role: e.role,
             })
             .collect(),
         handover: engine.handed_over.get().map(|h| Handover {

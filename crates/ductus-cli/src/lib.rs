@@ -128,6 +128,31 @@ struct RunArgs {
     /// Example: `--cluster east`. Default: none (one engine runs each interface).
     #[arg(long, value_name = "NAME", env = "DUCTUS_CLUSTER", value_parser = parse_cluster_name)]
     cluster: Option<String>,
+    /// Node pools (the official build's clustering, with `--cluster`): this member runs only the
+    /// interfaces whose `pool:` is one of these, so a busy or critical feed can have machines of
+    /// its own. `default` is the pool of interfaces without `pool:`. Repeat it, or list them with
+    /// commas, for a member of several. Example: `--pool epic` (only `pool: epic` interfaces);
+    /// `--pool epic,default` (those and every interface without a pool). Default: `default`.
+    #[arg(long, value_name = "POOLS", env = "DUCTUS_POOL", value_delimiter = ',', value_parser = parse_pool)]
+    pool: Vec<String>,
+    /// What this cluster member does (the official build's clustering, with `--cluster`): `intake`
+    /// listens and stores what its interfaces receive (and runs their file pickup and schedules)
+    /// but sends nothing; `deliver` reads the lanes the coordinator leases it and sends, but
+    /// listens for nothing; `both` does both. Separate intake and delivery tiers are members with
+    /// these roles: intake members behind the senders' address, delivery members wherever the
+    /// receivers are best reached. Each interface needs at least one live member of each kind in
+    /// its pool. Default: `both`.
+    #[arg(long, value_name = "ROLE", env = "DUCTUS_ROLE", default_value = "both")]
+    role: ductus_runtime::cluster::Role,
+}
+
+/// A pool's name (`--pool`): as an interface's `pool:` names it.
+fn parse_pool(name: &str) -> Result<String, String> {
+    let name = name.trim();
+    match ductus_core::config::is_pool_name(name) {
+        true => Ok(name.to_string()),
+        false => Err(ductus_core::config::POOL_NAME.into()),
+    }
 }
 
 /// A cluster's name: what operators tell its members apart by in logs and on the Overview.
@@ -150,6 +175,12 @@ impl RunArgs {
                 "both a project folder ({}, `--root` or DUCTUS_PROJECT) and release mode (`--releases` or DUCTUS_RELEASES) \
                  are set: remove DUCTUS_PROJECT to run releases, or DUCTUS_RELEASES to run the folder",
                 project.display()
+            );
+        }
+        if self.cluster.is_none() && (!self.pool.is_empty() || self.role != ductus_runtime::cluster::Role::Both) {
+            anyhow::bail!(
+                "`--pool` and `--role` are for members of a cluster: add `--cluster NAME` (an engine on its own runs \
+                 every interface of its project, and both listens and delivers)"
             );
         }
         let names = |list: Vec<String>| -> Vec<String> {
@@ -188,6 +219,13 @@ impl RunArgs {
             releases,
             standby: self.standby,
             cluster: self.cluster.clone(),
+            pools: {
+                let mut pools = self.pool.clone();
+                pools.sort();
+                pools.dedup();
+                pools
+            },
+            role: self.role,
             ..defaults
         };
         Ok((self.root.unwrap_or_else(|| PathBuf::from(".")), tools::database_url(self.database_url)?, options))

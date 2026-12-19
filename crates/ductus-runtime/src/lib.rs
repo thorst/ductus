@@ -196,6 +196,11 @@ pub struct EngineOptions {
     /// The cluster this engine is a member of (1.2.3, `ductus run --cluster`, `cluster`): its
     /// interfaces' lanes are shared with the other members. None: an engine on its own.
     pub cluster: Option<String>,
+    /// A cluster member's pools (1.2.5, `ductus run --pool`): it runs only the interfaces whose
+    /// `pool:` is one of them. Empty: the pool `default` (interfaces without `pool:`).
+    pub pools: Vec<String>,
+    /// A cluster member's role (1.2.5, `ductus run --role`): whether it listens, delivers, or both.
+    pub role: cluster::Role,
 }
 
 /// What an engine was started with that its settings outside the project can change (ductus.env,
@@ -264,6 +269,8 @@ impl Default for EngineOptions {
             releases: None,
             standby: false,
             cluster: None,
+            pools: Vec::new(),
+            role: cluster::Role::Both,
         }
     }
 }
@@ -465,6 +472,12 @@ async fn run_engine(root: &Path, database_url: &str, mut options: EngineOptions)
         alert_settings.as_ref(),
         otlp_settings.as_ref(),
     )?;
+    // A cluster member runs its pools' interfaces (1.2.5): checked together above, as the project.
+    let configs = match &options.cluster {
+        Some(_) => cluster::member_runs(configs, &options.pools, options.role)?,
+        None => configs,
+    };
+    let takes_input = options.cluster.is_none() || options.role.takes_input();
     // Every certificate and OpenPGP key, before the database: a broken or expired one stops the
     // start here.
     let certificates = Arc::new(tls::Certificates::load(&resources.certificates)?.with_pgp(&resources.pgp)?);
@@ -573,6 +586,8 @@ async fn run_engine(root: &Path, database_url: &str, mut options: EngineOptions)
         host: audit::host_name(),
         environment: options.env.clone(),
         cluster: options.cluster.clone(),
+        pools: options.pools.clone(),
+        role: options.role,
     };
     // Every delivery status this engine saves passes the fence (`Store::for_engine`): if another
     // engine took one of its interfaces over while it was cut off, the save fails and it stops. A
@@ -989,7 +1004,11 @@ async fn run_engine(root: &Path, database_url: &str, mut options: EngineOptions)
     names.start(stopping.clone());
 
     // Sockets systemd kept for addresses no longer configured would hold their ports.
-    let listening = ductus_core::ports::listeners(interfaces.iter().map(|(c, ..)| c.as_ref()));
+    // A cluster member that only delivers (1.2.5) listens for nothing: it lets them all go.
+    let listening = match takes_input {
+        true => ductus_core::ports::listeners(interfaces.iter().map(|(c, ..)| c.as_ref())),
+        false => Vec::new(),
+    };
     systemd::keep_only(
         listening
             .iter()
@@ -1009,13 +1028,22 @@ async fn run_engine(root: &Path, database_url: &str, mut options: EngineOptions)
         ended.clone(),
         receiving.clone(),
     );
-    for (config, ..) in &interfaces {
-        sources.start(config, intakes.get(&config.name).cloned()).await?;
+    // A cluster member that only delivers (1.2.5) starts none of them: no listener, file pickup or
+    // schedule (it never leads its interfaces' inputs: the coordinator gives those to members that
+    // take input).
+    if takes_input {
+        for (config, ..) in &interfaces {
+            sources.start(config, intakes.get(&config.name).cloned()).await?;
+        }
+        sources.serve(http_endpoints).await?;
+    } else {
+        tracing::info!(
+            "this member only delivers (`--role deliver`): it listens for nothing, and reads the lanes leased to it"
+        );
     }
-    sources.serve(http_endpoints).await?;
     // The Ductus link's listener: one for every `source: link` interface (`link.rs`), stopping
     // with the other non-HTTP listeners.
-    if let (Some(link), Some((host, port))) = (&settings.link, &link_address) {
+    if takes_input && let (Some(link), Some((host, port))) = (&settings.link, &link_address) {
         let tls = certificates.server(&link.tls, &[ductus_link::ALPN]).context("link.tls")?;
         let admission = sources.admission("the Ductus link", host, *port, link.allow.as_ref())?;
         let receiver =

@@ -388,6 +388,8 @@ ductus run --deploy-reuse-check <DURATION>
 ductus run --deploy-reuse-check from DUCTUS_DEPLOY_REUSE_CHECK
 ductus run --env <ENV>
 ductus run --env from DUCTUS_ENV
+ductus run --pool <POOLS>
+ductus run --pool from DUCTUS_POOL
 ductus run --promote-from <URL>
 ductus run --promote-from from DUCTUS_PROMOTE_FROM
 ductus run --promote-from-token <TOKEN>
@@ -396,6 +398,8 @@ ductus run --release-project <NAME>
 ductus run --release-project from DUCTUS_RELEASE_PROJECT
 ductus run --releases <FOLDER>
 ductus run --releases from DUCTUS_RELEASES
+ductus run --role <ROLE>
+ductus run --role from DUCTUS_ROLE
 ductus run --root <ROOT>
 ductus run --root from DUCTUS_PROJECT
 ductus run --service

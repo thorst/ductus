@@ -533,6 +533,14 @@ When a sender gets its acknowledgement (ACK, or HTTP 202): after the message is 
 
 Use `relaxed` only where one connection's peak is more than the disk allows and a lost message can be recovered another way (a resend from the source system, a nightly reconciliation). Before that, try a faster disk or more sender connections, which share flushes. Default: `strict`. Example: `durability: relaxed`.
 
+### `pool`
+
+**Type:** text
+
+Which members of a cluster run this interface (1.2.5, the official build's clustering): those started with `--pool` naming it. A member runs only its pools' interfaces: it listens for them, stores what they receive and reads their lanes; members of other pools never touch them.
+
+Use it to keep a busy or critical feed on machines of its own (an Epic ADT feed that must never wait behind a nightly batch), or a feed that needs a host's network (a VPN to one vendor) on the hosts that have it. A pool is a name, nothing to declare first: 1 to 63 lower-case letters, digits, `-` or `_`. Interfaces without it are in the pool `default`, which members started without `--pool` run. A route (`destinations: { b: { interface: b } }`) stores into its target on the member that sends it, so both ends must be in one pool. An engine outside a cluster runs every interface, whatever its pool. Default: none (the pool `default`). Example: `pool: epic`.
+
 ### `destinations`
 
 **Type:** names, each with a connector (mllp, file, sftp, http, interface) and options

@@ -498,8 +498,10 @@ An interface's own `console` level for a while.
 | `interfaces` | number |  |
 | `isolates` | list of [`IsolateInfo`](#isolateinfo) | Each worker thread's JavaScript isolate, by thread name: its heap and garbage collections as of its last collection (an isolate that allocates nothing collects nothing: its numbers then stand still, since nothing changed). |
 | `others` | list of [`OtherEngine`](#otherengine) | Other engines running on this database, oldest first, and the interfaces each runs. An interface runs on one engine at a time. |
+| `pools` (optional) | list of text or null | A cluster member's pools (`ductus run --pool`): it runs only the interfaces whose `pool:` is one of them. Absent: the pool `default`, or not in a cluster. |
 | `releases` (optional) | [`ReleaseMode`](#releasemode) or null |  |
 | `resources` | list of [`ResourceCalls`](#resourcecalls) | Calls from interface code to each database and API in resources.yaml (`fetch`: URLs called directly), since the engine started. |
+| `role` (optional) | text or null | A cluster member's role (`ductus run --role`): `intake` (listens and stores, sends nothing) or `deliver` (sends, listens for nothing). Absent: both, or not in a cluster. |
 | `started_at` | time (RFC 3339) |  |
 | `stopped` | number | Interfaces stopped because their code ran away (their messages wait). |
 | `uptime_seconds` | number |  |
@@ -953,6 +955,8 @@ A link-sourced interface's pause: its sending engines hold their messages.
 | `host` | text |  |
 | `interfaces` | list of text | The interfaces it runs (respond-mode HTTP interfaces aren't claimed, so not listed). |
 | `pid` | number |  |
+| `pools` (optional) | list of text or null | A cluster member's pools (`ductus run --pool`). Absent: the pool `default`, or none. |
+| `role` (optional) | text or null | A cluster member's role (`ductus run --role`): `intake` or `deliver`. Absent: both. |
 | `standby` | true or false | A standby (`ductus run --standby`, the official build): it runs nothing and takes this environment's interfaces over if the engine running them ends. |
 | `started_at` | time (RFC 3339) |  |
 | `version` | text |  |

@@ -19,7 +19,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 
 - [Messages and delivery](delivery.md) (6)
 - [The store (Postgres)](store.md) (9)
-- [Several engines on one database](engines.md) (14)
+- [Several engines on one database](engines.md) (15)
 - [Retention](retention.md) (7)
 - [Several destinations](destinations.md) (10)
 - [Order, retries and durability](ordering.md) (12)
@@ -282,7 +282,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [What goes to the Event Log, and what only to the files](windows.md#what-goes-to-the-event-log-and-what-only-to-the-files-level-2) (Windows)
 - [The Windows service can only touch what you give it](windows.md#the-windows-service-can-only-touch-what-you-give-it-level-2) (Windows)
 
-## Level 3: Professional (140)
+## Level 3: Professional (141)
 
 - [A message can be delivered twice](delivery.md#a-message-can-be-delivered-twice-level-3) (Messages and delivery)
 - [Your transform can run more than once for the same message](delivery.md#your-transform-can-run-more-than-once-for-the-same-message-level-3) (Messages and delivery)
@@ -300,6 +300,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [A cluster's members change one at a time, by a restart](engines.md#a-clusters-members-change-one-at-a-time-by-a-restart-level-3) (Several engines on one database)
 - [A lane that keeps its worker busy on its own isn't split](engines.md#a-lane-that-keeps-its-worker-busy-on-its-own-isnt-split-level-3) (Several engines on one database)
 - [In a cluster, lanes move while messages flow](engines.md#in-a-cluster-lanes-move-while-messages-flow-level-3) (Several engines on one database)
+- [A pool or role with no live member leaves its interfaces waiting](engines.md#a-pool-or-role-with-no-live-member-leaves-its-interfaces-waiting-level-3) (Several engines on one database)
 - [One retention change at a time per interface](retention.md#one-retention-change-at-a-time-per-interface-level-3) (Retention)
 - [A destination's own file has its own module-level values](destinations.md#a-destinations-own-file-has-its-own-module-level-values-level-3) (Several destinations)
 - [Pausing one key: that patient waits, in order, and everyone else goes on](destinations.md#pausing-one-key-that-patient-waits-in-order-and-everyone-else-goes-on-level-3) (Several destinations)

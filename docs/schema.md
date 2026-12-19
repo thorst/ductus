@@ -299,6 +299,8 @@ Every run of an engine on this database (migration 0023). While it runs, an engi
 | `stopped_at` | timestamptz | Set by a clean stop (and by a handover, which passes its `interface_owners` rows to the new engine). NULL and not alive: it crashed. |
 | `standby` | boolean | A standby waiting to take over (`ductus run --standby`, the official build, migration 0048): alive, owning nothing. Its row goes when it starts (a new row) or stops. |
 | `cluster` | text | The cluster it's a member of (`ductus run --cluster`, the official build, migration 0049); NULL: an engine on its own. |
+| `pools` | text[] | The pools a cluster member runs (`ductus run --pool`, migration 0050): it claimed only the interfaces whose `pool:` is one of them. NULL: started without `--pool` (the pool `default`), or not in a cluster. |
+| `role` | text | What a cluster member does (`ductus run --role`, migration 0050): `intake` (listens and stores, reads no lane) or `deliver` (reads lanes, listens for nothing). NULL: both. The coordinator leases lanes only to members that deliver, and an interface's owner row (its file pickup and schedules) only to members that take input. |
 
 Indexes: primary key `instance`; unique `lock_key`.
 
@@ -306,7 +308,7 @@ Indexes: primary key `instance`; unique `lock_key`.
 
 Which engine runs each interface's workers, file pickup and schedule: one engine per interface across every engine on the database. An engine claims all of its (queued) interfaces at start, before changing anything for them, all or none; a row whose engine isn't alive any more is taken over. A deploy in place claims an interface it adds the same way (refused when a live engine has its row) and deletes the row of one it removes. Respond-mode HTTP interfaces aren't claimed (no queue). A clean stop deletes its rows.
 
-In a cluster (1.2.3, migration 0049) the row is the cluster's: another member's claim of the interface succeeds (it joins, in `interface_members`), and the member named here runs its file pickup and schedule while every member reads its share of the lanes (`lane_leases`). A row whose engine ended while another member of its cluster that runs the interface lives isn't taken over by a claim: the coordinator passes it to a live member, and a member's clean stop passes it to the oldest other live one.
+In a cluster (1.2.3, migration 0049) the row is the cluster's: another member's claim of the interface succeeds (it joins, in `interface_members`), and the member named here runs its file pickup and schedule while every member reads its share of the lanes (`lane_leases`). A row whose engine ended while another member of its cluster that runs the interface lives isn't taken over by a claim: the coordinator passes it to a live member, and a member's clean stop passes it to the oldest other live one. With roles (1.2.5) the coordinator keeps it on a member that takes input (not `--role deliver`), moving it to one when a member that only delivers holds it.
 
 | column | type | |
 |---|---|---|
@@ -318,7 +320,7 @@ Indexes: primary key `interface`; `interface_owners_instance (instance)`.
 
 ## `interface_members`
 
-Which members of a cluster run each interface (1.2.3, migration 0049): whom the cluster's coordinator may lease its lanes to. Written with a cluster member's claim; deleted by its clean stop, by the coordinator once the member ended, and by any later claim of the interface once it isn't alive. An engine on its own has none.
+Which members of a cluster run each interface (1.2.3, migration 0049): whom the cluster's coordinator may lease its lanes to (since 1.2.5 only those that deliver: not `engines.role` `intake`). A member lists only its pools' interfaces (`engines.pools`). Written with a cluster member's claim; deleted by its clean stop, by the coordinator once the member ended, and by any later claim of the interface once it isn't alive. An engine on its own has none.
 
 | column | type | |
 |---|---|---|

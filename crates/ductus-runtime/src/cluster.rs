@@ -88,6 +88,85 @@ pub fn changes_refused(cluster: &str) -> String {
     )
 }
 
+/// What a cluster member does (1.2.5, `ductus run --role`): separate tiers are pools of members
+/// with a role each, nothing more.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Role {
+    /// Listens, stores, and reads the lanes the coordinator leases it.
+    #[default]
+    Both,
+    /// Listens and stores (its interfaces' listeners, file pickup and schedules); reads no lane, so
+    /// it sends nothing and runs no code but what intake runs (key functions, respond mode).
+    Intake,
+    /// Reads the lanes the coordinator leases it; listens for nothing, and runs no file pickup,
+    /// schedule or respond-mode interface.
+    Deliver,
+}
+
+impl Role {
+    /// As `engines.role` keeps it: None for both.
+    pub fn as_db(self) -> Option<&'static str> {
+        match self {
+            Role::Both => None,
+            Role::Intake => Some(ductus_store::INTAKE),
+            Role::Deliver => Some(ductus_store::DELIVER),
+        }
+    }
+
+    /// It listens, stores, and may lead file pickup and schedules.
+    pub fn takes_input(self) -> bool {
+        self != Role::Deliver
+    }
+}
+
+impl std::str::FromStr for Role {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, String> {
+        match s {
+            "intake" => Ok(Role::Intake),
+            "deliver" => Ok(Role::Deliver),
+            "both" => Ok(Role::Both),
+            _ => {
+                Err(format!("`{s}`: a role is `intake` (listen and store), `deliver` (read lanes and send) or `both`"))
+            }
+        }
+    }
+}
+
+/// The interfaces a member of a cluster runs, of the project's (1.2.5): those of its `pools` (none
+/// given: `default`, the pool of interfaces without `pool:`), less respond-mode ones on a member that
+/// only delivers (they answer requests, and it listens for none). Refuses a member left with
+/// nothing to run, naming the pools there are.
+pub fn member_runs(
+    configs: Vec<ductus_core::InterfaceConfig>,
+    pools: &[String],
+    role: Role,
+) -> anyhow::Result<Vec<ductus_core::InterfaceConfig>> {
+    use ductus_core::config::DEFAULT_POOL;
+    let mine = |pool: &str| if pools.is_empty() { pool == DEFAULT_POOL } else { pools.iter().any(|p| p == pool) };
+    let all: std::collections::BTreeSet<String> = configs.iter().map(|c| c.pool().to_string()).collect();
+    let total = configs.len();
+    let runs: Vec<_> =
+        configs.into_iter().filter(|c| mine(c.pool()) && (role.takes_input() || !c.responds())).collect();
+    let named = if pools.is_empty() { DEFAULT_POOL.to_string() } else { pools.join(", ") };
+    if runs.is_empty() {
+        anyhow::bail!(
+            "this member runs no interface: none of the project's is in its pools ({named}{}); the project's pools: {} \
+             (an interface's `pool:`; one without is in `default`)",
+            if role.takes_input() { "" } else { ", less respond-mode ones: it only delivers" },
+            all.into_iter().collect::<Vec<_>>().join(", ")
+        );
+    }
+    if runs.len() < total {
+        tracing::info!(
+            pools = %named, role = ?role, runs = runs.len(), of = total,
+            "this member runs its pools' interfaces only: the cluster's members in other pools run the rest"
+        );
+    }
+    Ok(runs)
+}
+
 /// A wake for a lane another member reads: the interface and the lane.
 type Wakes = (mpsc::UnboundedSender<(Arc<str>, i32)>, mpsc::UnboundedReceiver<(Arc<str>, i32)>);
 
@@ -557,6 +636,51 @@ mod tests {
             moving_to: moving_to.map(Into::into),
             since: chrono::Utc::now(),
         }
+    }
+
+    fn interface(name: &str, extra: &str) -> ductus_core::InterfaceConfig {
+        serde_yaml_ng::from_str(&format!("name: {name}\n{extra}\ndestinations: {{ f: {{ file: {{ dir: o }} }} }}\n"))
+            .unwrap()
+    }
+
+    #[test]
+    fn a_member_runs_its_pools_interfaces_and_one_that_only_delivers_answers_no_requests() {
+        let project = || {
+            vec![
+                interface("adt", "source: { mllp: { port: 1 } }\npool: epic"),
+                interface("labs", "source: { mllp: { port: 2 } }"),
+                interface("lookup", "source: { http: { port: 3, path: /p, mode: respond } }\nscript: t.ts"),
+            ]
+        };
+        let names = |pools: &[&str], role| -> Vec<String> {
+            let pools: Vec<String> = pools.iter().map(|p| p.to_string()).collect();
+            member_runs(project(), &pools, role).unwrap().into_iter().map(|c| c.name).collect()
+        };
+        assert_eq!(names(&[], Role::Both), ["labs", "lookup"], "no `--pool`: the pool `default`");
+        assert_eq!(names(&["default"], Role::Both), ["labs", "lookup"]);
+        assert_eq!(names(&["epic"], Role::Both), ["adt"]);
+        assert_eq!(names(&["default", "epic"], Role::Intake), ["adt", "labs", "lookup"]);
+        assert_eq!(names(&[], Role::Deliver), ["labs"], "respond mode only answers requests");
+        let none = member_runs(project(), &["billing".to_string()], Role::Both).unwrap_err();
+        assert_eq!(
+            format!("{none:#}"),
+            "this member runs no interface: none of the project's is in its pools (billing); the project's pools: \
+             default, epic (an interface's `pool:`; one without is in `default`)"
+        );
+        let only_respond =
+            vec![interface("lookup", "source: { http: { port: 3, path: /p, mode: respond } }\nscript: t.ts")];
+        assert!(
+            format!("{:#}", member_runs(only_respond, &[], Role::Deliver).unwrap_err()).contains("it only delivers")
+        );
+    }
+
+    #[test]
+    fn a_role_is_intake_deliver_or_both() {
+        assert_eq!("intake".parse::<Role>().unwrap().as_db(), Some("intake"));
+        assert_eq!("deliver".parse::<Role>().unwrap().as_db(), Some("deliver"));
+        assert_eq!("both".parse::<Role>().unwrap(), Role::Both);
+        assert!(!Role::Deliver.takes_input() && Role::Intake.takes_input() && Role::Both.takes_input());
+        assert!("ingest".parse::<Role>().unwrap_err().contains("`intake` (listen and store)"));
     }
 
     #[test]

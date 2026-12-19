@@ -111,7 +111,8 @@ second for one interface, measured above, more for a large project).
 
 A standby waits while one engine does the work. A **cluster** shares it: start the engine on two
 servers or more with the same project, database and environment, each with `--cluster NAME`
-(`DUCTUS_CLUSTER=east` in ductus.env). Every member runs every interface:
+(`DUCTUS_CLUSTER=east` in ductus.env). Every member runs every interface (of its pool, if you
+give interfaces pools: [below](#pools-and-roles-machines-of-its-own-for-a-feed-separate-tiers)):
 
 - **Every member listens and stores** what it receives, so senders (through your load balancer)
   may connect to any of them.
@@ -184,6 +185,62 @@ each message take less. A single key (one patient) can't be spread at all.
 **Measured, by load** (the official build's `demo-rebalance.sh`, two members on one machine, one
 interface of 8 lanes, a receiver taking 10 ms a message): two patients whose lanes one member read, 20 messages a second each, kept its worker about 70% busy (the other member's idle); the coordinator swapped one of those lanes for one of the other member's 8.5–8.9 s after the traffic started (its first report: busiest worker 65–74% → 33–37%), and from the ACK to the send messages took 26–28 ms on average (p95 41–43 ms) before the swap and 15–16 ms (p95 17–18 ms) after, over six runs. One patient at 70 a second kept its lane's worker 82–84% busy: said within 20 s, nothing moved. Every message sent, each patient's in order.
 
+### Pools and roles: machines of its own for a feed, separate tiers
+
+**Pools** keep interfaces on the members you choose. Give an interface
+[`pool: epic`](../reference/config/interface.md#pool) in its interface.yaml, and start the members that should run it with `--pool epic` (`DUCTUS_POOL=epic`):
+only they listen for it, store what it receives and read its lanes; members of other pools never
+touch it. Interfaces without `pool:` are in the pool `default`, which members started without
+`--pool` run. A member may run several (`--pool epic,default`). Use one for:
+
+- a busy or critical feed that must never wait behind others (an ADT feed beside nightly batch
+  files): its own members, so another interface's code or receiver can't slow it;
+- a feed that needs what only some hosts have (the VPN to one vendor, a mounted share);
+- several sites or teams on one database, each with its servers.
+
+A route (`destinations: { b: { interface: b } }`) stores into its target on the member that
+sends it, so both ends must be in one pool: `ductus validate` and the start refuse one that crosses
+(DUC201). A member none of whose pools any interface names is refused at its start, with the pools
+the project has. An engine outside a cluster runs every interface, whatever its pool.
+
+**Roles** split what a member does. `--role intake` (`DUCTUS_ROLE=intake`): it listens, stores what
+its interfaces receive and runs their file pickup and schedules, but reads no lane, so it sends
+nothing. `--role deliver`: it reads the lanes the coordinator leases it and sends, but listens for
+nothing (no listener, file pickup, schedule or respond-mode interface). The default, `both`, does
+both. Separate tiers are members with roles, nothing more: intake members behind the address the
+senders use (small machines, near the network edge), delivery members where your code and the
+receivers run best (more CPU, near the receivers). The coordinator leases lanes only to members
+that deliver, and gives an interface's file pickup and schedules only to one that takes input.
+
+```text
+$ ductus run --cluster east --pool epic --role deliver --env prod
+INFO ductus_runtime::cluster: this member runs its pools' interfaces only: the cluster's members in other pools run the rest pools=epic role=Deliver runs=1 of=3
+INFO ductus_runtime: this member only delivers (`--role deliver`): it listens for nothing, and reads the lanes leased to it
+```
+
+Each interface needs, in its pool, a live member that takes input and one that delivers. When
+every member running an interface only takes input, what it stores waits; when every one only
+delivers, nothing listens for it. The coordinator says either once in ten minutes while it lasts
+([nuance](../nuances/engines.md#a-pool-or-role-with-no-live-member-leaves-its-interfaces-waiting-level-3)):
+
+```text
+WARN ductus_enterprise::cluster: no live member of the cluster delivers this interface: those that run it were all started with `--role intake`, so what they store waits; start a member with `--role deliver` (or `both`) in its pool interface=adt
+```
+
+**Measured** (the official build's `demo-pools.sh`, three members on one machine: one with
+`--role intake --pool epic,default` listening for two interfaces of 8 lanes, one `--role deliver
+--pool epic`, one `--role deliver`; 400 messages into each through the intake member): every
+lane read by its pool's delivery member and none by the intake member; from the ACK to the send
+13–17 ms on average (p95 26–37 ms) for the `epic` interface and 16–19 ms (p95 36–42 ms) for the
+other, over three runs, every message woken on another member (the cluster's own wake costs
+about a millisecond, above). The intake member killed: both delivery members kept their lanes and
+the coordinator said nothing takes input; started again, it owned both interfaces again and the
+next 200 messages were sent.
+
+So run at least two of each kind a pool needs: a pool of one member, or one member of a role, is a
+single server again. `GET /api/v1/engine` gives each member's `pools` and `role` (this engine's and
+each of `others`).
+
 **Two members never send the same lane:** a member reads only the lanes leased to it, and a lane
 moves only when its holder lets go. For what that can't cover (a member cut off from the database
 long enough for its lanes to go to the others, then waking), each status a member saves checks,
@@ -208,8 +265,7 @@ anything. The database still stores every message: a cluster spreads sending (yo
 code, the receivers' round trips), not storing ([the database is the single point to
 protect](#the-database-is-the-single-point-to-protect)).
 
-**Not yet:** members that run only some interfaces, or only intake (1.2.5); rolling deploys
-(1.2.6); counts of the busiest keys (1.2.7: today the warning names the lane, not the key).
+**Not yet:** rolling deploys (1.2.6); counts of the busiest keys (1.2.7: today the warning names the lane, not the key).
 
 ## A standby server started by hand (community edition)
 

@@ -135,6 +135,21 @@ pub struct InterfaceConfig {
     /// flushes. Default: `strict`. Example: `durability: relaxed`.
     #[serde(default)]
     pub durability: Durability,
+    /// Which members of a cluster run this interface (1.2.5, the official build's clustering): those
+    /// started with `--pool` naming it. A member runs only its pools' interfaces: it listens for
+    /// them, stores what they receive and reads their lanes; members of other pools never touch
+    /// them.
+    ///
+    /// Use it to keep a busy or critical feed on machines of its own (an Epic ADT feed that must
+    /// never wait behind a nightly batch), or a feed that needs a host's network (a VPN to one
+    /// vendor) on the hosts that have it. A pool is a name, nothing to declare first: 1 to 63
+    /// lower-case letters, digits, `-` or `_`. Interfaces without it are in the pool `default`,
+    /// which members started without `--pool` run. A route (`destinations: { b: { interface: b
+    /// } }`) stores into its target on the member that sends it, so both ends must be in one
+    /// pool. An engine outside a cluster runs every interface, whatever its pool. Default: none
+    /// (the pool `default`). Example: `pool: epic`.
+    #[serde(default)]
+    pub pool: Option<String>,
     /// The `destination:` of versions before 0.7.4, read only to refuse it with what to write
     /// instead (`destinations:`, with a name). Not in the schema.
     #[serde(default, rename = "destination")]
@@ -681,6 +696,19 @@ pub fn check_endpoints<'a>(configs: impl IntoIterator<Item = &'a InterfaceConfig
     problems
 }
 
+/// The pool of interfaces without `pool:`, and of cluster members started without `--pool`
+/// (1.2.5).
+pub const DEFAULT_POOL: &str = "default";
+
+/// What a pool's name may be (`pool:` on an interface, `--pool` on a cluster member).
+pub const POOL_NAME: &str = "a pool's name is 1 to 63 lower-case letters, digits, `-` or `_` (e.g. `epic`)";
+
+/// Whether `name` may name a pool (`POOL_NAME`).
+pub fn is_pool_name(name: &str) -> bool {
+    (1..=63).contains(&name.len())
+        && name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
+}
+
 /// Problems with routes between interfaces (`destinations: { b: { interface: b } }`): a target that
 /// doesn't exist or doesn't have `source: internal`, a format the target doesn't read, and
 /// loops (a message would go round forever).
@@ -702,6 +730,16 @@ pub fn check_routes<'a>(configs: impl IntoIterator<Item = &'a InterfaceConfig>) 
                 let text = format!(
                     "{from} routes to `{target}`, which has a `{}` source: give `{target}` `source: internal`",
                     t.source.kind()
+                );
+                problems.push(Problem::new(text, &c.name, &route));
+                continue;
+            }
+            if c.pool() != t.pool() {
+                let text = format!(
+                    "{from} routes to `{target}`, which is in the pool `{}`, not `{}`: a route stores into its target on \
+                     the cluster member that sends it, so give both the same `pool:`",
+                    t.pool(),
+                    c.pool()
                 );
                 problems.push(Problem::new(text, &c.name, &route));
                 continue;
@@ -1614,6 +1652,11 @@ impl InterfaceConfig {
             (_, Some(0)) => refuse!(["workers"], "workers must be at least 1"),
             _ => {}
         }
+        if let Some(pool) = &self.pool
+            && !is_pool_name(pool)
+        {
+            refuse!(["pool"], "`pool: {pool}`: {POOL_NAME}");
+        }
         if self.isolation == Isolation::Process && self.responds() {
             refuse!(
                 ["isolation"],
@@ -2117,6 +2160,11 @@ impl InterfaceConfig {
             out.push((Kind::Pgp, u.key, format!("{} pgp.{}", u.place, u.what.setting()), u.at));
         }
         out
+    }
+
+    /// The cluster pool that runs it (`pool:`, 1.2.5): `default` when it names none.
+    pub fn pool(&self) -> &str {
+        self.pool.as_deref().unwrap_or(DEFAULT_POOL)
     }
 
     /// An HTTP source in `respond` mode: requests are answered directly, nothing is queued.
@@ -2762,6 +2810,23 @@ destinations:
     }
 
     #[test]
+    fn a_pool_is_a_short_lower_case_name() {
+        let check = |pool: &str| -> Result<InterfaceConfig> {
+            let c: InterfaceConfig = serde_yaml_ng::from_str(&format!(
+                "name: a\nsource: internal\npool: '{pool}'\ndestinations: {{ files: {{ file: {{ dir: o }} }} }}\n"
+            ))?;
+            c.validate()?;
+            Ok(c)
+        };
+        assert_eq!(check("epic-adt_2").unwrap().pool(), "epic-adt_2");
+        for bad in ["", "Epic", "epic adt", "epic.adt", &"p".repeat(64)] {
+            let e = format!("{:#}", check(bad).unwrap_err());
+            assert!(e.contains("a pool's name is 1 to 63 lower-case letters"), "{bad:?}: {e}");
+        }
+        assert!(is_pool_name(&"p".repeat(63)));
+    }
+
+    #[test]
     fn routes_between_interfaces() {
         let load = |yaml: &str| -> InterfaceConfig {
             let c: InterfaceConfig = serde_yaml_ng::from_str(yaml).unwrap();
@@ -2799,6 +2864,17 @@ destinations:
             check_routes([&front, &outside, &billing, &archive]),
             ["`front` destination `lab` routes to `lab`, which has a `mllp` source: give `lab` `source: internal`"]
         );
+        // A route stays in its pool (1.2.5): `default` is the pool of an interface naming none.
+        let epic_lab = load("name: lab\nsource: internal\npool: epic\ndestinations: { files: { file: { dir: o } } }\n");
+        assert_eq!((epic_lab.pool(), lab.pool()), ("epic", "default"));
+        assert_eq!(
+            check_routes([&front, &epic_lab, &billing, &archive]),
+            ["`front` destination `lab` routes to `lab`, which is in the pool `epic`, not `default`: a route stores \
+                 into its target on the cluster member that sends it, so give both the same `pool:`"]
+        );
+        let named_default =
+            load("name: lab\nsource: internal\npool: default\ndestinations: { files: { file: { dir: o } } }\n");
+        assert!(check_routes([&front, &named_default, &billing, &archive]).is_empty(), "the same pool");
 
         // Loops, each reported once.
         let a = load("name: a\nsource: internal\ndestinations: { b: { interface: b } }\n");

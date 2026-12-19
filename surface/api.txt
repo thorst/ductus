@@ -370,8 +370,10 @@ EngineInfo.host: text
 EngineInfo.interfaces: integer
 EngineInfo.isolates: list of IsolateInfo
 EngineInfo.others: list of OtherEngine
+EngineInfo.pools: list of text
 EngineInfo.releases: ReleaseMode
 EngineInfo.resources: list of ResourceCalls
+EngineInfo.role: text
 EngineInfo.started_at: text
 EngineInfo.stopped: integer
 EngineInfo.uptime_seconds: integer
@@ -787,6 +789,8 @@ OtherEngine.environment: text
 OtherEngine.host: text
 OtherEngine.interfaces: list of text
 OtherEngine.pid: integer
+OtherEngine.pools: list of text
+OtherEngine.role: text
 OtherEngine.standby: boolean
 OtherEngine.started_at: text
 OtherEngine.version: text

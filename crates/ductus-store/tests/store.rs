@@ -2121,6 +2121,8 @@ async fn lock(store: &Store, instance: &str, host: &str) -> ductus_store::Engine
         environment: "test",
         standby: false,
         cluster: None,
+        pools: &[],
+        role: None,
     };
     store.lock_engine(&engine, None).await.unwrap()
 }
@@ -2285,6 +2287,8 @@ async fn a_lost_lock_connection_is_taken_again_with_the_claims() {
         environment: "test",
         standby: false,
         cluster: None,
+        pools: &[],
+        role: None,
     };
     let again = store.lock_engine(&engine, Some(lock_a.key)).await.unwrap();
     assert_eq!(again.key, lock_a.key, "the same lock again");
@@ -2316,6 +2320,8 @@ async fn a_standby_waits_for_the_running_engine_and_the_fence_stops_the_one_take
                 environment: &environment,
                 standby: false,
                 cluster: None,
+                pools: &[],
+                role: None,
             },
             None,
         )
@@ -2333,6 +2339,8 @@ async fn a_standby_waits_for_the_running_engine_and_the_fence_stops_the_one_take
                 environment: &environment,
                 standby: true,
                 cluster: None,
+                pools: &[],
+                role: None,
             },
             None,
         )
@@ -2355,6 +2363,8 @@ async fn a_standby_waits_for_the_running_engine_and_the_fence_stops_the_one_take
                 environment: &environment,
                 standby: false,
                 cluster: None,
+                pools: &[],
+                role: None,
             },
             None,
         )
@@ -2414,9 +2424,11 @@ async fn cluster_members_share_an_interface_and_each_lane_has_one_reader() {
     let names = [t.name.clone()];
     let cluster = format!("{}-c", t.name);
     let environment = format!("{}-env", t.name);
-    let engine = |instance: &str, cluster: Option<&str>| {
+    // `role`: a member started with `--role` (1.2.5), and then in the pool `epic` too.
+    let engine = |instance: &str, cluster: Option<&str>, role: Option<&'static str>| {
         let (store, instance, cluster, environment) =
             (store.clone(), instance.to_string(), cluster.map(str::to_string), environment.clone());
+        let pools: Vec<String> = role.map(|_| vec!["epic".to_string()]).unwrap_or_default();
         async move {
             store
                 .lock_engine(
@@ -2428,6 +2440,8 @@ async fn cluster_members_share_an_interface_and_each_lane_has_one_reader() {
                         environment: &environment,
                         standby: false,
                         cluster: cluster.as_deref(),
+                        pools: &pools,
+                        role,
                     },
                     None,
                 )
@@ -2437,9 +2451,9 @@ async fn cluster_members_share_an_interface_and_each_lane_has_one_reader() {
     };
     let (a, b, c, n) =
         (format!("{}-a", t.name), format!("{}-b", t.name), format!("{}-c", t.name), format!("{}-n", t.name));
-    let lock_a = engine(&a, Some(&cluster)).await;
-    let lock_b = engine(&b, Some(&cluster)).await;
-    let lock_n = engine(&n, None).await;
+    let lock_a = engine(&a, Some(&cluster), None).await;
+    let lock_b = engine(&b, Some(&cluster), None).await;
+    let lock_n = engine(&n, None, None).await;
     assert!(store.claim(&a, &names, Some(&cluster)).await.unwrap().is_empty());
     assert!(store.claim(&b, &names, Some(&cluster)).await.unwrap().is_empty(), "b joins a's cluster");
     let owned = store.claim(&n, &names, None).await.unwrap();
@@ -2492,8 +2506,18 @@ async fn cluster_members_share_an_interface_and_each_lane_has_one_reader() {
     assert_eq!(store.claim(&n, &names, None).await.unwrap().len(), 1, "b, a member, still runs it");
     let state = store.cluster_state(&cluster).await.unwrap();
     assert_eq!(state.ended, std::slice::from_ref(&a), "a ended with rows left: the next plan forgets it");
-    let lock_c = engine(&c, Some(&cluster)).await;
+    let lock_c = engine(&c, Some(&cluster), Some(ductus_store::DELIVER)).await;
     assert!(store.claim(&c, &names, Some(&cluster)).await.unwrap().is_empty());
+    // Its role, for the coordinator, and its pools, for the Overview (1.2.5).
+    let members = store.cluster_state(&cluster).await.unwrap().members;
+    let c_row = members.iter().find(|m| m.instance == c).unwrap();
+    assert_eq!((c_row.role.as_deref(), c_row.delivers(), c_row.takes_input()), (Some("deliver"), true, false));
+    let b_row = members.iter().find(|m| m.instance == b).unwrap();
+    assert_eq!((b_row.role.as_deref(), b_row.delivers(), b_row.takes_input()), (None, true, true));
+    let seen = store.other_engines(&b).await.unwrap();
+    let c_seen = seen.iter().find(|e| e.instance == c).unwrap();
+    assert_eq!((c_seen.pools.as_deref(), c_seen.role.as_deref()), (Some(&["epic".to_string()][..]), Some("deliver")));
+    assert_eq!(seen.iter().find(|e| e.instance == n).unwrap().pools, None, "no `--pool`: NULL");
     assert!(store.cluster_state(&cluster).await.unwrap().ended.is_empty(), "a joining member's claim forgets it too");
     let passed = ClusterPlan { owners: vec![(t.name.clone(), b.clone())], ..Default::default() };
     store.apply_cluster_plan(&passed).await.unwrap();

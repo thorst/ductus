@@ -43,6 +43,10 @@ pub struct NewEngine<'a> {
     /// The cluster it's a member of (1.2.3, `ductus run --cluster`): its interfaces are the
     /// cluster's, their lanes shared between the members. None: an engine on its own.
     pub cluster: Option<&'a str>,
+    /// A cluster member's pools (1.2.5, `ductus run --pool`): empty for the pool `default`.
+    pub pools: &'a [String],
+    /// A cluster member's role (1.2.5, `ductus run --role`): `intake` or `deliver`; None: both.
+    pub role: Option<&'a str>,
 }
 
 /// Another engine, alive on this database.
@@ -60,6 +64,10 @@ pub struct EngineRow {
     pub standby: bool,
     /// The cluster it's a member of (`ductus run --cluster`), if any.
     pub cluster: Option<String>,
+    /// A cluster member's pools (`ductus run --pool`); None: the pool `default`.
+    pub pools: Option<Vec<String>>,
+    /// A cluster member's role (`ductus run --role`): `intake` or `deliver`; None: both.
+    pub role: Option<String>,
 }
 
 /// An interface a claim found owned by a live engine.
@@ -149,8 +157,8 @@ impl Store {
             tokio::time::sleep(Duration::from_secs(1)).await;
         };
         sqlx::query(
-            "INSERT INTO engines (instance, lock_key, host, pid, version, environment, standby, cluster)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+            "INSERT INTO engines (instance, lock_key, host, pid, version, environment, standby, cluster, pools, role)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
              ON CONFLICT (instance) DO UPDATE SET lock_key = excluded.lock_key, stopped_at = NULL",
         )
         .bind(engine.instance)
@@ -161,6 +169,8 @@ impl Store {
         .bind(engine.environment)
         .bind(engine.standby)
         .bind(engine.cluster)
+        .bind((!engine.pools.is_empty()).then_some(engine.pools))
+        .bind(engine.role)
         .execute(&mut conn)
         .await
         .context("recording the engine")?;
@@ -458,7 +468,7 @@ impl Store {
     /// The live engines on this database other than `instance`, oldest first, with what they own.
     pub async fn other_engines(&self, instance: &str) -> Result<Vec<EngineRow>> {
         sqlx::query_as(sqlx::AssertSqlSafe(format!(
-            "SELECT e.instance, e.host, e.pid, e.version, e.environment, e.started_at, e.standby, e.cluster,
+            "SELECT e.instance, e.host, e.pid, e.version, e.environment, e.started_at, e.standby, e.cluster, e.pools, e.role,
                     coalesce(array_agg(o.interface ORDER BY o.interface) FILTER (WHERE o.interface IS NOT NULL), '{{}}') AS interfaces
              FROM engines e LEFT JOIN interface_owners o ON o.instance = e.instance
              WHERE e.instance <> $1 AND e.stopped_at IS NULL AND {ALIVE}

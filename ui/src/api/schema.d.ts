@@ -2795,12 +2795,22 @@ export interface components {
              *     An interface runs on one engine at a time.
              */
             others: components["schemas"]["OtherEngine"][];
+            /**
+             * @description A cluster member's pools (`ductus run --pool`): it runs only the interfaces whose `pool:` is
+             *     one of them. Absent: the pool `default`, or not in a cluster.
+             */
+            pools?: string[] | null;
             releases?: components["schemas"]["ReleaseMode"] | null;
             /**
              * @description Calls from interface code to each database and API in resources.yaml (`fetch`: URLs
              *     called directly), since the engine started.
              */
             resources: components["schemas"]["ResourceCalls"][];
+            /**
+             * @description A cluster member's role (`ductus run --role`): `intake` (listens and stores, sends nothing)
+             *     or `deliver` (sends, listens for nothing). Absent: both, or not in a cluster.
+             */
+            role?: string | null;
             /** Format: date-time */
             started_at: string;
             /** @description Interfaces stopped because their code ran away (their messages wait). */
@@ -3938,6 +3948,10 @@ export interface components {
             interfaces: string[];
             /** Format: int32 */
             pid: number;
+            /** @description A cluster member's pools (`ductus run --pool`). Absent: the pool `default`, or none. */
+            pools?: string[] | null;
+            /** @description A cluster member's role (`ductus run --role`): `intake` or `deliver`. Absent: both. */
+            role?: string | null;
             /**
              * @description A standby (`ductus run --standby`, the official build): it runs nothing and takes this
              *     environment's interfaces over if the engine running them ends.
