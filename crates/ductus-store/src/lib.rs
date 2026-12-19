@@ -255,8 +255,8 @@ pub struct Delivery {
 /// What `Store::reconcile` changed to make stored deliveries match the configured destinations.
 #[derive(Debug, Default, PartialEq)]
 pub struct Reconciled {
-    /// Deliveries created, per interface: pending messages with no row for a destination
-    /// (stored by an older version, or the destination is new).
+    /// Deliveries created, per interface: messages in flight with no row for a destination
+    /// (the destination was added).
     pub added: Vec<(String, i64)>,
     /// Pending deliveries to destinations no longer configured, now filtered:
     /// `(interface, destination, count)`.
@@ -786,8 +786,8 @@ impl Store {
     /// interfaces as for one. For each interface:
     /// - a pending delivery whose message isn't pending any more takes the message's status
     ///   (an older version, which knows only `messages.status`, finished it);
-    /// - pending messages get a delivery for every destination they lack one for (stored by an
-    ///   older version, or the destination was added: messages still in flight go to it too);
+    /// - messages in flight (a delivery pending) get a delivery for every destination they lack
+    ///   one for (the destination was added: messages still in flight go to it too);
     /// - pending deliveries to destinations no longer configured are filtered (renaming a
     ///   destination moves its backlog to the new name, through the step above).
     ///
@@ -798,7 +798,7 @@ impl Store {
         sqlx::query(
             "UPDATE deliveries d SET status = m.status, updated_at = now()
              FROM messages m
-             WHERE d.destination_id IN (SELECT id FROM destinations WHERE interface = ANY($1)) AND d.status = 0
+             WHERE d.destination_id = ANY(ARRAY(SELECT id FROM destinations WHERE interface = ANY($1))) AND d.status = 0
                AND m.id = d.message_id AND m.received_at = d.received_at AND m.status <> 0",
         )
         .bind(&interfaces)
@@ -807,33 +807,27 @@ impl Store {
         .context("syncing deliveries finished elsewhere")?;
         // Only the missing ones are inserted: letting every pending message's insert run into its
         // existing row (ON CONFLICT) took 0.9 s with 300,000 waiting; looking first is cheaper.
-        let added: Vec<(String, i64)> = sqlx::query_as(
-            "WITH added AS (
-                 INSERT INTO deliveries (message_id, received_at, destination_id, partition_key, tier)
-                 SELECT m.id, m.received_at, c.id, m.partition_key, m.tier
-                 FROM messages m JOIN unnest($1::text[], $2::int[]) AS c(interface, id) ON m.interface = c.interface
-                 WHERE m.interface = ANY($1) AND m.status = 0
-                   AND NOT EXISTS (SELECT 1 FROM deliveries d
-                                   WHERE d.message_id = m.id AND d.received_at = m.received_at AND d.destination_id = c.id)
-                 ON CONFLICT DO NOTHING
-                 RETURNING destination_id
-             )
-             SELECT t.interface, count(*) FROM added JOIN destinations t ON t.id = added.destination_id
-             GROUP BY 1 ORDER BY 1",
-        )
-        .bind(&interfaces)
-        .bind(ids)
-        .fetch_all(&self.pool)
-        .await
-        .context("adding deliveries")?;
+        // The messages in flight are found from their pending deliveries (to any destination the
+        // interface ever had), not from `messages_pending`: nothing reads that index while the
+        // engine runs, so it fills with entries of messages already sent until the next vacuum,
+        // and the first scan after a day's traffic visited each of them in the table (1.0 soak:
+        // 103 s at 10 M rows). Workers read `deliveries_queue` from its head all day, which marks
+        // its dead entries as they pass. Every version 1.0 runs beside (0.9 on) stores a message
+        // with its deliveries, so a message in flight always has one pending.
+        let added: Vec<(String, i64)> = sqlx::query_as(RECONCILE_ADD)
+            .bind(&interfaces)
+            .bind(ids)
+            .fetch_all(&self.pool)
+            .await
+            .context("adding deliveries")?;
         let removed: Vec<(String, String, i64)> = sqlx::query_as(
             "WITH removed AS (
                  UPDATE deliveries d
                  SET status = 2, updated_at = now(),
                      last_error = 'destination `' || t.name || '` was removed from interface.yaml'
                  FROM destinations t
-                 WHERE t.id = d.destination_id AND t.interface = ANY($1)
-                   AND d.destination_id <> ALL($2) AND d.status = 0
+                 WHERE d.destination_id = ANY(ARRAY(SELECT id FROM destinations WHERE interface = ANY($1) AND id <> ALL($2)))
+                   AND t.id = d.destination_id AND d.status = 0
                  RETURNING t.interface, t.name
              )
              SELECT interface, name, count(*) FROM removed GROUP BY 1, 2 ORDER BY 1, 2",
@@ -846,29 +840,20 @@ impl Store {
         Ok(Reconciled { added, removed })
     }
 
-    /// Which of `interfaces` have anything waiting: a pending message, or a pending delivery to
-    /// any destination they ever had (removed ones too). The others have nothing for `reconcile`
-    /// to change, and their workers nothing to read at start.
+    /// Which of `interfaces` have anything waiting: a pending delivery to any destination they
+    /// ever had (removed ones too). The others have nothing for `reconcile` to change, and their
+    /// workers nothing to read at start. A message pending with none of its deliveries pending
+    /// (a crash between the last delivery's update and its settle) needs no worker:
+    /// `settle_finished` gives it its status beside the start.
     ///
-    /// Two loose index scans (the next distinct value after the last, from the pending indexes),
-    /// so the cost is the number of interfaces with a backlog, not the backlog: ~20 ms for 1,001
-    /// interfaces whether one has 300,000 waiting or none has any. Reading every queue at start
-    /// instead kept a 32-connection pool busy for ~0.6 s at 1,001 interfaces.
+    /// A loose index scan of `deliveries_queue` (the next destination after the last), so the cost
+    /// is the number of destinations with a backlog, not the backlog: ~20 ms for 1,001 interfaces
+    /// whether one has 300,000 waiting or none has any. Reading every queue at start instead kept
+    /// a 32-connection pool busy for ~0.6 s at 1,001 interfaces. Not `messages_pending`: nothing
+    /// reads it while the engine runs, so after a day's traffic its first scan visited every
+    /// entry of a message sent since the last vacuum in the table (1.0 soak: 103 s of a start
+    /// after `kill -9`, 10 M rows); workers keep `deliveries_queue`'s dead entries marked.
     pub async fn with_waiting(&self, interfaces: &[String]) -> Result<std::collections::HashSet<String>> {
-        let mut waiting: std::collections::HashSet<String> = sqlx::query_scalar(
-            "WITH RECURSIVE w AS (
-                 SELECT (SELECT min(interface) FROM messages WHERE status = 0 AND interface = ANY($1)) AS i
-                 UNION ALL
-                 SELECT (SELECT min(interface) FROM messages WHERE status = 0 AND interface = ANY($1) AND interface > w.i)
-                 FROM w WHERE w.i IS NOT NULL)
-             SELECT i FROM w WHERE i IS NOT NULL",
-        )
-        .bind(interfaces)
-        .fetch_all(&self.pool)
-        .await
-        .context("finding interfaces with pending messages")?
-        .into_iter()
-        .collect();
         let destinations: Vec<(DestinationId, String)> =
             sqlx::query_as("SELECT id, interface FROM destinations WHERE interface = ANY($1)")
                 .bind(interfaces)
@@ -890,14 +875,19 @@ impl Store {
         .await
         .context("finding destinations with pending deliveries")?;
         let by_id: std::collections::HashMap<DestinationId, String> = destinations.into_iter().collect();
-        waiting.extend(delivering.into_iter().filter_map(|id| by_id.get(&id).cloned()));
-        Ok(waiting)
+        Ok(delivering.into_iter().filter_map(|id| by_id.get(&id).cloned()).collect())
     }
 
     /// Messages of `interfaces` still pending though none of their deliveries is (a crash
     /// between a delivery's update and the settle after it; `reconcile`'s changes) get their
     /// overall status. Returns how many. Workers don't read `messages.status`, so this can run
     /// after they start (it locks like any settle).
+    ///
+    /// It reads `messages_pending`, the only thing that does: the start runs it beside itself, for
+    /// every queued interface. After a day's traffic its first scan visits, in the table, every
+    /// message sent since the last vacuum (up to ~100 s of reads on a SATA SSD at 10 M rows: the
+    /// soak's start after `kill -9`, when the start itself waited for it); the scan marks those
+    /// entries, so the next start before a vacuum finds them cheap.
     pub async fn settle_finished(&self, interfaces: &[String]) -> Result<u64> {
         let done: Vec<(i64, DateTime<Utc>)> = sqlx::query_as(
             "SELECT id, received_at FROM messages m
@@ -1094,6 +1084,32 @@ pub const SETTLE: &str = "WITH done AS (
      FROM done
      WHERE m.id = done.message_id AND m.received_at = done.received_at AND m.status + 0 = 0
        AND m.received_at BETWEEN $3 AND $4";
+
+/// `Store::reconcile`'s inserts: deliveries for messages in flight (a delivery pending, to any
+/// destination interfaces `$1` ever had) that lack one for a destination `$2` (by position);
+/// returns how many per interface. `m.status + 0 = 0`, not `m.status = 0`: checked on the message
+/// found by its key, never through `messages_pending` (see `reconcile`). The destinations as an
+/// array (`= ANY(ARRAY(…))`, as each statement of `reconcile`): an index condition on
+/// `deliveries_queue`, where `IN (SELECT …)` was planned as a scan of all of `deliveries` (0.8 s
+/// for 2 M rows cold, seconds for a day of 10 M). Public so a test can check its plan.
+#[doc(hidden)]
+pub const RECONCILE_ADD: &str = "WITH flight AS (
+         SELECT DISTINCT d.message_id, d.received_at FROM deliveries d
+         WHERE d.destination_id = ANY(ARRAY(SELECT id FROM destinations WHERE interface = ANY($1))) AND d.status = 0
+     ), added AS (
+         INSERT INTO deliveries (message_id, received_at, destination_id, partition_key, tier)
+         SELECT m.id, m.received_at, c.id, m.partition_key, m.tier
+         FROM flight f
+         JOIN messages m ON m.id = f.message_id AND m.received_at = f.received_at
+         JOIN unnest($1::text[], $2::int[]) AS c(interface, id) ON m.interface = c.interface
+         WHERE m.status + 0 = 0
+           AND NOT EXISTS (SELECT 1 FROM deliveries d
+                           WHERE d.message_id = m.id AND d.received_at = m.received_at AND d.destination_id = c.id)
+         ON CONFLICT DO NOTHING
+         RETURNING destination_id
+     )
+     SELECT t.interface, count(*) FROM added JOIN destinations t ON t.id = added.destination_id
+     GROUP BY 1 ORDER BY 1";
 
 /// `Store::pending`: destination `$1`'s oldest `$3` pending deliveries in lanes `$2`, with their
 /// messages. Public so a test can check its plan.

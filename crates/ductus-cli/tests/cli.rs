@@ -1494,8 +1494,10 @@ async fn messages_waiting_at_the_start_are_saved_with_the_code_that_decided_them
         (format!("interfaces/{name}/interface.yaml").as_str(), yaml.as_str()),
         (format!("interfaces/{name}/transform.ts").as_str(), code),
     ]);
-    // Stored before any engine ran it: the start gives them their deliveries (`reconcile`).
+    // Stored before this engine ran it, with their deliveries (as every engine stores them).
     let store = ductus_store::Store::connect(&db, 2).await.unwrap();
+    let destinations = [(name.clone(), "archive".to_string()), (name.clone(), "lab".to_string())];
+    let ids = store.destination_ids(&destinations).await.unwrap();
     for i in 1..=3 {
         let payload = format!("MSH|^~\\&|EHR|HOSP|X|HOSP|20261105||ADT^A01|{i}|P|2.5\rPID|1||{i}\r");
         let message = ductus_store::NewMessage {
@@ -1505,7 +1507,7 @@ async fn messages_waiting_at_the_start_are_saved_with_the_code_that_decided_them
             control_id: None,
             payload: payload.as_bytes(),
             relaxed: false,
-            destinations: &[],
+            destinations: &ids,
             tier: 21,
         };
         store.insert(message).await.unwrap();

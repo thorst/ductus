@@ -1450,17 +1450,13 @@ async fn reconcile_matches_deliveries_to_the_configured_destinations() {
     // Stored with destinations `lab` and `fax`; `emr` is registered for later.
     let t = Iface::new(&store, "reconcile", &["fax", "lab", "emr"]).await;
     let other = Iface::single(&store, "reconcile-other").await;
-    // Stored by an older version: pending messages without deliveries.
-    for interface in [&t.name, &other.name] {
-        sqlx::query("INSERT INTO messages (interface, partition_key, payload) VALUES ($1, 0, 'old')")
-            .bind(interface)
-            .execute(&pool)
-            .await
-            .unwrap();
-    }
+    // In flight: pending for `fax`, sent by `lab`. (Every version 1.0 runs beside, 0.9 on, stores a
+    // message with its deliveries; 1.0 refuses a database 0.9 didn't migrate, and 0.9's starts gave
+    // older messages theirs.) The other interface's message waits for its single destination.
     let fax_and_lab = [t.id("fax"), t.id("lab")];
     let m = store.insert(NewMessage { destinations: &fax_and_lab, ..t.msg(0, b"new") }).await.unwrap();
     store.finish(t.id("lab"), &[sent(m)]).await.unwrap();
+    store.insert(other.msg(0, b"other")).await.unwrap();
 
     // Now the interface sends to `lab` and `emr`: `fax` was removed, `emr` added. The other
     // interface, reconciled in the same call, has its single destination.
@@ -1472,25 +1468,23 @@ async fn reconcile_matches_deliveries_to_the_configured_destinations() {
     let mut now = t.config(&["emr", "lab"]);
     now.extend(other.config(&["default"]));
     let changes = reconcile(&now).await;
-    let mut added = vec![(t.name.clone(), 3), (other.name.clone(), 1)];
-    added.sort();
-    assert_eq!(changes, Reconciled { added, removed: vec![(t.name.clone(), "fax".into(), 1)] });
+    assert_eq!(
+        changes,
+        Reconciled { added: vec![(t.name.clone(), 1)], removed: vec![(t.name.clone(), "fax".into(), 1)] }
+    );
     assert_eq!(store.settle_finished(&names).await.unwrap(), 0);
-    assert_eq!(store.pending(other.dest(), &[0], 10).await.unwrap().len(), 1);
+    assert_eq!(store.pending(other.dest(), &[0], 10).await.unwrap().len(), 1, "untouched");
     let new = store.deliveries(m).await.unwrap();
     let new: Vec<_> = new.iter().map(|d| (d.destination.as_str(), d.status)).collect();
     assert_eq!(new, [("emr", Status::Pending), ("fax", Status::Filtered), ("lab", Status::Sent)]);
-    assert_eq!(store.pending(t.id("lab"), &[0], 10).await.unwrap().len(), 1, "the old message, for the lab");
-    assert_eq!(store.pending(t.id("emr"), &[0], 10).await.unwrap().len(), 2, "both, still in flight");
+    assert_eq!(store.pending(t.id("emr"), &[0], 10).await.unwrap().len(), 1, "still in flight: to the new one too");
 
-    // Removing `emr` again leaves nothing pending: the messages get their overall status.
-    let old = store.pending(t.id("lab"), &[0], 10).await.unwrap()[0].reference();
-    store.finish(t.id("lab"), &[sent(old)]).await.unwrap();
+    // Removing `emr` again leaves nothing pending: the message gets its overall status.
     let lab = t.config(&["lab"]);
     let changes = reconcile(&lab).await;
-    assert_eq!(changes, Reconciled { added: vec![], removed: vec![(t.name.clone(), "emr".into(), 2)] });
-    assert_eq!(store.settle_finished(&names).await.unwrap(), 2);
-    assert_eq!(store.payloads(&t.name, Status::Sent).await.unwrap(), [b"old".to_vec(), b"new".to_vec()]);
+    assert_eq!(changes, Reconciled { added: vec![], removed: vec![(t.name.clone(), "emr".into(), 1)] });
+    assert_eq!(store.settle_finished(&names).await.unwrap(), 1);
+    assert_eq!(store.payloads(&t.name, Status::Sent).await.unwrap(), [b"new".to_vec()]);
     assert_eq!(reconcile(&lab).await, Reconciled::default(), "nothing left to do");
     assert_eq!(store.settle_finished(&names).await.unwrap(), 0);
 
@@ -1500,6 +1494,38 @@ async fn reconcile_matches_deliveries_to_the_configured_destinations() {
     sqlx::query("UPDATE messages SET status = 1 WHERE id = $1").bind(m.id).execute(&pool).await.unwrap();
     assert_eq!(reconcile(&lab).await, Reconciled::default());
     assert_eq!(store.deliveries(m).await.unwrap()[0].status, Status::Sent);
+}
+
+/// The start's reconcile finds messages in flight from their pending deliveries, never through
+/// `messages_pending`: nothing reads that index while the engine runs, so after a day's traffic it
+/// holds an entry for every message sent since the last vacuum, and its first scan visits each in
+/// the table (the 1.0 soak: 103 s of a start after `kill -9` at 10 M rows; 43 s and 1.85 M heap
+/// fetches for 2 M rows in WSL, against one fetch once the entries were marked). Checks the plan
+/// Postgres would cache, on partitions' copies of the index (`…_interface_partition_key_id_idx`).
+#[tokio::test]
+async fn the_start_never_reads_the_pending_messages_index() {
+    let Some(store) = store().await else { return };
+    let t = Iface::single(&store, "reconcile-plan").await;
+    let delivered: Vec<String> = (0..3000).map(|n| format!("old{n}")).collect();
+    let items: Vec<_> = delivered.iter().map(|p| (p.as_str(), None)).collect();
+    store.insert_batch(&batch(&t, &items, None)).await.unwrap();
+    let done: Vec<_> = store.pending(t.dest(), &[0], 3000).await.unwrap().iter().map(|p| sent(p.reference())).collect();
+    store.finish(t.dest(), &done).await.unwrap();
+    store.insert_batch(&batch(&t, &[("new", None)], None)).await.unwrap();
+
+    let pool = sqlx::PgPool::connect(&std::env::var("DUCTUS_TEST_DATABASE_URL").unwrap()).await.unwrap();
+    sqlx::query("ANALYZE messages").execute(&pool).await.unwrap();
+    sqlx::query("ANALYZE deliveries").execute(&pool).await.unwrap();
+    let mut connection = pool.acquire().await.unwrap();
+    sqlx::query("SET plan_cache_mode = force_generic_plan").execute(&mut *connection).await.unwrap();
+    let sql = format!("PREPARE reconcile_add(text[], int[]) AS {}", ductus_store::RECONCILE_ADD);
+    sqlx::query(sqlx::AssertSqlSafe(sql)).execute(&mut *connection).await.unwrap();
+    let explain = format!("EXPLAIN (COSTS OFF) EXECUTE reconcile_add('{{{}}}', '{{{}}}')", t.name, t.dest());
+    let plan: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(explain)).fetch_all(&mut *connection).await.unwrap();
+    let plan = plan.join("\n");
+    assert!(!plan.contains("interface_partition_key_id_idx") && !plan.contains("messages_pending"), "{plan}");
+    // The queue index's copies, their names cut at 63 characters (`…_destination_id_message_id_partition__idx`).
+    assert!(plan.contains("destination_id_message_id_partition"), "from the delivery queue: {plan}");
 }
 
 /// The queue read walks the destination's queue in message order, so it stops after its rows
@@ -2380,6 +2406,23 @@ async fn with_waiting_finds_interfaces_with_anything_pending() {
     let mut expected = vec![busy.name.clone(), removed.name.clone()];
     expected.sort();
     assert_eq!(waiting, expected);
+
+    // A crash between a delivery's update and its message's settle: nothing for a worker, so not
+    // waiting (found from deliveries, never `messages_pending`); `settle_finished` beside the start
+    // gives the message its status.
+    let crashed = Iface::single(&store, "waiting-crashed").await;
+    let m = store.insert(crashed.msg(0, b"sent, not settled")).await.unwrap();
+    let pool = sqlx::PgPool::connect(&std::env::var("DUCTUS_TEST_DATABASE_URL").unwrap()).await.unwrap();
+    sqlx::query("UPDATE deliveries SET status = 1 WHERE message_id = $1 AND received_at = $2")
+        .bind(m.id)
+        .bind(m.received_at)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let names = [crashed.name.clone()];
+    assert!(store.with_waiting(&names).await.unwrap().is_empty());
+    assert_eq!(store.settle_finished(&names).await.unwrap(), 1);
+    assert_eq!(store.payloads(&crashed.name, Status::Sent).await.unwrap(), vec![b"sent, not settled".to_vec()]);
 }
 
 #[tokio::test]
