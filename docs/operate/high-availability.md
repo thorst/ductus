@@ -85,7 +85,12 @@ validate` on it: a project it can't load is found when it takes over
 
 **Senders** follow through the site's virtual IP or DNS name (keepalived, a cloud load balancer,
 a Kubernetes Service): Ductus doesn't move addresses. With a load balancer that health-checks the
-listener's port, nothing else is needed.
+listener's port, nothing else is needed. One that can call HTTP should check `GET /api/v1/ready`
+instead (1.2.6, no token): 200 once the engine has started and holds its interfaces, 503 with why
+(`starting`, `stopping`, `draining`, `drained`, `cut off from the database`) otherwise, so traffic
+leaves an engine as it begins to stop or drain, not after its port closes. `GET /api/v1/health`
+answers whenever the process does: use it to tell whether the engine is alive (Kubernetes'
+liveness probe), `ready` to tell whether to send to it (its readiness probe).
 
 **Two engines never send for the same interface:**
 
@@ -248,12 +253,20 @@ in the same statement, that it still reads that lane, and the member stops at it
 a lane that moved
 ([nuance](../nuances/engines.md#a-member-cut-off-from-the-database-stops-at-its-first-save-in-a-lane-that-moved-level-4)).
 
-**Changing a cluster:** members take no deploy in place, reload or handover yet: stop each member
-and start it with the new project or binary, one at a time; the others read its lanes meanwhile. A
-change of an interface's `ordering` needs every member stopped first: a member that would read
-lanes the others don't know is refused while they run
-([nuance](../nuances/engines.md#a-clusters-members-change-one-at-a-time-by-a-restart-level-3)).
-Rolling changes through a running cluster comes with 1.2.6.
+**Changing a cluster (a rolling upgrade):** put the new project or binary on every member, then
+hand the members over one at a time (`systemctl reload` or `ductus handover`, each once the one
+before it answers `GET /api/v1/ready`). Each new engine joins the cluster beside the old one; once
+it is ready, the old one stops cleanly and its lanes go to the members, the new one among them.
+Receiving never stops, and only the old member's lanes pause, for as long as the move takes.
+Members run the old and new versions side by side until the last is handed over: a message runs
+the code of the member reading its lane, so keep a change compatible across one version while it
+rolls. Measured (the official build's `demo-cluster.sh`, two members on one machine, one handed
+over while 600 messages flowed at 300 a second): the new engine was ready beside the old one after
+0.4 s, the old one stopped in 10 ms, and all 600 were sent, each patient's in order. Changes in place
+(a deploy through the API, `--in-place-only`) are refused on a member. A
+change of an interface's `ordering` can't roll: stop every member, then start them (a member that
+would read lanes the others don't know is refused while they run)
+([nuance](../nuances/engines.md#a-clusters-members-change-one-at-a-time-by-a-handover-level-3)).
 
 **Licensing:** in production, a license that includes `clustering`; one that ends lets the
 cluster go on (nothing stops messages), with a warning. Other environments need none. The
@@ -265,7 +278,7 @@ anything. The database still stores every message: a cluster spreads sending (yo
 code, the receivers' round trips), not storing ([the database is the single point to
 protect](#the-database-is-the-single-point-to-protect)).
 
-**Not yet:** rolling deploys (1.2.6); counts of the busiest keys (1.2.7: today the warning names the lane, not the key).
+**Not yet:** counts of the busiest keys (1.2.7: today the warning names the lane, not the key).
 
 ## A standby server started by hand (community edition)
 

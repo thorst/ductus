@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Ductus API",
-    "description": "Status, messages, drain mode and reports of a running Ductus engine. Every call but `health` needs `Authorization: Bearer <token>` (create one with `ductus token create`). Browsers sign in instead (`POST /session`) and send the session cookie; their changes also carry `X-Ductus: 1`.",
+    "description": "Status, messages, drain mode and reports of a running Ductus engine. Every call but `health` and `ready` needs `Authorization: Bearer <token>` (create one with `ductus token create`). Browsers sign in instead (`POST /session`) and send the session cookie; their changes also carry `X-Ductus: 1`.",
     "license": {
       "name": "Apache-2.0",
       "identifier": "Apache-2.0"
@@ -4222,6 +4222,38 @@
             }
           }
         }
+      }
+    },
+    "/ready": {
+      "get": {
+        "tags": [
+          "engine"
+        ],
+        "summary": "Should this engine get traffic? 200 once it has started and holds its interfaces, 503 with\nwhy while it starts, stops, drains, or has lost its database lock connection. Needs no token:\nfor load balancers and Kubernetes' readiness probe (`/health` is the liveness probe: it answers\nwhenever the process does).",
+        "operationId": "get_ready",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ready"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ready"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {}
+        ]
       }
     },
     "/releases": {
@@ -11754,6 +11786,25 @@
             ],
             "format": "double",
             "description": "A successful send's mean time."
+          }
+        }
+      },
+      "Ready": {
+        "type": "object",
+        "required": [
+          "ready"
+        ],
+        "properties": {
+          "ready": {
+            "type": "boolean",
+            "description": "True once the engine has started, holds its interfaces and takes messages, until it begins\nto stop."
+          },
+          "why": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why not, when it isn't: `starting`, `stopping`, `draining`, `drained` or `cut off from the\ndatabase` (its lock connection is lost: sending, file pickup and schedules wait)."
           }
         }
       },

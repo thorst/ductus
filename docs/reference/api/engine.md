@@ -340,6 +340,17 @@ Metrics in Prometheus's text format: messages received and delivered, retries, t
 
 - `200` Prometheus text format (0.0.4) (text/plain): text
 
+## `GET /api/v1/ready`
+
+Should this engine get traffic? 200 once it has started and holds its interfaces, 503 with why while it starts, stops, drains, or has lost its database lock connection. Needs no token: for load balancers and Kubernetes' readiness probe (`/health` is the liveness probe: it answers whenever the process does).
+
+**Who may call it:** anyone, without signing in.
+
+**Answers**
+
+- `200` (application/json): [`Ready`](#ready)
+- `503` (application/json): [`Ready`](#ready)
+
 ## Shapes
 
 The JSON bodies the operations above take and return.
@@ -1012,6 +1023,13 @@ What a release changes here, by kind (`changes::plan`).
 | `done_per_min` (optional) | number or null | Messages finished per minute (sent, filtered or quarantined). |
 | `received_per_min` (optional) | number or null | Messages arriving per minute. |
 | `send_ms` (optional) | number or null | A successful send's mean time. |
+
+### `Ready`
+
+| Field | Type | |
+|---|---|---|
+| `ready` | true or false | True once the engine has started, holds its interfaces and takes messages, until it begins to stop. |
+| `why` (optional) | text or null | Why not, when it isn't: `starting`, `stopping`, `draining`, `drained` or `cut off from the database` (its lock connection is lost: sending, file pickup and schedules wait). |
 
 ### `ReleaseMode`
 

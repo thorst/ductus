@@ -136,7 +136,7 @@ V5, V11 and V12 (input, files, cryptography, TLS) were reviewed with the boundar
 | 13.4.2 | 2 | met | no debug mode in the API; `ductus dev` is a separate command |
 | 13.4.3 | 2 | met | no listings: unknown paths get the app or a JSON 404 |
 | 13.4.4 | 2 | met | `TRACE` isn't routed (405/404) |
-| 13.4.5 | 2 | met | `openapi.json` is public on purpose (the reference); `health` is public; `/metrics` needs a token |
+| 13.4.5 | 2 | met | `openapi.json` is public on purpose (the reference); `health` and `ready` are public (a load balancer's and Kubernetes' probes; they say only whether the engine is up and ready); `/metrics` needs a token |
 
 (13.1–13.3: the database login and the host, below.)
 

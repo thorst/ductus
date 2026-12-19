@@ -2781,6 +2781,11 @@ async fn an_ordering_key_that_reads_empty_makes_the_interface_keyless() {
     let up =
         eventually(async || http.get(format!("{base}/health")).send().await.is_ok_and(|r| r.status().is_success()));
     assert!(up.await, "the API never came up");
+    // Ready (1.2.6) once started, with no token: a readiness probe's answer.
+    let ready = async || http.get(format!("{base}/ready")).send().await.is_ok_and(|r| r.status() == 200);
+    assert!(eventually(ready).await, "never ready");
+    let said: serde_json::Value = http.get(format!("{base}/ready")).send().await.unwrap().json().await.unwrap();
+    assert_eq!(said, serde_json::json!({ "ready": true }));
 
     // 20 messages each (`last: 20`). The MRN is in PID-3, so `PID-2` reads empty.
     for (port, name) in [(wrong_port, &wrong), (right_port, &right)] {

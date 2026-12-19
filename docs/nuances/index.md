@@ -297,7 +297,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [PgBouncer in transaction mode can't hold the engine's lock](engines.md#pgbouncer-in-transaction-mode-cant-hold-the-engines-lock-level-3) (Several engines on one database)
 - [A standby reads its project when it takes over, not when it starts](engines.md#a-standby-reads-its-project-when-it-takes-over-not-when-it-starts-level-3) (Several engines on one database)
 - [File pickup and schedules run on one member of a cluster](engines.md#file-pickup-and-schedules-run-on-one-member-of-a-cluster-level-3) (Several engines on one database)
-- [A cluster's members change one at a time, by a restart](engines.md#a-clusters-members-change-one-at-a-time-by-a-restart-level-3) (Several engines on one database)
+- [A cluster's members change one at a time, by a handover](engines.md#a-clusters-members-change-one-at-a-time-by-a-handover-level-3) (Several engines on one database)
 - [A lane that keeps its worker busy on its own isn't split](engines.md#a-lane-that-keeps-its-worker-busy-on-its-own-isnt-split-level-3) (Several engines on one database)
 - [In a cluster, lanes move while messages flow](engines.md#in-a-cluster-lanes-move-while-messages-flow-level-3) (Several engines on one database)
 - [A pool or role with no live member leaves its interfaces waiting](engines.md#a-pool-or-role-with-no-live-member-leaves-its-interfaces-waiting-level-3) (Several engines on one database)

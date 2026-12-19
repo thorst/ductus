@@ -78,13 +78,14 @@ pub const NOT_IN_THIS_BUILD: &str = "clusters (`ductus run --cluster`) are part 
      which runs the same engine and keeps this database as it is; in the community edition, run each interface on \
      one engine, with a standby started by hand for when it ends (docs/operate/high-availability.md)";
 
-/// What a member of `cluster` says to a deploy in place, a reload or a handover (1.2.3): its
-/// lanes and interfaces are the cluster's, and the other members run the same project.
+/// What a member of `cluster` says to a change in place (a deploy through the API, `ductus handover
+/// --in-place`): its lanes and interfaces are the cluster's, so it changes only by a handover (1.2.6).
 pub fn changes_refused(cluster: &str) -> String {
     format!(
-        "this engine is a member of cluster `{cluster}`, which doesn't take deploys in place, reloads or handovers yet \
-         (rolling them through a cluster comes with 1.2.6): stop each member and start it with the new project or \
-         binary, one at a time; the other members read its lanes meanwhile"
+        "this engine is a member of cluster `{cluster}`: it changes only by a handover, never in place. Put the new \
+         project or binary on each member, then hand the members over one at a time (`systemctl reload`, or `ductus \
+         handover`): each new engine joins the cluster beside the old one, which then stops; its lanes move to the \
+         other members meanwhile"
     )
 }
 

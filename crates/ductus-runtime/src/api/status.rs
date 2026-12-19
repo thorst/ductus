@@ -20,6 +20,7 @@ use utoipa_axum::routes;
 pub fn routes() -> OpenApiRouter<Shared> {
     OpenApiRouter::new()
         .routes(routes!(health))
+        .routes(routes!(ready))
         .routes(routes!(engine))
         .routes(routes!(interfaces))
         .routes(routes!(interface))
@@ -125,6 +126,47 @@ pub struct Health {
 #[utoipa::path(get, path = "/health", operation_id = "get_health", tag = "engine", security(()), responses((status = 200, body = Health)))]
 async fn health(engine: Eng) -> Json<Health> {
     Json(Health { status: "ok", drain: drain_label(engine.drain_state()) })
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct Ready {
+    /// True once the engine has started, holds its interfaces and takes messages, until it begins
+    /// to stop.
+    ready: bool,
+    /// Why not, when it isn't: `starting`, `stopping`, `draining`, `drained` or `cut off from the
+    /// database` (its lock connection is lost: sending, file pickup and schedules wait).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    why: Option<&'static str>,
+}
+
+/// Should this engine get traffic? 200 once it has started and holds its interfaces, 503 with
+/// why while it starts, stops, drains, or has lost its database lock connection. Needs no token:
+/// for load balancers and Kubernetes' readiness probe (`/health` is the liveness probe: it answers
+/// whenever the process does).
+#[utoipa::path(get, path = "/ready", operation_id = "get_ready", tag = "engine", security(()),
+    responses((status = 200, body = Ready), (status = 503, body = Ready)))]
+async fn ready(engine: Eng) -> (axum::http::StatusCode, Json<Ready>) {
+    let why = ready_why(
+        engine.ready.load(std::sync::atomic::Ordering::SeqCst),
+        engine.shutdown.is_cancelled(),
+        engine.drain_state(),
+        engine.ownership.is_held(),
+    );
+    let status = if why.is_none() { axum::http::StatusCode::OK } else { axum::http::StatusCode::SERVICE_UNAVAILABLE };
+    (status, Json(Ready { ready: why.is_none(), why }))
+}
+
+/// Why an engine isn't ready (`ready`), if it isn't: stopping first (it never comes back), then
+/// starting, a drain, a lost lock.
+fn ready_why(started: bool, stopping: bool, drain: DrainState, holds: bool) -> Option<&'static str> {
+    match drain {
+        _ if stopping => Some("stopping"),
+        DrainState::Draining { .. } => Some("draining"),
+        DrainState::Drained { .. } => Some("drained"),
+        DrainState::Accepting if !started => Some("starting"),
+        DrainState::Accepting if !holds => Some("cut off from the database"),
+        DrainState::Accepting => None,
+    }
 }
 
 #[derive(Serialize, ToSchema)]
@@ -2076,4 +2118,20 @@ async fn events(engine: Eng, _caller: Caller) -> Sse<impl futures_util::Stream<I
     )
     .take_until(stopped);
     Sse::new(stream).keep_alive(KeepAlive::default())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ready_once_started_and_holding_until_it_stops_or_drains() {
+        let now = Utc::now();
+        assert_eq!(ready_why(true, false, DrainState::Accepting, true), None);
+        assert_eq!(ready_why(false, false, DrainState::Accepting, true), Some("starting"));
+        assert_eq!(ready_why(true, false, DrainState::Accepting, false), Some("cut off from the database"));
+        assert_eq!(ready_why(true, false, DrainState::Draining { since: now, stop: false }, true), Some("draining"));
+        assert_eq!(ready_why(true, false, DrainState::Drained { since: now, stop: true }, true), Some("drained"));
+        assert_eq!(ready_why(false, true, DrainState::Accepting, false), Some("stopping"), "stopping says so first");
+    }
 }

@@ -431,6 +431,7 @@ GET /owners/people list_owner_people
 GET /ports list_ports
 GET /ports/outbound list_outbound_ports
 GET /quarantine list_quarantine
+GET /ready get_ready
 GET /releases list_releases
 GET /releases/{id} get_release
 GET /releases/{id}/checks/{check} get_release_check
@@ -942,6 +943,8 @@ QuarantinedDelivery.size: integer
 Rates.done_per_min: number
 Rates.received_per_min: number
 Rates.send_ms: number
+Ready.ready: boolean
+Ready.why: text
 ReassignFile.interface: text
 ReassignFile.lines: list of ReassignLine
 ReassignFile.path: text
@@ -1365,6 +1368,8 @@ get_my_second_factor answers 200 application/json: SecondFactorStatus
 get_my_second_factor answers 403 application/json: ErrorBody
 get_my_settings answers 200 application/json: Appearance
 get_my_settings answers 403 application/json: ErrorBody
+get_ready answers 200 application/json: Ready
+get_ready answers 503 application/json: Ready
 get_release answers 200 application/json: ReleaseDetail
 get_release answers 400 application/json: ErrorBody
 get_release answers 404 application/json: ErrorBody

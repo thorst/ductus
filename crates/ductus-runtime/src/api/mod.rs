@@ -3,7 +3,7 @@
 //! from the same handler declarations the router is built from (`utoipa_axum::routes!`), so the
 //! spec can't drift from the code.
 //!
-//! Every call but `health` and `openapi.json` needs a token (`Authorization: Bearer dux_...`,
+//! Every call but `health`, `ready` and `openapi.json` needs a token (`Authorization: Bearer dux_...`,
 //! made with `ductus token create`) or a browser session (`session.rs`: a user's, signed in with a
 //! password, or a token's). Roles: viewer reads, operator also drains, pauses, resends and
 //! corrects messages and runs connection checks, admin also manages users and tokens. Four
@@ -62,7 +62,7 @@ pub type Shared = Arc<Engine>;
     info(
         title = "Ductus API",
         version = "1",
-        description = "Status, messages, drain mode and reports of a running Ductus engine. Every call but `health` needs `Authorization: Bearer <token>` (create one with `ductus token create`). Browsers sign in instead (`POST /session`) and send the session cookie; their changes also carry `X-Ductus: 1`."
+        description = "Status, messages, drain mode and reports of a running Ductus engine. Every call but `health` and `ready` needs `Authorization: Bearer <token>` (create one with `ductus token create`). Browsers sign in instead (`POST /session`) and send the session cookie; their changes also carry `X-Ductus: 1`."
     ),
     servers((url = "/api/v1")),
     modifiers(&BearerToken),
@@ -133,6 +133,7 @@ fn parts() -> (axum::Router<Shared>, utoipa::openapi::OpenApi) {
 /// covered by the tests that call the engine (`cargo test -p ductus --test cli`, `demo-ui.sh`).
 pub const ACCESS: &[(&str, &str, &str)] = &[
     ("GET", "/health", "public"),
+    ("GET", "/ready", "public"),
     ("POST", "/session", "public"),
     ("DELETE", "/session", "public"),
     ("GET", "/session", "signed"),

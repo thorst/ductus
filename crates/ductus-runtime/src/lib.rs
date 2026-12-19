@@ -598,8 +598,17 @@ async fn run_engine(root: &Path, database_url: &str, mut options: EngineOptions)
     let wanted: Vec<_> = configs.iter().filter_map(lanes::Wanted::of).collect();
     let takeover = options.takeover.clone();
     let standby = options.standby;
+    // A cluster member's takeover (1.2.6) joins the cluster as any member does: the engine it takes
+    // over from is a member too, so nothing is waited for to claim; it stops once this one is ready,
+    // and its lanes go to the members (this one among them) as when any member stops.
+    let joins_beside = takeover.is_some() && coordinator.is_some();
     let owner = Arc::new(match &takeover {
         None => ownership::Owner::claim(&store, me, queued.clone(), standby).await?,
+        Some(t) if joins_beside => {
+            let from = t.predecessor().await?;
+            tracing::info!(pid = from.pid, version = %from.version, "taking over from a member of the cluster: joining beside it");
+            ownership::Owner::claim(&store, me, queued.clone(), false).await?
+        }
         Some(t) => {
             let from = t.predecessor().await?;
             tracing::info!(pid = from.pid, version = %from.version, "taking over from the running engine: getting ready beside it");
@@ -652,7 +661,7 @@ async fn run_engine(root: &Path, database_url: &str, mut options: EngineOptions)
         Some(t) => deployment::Who::handover(&t.predecessor().await?.asked),
         None => deployment::Who::start(service),
     };
-    if takeover.is_none() {
+    if takeover.is_none() || joins_beside {
         let _ = waiting.set(take_charge(&store, &charge, &mut phases).await?);
     }
     let mut ids = all_ids.into_iter();
@@ -1215,9 +1224,11 @@ async fn run_engine(root: &Path, database_url: &str, mut options: EngineOptions)
         let released = std::time::Instant::now();
         systemd::promote();
         phases.mark("the old engine let go");
-        owner.claim_now(&store).await?;
-        phases.mark("interfaces claimed");
-        let _ = waiting.set(take_charge(&store, &charge, &mut phases).await?);
+        if !joins_beside {
+            owner.claim_now(&store).await?;
+            phases.mark("interfaces claimed");
+            let _ = waiting.set(take_charge(&store, &charge, &mut phases).await?);
+        }
         engine.activity.refresh_pauses(&store).await.context("reading the pauses")?;
         owner.hold();
         let sending_paused = stop_took.unwrap_or_default() + released.elapsed();
@@ -1282,6 +1293,7 @@ async fn run_engine(root: &Path, database_url: &str, mut options: EngineOptions)
         events::STARTED
     );
     systemd::ready(&status);
+    engine.ready.store(true, std::sync::atomic::Ordering::SeqCst);
     if let Some(started) = options.on_started.take() {
         started();
     }
@@ -1438,14 +1450,7 @@ async fn cluster_allowed(
         )
         .into());
     }
-    if takeover {
-        return Err(ownership::Refused(
-            "a member of a cluster isn't handed over: stop it and start the new version (the other members read its \
-             lanes meanwhile)"
-                .into(),
-        )
-        .into());
-    }
+    let _ = takeover; // a member is handed over (1.2.6): the new engine joins the cluster beside it
     let Some(coordinator) = extensions::get().coordinator.clone() else {
         return Err(ownership::Refused(cluster::NOT_IN_THIS_BUILD.into()).into());
     };
@@ -1609,6 +1614,8 @@ fn settle_in(retention: Arc<retention::Retention>, ended: &tokio_util::sync::Can
 /// then last activity is saved (the API answers what's in flight after: `run_engine`). What's
 /// still pending stays in the queue for the next start, as in a drain.
 async fn stop(engine: &control::Engine, stopping: &tokio_util::sync::CancellationToken) {
+    // Not ready from here (`GET /ready`): a load balancer or Kubernetes sends nothing more here.
+    engine.ready.store(false, std::sync::atomic::Ordering::SeqCst);
     for i in engine.interfaces().iter() {
         i.gate.set_open(false);
     }

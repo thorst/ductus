@@ -13,7 +13,7 @@ What could surprise you here, why it is so, and what to do. Each entry has a lev
 
 ## Respond-mode HTTP keeps answering while draining (level 4)
 - **What:** respond-mode interfaces (APIs that answer from a transform) keep answering until the engine stops. They store nothing, so there's nothing to drain.
-- **What to do:** take the server out of your load balancer when you drain it. `GET /api/v1/health` reports `drain: draining`, which a load balancer can check.
+- **What to do:** take the server out of your load balancer when you drain it. `GET /api/v1/health` reports `drain: draining`, and `GET /api/v1/ready` answers 503 (`why: draining`), which a load balancer can check.
 
 ## A drain finishes only when every destination has caught up (level 4)
 - **What:** "drained" means nothing is pending anywhere. A destination that's down, or an interface stopped because its code ran away, keeps the drain waiting (`ductus drain --wait` and `GET /api/v1/drain` show which interfaces). Quarantined messages don't count: they wait for a person anyway.

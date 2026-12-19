@@ -1320,6 +1320,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/ready": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Should this engine get traffic? 200 once it has started and holds its interfaces, 503 with
+         *     why while it starts, stops, drains, or has lost its database lock connection. Needs no token:
+         *     for load balancers and Kubernetes' readiness probe (`/health` is the liveness probe: it answers
+         *     whenever the process does).
+         */
+        get: operations["get_ready"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/releases": {
         parameters: {
             query?: never;
@@ -4297,6 +4319,18 @@ export interface components {
              * @description A successful send's mean time.
              */
             send_ms?: number | null;
+        };
+        Ready: {
+            /**
+             * @description True once the engine has started, holds its interfaces and takes messages, until it begins
+             *     to stop.
+             */
+            ready: boolean;
+            /**
+             * @description Why not, when it isn't: `starting`, `stopping`, `draining`, `drained` or `cut off from the
+             *     database` (its lock connection is lost: sending, file pickup and schedules wait).
+             */
+            why?: string | null;
         };
         ReassignFile: {
             /** @description The interface whose interface.yaml this is; absent for resources.yaml. */
@@ -8068,6 +8102,33 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    get_ready: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Ready"];
+                };
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Ready"];
                 };
             };
         };

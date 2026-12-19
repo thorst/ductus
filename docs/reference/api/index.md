@@ -1,6 +1,6 @@
 # REST API
 
-Status, messages, drain mode and reports of a running Ductus engine. Every call but `health` needs `Authorization: Bearer <token>` (create one with `ductus token create`). Browsers sign in instead (`POST /session`) and send the session cookie; their changes also carry `X-Ductus: 1`.
+Status, messages, drain mode and reports of a running Ductus engine. Every call but `health` and `ready` needs `Authorization: Bearer <token>` (create one with `ductus token create`). Browsers sign in instead (`POST /session`) and send the session cookie; their changes also carry `X-Ductus: 1`.
 
 The API is served by the engine at `/api/v1`, where `api.listen` in ductus.yaml says (`http://127.0.0.1:7700/api/v1` by default; HTTPS with `api.tls`). The web UI uses only this API, so anything it does, a script can do. The machine-readable description (OpenAPI 3.1) is at `/api/v1/openapi.json` on any engine, and `ductus api-spec` prints it without one.
 

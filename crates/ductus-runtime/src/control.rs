@@ -187,6 +187,9 @@ pub struct Engine {
     /// How this engine took over from the one before it (`systemctl reload`); unset after a
     /// plain start.
     pub handed_over: std::sync::OnceLock<crate::handover::HandedOver>,
+    /// Started and sending (set with the start's `started` line), until it begins to stop:
+    /// what `GET /ready` says (1.2.6).
+    pub ready: std::sync::atomic::AtomicBool,
     /// What this engine runs, as recorded (`deployment()`): by its start, then by each deploy in
     /// place; None until the start's is, or when that couldn't be.
     deployment: std::sync::RwLock<Option<Arc<crate::deployment::Deployment>>>,
@@ -337,6 +340,7 @@ impl Engine {
             api,
             host,
             handed_over: std::sync::OnceLock::new(),
+            ready: Default::default(),
             deployment: Default::default(),
             recording: Default::default(),
             releases,
