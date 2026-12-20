@@ -27,7 +27,8 @@ Counters and histograms count from when the engine started (`rate()` and `increa
 | `ductus_queue_quarantined` | gauge | `interface`, `destination` | Messages quarantined by a destination (needing a person). |
 | `ductus_queue_oldest_seconds` | gauge | `interface`, `destination` | How long the oldest message waiting for a destination has waited. |
 | `ductus_destination_state` | gauge | `interface`, `destination` | 0 ok, 1 behind (past its `behind` limit), 2 error (quarantined messages), 3 stalled, 4 paused. |
-| `ductus_interface_state` | gauge | `interface` | 0 ok, 1 silent (nothing within `active_within`), 2 missed (nothing by `active_by`), 3 stopped, 4 keyless (keys read empty: `empty_keys`). The numbers aren't an order: keyless is the mildest problem. |
+| `ductus_interface_state` | gauge | `interface` | 0 ok, 1 silent (nothing within `active_within`), 2 missed (nothing by `active_by`), 3 stopped, 4 keyless (keys read empty: `empty_keys`), 5 hotspot (one lane carries most messages: `hotspot`). The numbers aren't an order: hotspot is the mildest problem, then keyless. |
+| `ductus_busiest_lane_share` | gauge | `interface` | The share (0 to 1) of an interface's latest messages with an ordering key (`monitor.hotspot.last`) that its busiest lane carried; only interfaces with at least 2 lanes, once a message arrived. 1 / lanes is even. |
 | `ductus_destination_paused` | gauge | `interface`, `destination` | 1 while a destination is paused on purpose (`ductus pause`). |
 | `ductus_held_messages` | gauge | `interface`, `status` | Unfinished messages past their retention, in the held area (as of the hourly retention run). |
 | `ductus_held_bytes` | gauge |  | Disk used by the held area (as of the hourly retention run). |

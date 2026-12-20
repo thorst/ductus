@@ -919,6 +919,9 @@ interfaces/**/interface.yaml monitor.empty_keys.last: number
 interfaces/**/interface.yaml monitor.empty_keys.percent: number
 interfaces/**/interface.yaml monitor.empty_keys: EmptyKeys
 interfaces/**/interface.yaml monitor.from: time (09:00, Mon-Fri 09:00, or cron)
+interfaces/**/interface.yaml monitor.hotspot.last: number
+interfaces/**/interface.yaml monitor.hotspot.percent: number
+interfaces/**/interface.yaml monitor.hotspot: Hotspot
 interfaces/**/interface.yaml monitor: Monitor
 interfaces/**/interface.yaml name: text
 interfaces/**/interface.yaml ordering.key.function: text

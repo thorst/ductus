@@ -97,6 +97,8 @@ metric ductus_alert_send_failures_total label channel
 metric ductus_alert_send_failures_total: counter
 metric ductus_alerts_open label severity
 metric ductus_alerts_open: gauge
+metric ductus_busiest_lane_share label interface
+metric ductus_busiest_lane_share: gauge
 metric ductus_certificate_expiry_seconds label host
 metric ductus_certificate_expiry_seconds label port
 metric ductus_certificate_expiry_seconds label resource

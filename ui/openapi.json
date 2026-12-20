@@ -2596,6 +2596,66 @@
         }
       }
     },
+    "/interfaces/{name}/traffic": {
+      "get": {
+        "tags": [
+          "engine"
+        ],
+        "summary": "Where an interface's latest messages went: per lane, per worker, its busiest keys and, in a\ncluster, per member (by the lanes each reads). Each lane is sent by one worker per\ndestination, one message at a time, so a lane that gets most of the messages is sent no faster\nthan one worker sends: the usual cause is one key sending far more than the rest. Read from\nthe database when asked (the interface's latest `last` messages, every member's intake);\nnothing is counted in the background but the lanes `monitor.hotspot` watches.",
+        "operationId": "get_interface_traffic",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "The interface.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "last",
+            "in": "query",
+            "description": "How many of the interface's latest messages to count (default 1000, at most 10000): more\nsmooths out a burst, fewer shows what's happening now. A quiet feed's 10,000 can reach days\nback, into partitions read from disk: seconds instead of milliseconds.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "keys",
+            "in": "query",
+            "description": "The busiest keys to list (default 10, at most 100).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrafficInfo"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/interfaces/{name}/try": {
       "post": {
         "tags": [
@@ -10000,6 +10060,37 @@
           }
         }
       },
+      "KeyTraffic": {
+        "type": "object",
+        "required": [
+          "messages",
+          "share",
+          "lane"
+        ],
+        "properties": {
+          "key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Absent for callers without the `payloads` permission (`keys_hidden`)."
+          },
+          "lane": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The lane its messages go to."
+          },
+          "messages": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "share": {
+            "type": "number",
+            "format": "double"
+          }
+        }
+      },
       "LaneInfo": {
         "type": "object",
         "required": [
@@ -10054,6 +10145,52 @@
             ],
             "format": "int32",
             "description": "None: this engine doesn't read it (stored under another `ordering`: by an older version,\nor by a handover that failed; the next start or handover takes it in).",
+            "minimum": 0
+          }
+        }
+      },
+      "LaneTraffic": {
+        "type": "object",
+        "required": [
+          "lane",
+          "name",
+          "messages",
+          "share"
+        ],
+        "properties": {
+          "lane": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Its number as stored (as `GET /hotspots` names it)."
+          },
+          "messages": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "name": {
+            "type": "string",
+            "description": "As configured: \"lane 8\", or \"old lane 40\" (of an earlier `ordering`)."
+          },
+          "reader": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "In a cluster: the member that reads it (`engines.instance`); none yet, or on its own."
+          },
+          "share": {
+            "type": "number",
+            "format": "double",
+            "description": "Of the messages counted in lanes (0–1)."
+          },
+          "worker": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The worker that sends it, per destination; none for a lane of no `ordering` this engine\nknows.",
             "minimum": 0
           }
         }
@@ -10597,6 +10734,40 @@
           },
           "ran": {
             "type": "boolean"
+          }
+        }
+      },
+      "MemberTraffic": {
+        "type": "object",
+        "required": [
+          "member",
+          "host",
+          "lanes",
+          "messages",
+          "share"
+        ],
+        "properties": {
+          "host": {
+            "type": "string"
+          },
+          "lanes": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Lanes of this interface it reads.",
+            "minimum": 0
+          },
+          "member": {
+            "type": "string",
+            "description": "`engines.instance`."
+          },
+          "messages": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "share": {
+            "type": "number",
+            "format": "double"
           }
         }
       },
@@ -13397,6 +13568,134 @@
           }
         }
       },
+      "TrafficInfo": {
+        "type": "object",
+        "description": "Where an interface's latest messages went.",
+        "required": [
+          "interface",
+          "seen",
+          "keyed",
+          "lanes_total",
+          "workers_total",
+          "empty_keys",
+          "lanes",
+          "workers",
+          "keys",
+          "distinct_keys",
+          "members",
+          "unread",
+          "hot",
+          "summary",
+          "keys_hidden"
+        ],
+        "properties": {
+          "busiest_share": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "The busiest lane's share of the newest `ordering`'s lanes (0–1), as `monitor.hotspot`\njudges it; absent with fewer than 2 lanes."
+          },
+          "distinct_keys": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many different keys there were.",
+            "minimum": 0
+          },
+          "empty_keys": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Messages whose key read empty: all in one lane (*keyless*), not counted in `lanes`,\n`workers` or `keys`.",
+            "minimum": 0
+          },
+          "from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "The oldest and newest of them."
+          },
+          "hot": {
+            "type": "boolean",
+            "description": "`monitor.hotspot` would call these messages a hotspot (the interface's state uses its own\nlatest `monitor.hotspot.last`, counted as they arrive at this engine)."
+          },
+          "interface": {
+            "type": "string"
+          },
+          "keyed": {
+            "type": "boolean",
+            "description": "The interface has an ordering key; without one, every message is in one lane."
+          },
+          "keys": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/KeyTraffic"
+            },
+            "description": "The busiest keys, most first."
+          },
+          "keys_hidden": {
+            "type": "boolean",
+            "description": "The caller may not read payloads, so the keys' values are left out (keys are usually\npatient identifiers); their counts are still listed."
+          },
+          "lanes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LaneTraffic"
+            },
+            "description": "Messages per lane, most first; lanes that got none aren't listed."
+          },
+          "lanes_total": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Lanes configured (`ordering.partitions`), and workers per destination.",
+            "minimum": 0
+          },
+          "members": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MemberTraffic"
+            },
+            "description": "In a cluster: messages per member, by the lanes each reads (`lane_leases`), most first.\nEmpty for an engine on its own."
+          },
+          "seen": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Messages counted (up to `last`).",
+            "minimum": 0
+          },
+          "summary": {
+            "type": "string",
+            "description": "In operations' words: \"1,000 messages in 4 min (4.0 a second) over 14 of 16 lanes; the\nbusiest, lane 7, carried 64% (an even share is 6%); one key carried 61%\"."
+          },
+          "to": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "unread": {
+            "type": "integer",
+            "format": "int64",
+            "description": "In a cluster: messages in lanes no member reads yet.",
+            "minimum": 0
+          },
+          "workers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkerTraffic"
+            },
+            "description": "Messages per worker, most first (each destination has a worker of each number)."
+          },
+          "workers_total": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
       "TriedInfo": {
         "type": "object",
         "description": "One destination's code on the message.",
@@ -13872,6 +14171,30 @@
             "type": "integer",
             "format": "int64",
             "minimum": 0
+          },
+          "worker": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
+      "WorkerTraffic": {
+        "type": "object",
+        "required": [
+          "worker",
+          "messages",
+          "share"
+        ],
+        "properties": {
+          "messages": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "share": {
+            "type": "number",
+            "format": "double"
           },
           "worker": {
             "type": "integer",

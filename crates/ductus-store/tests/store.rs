@@ -719,6 +719,24 @@ fn fired<'a>(deliveries: Vec<(String, chrono::DateTime<chrono::Utc>)>) -> ductus
     }
 }
 
+/// Every state an alert can be about is one `alert_state` accepts (its CHECK; `Condition::ALL` in
+/// ductus-core, which this crate doesn't depend on): `hotspot` came with migration 0051 (1.2.7).
+#[tokio::test]
+async fn every_alert_state_can_be_recorded() {
+    let Some(store) = store().await else { return };
+    let row = test_alert(&store, "states").await;
+    for (n, state) in ["error", "stalled", "behind", "stopped", "silent", "missed", "certificate", "keyless", "hotspot"]
+        .into_iter()
+        .enumerate()
+    {
+        let change = ductus_store::AlertChange { state, event: None, ..fired(vec![]) };
+        assert!(store.change_alert(row.id, row.rev + n as i64, &change).await.unwrap(), "{state}");
+        assert_eq!(store.alert(row.id).await.unwrap().unwrap().state, state);
+    }
+    let pool = sqlx::PgPool::connect(&std::env::var("DUCTUS_TEST_DATABASE_URL").unwrap()).await.unwrap();
+    forget_alert(&pool, row.id).await;
+}
+
 /// A change is stored once (compare-and-set on `rev`, as two engines would race), with its event and
 /// its notifications; two senders claiming at once send each notification once; failures retry or
 /// give up; and a recovery cancels what still waits for quiet hours to end.
@@ -2469,6 +2487,10 @@ async fn cluster_members_share_an_interface_and_each_lane_has_one_reader() {
         ..Default::default()
     };
     store.apply_cluster_plan(&plan).await.unwrap();
+    // Who reads each lane, with its host (Hotspots' Traffic, 1.2.7).
+    let readers = store.lane_readers(&t.name).await.unwrap();
+    let readers: Vec<_> = readers.iter().map(|r| (r.lane, r.instance.as_str(), r.host.as_str())).collect();
+    assert_eq!(readers, [(0, a.as_str(), "here"), (1, b.as_str(), "here")]);
     let (leases, owns) = store.my_leases(&a).await.unwrap();
     let since = leases.first().map(|l| l.since).unwrap_or_default();
     assert!((chrono::Utc::now() - since).num_seconds() < 60, "since: when it was leased");
@@ -2628,6 +2650,26 @@ async fn lane_generations_are_recorded_retired_and_resends_go_to_the_newest() {
     assert_eq!(rows.iter().map(|g| g.first_lane).collect::<Vec<_>>(), [64]);
     store.write_lanes(&LaneWrites { replaced: vec![t.name.clone()], ..Default::default() }).await.unwrap();
     assert!(store.lane_generations(&names).await.unwrap().is_empty());
+}
+
+/// Hotspots' Traffic (1.2.7) counts an interface's latest messages: newest first, with each one's
+/// lane and key (none without one, `""` when it read empty), and only that interface's.
+#[tokio::test]
+async fn recent_arrivals_are_the_interfaces_latest_messages_with_lanes_and_keys() {
+    let Some(store) = store().await else { return };
+    let t = Iface::new(&store, "traffic", &["lab"]).await;
+    let other = Iface::new(&store, "traffic-other", &["lab"]).await;
+    for (lane, key) in [(3, Some("p1")), (5, Some("p2")), (3, Some("p1")), (0, Some("")), (1, None)] {
+        store.insert(NewMessage { ordering_key: key, ..t.msg(lane, b"m") }).await.unwrap();
+    }
+    store.insert(other.msg(7, b"elsewhere")).await.unwrap();
+    let all = store.recent_arrivals(&t.name, 100).await.unwrap();
+    let seen: Vec<_> = all.iter().map(|a| (a.lane, a.key.as_deref())).collect();
+    assert_eq!(seen, [(1, None), (0, Some("")), (3, Some("p1")), (5, Some("p2")), (3, Some("p1"))]);
+    assert!(all.windows(2).all(|w| w[0].received_at >= w[1].received_at), "newest first");
+    let latest = store.recent_arrivals(&t.name, 2).await.unwrap();
+    assert_eq!(latest.iter().map(|a| a.lane).collect::<Vec<_>>(), [1, 0]);
+    assert!(store.lane_readers(&t.name).await.unwrap().is_empty(), "an engine on its own leases nothing");
 }
 
 #[tokio::test]

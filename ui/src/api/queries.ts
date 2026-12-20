@@ -187,6 +187,15 @@ export const hotspots = (name?: string, lanes = 20, q = "") =>
     refetchInterval: HEALTH_REFRESH_MS,
   });
 
+/** Where an interface's latest messages went: by lane, worker, key and cluster member (read when asked). */
+export const traffic = (name: string, last = 1000) =>
+  queryOptions({
+    queryKey: ["traffic", name, last],
+    queryFn: async () =>
+      unwrap(await api.GET("/interfaces/{name}/traffic", { params: { path: { name }, query: { last } } })),
+    refetchInterval: HEALTH_REFRESH_MS,
+  });
+
 export type ImpactSearch = { vendor?: string; application?: string; host?: string; resolve?: boolean };
 
 /** Which interfaces a vendor, application or host touches (exactly one of the three), a page of hits at a time. */

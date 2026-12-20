@@ -330,6 +330,25 @@ The OpenAPI 3.1 document of an interface with an HTTP source, as it runs here (`
 - `404` (application/json): [`ErrorBody`](#errorbody)
 - `409` The interface has no HTTP source (application/json): [`ErrorBody`](#errorbody)
 
+## `GET /api/v1/interfaces/{name}/traffic`
+
+Where an interface's latest messages went: per lane, per worker, its busiest keys and, in a cluster, per member (by the lanes each reads). Each lane is sent by one worker per destination, one message at a time, so a lane that gets most of the messages is sent no faster than one worker sends: the usual cause is one key sending far more than the rest. Read from the database when asked (the interface's latest `last` messages, every member's intake); nothing is counted in the background but the lanes `monitor.hotspot` watches.
+
+**Who may call it:** anyone signed in (a person or a token).
+
+**Parameters**
+
+| | In | Type | |
+|---|---|---|---|
+| `name` (required) | path | text | The interface. |
+| `last` | query | number | How many of the interface's latest messages to count (default 1000, at most 10000): more smooths out a burst, fewer shows what's happening now. A quiet feed's 10,000 can reach days back, into partitions read from disk: seconds instead of milliseconds. |
+| `keys` | query | number | The busiest keys to list (default 10, at most 100). |
+
+**Answers**
+
+- `200` (application/json): [`TrafficInfo`](#trafficinfo)
+- `404` (application/json): [`ErrorBody`](#errorbody)
+
 ## `GET /api/v1/metrics`
 
 Metrics in Prometheus's text format: messages received and delivered, retries, timings (receipt to sent, sends, transforms, respond-mode requests, database and API calls), queue sizes, stopped interfaces, drain state.
@@ -857,6 +876,15 @@ One key paused for a destination.
 | `keys` | list of [`HeldKey`](#heldkey) | By key. |
 | `keys_hidden` | true or false | The caller may not read payloads, so each `key` is left out (keys are usually patient identifiers) and each `reason` hidden. |
 
+### `KeyTraffic`
+
+| Field | Type | |
+|---|---|---|
+| `key` (optional) | text or null | Absent for callers without the `payloads` permission (`keys_hidden`). |
+| `lane` | number | The lane its messages go to. |
+| `messages` | number |  |
+| `share` | number |  |
+
 ### `LaneInfo`
 
 | Field | Type | |
@@ -869,6 +897,17 @@ One key paused for a destination.
 | `old` | true or false | In an earlier `ordering`'s lanes: its messages go before new ones of the same keys. |
 | `waiting` | number |  |
 | `worker` (optional) | number or null | None: this engine doesn't read it (stored under another `ordering`: by an older version, or by a handover that failed; the next start or handover takes it in). |
+
+### `LaneTraffic`
+
+| Field | Type | |
+|---|---|---|
+| `lane` | number | Its number as stored (as `GET /hotspots` names it). |
+| `messages` | number |  |
+| `name` | text | As configured: "lane 8", or "old lane 40" (of an earlier `ordering`). |
+| `reader` (optional) | text or null | In a cluster: the member that reads it (`engines.instance`); none yet, or on its own. |
+| `share` | number | Of the messages counted in lanes (0–1). |
+| `worker` (optional) | number or null | The worker that sends it, per destination; none for a lane of no `ordering` this engine knows. |
 
 ### `LanesInfo`
 
@@ -949,6 +988,16 @@ A link-sourced interface's pause: its sending engines hold their messages.
 | `drain` | [`DrainStatus`](#drainstatus) |  |
 | `interfaces` | list of [`LiveInterface`](#liveinterface) |  |
 | `removed` | list of text | Interfaces in the previous update that the engine no longer runs (empty when `complete`). |
+
+### `MemberTraffic`
+
+| Field | Type | |
+|---|---|---|
+| `host` | text |  |
+| `lanes` | number | Lanes of this interface it reads. |
+| `member` | text | `engines.instance`. |
+| `messages` | number |  |
+| `share` | number |  |
 
 ### `OldLanes`
 
@@ -1131,6 +1180,31 @@ How long something took, over every time since the engine started (estimated fro
 | `p95_ms` (optional) | number or null |  |
 | `p99_ms` (optional) | number or null |  |
 
+### `TrafficInfo`
+
+Where an interface's latest messages went.
+
+| Field | Type | |
+|---|---|---|
+| `busiest_share` (optional) | number or null | The busiest lane's share of the newest `ordering`'s lanes (0–1), as `monitor.hotspot` judges it; absent with fewer than 2 lanes. |
+| `distinct_keys` | number | How many different keys there were. |
+| `empty_keys` | number | Messages whose key read empty: all in one lane (*keyless*), not counted in `lanes`, `workers` or `keys`. |
+| `from` (optional) | time (RFC 3339) or null | The oldest and newest of them. |
+| `hot` | true or false | `monitor.hotspot` would call these messages a hotspot (the interface's state uses its own latest `monitor.hotspot.last`, counted as they arrive at this engine). |
+| `interface` | text |  |
+| `keyed` | true or false | The interface has an ordering key; without one, every message is in one lane. |
+| `keys` | list of [`KeyTraffic`](#keytraffic) | The busiest keys, most first. |
+| `keys_hidden` | true or false | The caller may not read payloads, so the keys' values are left out (keys are usually patient identifiers); their counts are still listed. |
+| `lanes` | list of [`LaneTraffic`](#lanetraffic) | Messages per lane, most first; lanes that got none aren't listed. |
+| `lanes_total` | number | Lanes configured (`ordering.partitions`), and workers per destination. |
+| `members` | list of [`MemberTraffic`](#membertraffic) | In a cluster: messages per member, by the lanes each reads (`lane_leases`), most first. Empty for an engine on its own. |
+| `seen` | number | Messages counted (up to `last`). |
+| `summary` | text | In operations' words: "1,000 messages in 4 min (4.0 a second) over 14 of 16 lanes; the busiest, lane 7, carried 64% (an even share is 6%); one key carried 61%". |
+| `to` (optional) | time (RFC 3339) or null |  |
+| `unread` | number | In a cluster: messages in lanes no member reads yet. |
+| `workers` | list of [`WorkerTraffic`](#workertraffic) | Messages per worker, most first (each destination has a worker of each number). |
+| `workers_total` | number |  |
+
 ### `WorkerInfo`
 
 | Field | Type | |
@@ -1138,5 +1212,13 @@ How long something took, over every time since the engine started (estimated fro
 | `blocked_by` (optional) | number or null | The lane whose first message it keeps retrying. |
 | `lanes_waiting` | number |  |
 | `waiting` | number |  |
+| `worker` | number |  |
+
+### `WorkerTraffic`
+
+| Field | Type | |
+|---|---|---|
+| `messages` | number |  |
+| `share` | number |  |
 | `worker` | number |  |
 

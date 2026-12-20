@@ -1,6 +1,6 @@
 //! `ductus token` (API tokens, straight in the engine's database: that's how the first one is
 //! made), and through a running engine's REST API: `ductus drain` / `ductus resume`, `ductus
-//! pause`, `ductus retention`, `ductus hotspots`.
+//! pause`, `ductus retention`, `ductus hotspots` (and `--traffic`).
 
 use anyhow::{Context, Result, bail};
 use ductus_core::settings::PasswordSettings;
@@ -906,6 +906,80 @@ expired partitions kept:"
                 i["name"].as_str().unwrap_or("?"),
                 count(i, "pending"),
                 count(i, "quarantined")
+            );
+        }
+    }
+    Ok(())
+}
+
+/// `ductus hotspots <interface> --traffic`: where its latest messages went, by lane, worker, key
+/// and cluster member (1.2.7).
+pub async fn traffic(remote: Remote, interface: &str, lanes: Option<usize>, last: Option<usize>) -> Result<()> {
+    let last = last.map(|n| n.to_string());
+    let query: Vec<(&str, &str)> = last.as_deref().map(|n| ("last", n)).into_iter().collect();
+    let t = remote.get_with(&format!("/interfaces/{}/traffic", urlencoding(interface)), &query).await?;
+    let int = |v: &Value| v.as_u64().unwrap_or(0);
+    let percent = |v: &Value| format!("{:.0}%", v.as_f64().unwrap_or(0.0) * 100.0);
+    let list = |key: &str| t[key].as_array().cloned().unwrap_or_default();
+    println!("{interface}: {}", t["summary"].as_str().unwrap_or("?"));
+    if int(&t["seen"]) == 0 || !t["keyed"].as_bool().unwrap_or(false) {
+        return Ok(());
+    }
+    let (all, shown) = (list("lanes"), lanes.unwrap_or(10));
+    let clustered = !list("members").is_empty();
+    println!(
+        "  {:<14} {:<7} {:>9} {:>6}{}",
+        "lane",
+        "worker",
+        "messages",
+        "share",
+        if clustered { "  read by" } else { "" }
+    );
+    for l in all.iter().take(shown) {
+        let worker = l["worker"].as_u64().map_or_else(|| "none".into(), |w| w.to_string());
+        let reader =
+            if clustered { format!("  {}", l["reader"].as_str().unwrap_or("nobody yet")) } else { String::new() };
+        let name = l["name"].as_str().unwrap_or("?");
+        println!("  {name:<14} {worker:<7} {:>9} {:>6}{reader}", int(&l["messages"]), percent(&l["share"]));
+    }
+    if all.len() > shown {
+        println!("  ({} more lanes got messages: --lanes N lists more)", all.len() - shown);
+    }
+    if int(&t["workers_total"]) > 1 {
+        println!("  {:<14} {:>9} {:>6}", "worker", "messages", "share");
+        for w in list("workers") {
+            println!("  {:<14} {:>9} {:>6}", int(&w["worker"]), int(&w["messages"]), percent(&w["share"]));
+        }
+    }
+    let keys = list("keys");
+    if !keys.is_empty() {
+        let hidden = t["keys_hidden"].as_bool().unwrap_or(false);
+        println!("  {:<24} {:<14} {:>9} {:>6}", "key", "lane", "messages", "share");
+        for k in &keys {
+            let lane = all
+                .iter()
+                .find(|l| l["lane"] == k["lane"])
+                .and_then(|l| l["name"].as_str())
+                .map_or_else(|| format!("lane {}", k["lane"]), str::to_string);
+            let key = k["key"].as_str().unwrap_or("(hidden)");
+            println!("  {key:<24} {lane:<14} {:>9} {:>6}", int(&k["messages"]), percent(&k["share"]));
+        }
+        if hidden {
+            println!(
+                "  (keys hidden: they're usually patient identifiers, and this token lacks the `payloads` permission)"
+            );
+        }
+    }
+    if clustered {
+        println!("  {:<24} {:<20} {:>6} {:>9} {:>6}", "member", "host", "lanes", "messages", "share");
+        for m in list("members") {
+            println!(
+                "  {:<24} {:<20} {:>6} {:>9} {:>6}",
+                m["member"].as_str().unwrap_or("?"),
+                m["host"].as_str().unwrap_or("?"),
+                int(&m["lanes"]),
+                int(&m["messages"]),
+                percent(&m["share"])
             );
         }
     }

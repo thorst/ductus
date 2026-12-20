@@ -417,6 +417,7 @@ GET /interfaces/{name}/history get_interface_history
 GET /interfaces/{name}/messages list_messages
 GET /interfaces/{name}/openapi interface_openapi
 GET /interfaces/{name}/tests interface_tests
+GET /interfaces/{name}/traffic get_interface_traffic
 GET /license license
 GET /me get_me
 GET /me/activity list_my_activity
@@ -669,6 +670,10 @@ KeyPauses.destination: text
 KeyPauses.interface: text
 KeyPauses.keys: list of HeldKey
 KeyPauses.keys_hidden: boolean
+KeyTraffic.key: text
+KeyTraffic.lane: integer
+KeyTraffic.messages: integer
+KeyTraffic.share: number
 LaneInfo.head: HeadInfo
 LaneInfo.held: text
 LaneInfo.held_by: list of integer
@@ -677,6 +682,12 @@ LaneInfo.name: text
 LaneInfo.old: boolean
 LaneInfo.waiting: integer
 LaneInfo.worker: integer
+LaneTraffic.lane: integer
+LaneTraffic.messages: integer
+LaneTraffic.name: text
+LaneTraffic.reader: text
+LaneTraffic.share: number
+LaneTraffic.worker: integer
 LanesInfo.changing: text
 LanesInfo.held: integer
 LanesInfo.lanes: integer
@@ -752,6 +763,11 @@ LiveUpdate.removed: list of text
 MadeTests.failed: integer
 MadeTests.passed: integer
 MadeTests.ran: boolean
+MemberTraffic.host: text
+MemberTraffic.lanes: integer
+MemberTraffic.member: text
+MemberTraffic.messages: integer
+MemberTraffic.share: number
 MessageDetail.actions: list of ActionInfo
 MessageDetail.copy_of: integer
 MessageDetail.deliveries: list of DeliveryInfo
@@ -1154,6 +1170,24 @@ TokenPage.matched: integer
 TokenPage.next_before: text
 TokenPage.tokens: list of TokenInfo
 TokenPage.total: integer
+TrafficInfo.busiest_share: number
+TrafficInfo.distinct_keys: integer
+TrafficInfo.empty_keys: integer
+TrafficInfo.from: text
+TrafficInfo.hot: boolean
+TrafficInfo.interface: text
+TrafficInfo.keyed: boolean
+TrafficInfo.keys: list of KeyTraffic
+TrafficInfo.keys_hidden: boolean
+TrafficInfo.lanes: list of LaneTraffic
+TrafficInfo.lanes_total: integer
+TrafficInfo.members: list of MemberTraffic
+TrafficInfo.seen: integer
+TrafficInfo.summary: text
+TrafficInfo.to: text
+TrafficInfo.unread: integer
+TrafficInfo.workers: list of WorkerTraffic
+TrafficInfo.workers_total: integer
 TriedInfo.console: text
 TriedInfo.decision: text
 TriedInfo.destination: text
@@ -1223,6 +1257,9 @@ WorkerInfo.blocked_by: integer
 WorkerInfo.lanes_waiting: integer
 WorkerInfo.waiting: integer
 WorkerInfo.worker: integer
+WorkerTraffic.messages: integer
+WorkerTraffic.share: number
+WorkerTraffic.worker: integer
 acknowledge_alert answers 200 application/json: AlertInfo
 acknowledge_alert answers 403 application/json: ErrorBody
 acknowledge_alert answers 404 application/json: ErrorBody
@@ -1354,6 +1391,11 @@ get_interface_history query before: text
 get_interface_history query destination: text
 get_interface_history query limit: integer
 get_interface_history query source: boolean
+get_interface_traffic answers 200 application/json: TrafficInfo
+get_interface_traffic answers 404 application/json: ErrorBody
+get_interface_traffic path name: text
+get_interface_traffic query keys: integer
+get_interface_traffic query last: integer
 get_key_pauses answers 200 application/json: KeyPauses
 get_key_pauses answers 404 application/json: ErrorBody
 get_key_pauses path destination: text

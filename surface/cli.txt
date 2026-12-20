@@ -208,8 +208,10 @@ ductus hotspots
 ductus hotspots --api <API>
 ductus hotspots --api from DUCTUS_API_URL
 ductus hotspots --lanes <LANES>
+ductus hotspots --last <LAST>
 ductus hotspots --token <TOKEN>
 ductus hotspots --token from DUCTUS_API_TOKEN
+ductus hotspots --traffic
 ductus hotspots <INTERFACE>
 ductus impact
 ductus impact --application <APPLICATION>

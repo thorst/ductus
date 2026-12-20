@@ -774,6 +774,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/interfaces/{name}/traffic": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Where an interface's latest messages went: per lane, per worker, its busiest keys and, in a
+         *     cluster, per member (by the lanes each reads). Each lane is sent by one worker per
+         *     destination, one message at a time, so a lane that gets most of the messages is sent no faster
+         *     than one worker sends: the usual cause is one key sending far more than the rest. Read from
+         *     the database when asked (the interface's latest `last` messages, every member's intake);
+         *     nothing is counted in the background but the lanes `monitor.hotspot` watches.
+         */
+        get: operations["get_interface_traffic"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/interfaces/{name}/try": {
         parameters: {
             query?: never;
@@ -3604,6 +3628,19 @@ export interface components {
              */
             keys_hidden: boolean;
         };
+        KeyTraffic: {
+            /** @description Absent for callers without the `payloads` permission (`keys_hidden`). */
+            key?: string | null;
+            /**
+             * Format: int32
+             * @description The lane its messages go to.
+             */
+            lane: number;
+            /** Format: int64 */
+            messages: number;
+            /** Format: double */
+            share: number;
+        };
         LaneInfo: {
             head: components["schemas"]["HeadInfo"];
             /** @description The same, in words: "waits for old lanes 1, 5". */
@@ -3629,6 +3666,30 @@ export interface components {
              * Format: int32
              * @description None: this engine doesn't read it (stored under another `ordering`: by an older version,
              *     or by a handover that failed; the next start or handover takes it in).
+             */
+            worker?: number | null;
+        };
+        LaneTraffic: {
+            /**
+             * Format: int32
+             * @description Its number as stored (as `GET /hotspots` names it).
+             */
+            lane: number;
+            /** Format: int64 */
+            messages: number;
+            /** @description As configured: "lane 8", or "old lane 40" (of an earlier `ordering`). */
+            name: string;
+            /** @description In a cluster: the member that reads it (`engines.instance`); none yet, or on its own. */
+            reader?: string | null;
+            /**
+             * Format: double
+             * @description Of the messages counted in lanes (0–1).
+             */
+            share: number;
+            /**
+             * Format: int32
+             * @description The worker that sends it, per destination; none for a lane of no `ordering` this engine
+             *     knows.
              */
             worker?: number | null;
         };
@@ -3858,6 +3919,20 @@ export interface components {
             /** Format: int64 */
             passed: number;
             ran: boolean;
+        };
+        MemberTraffic: {
+            host: string;
+            /**
+             * Format: int32
+             * @description Lanes of this interface it reads.
+             */
+            lanes: number;
+            /** @description `engines.instance`. */
+            member: string;
+            /** Format: int64 */
+            messages: number;
+            /** Format: double */
+            share: number;
         };
         MessageDetail: components["schemas"]["MessageSummary"] & {
             /** @description What people did to it (resends, edits), oldest first. */
@@ -4943,6 +5018,79 @@ export interface components {
             /** @description Every live token listed here, whatever `q`. */
             total: number;
         };
+        /** @description Where an interface's latest messages went. */
+        TrafficInfo: {
+            /**
+             * Format: double
+             * @description The busiest lane's share of the newest `ordering`'s lanes (0–1), as `monitor.hotspot`
+             *     judges it; absent with fewer than 2 lanes.
+             */
+            busiest_share?: number | null;
+            /**
+             * Format: int64
+             * @description How many different keys there were.
+             */
+            distinct_keys: number;
+            /**
+             * Format: int64
+             * @description Messages whose key read empty: all in one lane (*keyless*), not counted in `lanes`,
+             *     `workers` or `keys`.
+             */
+            empty_keys: number;
+            /**
+             * Format: date-time
+             * @description The oldest and newest of them.
+             */
+            from?: string | null;
+            /**
+             * @description `monitor.hotspot` would call these messages a hotspot (the interface's state uses its own
+             *     latest `monitor.hotspot.last`, counted as they arrive at this engine).
+             */
+            hot: boolean;
+            interface: string;
+            /** @description The interface has an ordering key; without one, every message is in one lane. */
+            keyed: boolean;
+            /** @description The busiest keys, most first. */
+            keys: components["schemas"]["KeyTraffic"][];
+            /**
+             * @description The caller may not read payloads, so the keys' values are left out (keys are usually
+             *     patient identifiers); their counts are still listed.
+             */
+            keys_hidden: boolean;
+            /** @description Messages per lane, most first; lanes that got none aren't listed. */
+            lanes: components["schemas"]["LaneTraffic"][];
+            /**
+             * Format: int32
+             * @description Lanes configured (`ordering.partitions`), and workers per destination.
+             */
+            lanes_total: number;
+            /**
+             * @description In a cluster: messages per member, by the lanes each reads (`lane_leases`), most first.
+             *     Empty for an engine on its own.
+             */
+            members: components["schemas"]["MemberTraffic"][];
+            /**
+             * Format: int64
+             * @description Messages counted (up to `last`).
+             */
+            seen: number;
+            /**
+             * @description In operations' words: "1,000 messages in 4 min (4.0 a second) over 14 of 16 lanes; the
+             *     busiest, lane 7, carried 64% (an even share is 6%); one key carried 61%".
+             */
+            summary: string;
+            /** Format: date-time */
+            to?: string | null;
+            /**
+             * Format: int64
+             * @description In a cluster: messages in lanes no member reads yet.
+             */
+            unread: number;
+            /** @description Messages per worker, most first (each destination has a worker of each number). */
+            workers: components["schemas"]["WorkerTraffic"][];
+            /** Format: int32 */
+            workers_total: number;
+        };
         /** @description One destination's code on the message. */
         TriedInfo: {
             /** @description What its call wrote to `console`, a line each. */
@@ -5127,6 +5275,14 @@ export interface components {
             lanes_waiting: number;
             /** Format: int64 */
             waiting: number;
+            /** Format: int32 */
+            worker: number;
+        };
+        WorkerTraffic: {
+            /** Format: int64 */
+            messages: number;
+            /** Format: double */
+            share: number;
             /** Format: int32 */
             worker: number;
         };
@@ -6862,6 +7018,45 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InterfaceTests"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    get_interface_traffic: {
+        parameters: {
+            query?: {
+                /**
+                 * @description How many of the interface's latest messages to count (default 1000, at most 10000): more
+                 *     smooths out a burst, fewer shows what's happening now. A quiet feed's 10,000 can reach days
+                 *     back, into partitions read from disk: seconds instead of milliseconds.
+                 */
+                last?: number;
+                /** @description The busiest keys to list (default 10, at most 100). */
+                keys?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The interface. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrafficInfo"];
                 };
             };
             404: {

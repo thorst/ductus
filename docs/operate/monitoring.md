@@ -18,6 +18,8 @@ and what to graph.
 | **silent** | interface | nothing received within `monitor.active_within` | the sender, or the network between |
 | **missed** | interface | nothing received by `monitor.active_by` | the nightly file or batch didn't come |
 | **stopped** | interface | its code ran away or ran out of memory three times in a row: it receives, but sends nothing until the engine restarts | the quarantined messages and the log name the message; fix the code |
+| **keyless** | interface | its `ordering.key` or `dedupe.keys` read empty in most of its latest messages (`monitor.empty_keys`) | the key path doesn't match the sender's messages: open one and fix the path |
+| **hotspot** | interface | one lane carried most of its latest messages (`monitor.hotspot`: 50% of the last 1,000 with a key, and at least twice an even share) | [traffic](#where-messages-arrive-traffic) names the key; see below |
 
 A destination shows the worst state that applies, worded with the numbers ("behind 1,240
 (oldest 12 min), catching up ~6 min"), and once a few weeks of history are in, why: a burst of
@@ -72,6 +74,89 @@ After a receiver comes back, the first message is tried at its next retry: the w
 doubles up to `retry.max_backoff` (60 s by default), so a destination can show *stalled* for up
 to a minute after the receiver is back, then drains in order
 ([nuance](../nuances/monitoring.md#a-receiver-thats-back-can-stay-stalled-for-up-to-a-minute-level-2)).
+
+## Where messages arrive: traffic
+
+Hotspots say where messages *wait*; **traffic** says where they *arrive*, which is what decides
+it. Each lane is sent by one worker per destination, one message at a time, so a lane that gets
+most of an interface's messages is sent no faster than one worker sends, however many lanes,
+workers or cluster members the interface has. The usual cause is one key sending far more than
+the rest: a batch of results for one patient, a test patient, or a key path that reads the same
+for every message (a facility code where the MRN was meant).
+
+An interface with an `ordering.key` and at least 2 lanes watches this itself: when one lane
+carried half of its latest 1,000 messages with a key (and at least twice an even share), its
+state is **hotspot** (`monitor.hotspot`,
+[nuance](../nuances/monitoring.md#one-lane-carrying-most-of-an-interfaces-messages-makes-it-a-hotspot-level-3)).
+Its traffic names the key: the console's Hotspots page opened for the interface (the **Traffic**
+link beside its lanes), `ductus hotspots <interface> --traffic`, or
+`GET /api/v1/interfaces/{name}/traffic`. Here one patient sent 70% of an ADT feed (the hotspots
+demo):
+
+```text
+$ ductus hotspots adt --traffic
+adt: 400 messages in 1s (370 a second) over 20 of 64 lanes; the busiest, lane 36, carried 72% (an even share is 1%); one key carried 72%
+  lane           worker   messages  share
+  lane 36        0             290    72%
+  lane 20        0              10     2%
+  lane 12        0               9     2%
+  lane 7         3               8     2%
+  lane 10        2               8     2%
+  lane 23        3               8     2%
+  lane 34        2               8     2%
+  lane 46        2               8     2%
+  lane 24        0               7     2%
+  lane 45        1               7     2%
+  (10 more lanes got messages: --lanes N lists more)
+  worker          messages  share
+  0                    318    80%
+  3                     32     8%
+  2                     30     8%
+  1                     20     5%
+  key                      lane            messages  share
+  100000                   lane 36              290    72%
+  100013                   lane 20               10     2%
+  100008                   lane 12                9     2%
+  100001                   lane 23                8     2%
+  100002                   lane 10                8     2%
+  100012                   lane 7                 8     2%
+  100015                   lane 46                8     2%
+  100019                   lane 34                8     2%
+  100004                   lane 24                7     2%
+  100010                   lane 45                7     2%
+```
+
+- **Lanes**: messages per lane, most first, as configured ("lane 36"; "old lane 40" for an
+  earlier `ordering`'s) with the worker that sends each. An even spread over 64 lanes is about
+  2% each.
+- **Workers**: the lanes' messages per worker number (each destination has a worker of each
+  number). Here worker 0 sends 80% of the messages while the others wait for work.
+- **Keys**: the busiest keys and the lane each goes to. Keys are usually patient identifiers: a
+  token or account without the `payloads` permission sees the counts with the keys left out.
+- **In a cluster**: who reads each lane, and messages per member by the lanes it reads. Traffic is
+  read from the database (the interface's latest messages, whichever member stored them); the
+  *hotspot* state counts what each engine received itself.
+
+**What to do**: a burst for one patient clears by itself (raise `monitor.hotspot.last` if such
+bursts aren't worth a word). A key that's the same for every message is a key path to fix:
+`ordering.key` should name what must stay in order, usually the patient
+([nuance](../nuances/ordering.md#one-busy-key-is-sent-no-faster-than-one-worker-sends-level-3)). A
+key that's busy every day (a test patient in production) is a conversation with the sender. More
+lanes, workers or members don't help one key. `last` (`--last`, up to 10,000) counts more of the
+latest messages to smooth out a burst, or fewer to see what's happening now. Each read costs one
+index scan of that many messages, only when asked (the console's page reads 1,000 every 15 s
+while it's open): nothing is counted in the background but the lanes `monitor.hotspot` watches
+as messages arrive (one number each, 4 KB an interface). Measured on the ten-day soak's database
+(1,001 interfaces, ~11 GB of messages a day):
+
+| Read | Spanned | Took |
+|---|---|---|
+| the busiest feed's latest 10,000 | 4 minutes | 17 ms (41 ms the first time) |
+| a quiet feed's latest 1,000 | about 11 hours | 3 ms |
+| the same feed's latest 10,000 | 3 days | 5.6 s: older partitions, read from disk |
+
+So keep `--last` at its default unless a burst needs smoothing; asking a quiet feed for 10,000
+reads days of partitions that aren't in memory, seconds of disk on a busy database.
 
 ## Where the time goes: the flow view
 
@@ -212,8 +297,10 @@ groups:
 ```
 
 `ductus_destination_state` is 0 ok, 1 behind, 2 error, 3 stalled, 4 paused;
-`ductus_interface_state` is 0 ok, 1 silent, 2 missed, 3 stopped, 4 keyless (the numbers aren't an
-order: keyless is the mildest; `ductus_empty_keys_total` counts the empty keys). **Watch the engine itself
+`ductus_interface_state` is 0 ok, 1 silent, 2 missed, 3 stopped, 4 keyless, 5 hotspot (the numbers
+aren't an order: hotspot is the mildest, then keyless; `ductus_empty_keys_total` counts the empty
+keys, and `ductus_busiest_lane_share` is the busiest lane's share of the latest messages, 1 / lanes
+when even). **Watch the engine itself
 too**: an engine that's down reports nothing, so `up == 0` (or the engine's
 [heartbeat](alerts.md#an-engine-thats-down-tells-nobody-the-heartbeat)) is the alert that covers
 it. And `ductus_alert_send_failures_total` going up means the engine's own alerts aren't

@@ -1,9 +1,9 @@
-import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { CircleAlert, CircleCheck, CirclePause } from "lucide-react";
+import { CircleAlert, CircleCheck, CirclePause, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import type { Schemas } from "@/api/client";
-import { hotspots, loaded } from "@/api/queries";
+import { hotspots, loaded, traffic } from "@/api/queries";
 import { HiddenKey } from "@/components/hidden-key";
 import { Loaded, PageHeader } from "@/components/page";
 import { LoadMore } from "@/components/paged";
@@ -49,6 +49,7 @@ export function HotspotsPage() {
         Where messages wait, and what's holding them. Each worker sends its lanes one message at a time, in order: a
         message that keeps failing holds up every lane of its worker.
       </PageHeader>
+      {search.interface && <Traffic name={search.interface} />}
       <Loaded query={query}>
         {() =>
           shown.length === 0 ? (
@@ -236,4 +237,137 @@ function Lanes({
       )}
     </>
   );
+}
+
+/**
+ * Where an interface's latest messages went (1.2.7): each lane is sent by one worker per destination, one message at
+ * a time, so a lane that gets most of the messages is sent no faster than one worker sends. Usually one key sending
+ * far more than the rest. The bars are a picture of the numbers beside them, never the only way to read them.
+ */
+function Traffic({ name }: { name: string }) {
+  const query = useQuery({ ...traffic(name), placeholderData: keepPreviousData });
+  const [allLanes, setAllLanes] = useState(false);
+  return (
+    <Loaded query={query}>
+      {(t) => {
+        const lanes = allLanes ? t.lanes : t.lanes.slice(0, 10);
+        const most = Math.max(1, ...t.lanes.map((l) => l.messages));
+        const clustered = t.members.length > 0;
+        return (
+          <Card aria-label={`Traffic: ${name}`} className="mb-6">
+            <CardHeader>
+              <CardTitle>Traffic</CardTitle>
+              <span className="text-xs text-muted">
+                the latest {count(t.seen)} {t.seen === 1 ? "message" : "messages"} · {count(t.lanes_total)}{" "}
+                {t.lanes_total === 1 ? "lane" : "lanes"} · {count(t.workers_total)}{" "}
+                {t.workers_total === 1 ? "worker" : "workers"}
+              </span>
+            </CardHeader>
+            <CardBody className="space-y-4">
+              <p className={cn("flex gap-2 text-sm", t.hot && "rounded-md border border-warn/40 bg-warn/10 p-3")}>
+                {t.hot && <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0 text-warn" />}
+                <span>
+                  {t.summary}
+                  {t.hot && ". One lane carries most of it: its messages wait behind each other, one at a time."}
+                </span>
+              </p>
+              {t.keyed && t.seen > 0 && (
+                <div className="grid gap-6 lg:grid-cols-2">
+                  <div>
+                    <h3 className="mb-2 text-xs font-medium tracking-wide text-muted uppercase">Lanes</h3>
+                    <ul aria-label="Messages per lane" className="space-y-1.5">
+                      {lanes.map((l) => (
+                        <li key={l.lane} className="grid grid-cols-[7rem_1fr_auto] items-center gap-3 text-sm">
+                          <span className={cn("whitespace-nowrap", l.name.startsWith("old") && "text-muted")}>
+                            {l.name}
+                            {l.worker != null && t.workers_total > 1 && (
+                              <span className="text-xs text-muted"> · w{l.worker}</span>
+                            )}
+                          </span>
+                          <span aria-hidden className="h-2 rounded-full bg-hover" title={`${count(l.messages)}`}>
+                            <span
+                              className="block h-2 rounded-full bg-accent"
+                              style={{ width: `${Math.max(2, (l.messages / most) * 100)}%` }}
+                            />
+                          </span>
+                          <span className="tabular-nums">
+                            {count(l.messages)} · {percent(l.share)}
+                            {clustered && <span className="text-xs text-muted"> · {l.reader ?? "nobody yet"}</span>}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                    {t.lanes.length > 10 && !allLanes && (
+                      <Button size="sm" variant="outline" className="mt-3" onClick={() => setAllLanes(true)}>
+                        Show all {count(t.lanes.length)} lanes
+                      </Button>
+                    )}
+                  </div>
+                  <div className="space-y-6">
+                    <Table aria-label="Busiest keys">
+                      <thead>
+                        <tr>
+                          <Th>Key</Th>
+                          <Th className="text-right">Messages</Th>
+                          <Th className="text-right">Share</Th>
+                          <Th>Lane</Th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {t.keys.map((k, n) => (
+                          <tr key={n}>
+                            <Td className="font-mono text-xs">
+                              <HiddenKey value={k.key} hidden={t.keys_hidden} />
+                            </Td>
+                            <Td className="text-right tabular-nums">{count(k.messages)}</Td>
+                            <Td className="text-right tabular-nums">{percent(k.share)}</Td>
+                            <Td className="whitespace-nowrap">
+                              {t.lanes.find((l) => l.lane === k.lane)?.name ?? `lane ${k.lane}`}
+                            </Td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </Table>
+                    <p className="text-xs text-muted">
+                      {count(t.distinct_keys)} different {t.distinct_keys === 1 ? "key" : "keys"}
+                      {t.empty_keys > 0 && `; ${count(t.empty_keys)} messages with an empty key (not counted above)`}.
+                    </p>
+                    {clustered && (
+                      <Table aria-label="Members">
+                        <thead>
+                          <tr>
+                            <Th>Member</Th>
+                            <Th>Host</Th>
+                            <Th className="text-right">Lanes</Th>
+                            <Th className="text-right">Messages</Th>
+                            <Th className="text-right">Share</Th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {t.members.map((m) => (
+                            <tr key={m.member}>
+                              <Td className="font-mono text-xs">{m.member}</Td>
+                              <Td>{m.host}</Td>
+                              <Td className="text-right tabular-nums">{count(m.lanes)}</Td>
+                              <Td className="text-right tabular-nums">{count(m.messages)}</Td>
+                              <Td className="text-right tabular-nums">{percent(m.share)}</Td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </Table>
+                    )}
+                  </div>
+                </div>
+              )}
+            </CardBody>
+          </Card>
+        );
+      }}
+    </Loaded>
+  );
+}
+
+/** 0.642 → "64%" (below 1%, "<1%"). */
+function percent(share: number) {
+  return share > 0 && share < 0.01 ? "<1%" : `${Math.round(share * 100)}%`;
 }

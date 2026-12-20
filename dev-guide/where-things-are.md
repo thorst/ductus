@@ -5,7 +5,7 @@ A map of the repo by crate and file. `Grep` finds a symbol faster; this says wha
 ```
 crates/ductus-core     config, yaml (loading project files with places: `Located`, `locate`, `Problem`), pgtls (libpq's sslmode, a URL's TLS parameters, `Security` in words), allow (`allow:` lists: parse, match, cover `about.from.hosts`), tls (`tls:` on listeners, client subject patterns, `ConnectTls` on outbound connections, checks), alerts (`alerts:` settings, rules, owners as recipients, the alert state machine, notification text), formats, environments, secrets, password (argon2id, policy), resources (databases, sftp, apis, ldap; `owner`), ldap (`auth.ldap`, filters, groups → role), retention, docs (company-defined
                        documentation fields: docs-schema.yaml, `custom:` values, checks, the snapshot), monitor
-                       (`monitor:` expectations and their time rules), hotspots (backlog by lane and worker), about (systems,
+                       (`monitor:` expectations and their time rules), hotspots (backlog by lane and worker), traffic (where the latest messages went: lane, worker, key, member; 1.2.7), about (systems,
                        host/subnet matching), impact, owners (report + in-place reassign), schedule timing, ports,
                        settings (ductus.yaml), deprecated (settings going away, found in a project), keys
                        (`ordering.key`/`dedupe.keys` as written and compiled per format: JSON/XML paths, filters,
@@ -60,7 +60,7 @@ crates/ductus-runtime  engine: lib.rs (startup, its phases timed), code.rs (code
                        the certificate seen, `Mode::Certificates`, `judge_chain`), cert_show.rs (`ductus cert show`'s judgement);
                        examples/cert-server.rs (TLS servers for demos), examples/tls-bench.rs (bench-tls.sh)
 crates/ductus-cli      the `ductus` command, a library since 1.2.1 (lib.rs: the commands and `main`; main.rs only calls it, so the official build's binary can too; init.rs: `init`, a new project; dev.rs: `dev`, the engine with an embedded Postgres; project.rs: test/validate/ports/impact/types/secret; spread.rs: interfaces spread over threads, results in order; findings.rs: validate's findings, text or JSON, and their codes; new.rs: `new interface`;
-                       admin.rs: `user`, `token`, `drain`, `resume`, `pause`, `retention`, `hotspots`, `license`;
+                       admin.rs: `user`, `token`, `drain`, `resume`, `pause`, `retention`, `hotspots` (and `--traffic`), `license`;
                        doctor.rs: runs `doctor` (what to check is runtime's `doctor::plan`); owners.rs: `owners` report and reassign;
                        tools.rs: gen/sink (both `--tls`)/status; sinks.rs: `sink --smtp`/`--http`; cert.rs: `cert request|show|self-signed`;
                        upgrade.rs: `upgrade --check` (runs `validate`/`test --read-only` as child processes for the report);

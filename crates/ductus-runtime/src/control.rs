@@ -1195,14 +1195,16 @@ impl Engine {
     }
 
     /// An interface's own state: what it should have received (`monitor:`), whether its keys read
-    /// empty, or stopped.
+    /// empty, whether one lane carries most of it, or stopped.
     pub fn interface_state(&self, i: &Running, now: DateTime<Utc>) -> (InterfaceState, String) {
         let watched_since = self.activity.watched_since(&i.config.name).unwrap_or(self.started_at);
         let stopped = i.health.stopped();
         let keys = i.intake.as_ref().map(|intake| intake.keys_seen()).unwrap_or_default();
+        let lanes = i.intake.as_ref().and_then(|intake| intake.lanes_seen());
         let last = i.stats.last_received.get();
+        let monitor = &i.config.monitor;
         let (state, summary) =
-            monitor::interface_state(&i.config.monitor, last, watched_since, stopped, &keys, now, self.zone);
+            monitor::interface_state(monitor, last, watched_since, stopped, &keys, lanes.as_ref(), now, self.zone);
         // A link-sourced interface paused on purpose expects nothing: not silent, not missed.
         if matches!(state, InterfaceState::Silent | InterfaceState::Missed)
             && let Some(p) = self.link_paused(&i.config.name)

@@ -44,6 +44,12 @@ suite("health", () => {
     expect(problems(i).map((p) => p.state)).toEqual(["error", "keyless"]);
   });
 
+  it("one lane carrying most of an interface's messages is a warning", () => {
+    expect(describe("hotspot")).toEqual({ tone: "warn", rank: 2, label: "Hot lane" });
+    const i = iface("hotspot", [destination("lab", "stalled")]);
+    expect(problems(i).map((p) => p.state)).toEqual(["stalled", "hotspot"]);
+  });
+
   it("a stopped interface is the worst there is", () => {
     const i = iface("ok", [destination("lab", "stalled")], true);
     expect(problems(i)[0]).toEqual({ state: "stopped", summary: "ran past its timeout 3 times" });

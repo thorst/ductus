@@ -3697,6 +3697,31 @@ async fn the_api_shows_the_engine_and_drains_it() {
     assert!(!blind_hot.to_string().contains("MRN"), "{blind_hot}");
     let (ok, out) = ductus(dir.path(), &["hotspots", &name, "--api", &api_url, "--token", &viewer]);
     assert!(ok && out.contains("3 waiting in"), "{out}");
+    // Traffic (1.2.7): where the latest messages went, by lane and key; keys need `payloads` too.
+    let t = json(&format!("/interfaces/{name}/traffic"), &viewer).await;
+    assert_eq!(
+        (&t["seen"], &t["keyed"], &t["distinct_keys"], &t["hot"]),
+        (&3.into(), &true.into(), &3.into(), &false.into()),
+        "{t}"
+    );
+    let lanes: u64 = t["lanes"].as_array().unwrap().iter().map(|l| l["messages"].as_u64().unwrap()).sum();
+    assert_eq!(lanes, 3, "{t}");
+    assert!(t["members"].as_array().unwrap().is_empty(), "an engine on its own: {t}");
+    let keys: Vec<&str> = t["keys"].as_array().unwrap().iter().filter_map(|k| k["key"].as_str()).collect();
+    assert_eq!(keys, ["MRN1", "MRN2", "MRN3"], "{t}");
+    assert!(t["summary"].as_str().unwrap().starts_with("3 messages"), "{t}");
+    let one = json(&format!("/interfaces/{name}/traffic?last=1&keys=0"), &viewer).await;
+    assert_eq!((&one["seen"], &one["keys"]), (&1.into(), &serde_json::json!([])), "{one}");
+    let blind_t = json(&format!("/interfaces/{name}/traffic"), &blind).await;
+    assert_eq!((&blind_t["keys_hidden"], &blind_t["keys"].as_array().unwrap().len()), (&true.into(), &3), "{blind_t}");
+    assert!(!blind_t.to_string().contains("MRN"), "{blind_t}");
+    assert_eq!(get("/interfaces/nope/traffic", &viewer).await.unwrap().status(), 404);
+    let (ok, out) = ductus(dir.path(), &["hotspots", &name, "--traffic", "--api", &api_url, "--token", &viewer]);
+    assert!(ok && out.contains(": 3 messages") && out.contains("MRN2"), "{out}");
+    let (ok, out) = ductus(dir.path(), &["hotspots", &name, "--traffic", "--api", &api_url, "--token", &blind]);
+    assert!(ok && out.contains("(keys hidden") && !out.contains("MRN"), "{out}");
+    let (ok, out) = ductus(dir.path(), &["hotspots", "--traffic", "--api", &api_url, "--token", &viewer]);
+    assert!(!ok && out.contains("<INTERFACE>"), "--traffic needs an interface: {out}");
 
     let owners = json("/owners", &viewer).await;
     assert_eq!((&owners["unreachable"], &owners["matched"]), (&1.into(), &owners["total"]), "{owners}");

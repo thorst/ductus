@@ -112,7 +112,10 @@ numbers it texts), how many were sent or failed, the last error, and **Test**
 Where each destination's backlog sits: the lanes messages wait in, each lane's first message
 (its key, age, attempts and last error), and what it means ("blocked by message 1234: look at
 this message", "every worker blocked: the receiver is down")
-([hotspots](monitoring.md#where-a-backlog-sits-hotspots)).
+([hotspots](monitoring.md#where-a-backlog-sits-hotspots)). Opened for one interface (from its
+page, or a *hotspot* state), it starts with **Traffic**: where its latest 1,000 messages went, per
+lane and worker, its busiest keys and, in a cluster, which member reads the busy lanes
+([traffic](monitoring.md#where-messages-arrive-traffic)).
 
 ### Reports: Impact, Owners, Documentation
 

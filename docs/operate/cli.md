@@ -32,7 +32,7 @@ Use it as `Authorization: Bearer <token>`, or DUCTUS_API_TOKEN for `ductus drain
 | `ductus status` | Counts by interface and status; with a token, health | database; token for health |
 | `ductus pause` / `resume` | Pause or resume one destination (`--key`: one ordering key of it) | operator token (`--key`: with `payloads`) |
 | `ductus resend` | Send a period again to one destination: what it quarantined, didn't get, or everything; counts first | operator token (`--key`: with `payloads`) |
-| `ductus hotspots` | Where a backlog sits, and why | viewer token |
+| `ductus hotspots` | Where a backlog sits, and why; `--traffic`: where an interface's messages arrive | viewer token |
 | `ductus drain` / `resume` | Stop taking messages, deliver what's stored | operator token |
 | `ductus alerts` | What's open; `alerts test` sends a test notification | viewer token; the project for `test` |
 | `ductus retention` | Retention per interface, changes, confirmations | viewer token; operator to `confirm` |
@@ -169,6 +169,12 @@ the lab: the receiver is down, and nothing is to be done on this side. When inst
 were sent and one lane is stuck, it says "look at this message": one message the receiver keeps
 refusing with a temporary error, holding up its patient's lane
 ([monitoring](monitoring.md#where-a-backlog-sits-hotspots)).
+
+`ductus hotspots <interface> --traffic` says where its latest messages *arrived* instead (1.2.7):
+per lane, per worker, its busiest keys and, in a cluster, per member. `--last N` counts the latest
+N messages (default 1,000, at most 10,000), `--lanes N` lists more lanes. A lane with most of the
+messages means one key sends far more than the rest, and is sent one message at a time
+([traffic](monitoring.md#where-messages-arrive-traffic)).
 
 ## Drain before a change
 

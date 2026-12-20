@@ -1,9 +1,10 @@
 //! Hotspots: per destination with a backlog, the lanes it waits in, what's first in each, and
-//! which worker a failing message holds up (`ductus_core::hotspots`).
+//! which worker a failing message holds up (`ductus_core::hotspots`); and per interface, where its
+//! latest messages went, by lane, worker, key and cluster member (`ductus_core::traffic`, 1.2.7).
 
 use super::{ApiError, ApiResult, Caller, Eng, Shared};
 use axum::Json;
-use axum::extract::Query;
+use axum::extract::{Path, Query};
 use chrono::{DateTime, Utc};
 use ductus_core::hotspots::{self, Head, Kind, Lane, Layout};
 use serde::{Deserialize, Serialize};
@@ -12,7 +13,7 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 pub fn routes() -> OpenApiRouter<Shared> {
-    OpenApiRouter::new().routes(routes!(hotspots))
+    OpenApiRouter::new().routes(routes!(hotspots)).routes(routes!(traffic))
 }
 
 /// Lanes listed per destination by default, and at most.
@@ -262,4 +263,203 @@ async fn hotspots(
         });
     }
     Ok(Json(HotspotPage { destinations: out, next_before, matched, keys_hidden: caller.keys_hidden() }))
+}
+
+/// Messages read by default, and at most (`last`).
+const LAST: usize = 1000;
+const MAX_LAST: usize = 10_000;
+/// Keys listed by default, and at most.
+const KEYS: usize = 10;
+const MAX_KEYS: usize = 100;
+
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct TrafficQuery {
+    /// How many of the interface's latest messages to count (default 1000, at most 10000): more
+    /// smooths out a burst, fewer shows what's happening now. A quiet feed's 10,000 can reach days
+    /// back, into partitions read from disk: seconds instead of milliseconds.
+    last: Option<usize>,
+    /// The busiest keys to list (default 10, at most 100).
+    keys: Option<usize>,
+}
+
+/// Where an interface's latest messages went.
+#[derive(Serialize, ToSchema)]
+pub struct TrafficInfo {
+    interface: String,
+    /// Messages counted (up to `last`).
+    seen: u64,
+    /// The oldest and newest of them.
+    from: Option<DateTime<Utc>>,
+    to: Option<DateTime<Utc>>,
+    /// The interface has an ordering key; without one, every message is in one lane.
+    keyed: bool,
+    /// Lanes configured (`ordering.partitions`), and workers per destination.
+    lanes_total: u32,
+    workers_total: u32,
+    /// Messages whose key read empty: all in one lane (*keyless*), not counted in `lanes`,
+    /// `workers` or `keys`.
+    empty_keys: u64,
+    /// Messages per lane, most first; lanes that got none aren't listed.
+    lanes: Vec<LaneTraffic>,
+    /// Messages per worker, most first (each destination has a worker of each number).
+    workers: Vec<WorkerTraffic>,
+    /// The busiest keys, most first.
+    keys: Vec<KeyTraffic>,
+    /// How many different keys there were.
+    distinct_keys: u64,
+    /// In a cluster: messages per member, by the lanes each reads (`lane_leases`), most first.
+    /// Empty for an engine on its own.
+    members: Vec<MemberTraffic>,
+    /// In a cluster: messages in lanes no member reads yet.
+    unread: u64,
+    /// The busiest lane's share of the newest `ordering`'s lanes (0–1), as `monitor.hotspot`
+    /// judges it; absent with fewer than 2 lanes.
+    busiest_share: Option<f64>,
+    /// `monitor.hotspot` would call these messages a hotspot (the interface's state uses its own
+    /// latest `monitor.hotspot.last`, counted as they arrive at this engine).
+    hot: bool,
+    /// In operations' words: "1,000 messages in 4 min (4.0 a second) over 14 of 16 lanes; the
+    /// busiest, lane 7, carried 64% (an even share is 6%); one key carried 61%".
+    summary: String,
+    /// The caller may not read payloads, so the keys' values are left out (keys are usually
+    /// patient identifiers); their counts are still listed.
+    keys_hidden: bool,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct LaneTraffic {
+    /// Its number as stored (as `GET /hotspots` names it).
+    lane: i32,
+    /// As configured: "lane 8", or "old lane 40" (of an earlier `ordering`).
+    name: String,
+    /// The worker that sends it, per destination; none for a lane of no `ordering` this engine
+    /// knows.
+    worker: Option<u32>,
+    messages: u64,
+    /// Of the messages counted in lanes (0–1).
+    share: f64,
+    /// In a cluster: the member that reads it (`engines.instance`); none yet, or on its own.
+    reader: Option<String>,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct WorkerTraffic {
+    worker: u32,
+    messages: u64,
+    share: f64,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct KeyTraffic {
+    /// Absent for callers without the `payloads` permission (`keys_hidden`).
+    key: Option<String>,
+    messages: u64,
+    share: f64,
+    /// The lane its messages go to.
+    lane: i32,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct MemberTraffic {
+    /// `engines.instance`.
+    member: String,
+    host: String,
+    /// Lanes of this interface it reads.
+    lanes: u32,
+    messages: u64,
+    share: f64,
+}
+
+/// Where an interface's latest messages went: per lane, per worker, its busiest keys and, in a
+/// cluster, per member (by the lanes each reads). Each lane is sent by one worker per
+/// destination, one message at a time, so a lane that gets most of the messages is sent no faster
+/// than one worker sends: the usual cause is one key sending far more than the rest. Read from
+/// the database when asked (the interface's latest `last` messages, every member's intake);
+/// nothing is counted in the background but the lanes `monitor.hotspot` watches.
+#[utoipa::path(
+    get, path = "/interfaces/{name}/traffic", operation_id = "get_interface_traffic", tag = "engine",
+    params(("name" = String, Path, description = "The interface."), TrafficQuery),
+    responses((status = 200, body = TrafficInfo), (status = 404, body = super::ErrorBody))
+)]
+async fn traffic(
+    engine: Eng,
+    caller: Caller,
+    Path(name): Path<String>,
+    Query(q): Query<TrafficQuery>,
+) -> ApiResult<TrafficInfo> {
+    let i = engine.interface(&name).ok_or_else(|| ApiError::not_found(format!("no interface named `{name}`")))?;
+    let last = q.last.unwrap_or(LAST).clamp(1, MAX_LAST);
+    let top = q.keys.unwrap_or(KEYS).min(MAX_KEYS);
+    let generations = i.lanes.layout.generations.iter().map(|g| (g.first, g.lanes as u32)).collect();
+    let layout = Layout { generations, workers: i.config.slots() };
+    let arrivals = engine.store.recent_arrivals(&name, last as i64).await?;
+    let readers = engine.store.lane_readers(&name).await?;
+    let counted: Vec<ductus_core::traffic::Arrival> = arrivals
+        .iter()
+        .map(|a| ductus_core::traffic::Arrival { lane: a.lane, key: a.key.as_deref(), received_at: a.received_at })
+        .collect();
+    let by: Vec<(i32, &str, &str)> = readers.iter().map(|r| (r.lane, r.instance.as_str(), r.host.as_str())).collect();
+    let t = ductus_core::traffic::traffic(&counted, &layout, &by, top, &i.config.monitor.hotspot);
+    let in_lanes = (t.seen - t.empty).max(1) as f64;
+    let share = |n: u64| (n as f64 / in_lanes * 1000.0).round() / 1000.0;
+    let reader = |lane: i32| readers.iter().find(|r| r.lane == lane).map(|r| r.instance.clone());
+    Ok(Json(TrafficInfo {
+        interface: name.clone(),
+        seen: t.seen,
+        from: t.from,
+        to: t.to,
+        keyed: t.keyed,
+        lanes_total: layout.lanes(),
+        workers_total: layout.workers,
+        empty_keys: t.empty,
+        lanes: t
+            .lanes
+            .iter()
+            .map(|l| LaneTraffic {
+                lane: l.at,
+                name: layout.name(l.at),
+                worker: layout.worker_of(l.at),
+                messages: l.messages,
+                share: share(l.messages),
+                reader: reader(l.at),
+            })
+            .collect(),
+        workers: t
+            .workers
+            .iter()
+            .map(|w| WorkerTraffic { worker: w.at as u32, messages: w.messages, share: share(w.messages) })
+            .collect(),
+        keys: t
+            .keys
+            .iter()
+            .map(|k| KeyTraffic {
+                key: caller.key(Some(k.key.clone())),
+                messages: k.messages,
+                share: share(k.messages),
+                lane: k.lane,
+            })
+            .collect(),
+        distinct_keys: t.distinct_keys,
+        members: t
+            .members
+            .iter()
+            .map(|m| MemberTraffic {
+                member: m.instance.clone(),
+                host: m.host.clone(),
+                lanes: m.lanes,
+                messages: m.messages,
+                share: share(m.messages),
+            })
+            .collect(),
+        unread: t.unread,
+        busiest_share: t
+            .busiest
+            .as_ref()
+            .filter(|b| b.seen > 0)
+            .map(|b| (b.busiest as f64 / b.seen as f64 * 1000.0).round() / 1000.0),
+        hot: t.hot,
+        summary: t.summary,
+        keys_hidden: caller.keys_hidden(),
+    }))
 }

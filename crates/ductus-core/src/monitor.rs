@@ -9,12 +9,14 @@
 //!   from: "18:00"               # counted from 18:00 the evening before (default: midnight)
 //!   behind: { messages: 500, age: 10m }   # either one trips it; `behind: 500` or `behind: 10m`
 //!   empty_keys: { last: 100, percent: 90 }   # the default: keys that read empty say so
+//!   hotspot: { last: 1000, percent: 50 }     # the default: one lane carrying most messages says so
 //! ```
 //!
 //! A destination can set its own `behind` (`monitor: { behind: 10m }` on the destination).
 //! Times are on the clock of ductus.yaml's `timezone` (by default the server's zone), like
-//! schedules. `empty_keys` is the one expectation on by default: a key path that reads nothing
-//! is a mistake in the config, not an operations choice.
+//! schedules. `empty_keys` and `hotspot` are on by default: a key path that reads nothing is a
+//! mistake in the config, and one lane carrying most of the traffic is worth knowing whatever
+//! operations expects; neither alerts unless a rule names it.
 
 use crate::zone::Zone;
 use anyhow::{Result, anyhow, bail};
@@ -75,6 +77,102 @@ pub struct Monitor {
     /// turns it off. Default: `{ last: 100, percent: 90 }`. Example: `empty_keys: { last: 20 }`.
     #[serde(default)]
     pub empty_keys: EmptyKeys,
+    /// When the interface says one lane carries most of its traffic (state *hotspot*, 1.2.7):
+    /// when one lane got at least `percent` of the `last` messages with an ordering key, and at
+    /// least twice its even share (so with 2 lanes only all of them, with 3 two thirds). Each
+    /// lane is sent by one worker per destination, one message at a time, so a hot lane's
+    /// messages wait behind each other however many lanes the interface has: usually one key
+    /// sending far more than the rest (a batch of results for one patient, a test patient, a
+    /// key that reads the same for everyone, such as a facility code). Only for interfaces with an
+    /// `ordering.key` and at least 2 lanes; it says nothing until `last` such messages have
+    /// arrived since the start, then keeps looking at the latest `last`. Messages whose key read
+    /// empty don't count (that's *keyless*). Hotspots' Traffic names the keys.
+    ///
+    /// Raise `percent` for a feed where one source is expected to dominate; `percent: 0` turns
+    /// it off. Default: `{ last: 1000, percent: 50 }`. Example: `hotspot: { percent: 80 }`.
+    #[serde(default)]
+    pub hotspot: Hotspot,
+}
+
+/// `monitor.hotspot`: how much of the traffic in one lane makes an interface a *hotspot*.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct Hotspot {
+    /// How many of the latest messages with an ordering key are looked at, from 100 to 100,000:
+    /// nothing is said before this many have arrived. A quiet feed wants a smaller number, a
+    /// bursty one a larger (a short burst for one patient isn't a hotspot). Default: `1000`.
+    /// Example: `last: 5000`.
+    #[serde(default = "Hotspot::default_last")]
+    pub last: u32,
+    /// The share of them one lane must carry, in percent: 1 to 100, or `0` for never. It must
+    /// also be at least twice an even share (100 / lanes x 2). Default: `50`. Example:
+    /// `percent: 80`.
+    #[serde(default = "Hotspot::default_percent")]
+    pub percent: u8,
+}
+
+impl Hotspot {
+    fn default_last() -> u32 {
+        1000
+    }
+
+    fn default_percent() -> u8 {
+        50
+    }
+
+    pub fn validate(&self) -> Result<()> {
+        if !(100..=100_000).contains(&self.last) {
+            bail!("monitor.hotspot.last must be between 100 and 100000 (messages looked at)");
+        }
+        if self.percent > 100 {
+            bail!("monitor.hotspot.percent must be between 0 (never) and 100");
+        }
+        Ok(())
+    }
+
+    /// Whether the busiest lane's share of what was seen says so.
+    pub fn tripped(&self, seen: &LanesSeen) -> bool {
+        let (busiest, total, lanes) = (seen.busiest, seen.seen, u64::from(seen.lanes));
+        self.percent > 0
+            && lanes >= 2
+            && total >= u64::from(self.last)
+            && busiest * 100 >= u64::from(self.percent) * total
+            && busiest * lanes >= 2 * total
+    }
+}
+
+impl Default for Hotspot {
+    fn default() -> Self {
+        Self { last: Self::default_last(), percent: Self::default_percent() }
+    }
+}
+
+/// Which lane carried the most of an interface's latest messages with an ordering key.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LanesSeen {
+    /// The busiest lane as configured (0 to `lanes - 1`, of the newest `ordering`).
+    pub lane: i32,
+    /// How many of them it carried.
+    pub busiest: u64,
+    /// Messages looked at: up to `hotspot.last`.
+    pub seen: u64,
+    /// Lanes the interface has (`ordering.partitions`).
+    pub lanes: u32,
+}
+
+impl LanesSeen {
+    /// "hotspot: lane 7 of 16 carried 64% of the last 1,000 messages: ..."
+    fn summary(&self) -> String {
+        format!(
+            "hotspot: lane {} of {} carried {}% of the last {} messages, and each lane is sent one message at a time: \
+             see which keys on the interface's Hotspots page (Traffic)",
+            self.lane,
+            self.lanes,
+            self.busiest * 100 / self.seen.max(1),
+            count(self.seen)
+        )
+    }
 }
 
 /// `monitor.empty_keys`: how many empty keys make an interface *keyless*.
@@ -195,7 +293,8 @@ impl Monitor {
         if self.active_within.is_some_and(|d| d < Duration::from_secs(60)) {
             bail!("monitor.active_within must be at least 1m");
         }
-        self.empty_keys.validate()
+        self.empty_keys.validate()?;
+        self.hotspot.validate()
     }
 
     /// Nothing is expected (`empty_keys` aside: it's on by default and needs keys).
@@ -734,8 +833,11 @@ pub enum InterfaceState {
     /// Its code ran away; nothing is processed until it's fixed and the engine restarted.
     Stopped = 3,
     /// Its keys read empty in most messages (`empty_keys`): messages flow, but out of their
-    /// lanes or past dedupe. The mildest of the problems.
+    /// lanes or past dedupe.
     Keyless = 4,
+    /// One lane carries most of its messages (`hotspot`, 1.2.7): they flow, but one at a time.
+    /// The mildest of the problems: a fact about the traffic, not a fault.
+    Hotspot = 5,
 }
 
 impl InterfaceState {
@@ -743,6 +845,7 @@ impl InterfaceState {
         match self {
             InterfaceState::Ok => "ok",
             InterfaceState::Keyless => "keyless",
+            InterfaceState::Hotspot => "hotspot",
             InterfaceState::Silent => "silent",
             InterfaceState::Missed => "missed",
             InterfaceState::Stopped => "stopped",
@@ -753,10 +856,11 @@ impl InterfaceState {
     fn rank(self) -> u8 {
         match self {
             InterfaceState::Ok => 0,
-            InterfaceState::Keyless => 1,
-            InterfaceState::Silent => 2,
-            InterfaceState::Missed => 3,
-            InterfaceState::Stopped => 4,
+            InterfaceState::Hotspot => 1,
+            InterfaceState::Keyless => 2,
+            InterfaceState::Silent => 3,
+            InterfaceState::Missed => 4,
+            InterfaceState::Stopped => 5,
         }
     }
 
@@ -767,14 +871,17 @@ impl InterfaceState {
 }
 
 /// An interface's state and how to say it ("silent: nothing received for 47 min"). `keys`: how
-/// many of its latest messages had an empty key, per key it has. The monitor's hours and
+/// many of its latest messages had an empty key, per key it has; `lanes`: its busiest lane of the
+/// latest messages, when it has lanes to compare. The monitor's hours and
 /// deadlines are on `zone`'s clock.
+#[allow(clippy::too_many_arguments)] // each is one fact the state is judged by
 pub fn interface_state(
     monitor: &Monitor,
     last_received: Option<DateTime<Utc>>,
     watched_since: DateTime<Utc>,
     stopped: Option<&str>,
     keys: &[KeysSeen],
+    lanes: Option<&LanesSeen>,
     now: DateTime<Utc>,
     zone: Zone,
 ) -> (InterfaceState, String) {
@@ -795,6 +902,10 @@ pub fn interface_state(
     }
     for seen in keys.iter().filter(|k| monitor.empty_keys.tripped(k.empty, k.seen)) {
         state = state.worse(InterfaceState::Keyless);
+        parts.push(seen.summary());
+    }
+    if let Some(seen) = lanes.filter(|l| monitor.hotspot.tripped(l)) {
+        state = state.worse(InterfaceState::Hotspot);
         parts.push(seen.summary());
     }
     if parts.is_empty() {
@@ -1162,18 +1273,19 @@ mod tests {
         let m = monitor("{ active_within: 30m, active_by: '09:00' }");
         let now = local("2026-10-08 09:47");
         let watched = local("2026-10-01 00:00");
-        let (state, text) = interface_state(&m, Some(local("2026-10-07 23:00")), watched, None, &[], now, zone());
+        let (state, text) = interface_state(&m, Some(local("2026-10-07 23:00")), watched, None, &[], None, now, zone());
         assert_eq!(state, InterfaceState::Missed);
         assert_eq!(
             text,
             "missed Thu 09:00: nothing received since Thu 00:00; silent: nothing received for 10 h 47 min"
         );
-        let (state, text) = interface_state(&m, Some(local("2026-10-08 09:46")), watched, None, &[], now, zone());
+        let (state, text) = interface_state(&m, Some(local("2026-10-08 09:46")), watched, None, &[], None, now, zone());
         assert_eq!((state, text.as_str()), (InterfaceState::Ok, "ok, received 1 min ago"));
-        let (state, _) = interface_state(&m, Some(local("2026-10-08 09:46")), watched, Some("heap"), &[], now, zone());
+        let (state, _) =
+            interface_state(&m, Some(local("2026-10-08 09:46")), watched, Some("heap"), &[], None, now, zone());
         assert_eq!(state, InterfaceState::Stopped);
         // Never received: quiet since it was first watched.
-        let (_, text) = interface_state(&m, None, local("2026-10-08 09:00"), None, &[], now, zone());
+        let (_, text) = interface_state(&m, None, local("2026-10-08 09:00"), None, &[], None, now, zone());
         assert_eq!(text, "silent: nothing received for 47 min");
     }
 
@@ -1182,7 +1294,7 @@ mod tests {
         let now = local("2026-10-08 09:47");
         let received = Some(local("2026-10-08 09:46"));
         let seen = |kind, empty, seen| KeysSeen { kind, paths: vec!["PID-3.1".into()], empty, seen };
-        let state = |m: &Monitor, keys: &[KeysSeen]| interface_state(m, received, now, None, keys, now, zone());
+        let state = |m: &Monitor, keys: &[KeysSeen]| interface_state(m, received, now, None, keys, None, now, zone());
 
         // The default: 90% of the last 100.
         let m = Monitor::default();
@@ -1212,14 +1324,60 @@ mod tests {
             assert!(serde_yaml_ng::from_str::<Monitor>(bad).unwrap().validate().is_err(), "{bad}");
         }
 
-        // Keyless is the mildest problem: silent, missed and stopped outrank it.
+        // Silent, missed and stopped outrank keyless.
         let silent = monitor("{ active_within: 30m }");
         let keyless = [seen(KeyKind::Ordering, 100, 100)];
-        let (s, text) = interface_state(&silent, Some(local("2026-10-08 08:00")), now, None, &keyless, now, zone());
+        let (s, text) =
+            interface_state(&silent, Some(local("2026-10-08 08:00")), now, None, &keyless, None, now, zone());
         assert_eq!(s, InterfaceState::Silent);
         assert!(text.starts_with("silent: nothing received for 1 h 47 min; keyless: ordering key"), "{text}");
         assert_eq!(InterfaceState::Keyless.worse(InterfaceState::Ok), InterfaceState::Keyless);
         assert_eq!(InterfaceState::Keyless as u8, 4, "Prometheus's number");
+    }
+
+    #[test]
+    fn one_lane_carrying_most_messages_says_so() {
+        let now = local("2026-10-08 09:47");
+        let received = Some(local("2026-10-08 09:46"));
+        let seen = |busiest, seen, lanes| LanesSeen { lane: 7, busiest, seen, lanes };
+        let state = |m: &Monitor, l: &LanesSeen| interface_state(m, received, now, None, &[], Some(l), now, zone());
+
+        // The default: half of the last 1,000, and at least twice an even share.
+        let m = Monitor::default();
+        let (s, text) = state(&m, &seen(640, 1000, 16));
+        assert_eq!(s, InterfaceState::Hotspot);
+        assert_eq!(
+            text,
+            "hotspot: lane 7 of 16 carried 64% of the last 1,000 messages, and each lane is sent one message at a time: \
+             see which keys on the interface's Hotspots page (Traffic)"
+        );
+        assert_eq!(state(&m, &seen(499, 1000, 16)).0, InterfaceState::Ok, "under half");
+        assert_eq!(state(&m, &seen(999, 999, 16)).0, InterfaceState::Ok, "too few seen yet");
+        // Twice an even share: with 2 lanes only all of them, with 3 two thirds.
+        assert_eq!(state(&m, &seen(999, 1000, 2)).0, InterfaceState::Ok);
+        assert_eq!(state(&m, &seen(1000, 1000, 2)).0, InterfaceState::Hotspot);
+        assert_eq!(state(&m, &seen(666, 1000, 3)).0, InterfaceState::Ok);
+        assert_eq!(state(&m, &seen(667, 1000, 3)).0, InterfaceState::Hotspot);
+        assert_eq!(state(&m, &seen(1000, 1000, 1)).0, InterfaceState::Ok, "one lane: nothing to compare");
+
+        let set = monitor("{ hotspot: { last: 100, percent: 80 } }");
+        assert_eq!(state(&set, &seen(80, 100, 16)).0, InterfaceState::Hotspot);
+        assert_eq!(state(&set, &seen(79, 100, 16)).0, InterfaceState::Ok);
+        let off = monitor("{ hotspot: { percent: 0 } }");
+        assert_eq!(state(&off, &seen(1000, 1000, 16)).0, InterfaceState::Ok);
+        for bad in ["{ hotspot: { last: 99 } }", "{ hotspot: { last: 100001 } }", "{ hotspot: { percent: 101 } }"] {
+            assert!(serde_yaml_ng::from_str::<Monitor>(bad).unwrap().validate().is_err(), "{bad}");
+        }
+
+        // The mildest problem: keyless outranks it, and both are said.
+        let keyless = [KeysSeen { kind: KeyKind::Ordering, paths: vec!["PID-3.1".into()], empty: 100, seen: 100 }];
+        let hot = seen(1000, 1000, 16);
+        let (s, text) = interface_state(&m, received, now, None, &keyless, Some(&hot), now, zone());
+        assert_eq!(s, InterfaceState::Keyless);
+        assert!(text.contains("; hotspot: lane 7 of 16"), "{text}");
+        assert_eq!(InterfaceState::Hotspot.worse(InterfaceState::Ok), InterfaceState::Hotspot);
+        assert_eq!(InterfaceState::Hotspot.worse(InterfaceState::Keyless), InterfaceState::Keyless);
+        assert_eq!(InterfaceState::Hotspot as u8, 5, "Prometheus's number");
     }
 
     #[test]

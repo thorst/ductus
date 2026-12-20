@@ -6,7 +6,7 @@ use crate::gate::{Closed, Gate};
 use crate::hl7_now;
 use crate::keys::{self, KeyPath};
 use crate::lanes::Lanes;
-use crate::stats::{self, EmptyWindow, InterfaceStats};
+use crate::stats::{self, EmptyWindow, InterfaceStats, LaneWindow};
 use crate::traces;
 use anyhow::{Context, Result};
 use bytes::Bytes;
@@ -92,10 +92,12 @@ impl KeyScripts {
     }
 }
 
-/// The windows of `monitor.empty_keys`, one per key the interface has.
+/// The windows of `monitor.empty_keys`, one per key the interface has, and of `monitor.hotspot`
+/// (the lanes of messages with an ordering key, when it has at least 2 lanes).
 struct EmptyKeys {
     ordering: Option<EmptyWindow>,
     dedupe: Option<EmptyWindow>,
+    lanes: Option<LaneWindow>,
 }
 
 impl Settings {
@@ -120,9 +122,14 @@ impl Settings {
             _ => None,
         };
         let window = || EmptyWindow::new(config.monitor.empty_keys.last);
+        let newest = lanes.layout.newest();
+        let hotspot = config.monitor.hotspot;
+        let lane_window = (ordering.is_some() && newest.lanes >= 2 && hotspot.percent > 0)
+            .then(|| LaneWindow::new(hotspot.last, newest.first, newest.lanes as u32));
         let empty = Arc::new(EmptyKeys {
             ordering: ordering.as_ref().map(|_| window()),
             dedupe: (!dedupe.is_empty()).then(window),
+            lanes: lane_window,
         });
         let scripts = scripts.map(|loaded| KeyScripts::new(loaded, ordering.as_deref(), &dedupe));
         Ok(Self { config, ordering, dedupe, control_id, lanes, tier, targets, empty, scripts })
@@ -153,6 +160,12 @@ impl Settings {
                 if key.is_empty() {
                     stats::add(&stats.ordering_keys_empty);
                 }
+            }
+            // An empty key's messages are keyless's; a hotspot is about keys that read.
+            if let (Some(window), Some(key)) = (&self.empty.lanes, &k.ordering_key)
+                && !key.is_empty()
+            {
+                window.record(k.partition);
             }
             if let Some(window) = &self.empty.dedupe {
                 window.record(k.dedupe.is_none());
@@ -274,6 +287,12 @@ impl Intake {
     /// How many of its latest messages had empty keys, per key it has (`monitor.empty_keys`).
     pub fn keys_seen(&self) -> Vec<KeysSeen> {
         self.settings().keys_seen()
+    }
+
+    /// Its busiest lane of the latest messages with an ordering key (`monitor.hotspot`), when it
+    /// has at least 2 lanes and the check is on.
+    pub fn lanes_seen(&self) -> Option<ductus_core::monitor::LanesSeen> {
+        self.settings().empty.lanes.as_ref().map(LaneWindow::seen)
     }
 
     /// What it stores with now. Held for the whole of a store (see `swap`).

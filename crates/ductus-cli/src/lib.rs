@@ -1084,13 +1084,22 @@ enum Command {
     },
     /// Where each destination's backlog sits: the lanes messages wait in (the ordering key's
     /// hash), the first message of each (key, age, attempts, last error), and which worker a
-    /// failing message holds up. Through the running engine's REST API (viewer token).
+    /// failing message holds up. With `--traffic`, where an interface's latest messages went
+    /// instead: per lane, per worker, its busiest keys and, in a cluster, per member. Through the
+    /// running engine's REST API (viewer token; keys need the `payloads` permission).
     Hotspots {
-        /// Only this interface.
+        /// Only this interface (required with `--traffic`).
         interface: Option<String>,
-        /// Lanes to list per destination, most waiting first (default 10).
+        /// Lanes to list, most first (default 10).
         #[arg(long)]
         lanes: Option<usize>,
+        /// Where the interface's latest messages went (1.2.7), not where they wait.
+        #[arg(long, requires = "interface")]
+        traffic: bool,
+        /// With `--traffic`: how many of the latest messages to count (default 1000, at most
+        /// 10000).
+        #[arg(long, requires = "traffic")]
+        last: Option<usize>,
         #[command(flatten)]
         api: ApiArgs,
     },
@@ -2347,7 +2356,10 @@ async fn run(cli: Cli) -> Result<()> {
                 Some(RetentionAction::Confirm { interface }) => admin::confirm_retention(remote, &interface).await,
             }
         }
-        Command::Hotspots { interface, lanes, api } => {
+        Command::Hotspots { interface: Some(interface), lanes, traffic: true, last, api } => {
+            admin::traffic(admin::Remote::new(&api.api, api.token)?, &interface, lanes, last).await
+        }
+        Command::Hotspots { interface, lanes, api, .. } => {
             admin::hotspots(admin::Remote::new(&api.api, api.token)?, interface.as_deref(), lanes).await
         }
         Command::Alerts { action: None, api } => admin::alerts(admin::Remote::new(&api.api, api.token)?).await,

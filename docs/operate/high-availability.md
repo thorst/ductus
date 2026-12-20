@@ -185,7 +185,10 @@ WARN ductus_enterprise::cluster: one lane keeps its worker busy on its own: movi
 
 What to do then is what you'd do with one engine: more lanes (`ordering.partitions`) spread keys
 thinner, `isolation: dedicated` with more `workers:` gives a member's lanes more workers, and a faster receiver or code makes
-each message take less. A single key (one patient) can't be spread at all.
+each message take less. A single key (one patient) can't be spread at all. To see which keys
+fill the lane and which member reads it, open the interface's
+[traffic](monitoring.md#where-messages-arrive-traffic) (`ductus hotspots adt --traffic`): per
+lane, per key, and messages per member by the lanes each reads.
 
 **Measured, by load** (the official build's `demo-rebalance.sh`, two members on one machine, one
 interface of 8 lanes, a receiver taking 10 ms a message): two patients whose lanes one member read, 20 messages a second each, kept its worker about 70% busy (the other member's idle); the coordinator swapped one of those lanes for one of the other member's 8.5–8.9 s after the traffic started (its first report: busiest worker 65–74% → 33–37%), and from the ACK to the send messages took 26–28 ms on average (p95 41–43 ms) before the swap and 15–16 ms (p95 17–18 ms) after, over six runs. One patient at 70 a second kept its lane's worker 82–84% busy: said within 20 s, nothing moved. Every message sent, each patient's in order.

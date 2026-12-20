@@ -1196,6 +1196,26 @@ How many of the latest messages are looked at, from 20 to 10,000: nothing is sai
 
 How many of them, in percent, must have read empty: 1 to 100, or `0` for never. Default: `90`. Example: `percent: 50`.
 
+### `monitor.hotspot`
+
+**Type:** settings, below
+
+When the interface says one lane carries most of its traffic (state *hotspot*, 1.2.7): when one lane got at least `percent` of the `last` messages with an ordering key, and at least twice its even share (so with 2 lanes only all of them, with 3 two thirds). Each lane is sent by one worker per destination, one message at a time, so a hot lane's messages wait behind each other however many lanes the interface has: usually one key sending far more than the rest (a batch of results for one patient, a test patient, a key that reads the same for everyone, such as a facility code). Only for interfaces with an `ordering.key` and at least 2 lanes; it says nothing until `last` such messages have arrived since the start, then keeps looking at the latest `last`. Messages whose key read empty don't count (that's *keyless*). Hotspots' Traffic names the keys.
+
+Raise `percent` for a feed where one source is expected to dominate; `percent: 0` turns it off. Default: `{ last: 1000, percent: 50 }`. Example: `hotspot: { percent: 80 }`.
+
+### `monitor.hotspot.last`
+
+**Type:** number
+
+How many of the latest messages with an ordering key are looked at, from 100 to 100,000: nothing is said before this many have arrived. A quiet feed wants a smaller number, a bursty one a larger (a short burst for one patient isn't a hotspot). Default: `1000`. Example: `last: 5000`.
+
+### `monitor.hotspot.percent`
+
+**Type:** number
+
+The share of them one lane must carry, in percent: 1 to 100, or `0` for never. It must also be at least twice an even share (100 / lanes x 2). Default: `50`. Example: `percent: 80`.
+
 ### `alert`
 
 **Type:** settings, below

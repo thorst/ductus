@@ -8,7 +8,7 @@
 
 use chrono::{DateTime, Utc};
 use std::fmt::Write;
-use std::sync::atomic::{AtomicI64, AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicI32, AtomicI64, AtomicU64, Ordering::Relaxed};
 use std::time::Duration;
 
 /// Upper bounds of the histogram buckets, in seconds: 1, 2.5 and 5 per decade from half a
@@ -187,6 +187,47 @@ impl EmptyWindow {
     /// recorded).
     pub fn empty(&self) -> u64 {
         self.bits.iter().map(|w| u64::from(w.load(Relaxed).count_ones())).sum()
+    }
+}
+
+/// The lanes of the latest `len` messages with an ordering key (`monitor.hotspot`, 1.2.7): a ring
+/// written without a lock, as `EmptyWindow`, and counted when health is read. 4 KB for the
+/// default 1,000 messages, kept only by interfaces with at least 2 lanes.
+pub struct LaneWindow {
+    lanes: Box<[AtomicI32]>,
+    /// Lanes the interface has, and the first one's number (lanes are stored numbered after the
+    /// previous `ordering`'s).
+    count: u32,
+    first: i32,
+    /// Messages recorded so far; the next one goes at `next % len`.
+    next: AtomicU64,
+}
+
+impl LaneWindow {
+    /// The window of `len` messages, for lanes `first .. first + count`.
+    pub fn new(len: u32, first: i32, count: u32) -> Self {
+        let lanes = (0..len.max(1)).map(|_| AtomicI32::new(first)).collect();
+        Self { lanes, count, first, next: AtomicU64::new(0) }
+    }
+
+    pub fn record(&self, lane: i32) {
+        let at = self.next.fetch_add(1, Relaxed) % self.lanes.len() as u64;
+        self.lanes[at as usize].store(lane, Relaxed);
+    }
+
+    /// The busiest lane of those seen (while messages arrive, give or take the ones being
+    /// recorded), numbered as configured; the lowest of a tie.
+    pub fn seen(&self) -> ductus_core::monitor::LanesSeen {
+        let seen = self.next.load(Relaxed).min(self.lanes.len() as u64);
+        let mut counts = vec![0u64; self.count.max(1) as usize];
+        for lane in &self.lanes[..seen as usize] {
+            // A lane outside the newest generation's can't be recorded; skip one if it were.
+            if let Some(c) = usize::try_from(lane.load(Relaxed) - self.first).ok().and_then(|i| counts.get_mut(i)) {
+                *c += 1;
+            }
+        }
+        let (lane, busiest) = counts.iter().enumerate().fold((0, 0), |b, (l, &c)| if c > b.1 { (l, c) } else { b });
+        ductus_core::monitor::LanesSeen { lane: lane as i32, busiest, seen, lanes: self.count }
     }
 }
 
@@ -581,6 +622,24 @@ impl Sink for Prometheus {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_lane_window_finds_the_busiest_lane_of_the_latest_messages() {
+        // Lanes 40-43 (a second `ordering`), a window of 10.
+        let w = LaneWindow::new(10, 40, 4);
+        assert_eq!(w.seen(), ductus_core::monitor::LanesSeen { lane: 0, busiest: 0, seen: 0, lanes: 4 });
+        for lane in [40, 42, 42, 41] {
+            w.record(lane);
+        }
+        let s = w.seen();
+        assert_eq!((s.lane, s.busiest, s.seen), (2, 2, 4));
+        // Only the latest 10 count: twelve in lane 43 push the others out.
+        for _ in 0..12 {
+            w.record(43);
+        }
+        let s = w.seen();
+        assert_eq!((s.lane, s.busiest, s.seen, s.lanes), (3, 10, 10, 4));
+    }
 
     /// The isolates' registry: by thread name, a renewal's new isolate (same name, no interface
     /// known) taking the old one's interface and given instead of it while both live, an ended

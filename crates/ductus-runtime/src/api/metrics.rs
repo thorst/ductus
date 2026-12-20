@@ -165,7 +165,13 @@ pub const METRICS: &[Metric] = &[
         name: "ductus_interface_state",
         kind: "gauge",
         labels: "interface",
-        help: "0 ok, 1 silent (nothing within `active_within`), 2 missed (nothing by `active_by`), 3 stopped, 4 keyless (keys read empty: `empty_keys`). The numbers aren't an order: keyless is the mildest problem.",
+        help: "0 ok, 1 silent (nothing within `active_within`), 2 missed (nothing by `active_by`), 3 stopped, 4 keyless (keys read empty: `empty_keys`), 5 hotspot (one lane carries most messages: `hotspot`). The numbers aren't an order: hotspot is the mildest problem, then keyless.",
+    },
+    Metric {
+        name: "ductus_busiest_lane_share",
+        kind: "gauge",
+        labels: "interface",
+        help: "The share (0 to 1) of an interface's latest messages with an ordering key (`monitor.hotspot.last`) that its busiest lane carried; only interfaces with at least 2 lanes, once a message arrived. 1 / lanes is even.",
     },
     Metric {
         name: "ductus_destination_paused",
@@ -423,6 +429,12 @@ pub(crate) async fn collect(engine: &Shared, out: &mut (impl Sink + Send)) -> an
     family(out, "ductus_interface_state");
     for i in queued() {
         out.sample(&[("interface", &i.config.name)], (engine.interface_state(i, now).0 as u8).into());
+    }
+    family(out, "ductus_busiest_lane_share");
+    for i in queued() {
+        if let Some(seen) = i.intake.as_ref().and_then(|intake| intake.lanes_seen()).filter(|s| s.seen > 0) {
+            out.sample(&[("interface", &i.config.name)], (seen.busiest as f64 / seen.seen as f64).into());
+        }
     }
     family(out, "ductus_destination_paused");
     each(&mut |i, n| {

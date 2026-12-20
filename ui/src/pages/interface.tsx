@@ -168,6 +168,14 @@ function Overview({ i }: { i: Schemas["InterfaceDetail"] }) {
             </Field>
             <Field label="Lanes">
               {count(i.lanes.lanes)}
+              {i.lanes.lanes > 1 && (
+                <>
+                  {" · "}
+                  <Link to="/hotspots" search={{ interface: i.name }} className="underline">
+                    Traffic
+                  </Link>
+                </>
+              )}
               {i.lanes.changing && (
                 <span className="mt-0.5 block text-xs text-muted">
                   {i.lanes.changing} (

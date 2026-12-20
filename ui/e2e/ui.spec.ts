@@ -255,6 +255,11 @@ test("a behind destination links to where its messages are stuck", async ({ page
   await page.getByRole("region", { name: "lab", exact: true }).getByRole("link", { name: "Where it's stuck" }).click();
   await expect(page).toHaveURL(/\/hotspots\?interface=adt&destination=lab$/);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Hotspots: adt → lab");
+  // Above the backlog, where the interface's latest messages went (1.2.7): by lane, and its busiest keys.
+  const traffic = page.getByRole("region", { name: "Traffic: adt" });
+  await expect(traffic).toContainText(/[\d,]+ messages? .*over \d+ of \d+ lanes/);
+  await expect(traffic.getByRole("list", { name: "Messages per lane" }).getByRole("listitem").first()).toBeVisible();
+  await expect(traffic.getByRole("table", { name: "Busiest keys" }).locator("tbody tr").first()).toBeVisible();
   const lab = page.getByRole("region", { name: "adt → lab" });
   await expect(lab).toContainText(/\d+ waiting in \d+ of \d+ lanes/);
   const lanes = lab.getByRole("table", { name: "Lanes waiting for lab" }).locator("tbody tr");

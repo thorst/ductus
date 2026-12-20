@@ -33,6 +33,7 @@ pub mod split;
 pub mod telemetry;
 pub mod tls;
 pub mod totp;
+pub mod traffic;
 pub mod when;
 pub mod yaml;
 pub mod zone;

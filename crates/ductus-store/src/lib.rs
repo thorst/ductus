@@ -34,6 +34,7 @@ mod second_factor;
 #[cfg(feature = "testing")]
 pub mod testing;
 pub mod tls;
+mod traffic;
 mod users;
 
 pub use actions::{Action, Actor, Copy, Dismissed, Edited, Quarantined, Resend, Resent};
@@ -67,6 +68,7 @@ pub use resend_period::{Counts, MAX_PERIOD_RESEND, PeriodResend, PeriodResent, W
 pub use retention::{Expired, HELD, HeldArea, HeldInterface, HeldMonth, Kept, RetentionState, Step, TIERS, Tier};
 pub use scheduled::{NewScheduled, Scheduled};
 pub use second_factor::SecondFactorState;
+pub use traffic::{Arrival, Reader};
 pub use users::{
     Accounts, Candidate, FormerName, Lockout, NewUser, SessionRow, User, UserChange, UserName, UserSettings,
 };

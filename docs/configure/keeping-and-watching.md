@@ -56,6 +56,7 @@ monitor:
 | `active_by` (with `from`) | **missed** | Feeds that come once a day or week: a nightly file, a Monday batch. |
 | `behind` (messages, age, or both) | **behind** | Queues: when the receiving department would call it late. A count alone misses an overnight stall; an age alone misses a daytime pile-up that still moves; give both for busy feeds. |
 | `empty_keys` (`last`, `percent`) | **keyless** | On by default: an `ordering.key` or `dedupe.keys` that reads empty in 90% of the last 100 messages is almost always a path that doesn't match the sender's messages. Lower `last` for a quiet feed, `percent` where some messages carry no key on purpose, `percent: 0` to turn it off. |
+| `hotspot` (`last`, `percent`) | **hotspot** | On by default for interfaces with an `ordering.key` and at least 2 lanes: one lane carrying 50% of the last 1,000 messages (and at least twice an even share) means one key, or a few, send far more than the rest, and each lane goes one message at a time. Raise `percent` where one source is expected to dominate, `last` for a bursty feed (a short burst for one patient isn't news), `percent: 0` to turn it off. [Traffic](../operate/monitoring.md#where-messages-arrive-traffic) names the keys. |
 
 Only receiving counts for `active_within` and `active_by`. A destination can set its own `behind`.
 The hours and deadlines are on ductus.yaml's [`timezone`](ductus-yaml.md#the-sites-time-zone),

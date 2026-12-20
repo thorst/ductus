@@ -10,6 +10,10 @@
 #   archive  paused while a hot patient (MRN 100000, 70% of the traffic) arrives: one lane and
 #            one worker hold most of the backlog. Hotspots must name the lane and the key; once
 #            resumed, the archive drains and drops out of the report.
+# And where the messages *arrived* (1.2.7, `ductus hotspots adt --traffic`): the hot patient's
+# lane carries most of them, so the interface's state is `hotspot` (`monitor.hotspot`, watched
+# here over the last 100), the busiest-lane gauge says its share, and Traffic names the key with
+# its lane (not for a token without `payloads`).
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/dev/db.sh"
 
@@ -29,6 +33,7 @@ source: { mllp: { port: 6701 } }
 ordering: { key: PID-3.1 }
 isolation: dedicated
 workers: 4
+monitor: { hotspot: { last: 100 } }
 destinations:
   lab: { http: { url: "http://127.0.0.1:8095/lab" } }
   billing: { http: { url: "http://127.0.0.1:8096/charges" } }
@@ -92,10 +97,19 @@ blocked_id=$(q "SELECT min(d.message_id) FROM $D JOIN messages m ON m.id = d.mes
   WHERE t.interface = 'adt' AND t.name = 'lab' AND d.status = 0 AND m.ordering_key = '100007'")
 blocked_lane=$(q "SELECT partition_key FROM messages WHERE id = $blocked_id")
 hot_lane=$(q "SELECT partition_key FROM messages WHERE interface = 'adt' AND ordering_key = '100000' LIMIT 1")
+# As configured (Traffic names lanes so): lanes are stored numbered after an earlier `ordering`'s.
+hot_name=$(q "SELECT $hot_lane - max(first_lane) FROM lane_generations WHERE interface = 'adt'")
 lab_sent=$(q "SELECT count(*) FROM $D WHERE t.interface = 'adt' AND t.name = 'lab' AND d.status = 1")
 echo "   (database: lab's blocked message $blocked_id in lane $blocked_lane = worker $((blocked_lane % 4)); lab sent $lab_sent; hot lane $hot_lane)"
 
 json=$(curl -s -H "Authorization: Bearer $DUCTUS_API_TOKEN" "$DUCTUS_API_URL/api/v1/hotspots?interface=adt")
+traffic=$("$BIN" hotspots adt --traffic)
+echo "== ductus hotspots adt --traffic"
+sed 's/^/   /' <<<"$traffic"
+blind_traffic=$("$BIN" hotspots adt --traffic --token "$blind")
+state=$(curl -s -H "Authorization: Bearer $blind" "$DUCTUS_API_URL/api/v1/interfaces/adt")
+share=$(curl -s -H "Authorization: Bearer $blind" "$DUCTUS_API_URL/api/v1/metrics" | grep '^ductus_busiest_lane_share{interface="adt"}' || true)
+echo "   (state: $(grep -o '"health":{"state":"[a-z]*"' <<<"$state"); $share)"
 unnamed=$(curl -s -H "Authorization: Bearer $blind" "$DUCTUS_API_URL/api/v1/hotspots?interface=adt")
 missing=$("$BIN" hotspots nosuch 2>&1 || true)
 
@@ -127,6 +141,11 @@ grep "no interface named \`nosuch\`" <<<"$missing" >/dev/null || fail+=" unknown
 { grep -q '"keys_hidden":true' <<<"$unnamed" && ! grep -q 100000 <<<"$unnamed"; } || fail+=" keys-shown-without-payloads"
 grep "^adt → archive" <<<"$after" >/dev/null && fail+=" archive-still-listed"
 grep "^adt → lab: .*blocked by message $blocked_id" <<<"$after" >/dev/null || fail+=" lab-still-blocked"
+grep "^adt: $COUNT messages .* over [0-9]* of 64 lanes; the busiest, lane $hot_name, carried [7-9][0-9]%" <<<"$traffic" >/dev/null || fail+=" traffic-lane"
+grep -E "^  100000 +lane $hot_name +2[0-9]{2} +(6[5-9]|7[0-9])%" <<<"$traffic" >/dev/null || fail+=" traffic-key"
+grep "(keys hidden" <<<"$blind_traffic" >/dev/null && ! grep -q 100000 <<<"$blind_traffic" || fail+=" traffic-keys-shown-without-payloads"
+grep '"health":{"state":"hotspot"' <<<"$state" >/dev/null || fail+=" state-hotspot"
+grep -E '^ductus_busiest_lane_share\{interface="adt"\} 0\.[7-9]' <<<"$share" >/dev/null || fail+=" metric-share"
 "$BIN" token revoke "demo-$$" >/dev/null 2>&1 || true
 "$BIN" token revoke "demo-$$-blind" >/dev/null 2>&1 || true
 if [ -z "$fail" ]; then echo PASS; else echo "FAIL:$fail"; tail -20 "$P/run.log"; exit 1; fi

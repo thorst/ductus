@@ -3553,6 +3553,15 @@
             }
           ],
           "markdownDescription": "When the interface says its keys read empty (state *keyless*): when at least `percent` of the `last` messages it received had an empty `ordering.key` (every keyless message waits in one lane, in one strict order) or empty `dedupe.keys` (those aren't checked for duplicates). Almost always a key path that doesn't match the sender's messages (`PID-3.1` where the MRN is in `PID-2`), so it's on by default; it says nothing until `last` messages have arrived since the start, then keeps looking at the latest `last`.\n\nLower `last` for a quiet feed (it's told sooner), or `percent` for a feed where some messages carry no key on purpose (a batch header, a master file update); `percent: 0` turns it off. Default: `{ last: 100, percent: 90 }`. Example: `empty_keys: { last: 20 }`."
+        },
+        "hotspot": {
+          "description": "When the interface says one lane carries most of its traffic (state *hotspot*, 1.2.7): when one lane got at least `percent` of the `last` messages with an ordering key, and at least twice its even share (so with 2 lanes only all of them, with 3 two thirds). Each lane is sent by one worker per destination, one message at a time, so a hot lane's messages wait behind each other however many lanes the interface has: usually one key sending far more than the rest (a batch of results for one patient, a test patient, a key that reads the same for everyone, such as a facility code). Only for interfaces with an `ordering.key` and at least 2 lanes; it says nothing until `last` such messages have arrived since the start, then keeps looking at the latest `last`. Messages whose key read empty don't count (that's *keyless*). Hotspots' Traffic names the keys.\n\nRaise `percent` for a feed where one source is expected to dominate; `percent: 0` turns it off. Default: `{ last: 1000, percent: 50 }`. Example: `hotspot: { percent: 80 }`.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/Hotspot"
+            }
+          ],
+          "markdownDescription": "When the interface says one lane carries most of its traffic (state *hotspot*, 1.2.7): when one lane got at least `percent` of the `last` messages with an ordering key, and at least twice its even share (so with 2 lanes only all of them, with 3 two thirds). Each lane is sent by one worker per destination, one message at a time, so a hot lane's messages wait behind each other however many lanes the interface has: usually one key sending far more than the rest (a batch of results for one patient, a test patient, a key that reads the same for everyone, such as a facility code). Only for interfaces with an `ordering.key` and at least 2 lanes; it says nothing until `last` such messages have arrived since the start, then keeps looking at the latest `last`. Messages whose key read empty don't count (that's *keyless*). Hotspots' Traffic names the keys.\n\nRaise `percent` for a feed where one source is expected to dominate; `percent: 0` turns it off. Default: `{ last: 1000, percent: 50 }`. Example: `hotspot: { percent: 80 }`."
         }
       },
       "additionalProperties": false
@@ -3597,6 +3606,47 @@
       },
       "additionalProperties": false,
       "markdownDescription": "`monitor.empty_keys`: how many empty keys make an interface *keyless*."
+    },
+    "Hotspot": {
+      "description": "`monitor.hotspot`: how much of the traffic in one lane makes an interface a *hotspot*.",
+      "type": "object",
+      "properties": {
+        "last": {
+          "description": "How many of the latest messages with an ordering key are looked at, from 100 to 100,000: nothing is said before this many have arrived. A quiet feed wants a smaller number, a bursty one a larger (a short burst for one patient isn't a hotspot). Default: `1000`. Example: `last: 5000`.",
+          "default": 1000,
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer",
+              "format": "uint32"
+            },
+            {
+              "type": "string",
+              "pattern": "^\\$\\{[^}]+\\}$"
+            }
+          ],
+          "markdownDescription": "How many of the latest messages with an ordering key are looked at, from 100 to 100,000: nothing is said before this many have arrived. A quiet feed wants a smaller number, a bursty one a larger (a short burst for one patient isn't a hotspot). Default: `1000`. Example: `last: 5000`."
+        },
+        "percent": {
+          "description": "The share of them one lane must carry, in percent: 1 to 100, or `0` for never. It must also be at least twice an even share (100 / lanes x 2). Default: `50`. Example: `percent: 80`.",
+          "default": 50,
+          "anyOf": [
+            {
+              "maximum": 255,
+              "type": "integer",
+              "format": "uint8",
+              "minimum": 0
+            },
+            {
+              "type": "string",
+              "pattern": "^\\$\\{[^}]+\\}$"
+            }
+          ],
+          "markdownDescription": "The share of them one lane must carry, in percent: 1 to 100, or `0` for never. It must also be at least twice an even share (100 / lanes x 2). Default: `50`. Example: `percent: 80`."
+        }
+      },
+      "additionalProperties": false,
+      "markdownDescription": "`monitor.hotspot`: how much of the traffic in one lane makes an interface a *hotspot*."
     },
     "AlertOptions": {
       "description": "`alert:` in interface.yaml.",
