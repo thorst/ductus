@@ -124,17 +124,20 @@ pub fn listeners<'a>(configs: impl IntoIterator<Item = &'a InterfaceConfig>) -> 
     out
 }
 
-/// Where a destination connects to directly (not through resources.yaml). Empty for files,
-/// SFTP servers and APIs (those are listed from resources.yaml) and routes to other interfaces.
-pub fn destination_endpoint(d: &Destination) -> Option<Endpoint> {
+/// Where a destination connects to directly (not through resources.yaml): a link's standby
+/// receivers too, after its own. Empty for files, SFTP servers and APIs (those are listed from
+/// resources.yaml) and routes to other interfaces.
+pub fn destination_endpoints(d: &Destination) -> Vec<Endpoint> {
     match d {
         Destination::Mllp { host, port, tls, .. } => {
-            Some(Endpoint::new(host, *port, if tls.is_some() { "MLLP over TLS" } else { "MLLP" }))
+            vec![Endpoint::new(host, *port, if tls.is_some() { "MLLP over TLS" } else { "MLLP" })]
         }
-        Destination::Http { url: Some(url), .. } => Endpoint::from_url(url),
-        Destination::Ductus(link) => Some(Endpoint::new(&link.host, link.port, "Ductus link")),
+        Destination::Http { url: Some(url), .. } => Endpoint::from_url(url).into_iter().collect(),
+        Destination::Ductus(link) => {
+            link.receivers().into_iter().map(|(host, port)| Endpoint::new(host, port, "Ductus link")).collect()
+        }
         Destination::Http { .. } | Destination::Sftp { .. } | Destination::File { .. } | Destination::Interface(_) => {
-            None
+            Vec::new()
         }
     }
 }
@@ -145,7 +148,7 @@ pub fn outbound<'a>(configs: impl IntoIterator<Item = &'a InterfaceConfig>, reso
     let mut out = Vec::new();
     for c in configs {
         for d in c.connections() {
-            if let Some(e) = destination_endpoint(d.connector()) {
+            for e in destination_endpoints(d.connector()) {
                 let used_by = format!("{} → {}", c.name, d.name());
                 let tls = match d.connector() {
                     Destination::Mllp { tls, .. } => connect_tls(tls.as_ref()),
@@ -210,6 +213,23 @@ mod tests {
 
     fn config(yaml: &str) -> InterfaceConfig {
         serde_yaml_ng::from_str(yaml).unwrap()
+    }
+
+    #[test]
+    fn a_links_standby_receivers_are_outbound_connections_too() {
+        let configs = [config(
+            "name: out\nsource: { file: { dir: in } }\ndestinations: { site-b: { ductus: { host: b1, port: 7701, interface: y, tls: { certificate: c }, standby: [{ host: b2 }, { host: dr, port: 7801 }] } } }",
+        )];
+        let o = outbound(&configs, &Resources::default());
+        let shown: Vec<_> = o.iter().map(|o| (o.host.as_str(), o.port, o.protocol, o.used_by.as_str())).collect();
+        assert_eq!(
+            shown,
+            [
+                ("b1", 7701, "Ductus link", "out → site-b"),
+                ("b2", 7701, "Ductus link", "out → site-b"),
+                ("dr", 7801, "Ductus link", "out → site-b"),
+            ]
+        );
     }
 
     #[test]

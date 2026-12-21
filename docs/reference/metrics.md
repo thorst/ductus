@@ -19,6 +19,8 @@ Counters and histograms count from when the engine started (`rate()` and `increa
 | `ductus_deliveries_total` | counter | `interface`, `destination`, `outcome` | Messages a destination finished, by outcome (sent, filtered, quarantined). |
 | `ductus_delivery_retries_total` | counter | `interface`, `destination` | Temporary failures (each retry counts). |
 | `ductus_fallback_sent_total` | counter | `interface`, `destination` | Messages a destination sent to its `fallback:` receiver while its own was down (counted in `ductus_deliveries_total` too). Only for destinations with a fallback. |
+| `ductus_link_standby` | gauge | `interface`, `destination` | 1 while a `ductus:` destination sends to one of its `standby` receivers, 0 on its `host` (1.2.9). Only for links with a standby. |
+| `ductus_link_switches_total` | counter | `interface`, `destination` | Times a `ductus:` destination moved to another of its receivers (its `host` or a `standby`) since the engine started. Only for links with a standby. |
 | `ductus_delivery_latency_seconds` | histogram | `interface`, `destination` | From receipt to sent, waiting in the queue included. |
 | `ductus_wait_seconds` | histogram | `interface`, `destination` | From stored to the destination's worker picking the message up, its first try: the backlog, a pause, its key's order (1.1.3). |
 | `ductus_send_seconds` | histogram | `interface`, `destination` | Each successful send: the receiver's time. |

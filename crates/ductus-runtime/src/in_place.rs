@@ -237,8 +237,7 @@ impl Shared {
                     .client(&l.tls)
                     .with_context(|| format!("{}: TLS", config.label_destination(name)))?;
                 let target = crate::link::Target {
-                    host: l.host.clone(),
-                    port: l.port,
+                    receivers: l.receivers().into_iter().map(|(h, p)| (h.to_string(), p)).collect(),
                     interface: l.interface.clone(),
                     tls: client,
                     timeout: l.timeout,

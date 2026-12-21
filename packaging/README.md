@@ -187,7 +187,12 @@ maxUnavailable: 0`). The guide is `docs/install/kubernetes.md`.
 - **Test**: `scripts/dev/check-helm.sh` (lint, render each mode, refusals; check.sh when helm is
   installed, CI's supply-chain job always) and `scripts/demo-helm.sh` on kind (by hand; with
   `CLUSTER=east` and the official binary for a cluster). Tools: `scripts/dev/k8s-tools.sh`.
-- Not published to a chart repository yet: installed from a checkout at the release's tag.
+- **Published from 1.2** at `oci://ghcr.io/thorst/charts/ductus` by `.github/workflows/image.yml`
+  when a release is published, after the image: the release's `ductus-<v>.tgz` (packaged by
+  `release-files.sh` with the release's version, in `SHA256SUMS`, attested), checked, pushed and
+  pulled back by its digest (`scripts/dev/publish-chart.sh`), then attested in the registry. A dry
+  run pushes it to a throwaway registry. After the first push, make the package (`charts/ductus`)
+  public once, as for the image. Releases before 1.2 hold no chart: image.yml skips it.
 
 ## Linux packages (.deb, .rpm)
 

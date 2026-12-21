@@ -27,6 +27,7 @@ echo "##### retention";       bash scripts/demo-retention.sh | tail -1
 echo "##### held area";       bash scripts/demo-held.sh | tail -1
 echo "##### hotspots";        bash scripts/demo-hotspots.sh | tail -1
 echo "##### fallback";        bash scripts/demo-fallback.sh | tail -1
+echo "##### link-failover";   bash scripts/demo-link-failover.sh | tail -1
 echo "##### when and keys";   bash scripts/demo-keys.sh | tail -1
 echo "##### period resend";  bash scripts/demo-resend.sh | tail -1
 echo "##### audit log";       bash scripts/demo-audit.sh | tail -1

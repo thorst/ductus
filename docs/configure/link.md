@@ -96,7 +96,8 @@ engine's certificate comes from a CA this server doesn't already trust. `timeout
   ping every 15 s (45 s without a word from the other side ends it).
 - **A receiver that's down** is retried with the destination's [`retry`](../reference/config/interface.md#retry)
   back-off, as for any destination; the messages wait, in order, and the destination's stall alert
-  fires as it would for MLLP.
+  fires as it would for MLLP. A destination with a [`standby`](#a-standby-receiver-standby) tries
+  that first.
 - **A message the receiver can't store** (its database is down) is sent again with the back-off;
   everything after it on that connection is dropped by the receiver, unstored, and sent again from
   each lane's first unacknowledged message, so order holds. A message the receiving interface
@@ -167,6 +168,67 @@ its interface, the message's id there, and how long the hop took ("from engine-a
   on: the receiving engine adds its receipt to the sender's trace, so the trace viewer follows the
   message from one engine to the next
   ([nuance](../nuances/link.md#a-trace-crosses-the-link-only-when-the-sender-traced-it-level-3)).
+
+## A standby receiver: `standby`
+
+When the receiving site runs a second engine for the same interfaces (a standby server, by hand
+or [`--standby`](../operate/high-availability.md#a-standby-that-takes-over-by-itself-official-build),
+or another member of its cluster), the sending destination can name it, and moves to it when the
+first doesn't answer:
+
+```yaml
+# interfaces/adt-out/interface.yaml, in part (sending engine)
+destinations:
+  site-b:
+    ductus:
+      host: ductus-b1.hospital.org
+      port: 7701
+      interface: adt-in
+      tls: { ca: site-b-ca, certificate: engine-a }
+      standby: [{ host: ductus-b2.hospital.org }]   # its port: the destination's, unless given
+```
+
+- **Connecting** tries `host`, then each standby in order, until one takes the connection (TCP,
+  TLS and its `welcome`, each within `timeout`). The first message waits for that, not for the
+  destination's back-off; when none answers, the destination's error names each ("ductus-b1…:
+  refused; ductus-b2…: refused") and it tries again with the back-off.
+- **It stays with the one that answered** until that one fails: it doesn't go back to `host`
+  while a standby takes messages. A standby that took over is where the site's messages go now,
+  and moving back and forth would gain nothing
+  ([nuance](../nuances/link.md#a-link-stays-with-its-standby-until-that-one-fails-level-3)).
+- **A pause isn't a failure**: a receiver that pauses the link (its drain, planned maintenance)
+  holds the messages there, as without a standby.
+- **Stored once** when the receivers share a database (a standby pair, a cluster): the receiver
+  knows each link id, so a message sent to the first, then again to the standby after a lost
+  acknowledgement, is a duplicate there. Receivers with databases of their own each store what
+  they get ([nuance](../nuances/link.md#receivers-with-databases-of-their-own-can-each-store-a-message-level-4)).
+- **Certificates**: each standby's certificate is for its own host name, from the destination's
+  `tls.ca`; the receiving interface's `from:` is the same on each.
+
+The destination's page says where it sends, and its state stays *ok* (a standby that took over is
+where messages go now, not a fault):
+
+```text
+$ ductus status
+  → site-b           ok, sent 0s ago; sending to its standby 127.0.0.1:7704 since 09:00
+```
+
+with, in the log, `link: switched to another receiver from=localhost:7703 to=127.0.0.1:7704`, and
+in the metrics `ductus_link_standby` (1 while on a standby) and `ductus_link_switches_total`.
+`ductus doctor` checks each standby too. A standby that refuses the connection is a warning, since
+a standby that waits for its active doesn't listen:
+
+```text
+⚠ Ductus link (standby)  127.0.0.1:7704 Ductus link (standby)
+    used by  failover-out → site-b
+    address  127.0.0.1 (an address, nothing to look up)
+  ⚠ connect  127.0.0.1:7704 from 127.0.0.1: refused
+```
+
+`scripts/demo-link-failover.sh` runs it: engine A sends to B1 with B2 as its standby, on one
+database; B1 is killed (`kill -9`) while A sends 2,000 messages at 400 a second, and B2 started in
+its place. A moved to B2 by itself; the sink received 3,000 of 3,000, no duplicate, none out of
+order. Then B2 stopped and B1 started again, and A moved back.
 
 ## Planned maintenance, drains and a slow receiver
 

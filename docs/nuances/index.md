@@ -25,7 +25,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [Order, retries and durability](ordering.md) (13)
 - [Resending and correcting messages](resend.md) (5)
 - [Routing between interfaces](routes.md) (6)
-- [The Ductus link](link.md) (9)
+- [The Ductus link](link.md) (11)
 - [Writing transforms](transforms.md) (24)
 - [Debugging](debugging.md) (20)
 - [Shared pool](shared-pool.md) (3)
@@ -284,7 +284,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [What goes to the Event Log, and what only to the files](windows.md#what-goes-to-the-event-log-and-what-only-to-the-files-level-2) (Windows)
 - [The Windows service can only touch what you give it](windows.md#the-windows-service-can-only-touch-what-you-give-it-level-2) (Windows)
 
-## Level 3: Professional (144)
+## Level 3: Professional (145)
 
 - [A message can be delivered twice](delivery.md#a-message-can-be-delivered-twice-level-3) (Messages and delivery)
 - [Your transform can run more than once for the same message](delivery.md#your-transform-can-run-more-than-once-for-the-same-message-level-3) (Messages and delivery)
@@ -326,6 +326,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [A link interface paused on purpose isn't silent](link.md#a-link-interface-paused-on-purpose-isnt-silent-level-3) (The Ductus link)
 - [One sending worker waits one round trip per batch](link.md#one-sending-worker-waits-one-round-trip-per-batch-level-3) (The Ductus link)
 - [A trace crosses the link only when the sender traced it](link.md#a-trace-crosses-the-link-only-when-the-sender-traced-it-level-3) (The Ductus link)
+- [A link stays with its standby until that one fails](link.md#a-link-stays-with-its-standby-until-that-one-fails-level-3) (The Ductus link)
 - [XML nested deeper than 256 elements isn't read](transforms.md#xml-nested-deeper-than-256-elements-isnt-read-level-3) (Writing transforms)
 - [One query for many values, not one query per value](transforms.md#one-query-for-many-values-not-one-query-per-value-level-3) (Writing transforms)
 - [The `--json` outputs only ever gain fields](transforms.md#the---json-outputs-only-ever-gain-fields-level-3) (Writing transforms)
@@ -431,7 +432,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [A refused connection takes about a second on Windows, and `localhost` may be `::1` first](windows.md#a-refused-connection-takes-about-a-second-on-windows-and-localhost-may-be-1-first-level-3) (Windows)
 - [Writing many small files is several times slower on Windows](windows.md#writing-many-small-files-is-several-times-slower-on-windows-level-3) (Windows)
 
-## Level 4: Advanced (51)
+## Level 4: Advanced (52)
 
 - [A query that holds the message tables for days can pause intake](store.md#a-query-that-holds-the-message-tables-for-days-can-pause-intake-level-4) (The store (Postgres))
 - [A synchronous standby adds its flush and round trip to every strict ACK](store.md#a-synchronous-standby-adds-its-flush-and-round-trip-to-every-strict-ack-level-4) (The store (Postgres))
@@ -450,6 +451,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [A lost acknowledgement counts as a failed attempt](link.md#a-lost-acknowledgement-counts-as-a-failed-attempt-level-4) (The Ductus link)
 - [A message the receiver can't store, but doesn't refuse, blocks its lanes](link.md#a-message-the-receiver-cant-store-but-doesnt-refuse-blocks-its-lanes-level-4) (The Ductus link)
 - [The receiver asks for fewer in flight when its store is slow](link.md#the-receiver-asks-for-fewer-in-flight-when-its-store-is-slow-level-4) (The Ductus link)
+- [Receivers with databases of their own can each store a message](link.md#receivers-with-databases-of-their-own-can-each-store-a-message-level-4) (The Ductus link)
 - [Short-lived objects are cheap; what you keep is what costs](transforms.md#short-lived-objects-are-cheap-what-you-keep-is-what-costs-level-4) (Writing transforms)
 - [Loops over thousands of items: give objects one shape](transforms.md#loops-over-thousands-of-items-give-objects-one-shape-level-4) (Writing transforms)
 - [A shared library file is one copy per thread, not one per project](shared-pool.md#a-shared-library-file-is-one-copy-per-thread-not-one-per-project-level-4) (Shared pool)

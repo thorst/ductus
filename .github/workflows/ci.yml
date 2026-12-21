@@ -269,6 +269,8 @@ jobs:
 
       - name: Fallback demo (a down lab's messages go to its fallback until it's back, a device that holds itself after a minute until resumed)
         run: BIN=target/release/ductus bash scripts/demo-fallback.sh
+      - name: Link failover demo (the receiving engine killed and its standby started in its place, the link moves to it and back, each message stored once and in order)
+        run: BIN=target/release/ductus bash scripts/demo-link-failover.sh
 
       - name: When and keys demo (routing without code, one patient paused and resumed in order, a pause that ends by itself, keys kept out of the log)
         run: BIN=target/release/ductus bash scripts/demo-keys.sh
@@ -982,11 +984,12 @@ jobs:
           fi
           cat "$RUNNER_TEMP/libraries.md"
       # What publishing the release will do (image.yml), into a registry that lives as long as this job.
-      - name: The container image, pushed to a throwaway registry (a dry run)
+      - name: The container image and the Helm chart, pushed to a throwaway registry (a dry run)
         if: env.RELEASE_KIND == 'dry-run'
         run: |
           docker run -d --name registry -p 127.0.0.1:5000:5000 registry:3 >/dev/null
           git tag -l 'v*' | bash scripts/dev/publish-image.sh "$RELEASE_VERSION" release localhost:5000/ductus
+          bash scripts/dev/publish-chart.sh "$RELEASE_VERSION" release oci://localhost:5000/charts --plain-http
       - name: Attest every file (who built it, from which commit and workflow)
         if: env.RELEASE_KIND == 'tag'
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2

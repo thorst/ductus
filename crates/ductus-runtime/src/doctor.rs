@@ -135,10 +135,13 @@ pub enum Target {
     /// A `ductus:` destination's receiving engine: the handshake the link makes (TLS 1.3, both
     /// certificates, ALPN `ductus-link/1`), then `bye`. Its `hello` isn't said (it would record
     /// a stream there): the receiving interface and its `from:` are checked at the first message.
+    /// A `standby` receiver refusing the connection is a warning: one that waits for its active
+    /// (`ductus run --standby`) doesn't listen until it takes over.
     Link {
         host: String,
         port: u16,
         tls: ConnectTls,
+        standby: bool,
     },
     /// The alerts' mail server: connected to (and, with TLS, its certificate read); never logged in to.
     Smtp {
@@ -402,14 +405,18 @@ async fn run(probe: Probe, timeout: Duration, mode: Mode, certificates: &Certifi
             }
             format!("{host}:{port} MLLP{}", if tls.is_some() { " over TLS" } else { "" })
         }
-        Target::Link { host, port, .. } => {
+        Target::Link { host, port, standby, .. } => {
             r.alpn = Some(ductus_link::ALPN);
-            if let Some(address) = r.connectable(host, *port).await
-                && r.tls(host, address).await
-            {
-                r.link_protocol();
+            match r.connectable(host, *port).await {
+                Some(address) => {
+                    if r.tls(host, address).await {
+                        r.link_protocol();
+                    }
+                }
+                None if *standby => r.standby_refusing(),
+                None => {}
             }
-            format!("{host}:{port} Ductus link")
+            format!("{host}:{port} Ductus link{}", if *standby { " (standby)" } else { "" })
         }
         Target::Folder { path, created_if_missing } => {
             r.folder(path, *created_if_missing);
@@ -504,6 +511,24 @@ impl Run<'_> {
 
     fn step(&mut self, name: &'static str, outcome: Outcome, detail: impl Into<String>) {
         self.steps.push(Step { name, outcome, detail: detail.into() });
+    }
+
+    /// A link's standby that refused every connection: a warning, not a failure, since a standby
+    /// waiting for its active doesn't listen. A name that doesn't resolve or a connection with no
+    /// answer (a firewall) still fails: the link couldn't switch to it.
+    fn standby_refusing(&mut self) {
+        let connects = || self.steps.iter().filter(|s| s.name == "connect");
+        let refused =
+            connects().count() > 0 && connects().all(|s| s.outcome == Outcome::Fail && s.detail.ends_with(": refused"));
+        if refused {
+            for s in self.steps.iter_mut().filter(|s| s.name == "connect") {
+                s.outcome = Outcome::Warn;
+            }
+            self.advice.clear();
+            self.advise(
+                "A standby that waits for its active (`ductus run --standby`) doesn't listen until it takes over: refused is expected then. If this one should be listening, start it; the link switches to it only once it does.",
+            );
+        }
     }
 
     fn advise(&mut self, text: impl Into<String>) {
@@ -2563,11 +2588,16 @@ pub fn plan(
                 }
                 Destination::Http { api: Some(api), .. } => plan.resource(resources, Kind::Api, api, label, me),
                 Destination::Ductus(l) => {
-                    let target = Target::Link { host: l.host.clone(), port: l.port, tls: l.tls.clone() };
-                    // Destinations sending to one engine share a check (each names its interface
-                    // there, which the check doesn't reach); another certificate is its own.
-                    let key = format!("{}:{} link {:?}", l.host, l.port, l.tls);
-                    plan.add(4, key, "Ductus link", target, label, me, &resource);
+                    for (i, (host, port)) in l.receivers().into_iter().enumerate() {
+                        let standby = i > 0;
+                        let target = Target::Link { host: host.to_string(), port, tls: l.tls.clone(), standby };
+                        // Destinations sending to one engine share a check (each names its
+                        // interface there, which the check doesn't reach); another certificate is
+                        // its own.
+                        let key = format!("{host}:{port} link {:?}{}", l.tls, if standby { " standby" } else { "" });
+                        let what = if standby { "Ductus link (standby)" } else { "Ductus link" };
+                        plan.add(4, key, what, target, label.clone(), me, &resource);
+                    }
                 }
                 Destination::Http { .. } | Destination::Interface(_) => {}
                 Destination::Sftp { server, .. } => plan.resource(resources, Kind::Sftp, server, label, me),
@@ -2760,6 +2790,25 @@ mod tests {
         );
         assert_ne!(c.outcome, Outcome::Fail, "{c:#?}");
         assert!(step(&c, "DNS").detail.starts_with("localhost → "), "{c:#?}");
+    }
+
+    /// A link's standby refusing the connection warns (a waiting standby doesn't listen); its
+    /// `host` refusing fails, and so does a standby whose name doesn't resolve.
+    #[tokio::test]
+    async fn a_link_standby_that_refuses_only_warns() {
+        let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let link = |host: &str, standby| Target::Link {
+            host: host.into(),
+            port: free,
+            tls: ConnectTls::new(&None, &Some("c".into())),
+            standby,
+        };
+        let c = one(link("127.0.0.1", true)).await;
+        assert_eq!(c.outcome, Outcome::Warn, "{c:#?}");
+        assert!(c.advice.iter().any(|a| a.contains("doesn't listen until it takes over")), "{c:#?}");
+        assert!(c.endpoint.ends_with("Ductus link (standby)"), "{c:#?}");
+        assert_eq!(one(link("127.0.0.1", false)).await.outcome, Outcome::Fail);
+        assert_eq!(one(link("no-such-host.invalid", true)).await.outcome, Outcome::Fail);
     }
 
     /// Our TLS listener, as senders meet it: over loopback when it listens on every address. A

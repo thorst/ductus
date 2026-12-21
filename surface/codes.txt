@@ -163,6 +163,12 @@ metric ductus_interface_state label interface
 metric ductus_interface_state: gauge
 metric ductus_interface_stopped label interface
 metric ductus_interface_stopped: gauge
+metric ductus_link_standby label destination
+metric ductus_link_standby label interface
+metric ductus_link_standby: gauge
+metric ductus_link_switches_total label destination
+metric ductus_link_switches_total label interface
+metric ductus_link_switches_total: counter
 metric ductus_messages_duplicate_total label interface
 metric ductus_messages_duplicate_total: counter
 metric ductus_messages_received_total label interface

@@ -15,6 +15,8 @@
 #   ductus-postgres-<pg>-x64.msi  ductus-postgres-setup.sh   Postgres with Ductus (Windows, Linux);
 #                                  <pg> is its own version (scripts/dev/pg-windows.sh --version)
 #   ductus-<v>.vsix                the VS Code extension, built here from editors/vscode
+#   ductus-<v>.tgz                 the Helm chart (packaging/helm/ductus), its version and appVersion
+#                                  the release's; publishing the release pushes it (image.yml)
 #   ductus-docs-<v>.zip            the docs as a site on disk (mdBook's search works from file://)
 #   ductus-<v>-{linux-x64,linux-arm64,windows-x64}.cdx.json  ductus-<v>-web-ui.cdx.json   SBOMs
 #   SHA256SUMS                     every file above
@@ -23,7 +25,7 @@
 # Each package is opened and must say VERSION; the docs zip must open at index.html with every
 # link inside it working; SHA256SUMS must verify. Exit 1 with what's wrong. This runs on x64, so
 # the arm64 archive's program is checked by its machine type here and by `--version` in
-# `packaging-arm64`. Needs dpkg-deb, rpm, file, msiinfo and msiextract (msitools), osslsigncode, unzip, mdBook and lychee
+# `packaging-arm64`. Needs helm, dpkg-deb, rpm, file, msiinfo and msiextract (msitools), osslsigncode, unzip, mdBook and lychee
 # (docs-tools.sh), cargo-cyclonedx (release-tools.sh), cargo and npm. Takes about a minute, mostly
 # the docs build and lychee.
 # The extension's id (`<publisher>.<name>`) is pinned to the web UI's links by ui's vscode.test.ts,
@@ -183,6 +185,12 @@ cp editors/vscode/dist/ductus.vsix "$out/$vsix"
 identity=$(unzip -p "$out/$vsix" extension.vsixmanifest | grep -o '<Identity [^>]*>')
 check "$vsix is getductus.ductus $msi ($identity)" \
   '[[ "$identity" == *" Id=\"ductus\""* && "$identity" == *" Version=\"$msi\""* && "$identity" == *" Publisher=\"getductus\""* ]]'
+
+# The Helm chart, packaged with the release's version (a dry run's too: Chart.yaml says Cargo.toml's).
+echo "== the Helm chart" >&2
+helm package packaging/helm/ductus --version "$version" --app-version "$version" -d "$out" >&2
+chart=$(helm show chart "$out/ductus-$version.tgz" 2>/dev/null | grep -E '^(version|appVersion):' | tr -d '"' | sort | tr '\n' ' ')
+check "ductus-$version.tgz is the chart at $version ($chart)" '[ "$chart" = "appVersion: $version version: $version " ]'
 
 # The docs, as the site's pages with mdBook's search (it works from file://; Pagefind, the site's,
 # doesn't), titled with the version on every page, under one folder.

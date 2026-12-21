@@ -1437,6 +1437,43 @@ pub struct DuctusDestination {
     /// [ADT^A01, ADT^A08], version: "2.5.1" }`.
     #[serde(default)]
     pub contract: LinkContract,
+    /// Other receiving engines for these messages, tried in order when the one this
+    /// destination sends to doesn't answer: the receiving site's standby (`ductus run
+    /// --standby`), another member of its cluster, a disaster-recovery site. The link connects
+    /// to `host` first, then to each standby until one takes the connection, and stays with that
+    /// one until it fails: it doesn't go back to `host` while a standby answers.
+    ///
+    /// A message is stored once when the receivers share a database (a standby pair, a
+    /// cluster): the receiver knows the link's ids. Receivers with databases of their own each
+    /// store what they get, so a message whose acknowledgement was lost as one went down can be
+    /// stored at both. The link is always TLS: each standby's certificate is for its own host
+    /// name, from the destination's `tls.ca`. Default: none, the link waits for `host`. Example:
+    /// `standby: [{ host: ductus-b2.hospital.org }]`.
+    #[serde(default)]
+    pub standby: Vec<LinkStandby>,
+}
+
+impl DuctusDestination {
+    /// Where this destination connects, in the order it tries them: `host:port`, then each
+    /// `standby`.
+    pub fn receivers(&self) -> Vec<(&str, u16)> {
+        std::iter::once((self.host.as_str(), self.port))
+            .chain(self.standby.iter().map(|s| (s.host.as_str(), s.port.unwrap_or(self.port))))
+            .collect()
+    }
+}
+
+/// One of a link's `standby` receivers.
+#[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct LinkStandby {
+    /// The standby engine's host name or address; its certificate must be for this name (the CA
+    /// is the destination's `tls.ca`). Required. Example: `host: ductus-b2.hospital.org`.
+    pub host: String,
+    /// Its link port. Default: the destination's `port`. Example: `port: 7701`.
+    #[serde(default)]
+    pub port: Option<u16>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Deserialize)]
@@ -1954,6 +1991,21 @@ impl InterfaceConfig {
                         what()
                     );
                 }
+                let mut seen = std::collections::HashSet::new();
+                for (host, port) in link.receivers().into_iter().skip(1) {
+                    if host.trim().is_empty() {
+                        refuse!(key(&["ductus", "standby"]), "{}: a standby needs a `host`", what());
+                    }
+                    if !seen.insert((host.to_ascii_lowercase(), port))
+                        || (host.eq_ignore_ascii_case(&link.host) && port == link.port)
+                    {
+                        refuse!(
+                            key(&["ductus", "standby"]),
+                            "{}: `{host}:{port}` is named twice: each standby is another receiving engine",
+                            what()
+                        );
+                    }
+                }
                 if link.interface.trim().is_empty() || link.host.trim().is_empty() {
                     refuse!(
                         key(&["ductus"]),
@@ -2039,7 +2091,7 @@ impl InterfaceConfig {
             if d.fallback.is_some() && (!sends || matches!(d.connector, Destination::Ductus(_))) {
                 refuse!(
                     key(&["fallback"]),
-                    "{}: `fallback` is for destinations that send to a receiver (mllp, file, sftp, http): a route stores in this database, and a link has its own answers",
+                    "{}: `fallback` is for destinations that send to a receiver (mllp, file, sftp, http): a route stores in this database, and a link names other receiving engines in `ductus: {{ standby: [...] }}`",
                     what()
                 );
             }
@@ -2946,7 +2998,7 @@ destinations:
             ("a: { interface: y, fallback: { file: { dir: p } } }", "`fallback` is for destinations that send"),
             (
                 "a: { ductus: { host: h, port: 1, interface: y, tls: { certificate: c } }, fallback: { file: { dir: p } } }",
-                "a link has its own answers",
+                "a link names other receiving engines in `ductus: { standby: [...] }`",
             ),
             (
                 "a: { file: { dir: o }, fallback: { sftp: { server: '', dir: d } } }",
@@ -2963,6 +3015,30 @@ destinations:
             let text = err(&format!("{head}destinations: {{ {destinations} }}"));
             assert!(text.contains(expected), "{destinations}: {text}");
         }
+    }
+
+    /// A link's standby receivers are tried after `host`, each on the destination's port unless
+    /// it names its own; one named twice (or `host` again) is refused.
+    #[test]
+    fn a_link_tries_its_standby_receivers_after_its_host() {
+        let head = "name: x\nsource: { mllp: { port: 1 } }\ndestinations: { a: { ductus: { host: b1, port: 7701, interface: y, tls: { certificate: c }";
+        let parse =
+            |rest: &str| serde_yaml_ng::from_str::<InterfaceConfig>(&format!("{head}{rest} }} }} }}\n")).unwrap();
+        let c = parse(", standby: [{ host: b2 }, { host: dr.example.org, port: 7801 }]");
+        c.validate().unwrap();
+        let Destination::Ductus(link) = &c.destinations["a"].connector else { panic!("a link") };
+        assert_eq!(link.receivers(), [("b1", 7701), ("b2", 7701), ("dr.example.org", 7801)]);
+        let Destination::Ductus(alone) = &parse("").destinations["a"].connector.clone() else { panic!() };
+        assert_eq!(alone.receivers(), [("b1", 7701)], "no standby: only `host`");
+        for (rest, expected) in [
+            (", standby: [{ host: B1 }]", "`B1:7701` is named twice"),
+            (", standby: [{ host: b2 }, { host: b2, port: 7701 }]", "`b2:7701` is named twice"),
+            (", standby: [{ host: '' }]", "a standby needs a `host`"),
+        ] {
+            let text = format!("{:#}", parse(rest).validate().unwrap_err());
+            assert!(text.contains(expected), "{rest}: {text}");
+        }
+        assert!(parse(", standby: [{ host: b1, port: 7702 }]").validate().is_ok(), "another port is another engine");
     }
 
     /// `destination:` (before 0.7.4) is refused with what to write instead: a name suggested from

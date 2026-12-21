@@ -15,3 +15,4 @@ destinations:
       tls: { ca: site-c-ca, certificate: engine-b }
       timeout: 30000ms
       contract: { types: ["ADT^A01", "ADT^A08"], version: "2.5.1" }
+      standby: [{ host: ductus-c2.hospital.org }, { host: ductus-dr.hospital.org, port: 7801 }]

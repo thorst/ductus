@@ -800,6 +800,9 @@ interfaces/**/interface.yaml destinations.<name>.ductus.contract: LinkContract
 interfaces/**/interface.yaml destinations.<name>.ductus.host: text
 interfaces/**/interface.yaml destinations.<name>.ductus.interface: text
 interfaces/**/interface.yaml destinations.<name>.ductus.port: number
+interfaces/**/interface.yaml destinations.<name>.ductus.standby: list of LinkStandby
+interfaces/**/interface.yaml destinations.<name>.ductus.standby[].host: text
+interfaces/**/interface.yaml destinations.<name>.ductus.standby[].port: number
 interfaces/**/interface.yaml destinations.<name>.ductus.timeout: duration
 interfaces/**/interface.yaml destinations.<name>.ductus.tls.ca: text
 interfaces/**/interface.yaml destinations.<name>.ductus.tls.certificate: text

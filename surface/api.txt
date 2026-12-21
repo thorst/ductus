@@ -298,6 +298,7 @@ DestinationHotspots.workers_total: integer
 DestinationStatus.connector: text
 DestinationStatus.fallback: FallbackInfo
 DestinationStatus.health: DestinationHealth
+DestinationStatus.link: LinkInfo
 DestinationStatus.name: text
 DestinationStatus.owner: text
 DestinationStatus.paused: PauseInfo
@@ -371,6 +372,7 @@ EngineInfo.holds_interfaces: boolean
 EngineInfo.host: text
 EngineInfo.interfaces: integer
 EngineInfo.isolates: list of IsolateInfo
+EngineInfo.lanes: integer
 EngineInfo.others: list of OtherEngine
 EngineInfo.pools: list of text
 EngineInfo.releases: ReleaseMode
@@ -728,6 +730,11 @@ LinkFrom.id: integer
 LinkFrom.interface: text
 LinkFrom.received_at: text
 LinkFrom.resend: integer
+LinkInfo.connected: boolean
+LinkInfo.receiver: text
+LinkInfo.standby: boolean
+LinkInfo.standby_since: text
+LinkInfo.switches: integer
 LinkPauseInfo.at: text
 LinkPauseInfo.by: text
 LinkPauseInfo.reason: text
@@ -810,6 +817,7 @@ OtherEngine.cluster: text
 OtherEngine.environment: text
 OtherEngine.host: text
 OtherEngine.interfaces: list of text
+OtherEngine.lanes: integer
 OtherEngine.pid: integer
 OtherEngine.pools: list of text
 OtherEngine.role: text

@@ -114,6 +114,18 @@ pub const METRICS: &[Metric] = &[
         help: "Messages a destination sent to its `fallback:` receiver while its own was down (counted in `ductus_deliveries_total` too). Only for destinations with a fallback.",
     },
     Metric {
+        name: "ductus_link_standby",
+        kind: "gauge",
+        labels: "interface, destination",
+        help: "1 while a `ductus:` destination sends to one of its `standby` receivers, 0 on its `host` (1.2.9). Only for links with a standby.",
+    },
+    Metric {
+        name: "ductus_link_switches_total",
+        kind: "counter",
+        labels: "interface, destination",
+        help: "Times a `ductus:` destination moved to another of its receivers (its `host` or a `standby`) since the engine started. Only for links with a standby.",
+    },
+    Metric {
         name: "ductus_delivery_latency_seconds",
         kind: "histogram",
         labels: "interface, destination",
@@ -407,6 +419,26 @@ pub(crate) async fn collect(engine: &Shared, out: &mut (impl Sink + Send)) -> an
             out.sample(&[("interface", &i.config.name), ("destination", &d.name)], stats::get(&d.to_fallback).into());
         }
     });
+    // A link with a standby (1.2.9): which receiver it's on, and how often it moved.
+    let has_standby = |i: &crate::control::Running, n: usize| {
+        i.config.destinations().nth(n).is_some_and(|(_, d)| match &d.connector {
+            ductus_core::config::Destination::Ductus(l) => !l.standby.is_empty(),
+            _ => false,
+        })
+    };
+    for (name, pick) in [
+        ("ductus_link_standby", (|s: &crate::link::Said| u64::from(s.standby)) as fn(&crate::link::Said) -> u64),
+        ("ductus_link_switches_total", |s| s.switches),
+    ] {
+        family(out, name);
+        each(&mut |i, n| {
+            if has_standby(i, n) {
+                let d = &i.destinations[n].stats;
+                let value = d.link_said().map(|s| pick(&s)).unwrap_or(0);
+                out.sample(&[("interface", &i.config.name), ("destination", &d.name)], value.into());
+            }
+        });
+    }
     for (name, pick) in [
         (
             "ductus_delivery_latency_seconds",

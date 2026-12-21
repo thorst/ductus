@@ -11,6 +11,7 @@ import { Card, CardBody, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, Td, Th } from "@/components/ui/table";
 import { count, duration, ms, timestamp } from "@/lib/format";
 import { place } from "@/lib/certificates";
+import { clusterOf, memberDoes } from "@/lib/cluster";
 import { deployedBy } from "@/lib/deployment";
 import { describe, problems } from "@/lib/health";
 import { cn } from "@/lib/utils";
@@ -46,7 +47,12 @@ export function OverviewPage() {
             {info.data && <DrainBanner drain={info.data.drain} />}
             {info.data && !info.data.holds_interfaces && <LostLockBanner />}
             <OpenAlerts />
-            {info.data && <OtherEngines others={info.data.others} />}
+            {info.data && <Cluster info={info.data} />}
+            {info.data && (
+              <OtherEngines
+                others={info.data.others.filter((e) => !info.data.cluster || e.cluster !== info.data.cluster)}
+              />
+            )}
             <ExpiringCertificates />
             <Totals totals={page.totals} />
             <Attention page={page} />
@@ -81,6 +87,62 @@ function LostLockBanner() {
       <strong>Cut off from the database:</strong> this engine lost the connection that holds its interfaces. Sending,
       file pickup and schedules wait until it is back; receiving goes on.
     </p>
+  );
+}
+
+/**
+ * This engine's cluster (the official build's clustering), when it's in one: every member, this
+ * engine first, with what it runs and how many lanes it reads (the coordinator leases each lane of
+ * a clustered interface to one member), its role and pools. Members of other clusters, standbys
+ * and engines on their own are listed under "Other engines on this database".
+ */
+function Cluster({ info }: { info: Schemas["EngineInfo"] }) {
+  const cluster = clusterOf(info);
+  if (!cluster) return null;
+  const members = 1 + cluster.others.length;
+  return (
+    <Card aria-label={`Cluster ${cluster.name}`}>
+      <CardHeader>
+        <CardTitle>Cluster {cluster.name}</CardTitle>
+        <span className="text-sm text-muted">{members === 1 ? "1 member" : `${count(members)} members`}</span>
+      </CardHeader>
+      <ul className="divide-y">
+        <li className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-4 py-3 text-sm">
+          <Server aria-hidden className="size-4 shrink-0 self-center text-muted" />
+          <span className="font-medium">{info.host}</span>
+          <span className="text-muted">
+            this engine · Ductus {info.version} · since {timestamp(info.started_at)}
+          </span>
+          <span className="basis-full text-muted">
+            {memberDoes({
+              host: info.host,
+              interfaces: info.interfaces,
+              lanes: info.lanes ?? 0,
+              role: info.role,
+              pools: info.pools,
+            })}
+          </span>
+        </li>
+        {cluster.others.map((e) => (
+          <li key={`${e.host}/${e.pid}`} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-4 py-3 text-sm">
+            <Server aria-hidden className="size-4 shrink-0 self-center text-muted" />
+            <span className="font-medium">{e.host}</span>
+            <span className="text-muted">
+              Ductus {e.version} · since {timestamp(e.started_at)} · pid {e.pid}
+            </span>
+            <span className="basis-full text-muted">
+              {memberDoes({
+                host: e.host,
+                interfaces: e.interfaces,
+                lanes: e.lanes ?? 0,
+                role: e.role,
+                pools: e.pools,
+              })}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </Card>
   );
 }
 

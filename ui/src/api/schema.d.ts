@@ -2612,6 +2612,7 @@ export interface components {
             fallback?: components["schemas"]["FallbackInfo"] | null;
             /** @description Its state and why: behind, stalled, errors, and how it compares with normal. */
             health: components["schemas"]["DestinationHealth"];
+            link?: components["schemas"]["LinkInfo"] | null;
             name: string;
             /** @description Set when it isn't the interface's owner. */
             owner?: string | null;
@@ -2842,6 +2843,12 @@ export interface components {
              *     then stand still, since nothing changed).
              */
             isolates: components["schemas"]["IsolateInfo"][];
+            /**
+             * Format: int64
+             * @description How many lanes this cluster member reads (the coordinator leases each lane of a clustered
+             *     interface to one member). Absent: not in a cluster.
+             */
+            lanes?: number | null;
             /**
              * @description Other engines running on this database, oldest first, and the interfaces each runs.
              *     An interface runs on one engine at a time.
@@ -3831,6 +3838,25 @@ export interface components {
              */
             resend: number;
         };
+        /** @description A `ductus:` destination's connection, as its engine knows it. */
+        LinkInfo: {
+            /** @description Connected now. */
+            connected: boolean;
+            /** @description The receiving engine it sends to (`host:port`): the one connected to now, or last. */
+            receiver: string;
+            /** @description The receiver is one of its `standby` receivers, not its `host`. */
+            standby: boolean;
+            /**
+             * Format: date-time
+             * @description Since when it has sent to a standby.
+             */
+            standby_since?: string | null;
+            /**
+             * Format: int64
+             * @description How many times it moved to another receiver since the engine started.
+             */
+            switches: number;
+        };
         /** @description A link-sourced interface's pause: its sending engines hold their messages. */
         LinkPauseInfo: {
             /** Format: date-time */
@@ -4062,8 +4088,17 @@ export interface components {
             cluster?: string | null;
             environment: string;
             host: string;
-            /** @description The interfaces it runs (respond-mode HTTP interfaces aren't claimed, so not listed). */
+            /**
+             * @description The interfaces it runs (respond-mode HTTP interfaces aren't claimed, so not listed). A
+             *     cluster member: those it shares with the other members, whether or not it holds their owner
+             *     row (the member that runs their file pickup and schedules).
+             */
             interfaces: string[];
+            /**
+             * Format: int64
+             * @description How many lanes a cluster member reads. Absent: not in a cluster.
+             */
+            lanes?: number | null;
             /** Format: int32 */
             pid: number;
             /** @description A cluster member's pools (`ductus run --pool`). Absent: the pool `default`, or none. */

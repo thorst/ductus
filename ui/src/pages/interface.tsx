@@ -349,6 +349,14 @@ function DestinationCard({ interfaceName, d }: { interfaceName: string; d: Schem
           <Field label="Catching up in">{h.catch_up_seconds != null ? `~${duration(h.catch_up_seconds)}` : "–"}</Field>
           <Field label="Last sent">{ago(h.last_sent_at)}</Field>
           {d.fallback && <Field label="Sent to fallback">{count(d.fallback.sent)}</Field>}
+          {/* A Ductus link: the receiving engine it sends to, a standby's said (1.2.9). */}
+          {d.link && (
+            <Field label="Sending to">
+              <span className="font-mono">{d.link.receiver}</span>
+              {d.link.standby && " (standby)"}
+              {!d.link.connected && " (not connected)"}
+            </Field>
+          )}
           {/* Rates come after the engine's first half minute; normal after an hour watched. */}
           {h.recent && (
             <Field label="In / out, last minutes">

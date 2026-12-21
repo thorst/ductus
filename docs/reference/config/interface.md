@@ -1116,6 +1116,26 @@ What this destination sends, said to the receiving engine when it connects (with
 
 Its settings are those of [`source.link.contract`](#sourcelinkcontract).
 
+### `destinations.<name>.ductus.standby`
+
+**Type:** list of settings, below
+
+Other receiving engines for these messages, tried in order when the one this destination sends to doesn't answer: the receiving site's standby (`ductus run --standby`), another member of its cluster, a disaster-recovery site. The link connects to `host` first, then to each standby until one takes the connection, and stays with that one until it fails: it doesn't go back to `host` while a standby answers.
+
+A message is stored once when the receivers share a database (a standby pair, a cluster): the receiver knows the link's ids. Receivers with databases of their own each store what they get, so a message whose acknowledgement was lost as one went down can be stored at both. The link is always TLS: each standby's certificate is for its own host name, from the destination's `tls.ca`. Default: none, the link waits for `host`. Example: `standby: [{ host: ductus-b2.hospital.org }]`.
+
+### `destinations.<name>.ductus.standby.host`
+
+**Type:** text · **Required**
+
+The standby engine's host name or address; its certificate must be for this name (the CA is the destination's `tls.ca`). Required. Example: `host: ductus-b2.hospital.org`.
+
+### `destinations.<name>.ductus.standby.port`
+
+**Type:** number
+
+Its link port. Default: the destination's `port`. Example: `port: 7701`.
+
 ### `retry`
 
 **Type:** settings, below

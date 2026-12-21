@@ -7,7 +7,7 @@
 use crate::InterfaceConfig;
 use crate::about::{HostQuery, System, given};
 use crate::config::{Destination, Source};
-use crate::ports::destination_endpoint;
+use crate::ports::destination_endpoints;
 use crate::resources::{Endpoint, Kind, Resources};
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::IpAddr;
@@ -143,7 +143,7 @@ pub fn impact<'a>(
                 system_reason("about.to", &c.about.to).into_iter().collect()
             };
             let mut endpoints = Vec::new();
-            if let Some(e) = destination_endpoint(&d.connector) {
+            for e in destination_endpoints(&d.connector) {
                 reasons.extend(host_reason("host", std::slice::from_ref(&e.host)));
                 endpoints.push(e.to_string());
             }

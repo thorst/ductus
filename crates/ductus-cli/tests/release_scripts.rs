@@ -257,3 +257,28 @@ fn the_dependency_diff_says_what_a_patch_changed() {
     assert!(!said.contains("vite"), "a development package: {said}");
     assert!(!script(root, "dependency-diff.py", &["v0.1.0"], "").0, "a tag that isn't there");
 }
+
+#[test]
+fn a_chart_is_pushed_only_as_the_release_it_says_it_is() {
+    // publish-chart.sh checks the file before it pushes anything, so no registry is needed here.
+    // helm is on CI's runners and installed by k8s-tools.sh; without it, nothing to check.
+    let helm = |args: &[&str]| Command::new("helm").args(args).output();
+    if helm(&["version", "--short"]).is_err() {
+        eprintln!("helm isn't installed: skipped");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().to_str().unwrap();
+    let chart = repo().join("packaging/helm/ductus");
+    let packaged =
+        helm(&["package", chart.to_str().unwrap(), "--version", "1.2.3", "--app-version", "1.2.3", "-d", out]).unwrap();
+    assert!(packaged.status.success(), "{}", String::from_utf8_lossy(&packaged.stderr));
+    let (ok, _, err) = script(&repo(), "publish-chart.sh", &["1.2.4", out, "oci://localhost:9/charts"], "");
+    assert!(!ok && err.contains("no ") && err.contains("ductus-1.2.4.tgz"), "{err}");
+    // A file named for another release than its chart says: refused before any push.
+    std::fs::rename(dir.path().join("ductus-1.2.3.tgz"), dir.path().join("ductus-9.9.9.tgz")).unwrap();
+    let (ok, _, err) = script(&repo(), "publish-chart.sh", &["9.9.9", out, "oci://localhost:9/charts"], "");
+    assert!(!ok && err.contains("is the chart's version '1.2.3', not 9.9.9"), "{err}");
+    let (ok, _, err) = script(&repo(), "publish-chart.sh", &["9.9.9"], "");
+    assert!(!ok && err.contains("usage: publish-chart.sh"), "{err}");
+}

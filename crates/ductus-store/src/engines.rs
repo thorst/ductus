@@ -68,6 +68,11 @@ pub struct EngineRow {
     pub pools: Option<Vec<String>>,
     /// A cluster member's role (`ductus run --role`): `intake` or `deliver`; None: both.
     pub role: Option<String>,
+    /// The interfaces a cluster member runs (`interface_members`), by name: those it owns and
+    /// those whose lanes it shares without owning them. Empty for an engine on its own.
+    pub runs: Vec<String>,
+    /// How many lanes a cluster member reads (`lane_leases`); 0 for an engine on its own.
+    pub lanes: i64,
 }
 
 /// An interface a claim found owned by a live engine.
@@ -465,11 +470,14 @@ impl Store {
         Ok(())
     }
 
-    /// The live engines on this database other than `instance`, oldest first, with what they own.
+    /// The live engines on this database other than `instance`, oldest first, with what they own
+    /// and, for cluster members, what they run and how many lanes they read.
     pub async fn other_engines(&self, instance: &str) -> Result<Vec<EngineRow>> {
         sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "SELECT e.instance, e.host, e.pid, e.version, e.environment, e.started_at, e.standby, e.cluster, e.pools, e.role,
-                    coalesce(array_agg(o.interface ORDER BY o.interface) FILTER (WHERE o.interface IS NOT NULL), '{{}}') AS interfaces
+                    coalesce(array_agg(o.interface ORDER BY o.interface) FILTER (WHERE o.interface IS NOT NULL), '{{}}') AS interfaces,
+                    array(SELECT m.interface FROM interface_members m WHERE m.instance = e.instance ORDER BY 1) AS runs,
+                    (SELECT count(*) FROM lane_leases l WHERE l.instance = e.instance) AS lanes
              FROM engines e LEFT JOIN interface_owners o ON o.instance = e.instance
              WHERE e.instance <> $1 AND e.stopped_at IS NULL AND {ALIVE}
              GROUP BY e.instance ORDER BY e.started_at"

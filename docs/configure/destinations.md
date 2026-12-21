@@ -255,4 +255,5 @@ itself and was resumed once it was back:
   leave both out, and it catches up in order once back. A message that keeps failing at a receiver
   that is up isn't an outage: `retry.max_attempts` quarantines it.
 - Not for `interface` destinations (they store in this database), and `fallback` not for `ductus`
-  ones.
+  ones: a link names the receiving site's other engines in
+  [`standby`](link.md#a-standby-receiver-standby) instead, and moves to the one that answers.

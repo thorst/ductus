@@ -298,7 +298,9 @@ groups:
 ```
 
 `ductus_destination_state` is 0 ok, 1 behind, 2 error, 3 stalled, 4 paused, 5 fallback (the
-mildest; `ductus_fallback_sent_total` counts what each destination with a fallback sent there);
+mildest; `ductus_fallback_sent_total` counts what each destination with a fallback sent there;
+`ductus_link_standby` is 1 while a link sends to one of its [`standby`](../configure/link.md#a-standby-receiver-standby)
+receivers, and `ductus_link_switches_total` counts its moves);
 `ductus_interface_state` is 0 ok, 1 silent, 2 missed, 3 stopped, 4 keyless, 5 hotspot (the numbers
 aren't an order: hotspot is the mildest, then keyless; `ductus_empty_keys_total` counts the empty
 keys, and `ductus_busiest_lane_share` is the busiest lane's share of the latest messages, 1 / lanes

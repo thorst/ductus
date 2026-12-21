@@ -120,7 +120,10 @@ servers or more with the same project, database and environment, each with `--cl
 give interfaces pools: [below](#pools-and-roles-machines-of-its-own-for-a-feed-separate-tiers)):
 
 - **Every member listens and stores** what it receives, so senders (through your load balancer)
-  may connect to any of them.
+  may connect to any of them. A Ductus engine sending over the link needs no load balancer: its
+  destination names one member as `host` and the others in
+  [`standby`](../configure/link.md#a-standby-receiver-standby), and moves to the next when one
+  ends.
 - **Each lane is read by one member**: an interface's lanes (`ordering.partitions`) are shared out,
   so a patient's messages are sent in order by one member, whichever member stored them. A
   message stored on a member that doesn't read its lane wakes the member that does, over the
@@ -145,9 +148,14 @@ INFO ductus_runtime::cluster: this engine's lanes changed interface=adt takes=[0
 
 **Who decides:** one member, the cluster's coordinator, leases the lanes; the others wait to take
 that role, asking the database nothing (as a standby waits). It plans when a member starts or
-ends, and when the members' load reports show a busy worker (below). The Overview's **other engines on this database** card and `GET
-/api/v1/engine` (`cluster`, and each of `others`) say which engines are members; the table
-`lane_leases` says who reads each lane ([schema](../schema.md)).
+ends, and when the members' load reports show a busy worker (below). The Overview's **Cluster**
+card lists every member, the engine you're looking at first: its host, version and start, the
+interfaces it runs (whether or not it holds their owner row), how many lanes it reads, its role
+and its pools. A delivering member that reads no lane yet says so ("reads no lane yet": it just
+joined, or the coordinator hasn't leased it any). `GET /api/v1/engine` gives the same (`cluster`
+and `lanes`, and each of `others` with the same `cluster`); engines outside the cluster stay under
+**other engines on this database**. The table `lane_leases` says who reads each lane
+([schema](../schema.md)).
 
 **Measured** (the official build's `demo-cluster.sh`, two members on one machine, one interface of
 8 lanes, 800 messages in through both members' listeners): from the ACK to the send, the 400 messages read by the other member took 12–14 ms on average (p95 26–31 ms) and the 400 read where they were stored 12–13 ms (p95 23–27 ms), over two runs: the wake costs about a millisecond. A member killed with
@@ -303,6 +311,8 @@ service stopped**. When the first server is gone:
    ([nuance](../nuances/engines.md#a-dead-engines-interfaces-are-free-at-once-a-vanished-hosts-within-25-s-level-3)).
 3. Point senders at it: a DNS name or a virtual IP that moves, so nobody reconfigures an EHR
    during an outage. Its `allow:` lists and certificates must cover the names senders use.
+   Another Ductus engine sending over the link needs neither: its destination lists this server
+   in [`standby`](../configure/link.md#a-standby-receiver-standby) and moves to it by itself.
 4. It sends what was waiting, in order, then everything new.
 
 Practice it: start the standby against a test database with the same project, and time the

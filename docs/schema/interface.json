@@ -3627,6 +3627,14 @@
             }
           ],
           "markdownDescription": "What this destination sends, said to the receiving engine when it connects (with the destination's format and the interface's ordering key, always): the receiver compares it with what its interface takes. Default: format and key only. Example: `contract: { types: [ADT^A01, ADT^A08], version: \"2.5.1\" }`."
+        },
+        "standby": {
+          "description": "Other receiving engines for these messages, tried in order when the one this destination sends to doesn't answer: the receiving site's standby (`ductus run --standby`), another member of its cluster, a disaster-recovery site. The link connects to `host` first, then to each standby until one takes the connection, and stays with that one until it fails: it doesn't go back to `host` while a standby answers.\n\nA message is stored once when the receivers share a database (a standby pair, a cluster): the receiver knows the link's ids. Receivers with databases of their own each store what they get, so a message whose acknowledgement was lost as one went down can be stored at both. The link is always TLS: each standby's certificate is for its own host name, from the destination's `tls.ca`. Default: none, the link waits for `host`. Example: `standby: [{ host: ductus-b2.hospital.org }]`.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/LinkStandby"
+          },
+          "markdownDescription": "Other receiving engines for these messages, tried in order when the one this destination sends to doesn't answer: the receiving site's standby (`ductus run --standby`), another member of its cluster, a disaster-recovery site. The link connects to `host` first, then to each standby until one takes the connection, and stays with that one until it fails: it doesn't go back to `host` while a standby answers.\n\nA message is stored once when the receivers share a database (a standby pair, a cluster): the receiver knows the link's ids. Receivers with databases of their own each store what they get, so a message whose acknowledgement was lost as one went down can be stored at both. The link is always TLS: each standby's certificate is for its own host name, from the destination's `tls.ca`. Default: none, the link waits for `host`. Example: `standby: [{ host: ductus-b2.hospital.org }]`."
         }
       },
       "additionalProperties": false,
@@ -3637,6 +3645,41 @@
         "tls"
       ],
       "markdownDescription": "`ductus:`: another Ductus engine, over the link."
+    },
+    "LinkStandby": {
+      "description": "One of a link's `standby` receivers.",
+      "type": "object",
+      "properties": {
+        "host": {
+          "description": "The standby engine's host name or address; its certificate must be for this name (the CA is the destination's `tls.ca`). Required. Example: `host: ductus-b2.hospital.org`.",
+          "type": "string",
+          "markdownDescription": "The standby engine's host name or address; its certificate must be for this name (the CA is the destination's `tls.ca`). Required. Example: `host: ductus-b2.hospital.org`."
+        },
+        "port": {
+          "description": "Its link port. Default: the destination's `port`. Example: `port: 7701`.",
+          "markdownDescription": "Its link port. Default: the destination's `port`. Example: `port: 7701`.",
+          "anyOf": [
+            {
+              "maximum": 65535,
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint16",
+              "minimum": 0
+            },
+            {
+              "type": "string",
+              "pattern": "^\\$\\{[^}]+\\}$"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "host"
+      ],
+      "markdownDescription": "One of a link's `standby` receivers."
     },
     "Dedupe": {
       "type": "object",

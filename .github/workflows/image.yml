@@ -6,6 +6,10 @@ name: Image
 # image-tags.sh. A dry run of ci.yml rehearses the push into a throwaway registry.
 #   gh workflow run image.yml -f tag=v1.0.0       # again, after a failure (it ends the same)
 # The first push makes the package private: make it public once (packaging/README.md "Container image").
+# Then the release's Helm chart (1.2.10), ductus-<v>.tgz, goes to oci://ghcr.io/thorst/charts/ductus
+# the same way (scripts/dev/publish-chart.sh): checked, pushed, pulled back, attested. Releases
+# before 1.2 hold no chart: nothing to push. Its package is private at first too (packaging/README.md
+# "Helm chart").
 on:
   release:
     types: [published]
@@ -40,7 +44,7 @@ jobs:
         run: |
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "not a release's tag: $TAG" >&2; exit 1; }
           [ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = false ] || { echo "$TAG isn't published" >&2; exit 1; }
-          gh release download "$TAG" --pattern '*-image-linux-*.tar.gz' --pattern SHA256SUMS --dir image || true
+          gh release download "$TAG" --pattern '*-image-linux-*.tar.gz' --pattern 'ductus-*.tgz' --pattern SHA256SUMS --dir image || true
           # Releases before 1.0 hold no image: nothing to push.
           if ! ls image/*-image-linux-*.tar.gz >/dev/null 2>&1; then
             [[ "$TAG" == v0.* ]] && { echo "$TAG has no container image"; exit 0; }
@@ -48,11 +52,13 @@ jobs:
             exit 1
           fi
           (cd image && sha256sum --check --ignore-missing --strict SHA256SUMS)
-          for f in image/*.tar.gz; do
+          for f in image/*.tar.gz image/*.tgz; do
+            [ -f "$f" ] || continue
             gh attestation verify "$f" -R "$GITHUB_REPOSITORY" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/ci.yml" --source-ref "refs/tags/$TAG"
             echo "attested: $f"
           done
           echo "found=true" >>"$GITHUB_OUTPUT"
+          if ls image/ductus-*.tgz >/dev/null 2>&1; then echo "chart=true" >>"$GITHUB_OUTPUT"; else echo "$TAG has no Helm chart"; fi
       - name: Sign in to ghcr.io
         if: steps.files.outputs.found == 'true'
         run: echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
@@ -68,4 +74,17 @@ jobs:
         with:
           subject-name: ghcr.io/thorst/ductus
           subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+      - name: Push the Helm chart
+        if: steps.files.outputs.chart == 'true'
+        id: chart
+        run: |
+          echo "$GH_TOKEN" | helm registry login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          bash scripts/dev/publish-chart.sh "${TAG#v}" image oci://ghcr.io/thorst/charts >>"$GITHUB_OUTPUT"
+      - name: Attest the chart (gh attestation verify oci://ghcr.io/thorst/charts/ductus:1.2.0)
+        if: steps.files.outputs.chart == 'true'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ghcr.io/thorst/charts/ductus
+          subject-digest: ${{ steps.chart.outputs.digest }}
           push-to-registry: true

@@ -29,7 +29,9 @@ The menu has three groups: the day to day first, then reports, then the engine i
 ### Overview
 
 The engine at a glance: what needs attention (the worst first), open alerts, certificates
-expiring, and other engines sharing the database. Start a shift here. "Cut off from the database"
+expiring, and other engines sharing the database. Start a shift here. A cluster member (the
+official build's [clustering](high-availability.md#a-cluster-engines-that-share-interfaces-official-build)) shows a
+**Cluster** card: every member, what it runs and how many lanes it reads, its role and pools. "Cut off from the database"
 across the top means the engine lost its database connection: it's still receiving, and sending
 waits until it's back ([nuance](../nuances/engines.md#losing-the-database-connection-pauses-sending-not-receiving-level-3)).
 

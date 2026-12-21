@@ -496,6 +496,7 @@ An interface's own `console` level for a while.
 | `connector` | text | Where it sends: `mllp lab.local:5000`, `http api billing /charges`, `file out`. |
 | `fallback` (optional) | [`FallbackInfo`](#fallbackinfo) or null |  |
 | `health` | [`DestinationHealth`](#destinationhealth) | Its state and why: behind, stalled, errors, and how it compares with normal. |
+| `link` (optional) | [`LinkInfo`](#linkinfo) or null |  |
 | `name` | text |  |
 | `owner` (optional) | text or null | Set when it isn't the interface's owner. |
 | `paused` (optional) | [`PauseInfo`](#pauseinfo) or null |  |
@@ -528,6 +529,7 @@ An interface's own `console` level for a while.
 | `host` | text | The server's name. |
 | `interfaces` | number |  |
 | `isolates` | list of [`IsolateInfo`](#isolateinfo) | Each worker thread's JavaScript isolate, by thread name: its heap and garbage collections as of its last collection (an isolate that allocates nothing collects nothing: its numbers then stand still, since nothing changed). |
+| `lanes` (optional) | number or null | How many lanes this cluster member reads (the coordinator leases each lane of a clustered interface to one member). Absent: not in a cluster. |
 | `others` | list of [`OtherEngine`](#otherengine) | Other engines running on this database, oldest first, and the interfaces each runs. An interface runs on one engine at a time. |
 | `pools` (optional) | list of text or null | A cluster member's pools (`ductus run --pool`): it runs only the interfaces whose `pool:` is one of them. Absent: the pool `default`, or not in a cluster. |
 | `releases` (optional) | [`ReleaseMode`](#releasemode) or null |  |
@@ -938,6 +940,18 @@ An interface's lanes (`ordering`): how many, and while a change is under way, th
 | `at` | time (RFC 3339) |  |
 | `error` | text | In words that can't quote a message (`HTTP 400 Bad Request`, `transform failed: TypeError at interfaces/adt/route.ts:6:11`); the message has the full text (`GET /messages/{id}`). |
 
+### `LinkInfo`
+
+A `ductus:` destination's connection, as its engine knows it.
+
+| Field | Type | |
+|---|---|---|
+| `connected` | true or false | Connected now. |
+| `receiver` | text | The receiving engine it sends to (`host:port`): the one connected to now, or last. |
+| `standby` | true or false | The receiver is one of its `standby` receivers, not its `host`. |
+| `standby_since` (optional) | time (RFC 3339) or null | Since when it has sent to a standby. |
+| `switches` | number | How many times it moved to another receiver since the engine started. |
+
 ### `LinkPauseInfo`
 
 A link-sourced interface's pause: its sending engines hold their messages.
@@ -1024,7 +1038,8 @@ A link-sourced interface's pause: its sending engines hold their messages.
 | `cluster` (optional) | text or null | The cluster it's a member of (`ductus run --cluster`, the official build). Absent: none. |
 | `environment` | text |  |
 | `host` | text |  |
-| `interfaces` | list of text | The interfaces it runs (respond-mode HTTP interfaces aren't claimed, so not listed). |
+| `interfaces` | list of text | The interfaces it runs (respond-mode HTTP interfaces aren't claimed, so not listed). A cluster member: those it shares with the other members, whether or not it holds their owner row (the member that runs their file pickup and schedules). |
+| `lanes` (optional) | number or null | How many lanes a cluster member reads. Absent: not in a cluster. |
 | `pid` | number |  |
 | `pools` (optional) | list of text or null | A cluster member's pools (`ductus run --pool`). Absent: the pool `default`, or none. |
 | `role` (optional) | text or null | A cluster member's role (`ductus run --role`): `intake` or `deliver`. Absent: both. |

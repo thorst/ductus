@@ -639,6 +639,10 @@ pub struct Facts<'a> {
     /// A Ductus link: how what it sends differs from what the receiving interface takes (the
     /// contract, compared at connect). Said on the page; the state is the queue's.
     pub differs: &'a [String],
+    /// A Ductus link sending to one of its `standby` receivers (1.2.9): how to say it ("sending
+    /// to its standby b2:7701 since 14:02"). Said on the page; not a problem by itself (a
+    /// receiving site's standby that took over is where messages go now).
+    pub standby: Option<String>,
     /// Its interface was stopped (its code ran away): why.
     pub stopped: Option<&'a str>,
     pub recent: Option<Recent>,
@@ -842,6 +846,10 @@ pub fn diagnose(facts: &Facts, now: DateTime<Utc>) -> Diagnosis {
 
     if !facts.differs.is_empty() {
         parts.push(format!("the receiving interface's contract differs: {}", facts.differs.join("; ")));
+    }
+
+    if let Some(standby) = &facts.standby {
+        parts.push(standby.clone());
     }
 
     if let Some(fallback) = &facts.fallback {
@@ -1266,6 +1274,21 @@ mod tests {
         let held = Facts { waiting: 40, paused: Some(said.into()), paused_by_engine: true, ..Default::default() };
         let d = diagnose(&held, now);
         assert_eq!((d.state, d.summary), (State::Stalled, format!("{said}, 40 waiting")));
+    }
+
+    #[test]
+    fn a_link_on_its_standby_is_ok_and_says_where() {
+        let now = Utc::now();
+        let on = "sending to its standby b2:7701 since 14:02";
+        let flowing = Facts { last_sent: Some(now - Span::seconds(2)), standby: Some(on.into()), ..Default::default() };
+        let d = diagnose(&flowing, now);
+        assert_eq!(
+            (d.state, d.summary.as_str()),
+            (State::Ok, "ok, sent 2s ago; sending to its standby b2:7701 since 14:02")
+        );
+        let d = diagnose(&Facts { quarantined: 1, ..flowing }, now);
+        assert_eq!(d.state, State::Error);
+        assert!(d.summary.ends_with(on), "{}", d.summary);
     }
 
     #[test]

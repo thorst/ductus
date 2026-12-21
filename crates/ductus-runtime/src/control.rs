@@ -1285,6 +1285,14 @@ impl Engine {
             held,
             window,
             differs: said.as_ref().filter(|s| s.connected).map(|s| s.differs.as_slice()).unwrap_or_default(),
+            standby: said.as_ref().filter(|s| s.standby).map(|s| {
+                let since = s.standby_since.map(|t| format!(" since {}", at(t))).unwrap_or_default();
+                let receiver = s.receiver.as_deref().unwrap_or("?");
+                match s.connected {
+                    true => format!("sending to its standby {receiver}{since}"),
+                    false => format!("on its standby {receiver}{since} (not connected now)"),
+                }
+            }),
             stopped: i.health.stopped(),
             recent,
             behind: i.config.behind_for(config),

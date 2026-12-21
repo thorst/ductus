@@ -7584,6 +7584,17 @@
             "$ref": "#/components/schemas/DestinationHealth",
             "description": "Its state and why: behind, stalled, errors, and how it compares with normal."
           },
+          "link": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LinkInfo",
+                "description": "A `ductus:` destination's connection (1.2.9): which receiving engine it sends to, when it\nhas connected since the engine started."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "name": {
             "type": "string"
           },
@@ -8149,6 +8160,14 @@
               "$ref": "#/components/schemas/IsolateInfo"
             },
             "description": "Each worker thread's JavaScript isolate, by thread name: its heap and garbage collections as\nof its last collection (an isolate that allocates nothing collects nothing: its numbers\nthen stand still, since nothing changed)."
+          },
+          "lanes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How many lanes this cluster member reads (the coordinator leases each lane of a clustered\ninterface to one member). Absent: not in a cluster."
           },
           "others": {
             "type": "array",
@@ -10480,6 +10499,44 @@
           }
         }
       },
+      "LinkInfo": {
+        "type": "object",
+        "description": "A `ductus:` destination's connection, as its engine knows it.",
+        "required": [
+          "receiver",
+          "connected",
+          "standby",
+          "switches"
+        ],
+        "properties": {
+          "connected": {
+            "type": "boolean",
+            "description": "Connected now."
+          },
+          "receiver": {
+            "type": "string",
+            "description": "The receiving engine it sends to (`host:port`): the one connected to now, or last."
+          },
+          "standby": {
+            "type": "boolean",
+            "description": "The receiver is one of its `standby` receivers, not its `host`."
+          },
+          "standby_since": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Since when it has sent to a standby."
+          },
+          "switches": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many times it moved to another receiver since the engine started.",
+            "minimum": 0
+          }
+        }
+      },
       "LinkPauseInfo": {
         "type": "object",
         "description": "A link-sourced interface's pause: its sending engines hold their messages.",
@@ -11120,7 +11177,15 @@
             "items": {
               "type": "string"
             },
-            "description": "The interfaces it runs (respond-mode HTTP interfaces aren't claimed, so not listed)."
+            "description": "The interfaces it runs (respond-mode HTTP interfaces aren't claimed, so not listed). A\ncluster member: those it shares with the other members, whether or not it holds their owner\nrow (the member that runs their file pickup and schedules)."
+          },
+          "lanes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How many lanes a cluster member reads. Absent: not in a cluster."
           },
           "pid": {
             "type": "integer",

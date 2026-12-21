@@ -254,6 +254,10 @@ pub struct EngineInfo {
     /// or `deliver` (sends, listens for nothing). Absent: both, or not in a cluster.
     #[serde(skip_serializing_if = "Option::is_none")]
     role: Option<String>,
+    /// How many lanes this cluster member reads (the coordinator leases each lane of a clustered
+    /// interface to one member). Absent: not in a cluster.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    lanes: Option<i64>,
     /// Other engines running on this database, oldest first, and the interfaces each runs.
     /// An interface runs on one engine at a time.
     others: Vec<OtherEngine>,
@@ -403,7 +407,9 @@ pub struct OtherEngine {
     version: String,
     environment: String,
     started_at: DateTime<Utc>,
-    /// The interfaces it runs (respond-mode HTTP interfaces aren't claimed, so not listed).
+    /// The interfaces it runs (respond-mode HTTP interfaces aren't claimed, so not listed). A
+    /// cluster member: those it shares with the other members, whether or not it holds their owner
+    /// row (the member that runs their file pickup and schedules).
     interfaces: Vec<String>,
     /// A standby (`ductus run --standby`, the official build): it runs nothing and takes this
     /// environment's interfaces over if the engine running them ends.
@@ -417,6 +423,35 @@ pub struct OtherEngine {
     /// A cluster member's role (`ductus run --role`): `intake` or `deliver`. Absent: both.
     #[serde(skip_serializing_if = "Option::is_none")]
     role: Option<String>,
+    /// How many lanes a cluster member reads. Absent: not in a cluster.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    lanes: Option<i64>,
+}
+
+impl OtherEngine {
+    fn of(e: ductus_store::EngineRow) -> Self {
+        // A member runs what it shares (`runs`) and what it owns: an owner row can outlast the
+        // member's rows for a moment while the coordinator passes it on.
+        let mut interfaces = e.interfaces;
+        if e.cluster.is_some() {
+            interfaces.extend(e.runs);
+            interfaces.sort();
+            interfaces.dedup();
+        }
+        Self {
+            lanes: e.cluster.is_some().then_some(e.lanes),
+            host: e.host,
+            pid: e.pid,
+            version: e.version,
+            environment: e.environment,
+            started_at: e.started_at,
+            interfaces,
+            standby: e.standby,
+            cluster: e.cluster,
+            pools: e.pools,
+            role: e.role,
+        }
+    }
 }
 
 #[derive(Serialize, ToSchema)]
@@ -557,7 +592,10 @@ impl HeapNumbers {
 async fn engine(engine: Eng, _caller: Caller) -> ApiResult<EngineInfo> {
     let interfaces = engine.interfaces();
     let snapshot = engine.snapshot().await?;
-    let others = engine.store.other_engines(&engine.instance).await?;
+    // One read for every live engine: this one's row gives its lane count.
+    let (me, others): (Vec<_>, Vec<_>) =
+        engine.store.live_engines().await?.into_iter().partition(|e| e.instance == engine.instance);
+    let cluster = engine.owner.cluster().map(str::to_string);
     Ok(Json(EngineInfo {
         version: env!("CARGO_PKG_VERSION"),
         environment: engine.environment.clone(),
@@ -579,24 +617,11 @@ async fn engine(engine: Eng, _caller: Caller) -> ApiResult<EngineInfo> {
             .collect(),
         isolates: engine.isolates.read().into_iter().map(IsolateInfo::of).collect(),
         holds_interfaces: engine.ownership.is_held(),
-        cluster: engine.owner.cluster().map(str::to_string),
+        lanes: cluster.as_ref().map(|_| me.first().map_or(0, |m| m.lanes)),
+        cluster,
         pools: Some(engine.owner.pools().to_vec()).filter(|p| !p.is_empty()),
         role: engine.owner.role().as_db().map(str::to_string),
-        others: others
-            .into_iter()
-            .map(|e| OtherEngine {
-                host: e.host,
-                pid: e.pid,
-                version: e.version,
-                environment: e.environment,
-                started_at: e.started_at,
-                interfaces: e.interfaces,
-                standby: e.standby,
-                cluster: e.cluster,
-                pools: e.pools,
-                role: e.role,
-            })
-            .collect(),
+        others: others.into_iter().map(OtherEngine::of).collect(),
         handover: engine.handed_over.get().map(|h| Handover {
             from_version: h.from.version.clone(),
             from_pid: h.from.pid,
@@ -850,6 +875,9 @@ pub struct DestinationStatus {
     /// Its `fallback:` (1.2.8), when it has one: where its messages go once its receiver has
     /// failed for `after`.
     fallback: Option<FallbackInfo>,
+    /// A `ductus:` destination's connection (1.2.9): which receiving engine it sends to, when it
+    /// has connected since the engine started.
+    link: Option<LinkInfo>,
     /// Set when it isn't the interface's owner.
     owner: Option<String>,
     /// Waiting to be delivered.
@@ -876,6 +904,21 @@ pub struct FallbackInfo {
     after_seconds: u64,
     /// Messages sent there since the engine started.
     sent: u64,
+}
+
+/// A `ductus:` destination's connection, as its engine knows it.
+#[derive(Serialize, ToSchema)]
+pub struct LinkInfo {
+    /// The receiving engine it sends to (`host:port`): the one connected to now, or last.
+    receiver: String,
+    /// Connected now.
+    connected: bool,
+    /// The receiver is one of its `standby` receivers, not its `host`.
+    standby: bool,
+    /// Since when it has sent to a standby.
+    standby_since: Option<DateTime<Utc>>,
+    /// How many times it moved to another receiver since the engine started.
+    switches: u64,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -1197,7 +1240,14 @@ fn connector_label(d: &Destination) -> String {
         ),
         Destination::Interface(target) => format!("interface {target}"),
         Destination::Ductus(link) => {
-            format!("Ductus link {}:{} interface {}{}", link.host, link.port, link.interface, link.tls.describe())
+            let standby: String = link.receivers().iter().skip(1).map(|(h, p)| format!(", standby {h}:{p}")).collect();
+            format!(
+                "Ductus link {}:{}{standby} interface {}{}",
+                link.host,
+                link.port,
+                link.interface,
+                link.tls.describe()
+            )
         }
     }
 }
@@ -1242,6 +1292,15 @@ fn interface_status(
                     connector: connector_label(&f.destination.connector),
                     after_seconds: f.after.as_secs(),
                     sent: stats::get(&stats.to_fallback),
+                }),
+                link: stats.link_said().and_then(|s| {
+                    Some(LinkInfo {
+                        receiver: s.receiver?,
+                        connected: s.connected,
+                        standby: s.standby,
+                        standby_since: s.standby_since,
+                        switches: s.switches,
+                    })
                 }),
                 owner: given(&d.owner)
                     .filter(|o| owner.is_none_or(|i| !ductus_core::owners::same(o, i)))

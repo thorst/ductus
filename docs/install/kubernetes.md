@@ -1,6 +1,7 @@
 # Kubernetes (Helm)
 
-The Helm chart in `packaging/helm/ductus` runs the [image](docker.md) on Kubernetes: one engine,
+The Helm chart (published with each release from 1.2 at `oci://ghcr.io/thorst/charts/ductus`;
+its source is `packaging/helm/ductus`) runs the [image](docker.md) on Kubernetes: one engine,
 or a [cluster](../operate/high-availability.md#a-cluster-engines-that-share-interfaces-official-build)
 of engines that share your interfaces (the official build), with a Deployment for each kind of
 member, a Service for each listener, readiness on `/api/v1/ready` and liveness on `/api/v1/health`.
@@ -36,11 +37,17 @@ one engine on Kubernetes can't (the chart's Recreate is a gap of one start; meas
 
 ## Install
 
-From a checkout of the repository (at the release's tag), with a `values.yaml` of your own:
+From the release's chart, with a `values.yaml` of your own:
 
 ```sh
-helm install ductus ./packaging/helm/ductus -f values.yaml --wait
+helm install ductus oci://ghcr.io/thorst/charts/ductus --version 1.2.0 -f values.yaml --wait
 ```
+
+**Name the version** (`--version`): the chart's version is the engine's, and the image's tag
+defaults to it, so pinning the chart pins the engine. Each release's chart is also among its files
+(`ductus-1.2.0.tgz`, in `SHA256SUMS`, with GitHub's attestation: `gh attestation verify
+oci://ghcr.io/thorst/charts/ductus:1.2.0 -R thorst/ductus`), for a site that installs from a file
+it checked, and `./packaging/helm/ductus` in a checkout at the release's tag is the same chart.
 
 `--wait` returns once every pod is ready: started and holding its interfaces (`GET /api/v1/ready`
 answers 200). One engine, one MLLP listener reachable inside the cluster:
@@ -73,7 +80,7 @@ say how to make the first token).
 ## Upgrading: a new image
 
 ```sh
-helm upgrade ductus ./packaging/helm/ductus -f values.yaml --set image.tag=2026.12.2 --wait
+helm upgrade ductus oci://ghcr.io/thorst/charts/ductus --version 1.2.0 -f values.yaml --set image.tag=2026.12.2 --wait
 ```
 
 - **A cluster rolls**: Kubernetes starts one new pod, which joins the cluster beside the old

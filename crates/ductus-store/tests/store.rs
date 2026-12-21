@@ -2574,6 +2574,14 @@ async fn cluster_members_share_an_interface_and_each_lane_has_one_reader() {
     let c_seen = seen.iter().find(|e| e.instance == c).unwrap();
     assert_eq!((c_seen.pools.as_deref(), c_seen.role.as_deref()), (Some(&["epic".to_string()][..]), Some("deliver")));
     assert_eq!(seen.iter().find(|e| e.instance == n).unwrap().pools, None, "no `--pool`: NULL");
+    // What each member runs and how many lanes it reads, for the Overview's Cluster card (1.2.10):
+    // c runs the interface without owning it or reading a lane yet; b reads both lanes.
+    assert_eq!((c_seen.interfaces.len(), c_seen.runs.as_slice(), c_seen.lanes), (0, &names[..], 0));
+    let everyone = store.live_engines().await.unwrap();
+    let b_seen = everyone.iter().find(|e| e.instance == b).unwrap();
+    assert_eq!((b_seen.runs.as_slice(), b_seen.lanes), (&names[..], 2));
+    let n_seen = everyone.iter().find(|e| e.instance == n).unwrap();
+    assert_eq!((n_seen.runs.len(), n_seen.lanes), (0, 0), "not a member: runs through ownership only");
     assert!(store.cluster_state(&cluster).await.unwrap().ended.is_empty(), "a joining member's claim forgets it too");
     let passed = ClusterPlan { owners: vec![(t.name.clone(), b.clone())], ..Default::default() };
     store.apply_cluster_plan(&passed).await.unwrap();

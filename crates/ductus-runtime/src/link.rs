@@ -580,8 +580,9 @@ struct Request {
 
 /// Where a `ductus:` destination sends: its connection's settings.
 pub struct Target {
-    pub host: String,
-    pub port: u16,
+    /// The receiving engines, in the order tried: the destination's `host:port`, then each
+    /// `standby`.
+    pub receivers: Vec<(String, u16)>,
     /// The interface on the receiving engine.
     pub interface: String,
     pub tls: Arc<rustls::ClientConfig>,
@@ -610,11 +611,30 @@ pub struct Said {
     /// How what this destination sends differs from what the receiving interface takes (its
     /// `welcome`'s contract): empty when they agree, or when the receiver said nothing (1.0).
     pub differs: Vec<String>,
+    /// The receiver connected to last (`host:port`), and whether it's a `standby` (1.2.9): kept
+    /// while disconnected, since the next connection tries it first.
+    pub receiver: Option<String>,
+    pub standby: bool,
+    /// Since when it has sent to a standby (the first connection to one after `host`); none
+    /// while on `host`.
+    pub standby_since: Option<DateTime<Utc>>,
+    /// How many times the link has moved to another receiver.
+    pub switches: u64,
 }
 
 impl Default for Said {
     fn default() -> Self {
-        Self { connected: false, engine: None, window: ductus_link::DEFAULT_WINDOW, paused: None, differs: Vec::new() }
+        Self {
+            connected: false,
+            engine: None,
+            window: ductus_link::DEFAULT_WINDOW,
+            paused: None,
+            differs: Vec::new(),
+            receiver: None,
+            standby: false,
+            standby_since: None,
+            switches: 0,
+        }
     }
 }
 
@@ -691,6 +711,8 @@ impl Link {
 async fn run(target: Target, mut requests: mpsc::Receiver<Request>, said: Arc<watch::Sender<Said>>) {
     let stream_id = ductus_link::stream_id(&target.engine, &target.sending_interface, &target.destination);
     let mut waiting: VecDeque<Request> = VecDeque::new();
+    // The receiver tried first: the one that answered last (a link stays with a standby).
+    let mut current = 0;
     loop {
         // Nothing to send: wait for something (or for every worker to have let go).
         if waiting.is_empty() {
@@ -699,12 +721,10 @@ async fn run(target: Target, mut requests: mpsc::Receiver<Request>, said: Arc<wa
                 None => return,
             }
         }
-        let connected = connect(&target, &stream_id).await;
-        let (mut wire, welcome) = match connected {
+        let connected = connect_any(&target, &stream_id, current).await;
+        let (mut wire, welcome, at) = match connected {
             Ok(c) => c,
-            Err(e) => {
-                let why = format!("{e:#}");
-                tracing::warn!(host = %target.host, port = target.port, error = %why, "link: can't connect");
+            Err(why) => {
                 // What's waiting now fails (or is held, while a pause said to be on is); the
                 // workers' back-off decides when to try again.
                 let answer = |why: &str| match said.borrow().paused.as_ref().filter(|h| h.kept(Utc::now())) {
@@ -733,12 +753,38 @@ async fn run(target: Target, mut requests: mpsc::Receiver<Request>, said: Arc<wa
             .unwrap_or_default();
         if !differs.is_empty() {
             tracing::warn!(
-                host = %target.host, interface = %target.interface, differs = %differs.join("; "),
+                receiver = %format!("{}:{}", target.receivers[at].0, target.receivers[at].1),
+                interface = %target.interface, differs = %differs.join("; "),
                 "link: what this destination sends differs from what the receiving interface takes"
             );
         }
+        let (host, port) = &target.receivers[at];
+        let receiver = format!("{host}:{port}");
+        if at != current {
+            let from = &target.receivers[current];
+            tracing::warn!(
+                from = %format!("{}:{}", from.0, from.1), to = %receiver, interface = %target.sending_interface,
+                destination = %target.destination, "link: switched to another receiver"
+            );
+        }
+        let switched = at != current;
+        current = at;
         said.send_modify(|s| {
-            *s = Said { connected: true, engine: Some(welcome.engine.clone()), window: welcome.window, paused, differs }
+            let standby_since = match at {
+                0 => None,
+                _ => s.standby_since.filter(|_| s.standby).or_else(|| Some(Utc::now())),
+            };
+            *s = Said {
+                connected: true,
+                engine: Some(welcome.engine.clone()),
+                window: welcome.window,
+                paused,
+                differs,
+                receiver: Some(receiver.clone()),
+                standby: at > 0,
+                standby_since,
+                switches: s.switches + u64::from(switched),
+            }
         });
         let ended = session(&mut wire, &mut waiting, &mut requests, &said, before).await;
         let why = match &ended {
@@ -746,7 +792,7 @@ async fn run(target: Target, mut requests: mpsc::Receiver<Request>, said: Arc<wa
             Err(e) => format!("{e:#}"),
         };
         if let Err(e) = &ended {
-            tracing::warn!(host = %target.host, port = target.port, error = %format!("{e:#}"), "link connection ended");
+            tracing::warn!(receiver = %receiver, error = %format!("{e:#}"), "link connection ended");
         }
         let held = said.borrow().paused.clone();
         for r in waiting.drain(..) {
@@ -779,16 +825,35 @@ fn held_words(h: &Held) -> String {
 
 type Stream = tokio_rustls::client::TlsStream<tokio::net::TcpStream>;
 
+/// Connect to the first receiver that answers, starting at `first` and going round the list:
+/// the connection, what it said, and which receiver it is. When none answers, why each didn't
+/// (one line for a destination without a standby, as before 1.2.9).
+async fn connect_any(target: &Target, stream_id: &str, first: usize) -> Result<(Wire<Stream>, Welcome, usize), String> {
+    let n = target.receivers.len();
+    let mut failed = Vec::new();
+    for at in (0..n).map(|i| (first + i) % n) {
+        let (host, port) = &target.receivers[at];
+        match connect(target, host, *port, stream_id).await {
+            Ok((wire, welcome)) => return Ok((wire, welcome, at)),
+            Err(e) => {
+                let why = format!("{e:#}");
+                tracing::warn!(host = %host, port, error = %why, "link: can't connect");
+                failed.push(if n == 1 { why } else { format!("{host}:{port}: {why}") });
+            }
+        }
+    }
+    Err(failed.join("; "))
+}
+
 /// Connect and check the handshake: a TLS 1.3 connection speaking ALPN `ductus-link/1`.
-async fn handshake(target: &Target) -> Result<Stream> {
-    let tcp = tokio::net::TcpStream::connect((target.host.as_str(), target.port))
-        .await
-        .with_context(|| format!("connecting to {}:{}", target.host, target.port))?;
+async fn handshake(target: &Target, host: &str, port: u16) -> Result<Stream> {
+    let tcp =
+        tokio::net::TcpStream::connect((host, port)).await.with_context(|| format!("connecting to {host}:{port}"))?;
     let _ = tcp.set_nodelay(true);
     let mut config = (*target.tls).clone();
     config.alpn_protocols = vec![ductus_link::ALPN.to_vec()];
-    let name = rustls::pki_types::ServerName::try_from(target.host.clone())
-        .map_err(|_| anyhow!("`{}` isn't a host name", target.host))?;
+    let name =
+        rustls::pki_types::ServerName::try_from(host.to_string()).map_err(|_| anyhow!("`{host}` isn't a host name"))?;
     let tls = tokio_rustls::TlsConnector::from(Arc::new(config))
         .connect(name, tcp)
         .await
@@ -798,16 +863,16 @@ async fn handshake(target: &Target) -> Result<Stream> {
         bail!("the receiver speaks {:?}; a link is TLS 1.3 only", session.protocol_version());
     }
     if session.alpn_protocol() != Some(ductus_link::ALPN) {
-        bail!("{}:{} isn't a Ductus link port (no ALPN `ductus-link/1`)", target.host, target.port);
+        bail!("{host}:{port} isn't a Ductus link port (no ALPN `ductus-link/1`)");
     }
     Ok(tls)
 }
 
 /// Connect, check the handshake, say `hello`, and read `welcome`: the connection, and what the
 /// receiver said.
-async fn connect(target: &Target, stream_id: &str) -> Result<(Wire<Stream>, Welcome)> {
+async fn connect(target: &Target, host: &str, port: u16, stream_id: &str) -> Result<(Wire<Stream>, Welcome)> {
     let open = async {
-        let mut wire = Wire::new(handshake(target).await?);
+        let mut wire = Wire::new(handshake(target, host, port).await?);
         wire.send(&Frame::Hello(Hello {
             versions: ductus_link::VERSIONS.to_vec(),
             interface: target.interface.clone(),
