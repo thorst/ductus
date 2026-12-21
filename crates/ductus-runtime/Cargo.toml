@@ -51,7 +51,7 @@ rustls-webpki = { version = "0.103.17", default-features = false }
 # OpenPGP on file and SFTP sources and destinations (`pgp.rs`, 0.7.8.1): rPGP, pure Rust (MIT or
 # Apache-2.0), so Linux and Windows decrypt alike with nothing to install. Its default `bzip2` reads
 # files a partner's tool compressed that way.
-pgp = "0.21.1"
+pgp = "0.22.0"
 # OTLP's protobuf messages, written by hand in `otlp.rs` (the step, prost included: +172 KB
 # stripped, measured; the OpenTelemetry SDK would add ~1 MB and 30 crates: v0.8 design C).
 prost = "0.14.6"
