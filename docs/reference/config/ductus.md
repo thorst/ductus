@@ -628,17 +628,18 @@ Phone numbers that get a text message (the alert's one-line title), in internati
 
 **Type:** list of settings, below
 
-Which health states alert, how badly, and to whom. Each state is matched by the first rule that names it; a state no rule names doesn't alert (`ductus validate` says which). Default: none (nothing alerts). Example: `rules: [{ when: [error, stalled, stopped], severity: critical, to: [oncall, chat] }, { when: [behind, silent, missed, keyless, hotspot, certificate], severity: warning, to: [chat] }]`.
+Which health states alert, how badly, and to whom. Each state is matched by the first rule that names it; a state no rule names doesn't alert (`ductus validate` says which). Default: none (nothing alerts). Example: `rules: [{ when: [error, stalled, stopped], severity: critical, to: [oncall, chat] }, { when: [behind, fallback, silent, missed, keyless, hotspot, certificate], severity: warning, to: [chat] }]`.
 
 ### `alerts.rules.when`
 
-**Type:** list of `error`, `stalled`, `behind`, `stopped`, `silent`, `missed`, `certificate`, `keyless`, `hotspot` · **Required**
+**Type:** list of `error`, `stalled`, `behind`, `stopped`, `silent`, `missed`, `certificate`, `keyless`, `hotspot`, `fallback` · **Required**
 
 The health states this rule covers:
 
 - `error`: a destination has quarantined messages someone must look at.
 - `stalled`: a destination has had messages waiting for over a minute and sent none (its receiver is down, or a message keeps failing).
 - `behind`: a destination's queue is past its `monitor.behind`.
+- `fallback`: a destination's receiver is down and its messages go to its `fallback:` instead: nothing waits, but the receiver isn't getting them. Worth a warning: someone should look at the receiver, and at what it missed once it's back.
 - `stopped`: an interface's code was stopped (it ran away or ran out of memory).
 - `silent`: nothing received within `monitor.active_within`.
 - `missed`: nothing received by `monitor.active_by`.
@@ -646,7 +647,7 @@ The health states this rule covers:
 - `hotspot`: one lane of an interface carries most of its latest messages (`monitor.hotspot`): they're sent one at a time, usually because one key sends far more than the rest. Worth a warning, rarely more.
 - `certificate`: a certificate the engine uses or connects to nears expiry, or expired.
 
-A paused destination never alerts: it's paused on purpose. Required. Example: `when: [error, stalled, stopped]`.
+A paused destination never alerts: it's paused on purpose (one its `hold_after` paused is `stalled`: a person has to resume it). Required. Example: `when: [error, stalled, stopped]`.
 
 ### `alerts.rules.severity`
 

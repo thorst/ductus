@@ -154,6 +154,13 @@ ends, and when the members' load reports show a busy worker (below). The Overvie
 60 messages waiting in its lanes: the other member read all 8 lanes 0.05–0.07 s after the kill, and sent the 60 about 1 s after (the receiver had been down: the member waited out its retry back-off before sending, see [retries](../configure/delivery.md#failures-retry)). Lanes moving back to a member that started again
 while 600 messages flowed lost none and kept every patient's order.
 
+**Pauses hold on every member.** A destination paused or resumed on one member (by a person, the
+API, or the destination's own [`hold_after`](../configure/destinations.md#when-the-receiver-is-down-fallback-and-hold_after)),
+or one of its keys, is told to the others over the cluster's channel, and each reads the pauses
+again and holds or sends: in `demo-cluster.sh`, the other member said *paused* 0.05 s after the
+pause, sent none of 40 messages stored while it lasted, and all 40 after the resume. A member
+whose listening connection dropped meanwhile reads the pauses again when it's back.
+
 **Lanes move by load, not only by count.** What a busy interface runs out of first is a
 destination's worker: it sends one message at a time, for every lane of its slot its member reads
 (a shared interface has one per destination; one with `isolation: dedicated` has `workers:`). So each member times

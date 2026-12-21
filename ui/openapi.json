@@ -6914,7 +6914,8 @@
         "required": [
           "destination",
           "status",
-          "attempts"
+          "attempts",
+          "fallback"
         ],
         "properties": {
           "attempts": {
@@ -6934,6 +6935,10 @@
           },
           "destination": {
             "type": "string"
+          },
+          "fallback": {
+            "type": "boolean",
+            "description": "Sent to the destination's `fallback:` receiver while its own was down (1.2.8): the\ndestination's receiver never got it."
           },
           "last_error": {
             "type": [
@@ -7563,6 +7568,17 @@
           "connector": {
             "type": "string",
             "description": "Where it sends: `mllp lab.local:5000`, `http api billing /charges`, `file out`."
+          },
+          "fallback": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FallbackInfo",
+                "description": "Its `fallback:` (1.2.8), when it has one: where its messages go once its receiver has\nfailed for `after`."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "health": {
             "$ref": "#/components/schemas/DestinationHealth",
@@ -8226,6 +8242,33 @@
           "error": {
             "type": "string",
             "description": "What went wrong, in plain words."
+          }
+        }
+      },
+      "FallbackInfo": {
+        "type": "object",
+        "description": "A destination's `fallback:` (1.2.8).",
+        "required": [
+          "connector",
+          "after_seconds",
+          "sent"
+        ],
+        "properties": {
+          "after_seconds": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How long the receiver's sends must have failed first, in seconds.",
+            "minimum": 0
+          },
+          "connector": {
+            "type": "string",
+            "description": "Where it sends, said as `connector` is: `mllp lab-dr.local:5000`, `file /data/held`."
+          },
+          "sent": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Messages sent there since the engine started.",
+            "minimum": 0
           }
         }
       },

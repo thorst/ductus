@@ -257,6 +257,10 @@ pub struct DestinationStats {
     pub link: std::sync::Mutex<Option<tokio::sync::watch::Receiver<crate::link::Said>>>,
     /// Where sampled messages' spans go (`telemetry.otlp.traces`).
     pub traces: Option<std::sync::Arc<crate::traces::Traces>>,
+    /// Messages sent to its `fallback:` receiver (1.2.8), counted in `sent` too.
+    pub to_fallback: AtomicU64,
+    /// Its receiver failing, as its workers here see it (1.2.8): `fallback:` and `hold_after`.
+    pub outage: crate::fallback::Outage,
 }
 
 impl DestinationStats {
@@ -295,6 +299,8 @@ impl DestinationStats {
             last_error: Default::default(),
             link: Default::default(),
             traces: None,
+            to_fallback: AtomicU64::new(0),
+            outage: Default::default(),
         }
     }
 

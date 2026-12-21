@@ -124,6 +124,9 @@ metric ductus_draining: gauge
 metric ductus_empty_keys_total label interface
 metric ductus_empty_keys_total label key
 metric ductus_empty_keys_total: counter
+metric ductus_fallback_sent_total label destination
+metric ductus_fallback_sent_total label interface
+metric ductus_fallback_sent_total: counter
 metric ductus_gc_collections_total label interface
 metric ductus_gc_collections_total label kind
 metric ductus_gc_collections_total label thread

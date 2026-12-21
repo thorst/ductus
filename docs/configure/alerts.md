@@ -22,7 +22,7 @@ alerts:
     chat: { webhook: { url: "${secret:TEAMS_WEBHOOK}", format: teams } }
   rules:
     - { when: [error, stalled, stopped], severity: critical, to: [oncall, chat] }
-    - { when: [behind, silent, missed, keyless, hotspot, certificate], severity: warning, to: [chat] }
+    - { when: [behind, fallback, silent, missed, keyless, hotspot, certificate], severity: warning, to: [chat] }
   repeat: 4h
   quiet: { between: "22:00-06:00", severities: [warning] }
   heartbeat: { url: "${secret:HEARTBEAT_URL}", every: 5m }
@@ -78,9 +78,10 @@ which.
 | State | Means | Usually |
 |---|---|---|
 | `error` | A destination has quarantined messages someone must look at | critical |
-| `stalled` | A destination has had messages waiting over a minute and sent none: its receiver is down, or a message keeps failing | critical |
+| `stalled` | A destination has had messages waiting over a minute and sent none: its receiver is down, or a message keeps failing; or its `hold_after` held it (a person has to resume it) | critical |
 | `stopped` | An interface's code was stopped (it ran away, or ran out of memory) | critical |
 | `behind` | A queue is past its `monitor.behind` | warning |
+| `fallback` | A destination's receiver is down and its messages go to its [`fallback:`](destinations.md#when-the-receiver-is-down-fallback-and-hold_after) instead: nothing waits, but the receiver isn't getting them | warning |
 | `silent` | Nothing received within `monitor.active_within` | warning, or critical for a core feed |
 | `missed` | Nothing received by `monitor.active_by` | warning |
 | `keyless` | An interface's ordering or dedupe keys read empty in most of its latest messages (`monitor.empty_keys`, on by default): usually a key path that doesn't match the sender's messages | warning |
@@ -89,8 +90,9 @@ which.
 
 `behind`, `silent` and `missed` need an interface's [`monitor`](keeping-and-watching.md#whats-expected-monitor)
 settings: nothing is expected until you say so (`keyless` is on by default for interfaces with
-keys, and `hotspot` for interfaces with an `ordering.key` and at least 2 lanes). **A paused destination never alerts** (it's paused
-on purpose), and an alert that's open when someone pauses stays open, quietly, until it's resumed
+keys, and `hotspot` for interfaces with an `ordering.key` and at least 2 lanes; `fallback` comes with a destination's
+`fallback:`). **A paused destination never alerts** (it's paused
+on purpose; one its `hold_after` paused is *stalled*), and an alert that's open when someone pauses stays open, quietly, until it's resumed
 ([nuance](../nuances/alerts.md#a-pause-never-alerts-and-holds-an-alert-open-level-2)).
 
 - **`warning`**: worth knowing today; held during quiet hours. **`critical`**: act now; never

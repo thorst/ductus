@@ -298,6 +298,7 @@ The code version that decided a delivery, and the deployment that brought it.
 | `attempts` | number |  |
 | `decided_by` (optional) | [`DecidedBy`](#decidedby) or null |  |
 | `destination` | text |  |
+| `fallback` | true or false | Sent to the destination's `fallback:` receiver while its own was down (1.2.8): the destination's receiver never got it. |
 | `last_error` (optional) | text or null | The last failure, or why it was filtered or quarantined. `hidden (needs the payloads permission)` for callers without it: the text can quote the message. |
 | `output` (optional) | text or null | What was sent, for destinations with `save_output: true`. |
 | `status` | text | `pending`, `sent`, `filtered` or `quarantined`. |

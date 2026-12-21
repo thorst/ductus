@@ -108,6 +108,12 @@ pub const METRICS: &[Metric] = &[
         help: "Temporary failures (each retry counts).",
     },
     Metric {
+        name: "ductus_fallback_sent_total",
+        kind: "counter",
+        labels: "interface, destination",
+        help: "Messages a destination sent to its `fallback:` receiver while its own was down (counted in `ductus_deliveries_total` too). Only for destinations with a fallback.",
+    },
+    Metric {
         name: "ductus_delivery_latency_seconds",
         kind: "histogram",
         labels: "interface, destination",
@@ -159,7 +165,7 @@ pub const METRICS: &[Metric] = &[
         name: "ductus_destination_state",
         kind: "gauge",
         labels: "interface, destination",
-        help: "0 ok, 1 behind (past its `behind` limit), 2 error (quarantined messages), 3 stalled, 4 paused.",
+        help: "0 ok, 1 behind (past its `behind` limit), 2 error (quarantined messages), 3 stalled, 4 paused, 5 fallback (its receiver is down: messages go to its `fallback:`). The numbers aren't an order: fallback is the mildest problem.",
     },
     Metric {
         name: "ductus_interface_state",
@@ -393,6 +399,13 @@ pub(crate) async fn collect(engine: &Shared, out: &mut (impl Sink + Send)) -> an
     each(&mut |i, n| {
         let d = &i.destinations[n].stats;
         out.sample(&[("interface", &i.config.name), ("destination", &d.name)], stats::get(&d.retries).into());
+    });
+    family(out, "ductus_fallback_sent_total");
+    each(&mut |i, n| {
+        if i.config.destinations().nth(n).is_some_and(|(_, d)| d.fallback.is_some()) {
+            let d = &i.destinations[n].stats;
+            out.sample(&[("interface", &i.config.name), ("destination", &d.name)], stats::get(&d.to_fallback).into());
+        }
     });
     for (name, pick) in [
         (

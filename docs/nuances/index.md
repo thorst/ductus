@@ -21,7 +21,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [The store (Postgres)](store.md) (9)
 - [Several engines on one database](engines.md) (15)
 - [Retention](retention.md) (7)
-- [Several destinations](destinations.md) (10)
+- [Several destinations](destinations.md) (13)
 - [Order, retries and durability](ordering.md) (13)
 - [Resending and correcting messages](resend.md) (5)
 - [Routing between interfaces](routes.md) (6)
@@ -113,7 +113,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [The Windows files aren't signed: SmartScreen says "unknown publisher"](windows.md#the-windows-files-arent-signed-smartscreen-says-unknown-publisher-level-1) (Windows)
 - [Certificate files: write the drive](windows.md#certificate-files-write-the-drive-level-1) (Windows)
 
-## Level 2: Practitioner (166)
+## Level 2: Practitioner (168)
 
 - [Stopping the engine: what finishes and what waits](delivery.md#stopping-the-engine-what-finishes-and-what-waits-level-2) (Messages and delivery)
 - [A start waits 30 s for a database that refuses, then says why](store.md#a-start-waits-30-s-for-a-database-that-refuses-then-says-why-level-2) (The store (Postgres))
@@ -128,6 +128,8 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [`when` reads the message as received, and filters with a reason](destinations.md#when-reads-the-message-as-received-and-filters-with-a-reason-level-2) (Several destinations)
 - [One destination down holds up only itself](destinations.md#one-destination-down-holds-up-only-itself-level-2) (Several destinations)
 - [Pausing a destination: at once, no questions, and it holds](destinations.md#pausing-a-destination-at-once-no-questions-and-it-holds-level-2) (Several destinations)
+- [A message sent to the fallback never reaches the receiver](destinations.md#a-message-sent-to-the-fallback-never-reaches-the-receiver-level-2) (Several destinations)
+- [`hold_after` holds until a person resumes it](destinations.md#hold_after-holds-until-a-person-resumes-it-level-2) (Several destinations)
 - [Filtering and quarantine are per destination](destinations.md#filtering-and-quarantine-are-per-destination-level-2) (Several destinations)
 - [An empty ordering key is a lane of its own](ordering.md#an-empty-ordering-key-is-a-lane-of-its-own-level-2) (Order, retries and durability)
 - [A key with several parts is empty when any part is; a filter that matches nothing reads empty](ordering.md#a-key-with-several-parts-is-empty-when-any-part-is-a-filter-that-matches-nothing-reads-empty-level-2) (Order, retries and durability)
@@ -282,7 +284,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [What goes to the Event Log, and what only to the files](windows.md#what-goes-to-the-event-log-and-what-only-to-the-files-level-2) (Windows)
 - [The Windows service can only touch what you give it](windows.md#the-windows-service-can-only-touch-what-you-give-it-level-2) (Windows)
 
-## Level 3: Professional (143)
+## Level 3: Professional (144)
 
 - [A message can be delivered twice](delivery.md#a-message-can-be-delivered-twice-level-3) (Messages and delivery)
 - [Your transform can run more than once for the same message](delivery.md#your-transform-can-run-more-than-once-for-the-same-message-level-3) (Messages and delivery)
@@ -304,6 +306,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [One retention change at a time per interface](retention.md#one-retention-change-at-a-time-per-interface-level-3) (Retention)
 - [A destination's own file has its own module-level values](destinations.md#a-destinations-own-file-has-its-own-module-level-values-level-3) (Several destinations)
 - [Pausing one key: that patient waits, in order, and everyone else goes on](destinations.md#pausing-one-key-that-patient-waits-in-order-and-everyone-else-goes-on-level-3) (Several destinations)
+- [Each engine decides by itself when its receiver is down](destinations.md#each-engine-decides-by-itself-when-its-receiver-is-down-level-3) (Several destinations)
 - [Adding, removing or renaming a destination](destinations.md#adding-removing-or-renaming-a-destination-level-3) (Several destinations)
 - [Many destinations on one interface: when to split](destinations.md#many-destinations-on-one-interface-when-to-split-level-3) (Several destinations)
 - [Order is per key, and one stuck message holds up its key](ordering.md#order-is-per-key-and-one-stuck-message-holds-up-its-key-level-3) (Order, retries and durability)

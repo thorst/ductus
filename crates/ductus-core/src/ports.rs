@@ -144,10 +144,10 @@ pub fn destination_endpoint(d: &Destination) -> Option<Endpoint> {
 pub fn outbound<'a>(configs: impl IntoIterator<Item = &'a InterfaceConfig>, resources: &Resources) -> Vec<Outbound> {
     let mut out = Vec::new();
     for c in configs {
-        for (name, d) in c.destinations() {
-            if let Some(e) = destination_endpoint(&d.connector) {
-                let used_by = format!("{} → {name}", c.name);
-                let tls = match &d.connector {
+        for d in c.connections() {
+            if let Some(e) = destination_endpoint(d.connector()) {
+                let used_by = format!("{} → {}", c.name, d.name());
+                let tls = match d.connector() {
                     Destination::Mllp { tls, .. } => connect_tls(tls.as_ref()),
                     Destination::Ductus(link) => connect_tls(Some(&link.tls)),
                     Destination::Http { ca, certificate, .. } if e.protocol == "HTTPS" => {

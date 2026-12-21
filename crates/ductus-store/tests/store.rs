@@ -606,6 +606,40 @@ async fn resend_puts_deliveries_back_in_place_and_records_what_they_were() {
     assert!(store.resend(r, OPERATOR).await.unwrap().is_empty());
 }
 
+/// A message a destination sent to its fallback (1.2.8) says so on its delivery, and only there; a
+/// resend sends it afresh, to whichever receiver works then.
+#[tokio::test]
+async fn a_delivery_sent_to_the_fallback_says_so_until_resent() {
+    use ductus_store::Resend;
+    let Some(store) = store().await else { return };
+    let t = Iface::new(&store, "fallback", &["archive", "lab"]).await;
+    let (lab, archive) = (t.id("lab"), t.id("archive"));
+    let m = store.insert(t.msg(0, b"MSH|1")).await.unwrap();
+    store.record_failure(m, lab, "connection refused (lab:7001)").await.unwrap();
+    store.finish(lab, &[sent(m).to_fallback()]).await.unwrap();
+    store.finish(archive, &[sent(m)]).await.unwrap();
+    let fallback = |store: &Store| {
+        let store = store.clone();
+        async move {
+            let d = store.deliveries(m).await.unwrap();
+            d.into_iter().map(|d| (d.destination, d.status, d.fallback, d.last_error)).collect::<Vec<_>>()
+        }
+    };
+    assert_eq!(
+        fallback(&store).await,
+        [
+            ("archive".into(), Status::Sent, false, None),
+            ("lab".into(), Status::Sent, true, Some("connection refused (lab:7001)".into())),
+        ],
+        "the receiver's error stays: why it went to the fallback"
+    );
+    assert_eq!(status_by_id(&store, m.id).await, Status::Sent);
+    let r = Resend { messages: &[m.id], destinations: &[lab], quarantined_only: false };
+    store.resend(r, OPERATOR).await.unwrap();
+    let after = fallback(&store).await;
+    assert_eq!((after[1].1, after[1].2), (Status::Pending, false), "resent: pending, no longer the fallback's");
+}
+
 #[tokio::test]
 async fn an_edited_copy_replaces_the_quarantined_delivery() {
     use ductus_store::{Copy, Edited};
@@ -720,15 +754,15 @@ fn fired<'a>(deliveries: Vec<(String, chrono::DateTime<chrono::Utc>)>) -> ductus
 }
 
 /// Every state an alert can be about is one `alert_state` accepts (its CHECK; `Condition::ALL` in
-/// ductus-core, which this crate doesn't depend on): `hotspot` came with migration 0051 (1.2.7).
+/// ductus-core, which this crate doesn't depend on): `hotspot` came with migration 0051 (1.2.7),
+/// `fallback` with 0052 (1.2.8).
 #[tokio::test]
 async fn every_alert_state_can_be_recorded() {
     let Some(store) = store().await else { return };
     let row = test_alert(&store, "states").await;
-    for (n, state) in ["error", "stalled", "behind", "stopped", "silent", "missed", "certificate", "keyless", "hotspot"]
-        .into_iter()
-        .enumerate()
-    {
+    let states =
+        ["error", "stalled", "behind", "stopped", "silent", "missed", "certificate", "keyless", "hotspot", "fallback"];
+    for (n, state) in states.into_iter().enumerate() {
         let change = ductus_store::AlertChange { state, event: None, ..fired(vec![]) };
         assert!(store.change_alert(row.id, row.rev + n as i64, &change).await.unwrap(), "{state}");
         assert_eq!(store.alert(row.id).await.unwrap().unwrap().state, state);
@@ -5909,6 +5943,7 @@ async fn a_period_resend_sends_what_was_chosen_and_backfills_a_destination_added
         reason: Some("why".into()),
         output: None,
         code_version: None,
+        fallback: false,
     };
     store
         .finish(

@@ -1066,6 +1066,7 @@ impl Engine {
         let row = self.store.pause(destination, by, reason).await?;
         let switch = self.pause_switch(destination)?;
         switch.set(row);
+        switch.tell(&self.store).await;
         self.monitor.send_modify(|_| {}); // live updates show it at once
         switch.get().ok_or_else(|| anyhow::anyhow!("the pause wasn't saved"))
     }
@@ -1076,9 +1077,19 @@ impl Engine {
         let ended = switch.get();
         let row = self.store.unpause(destination).await?;
         switch.set(Default::default());
+        switch.tell(&self.store).await;
         self.monitor.send_modify(|_| {});
         // Paused by another engine sharing the database: what was stored.
         Ok(ended.or_else(|| Paused::from_row(row)))
+    }
+
+    /// Another member of the cluster paused or resumed something (1.2.8, `P`): read the pauses
+    /// again, as a takeover does, and show it.
+    pub async fn pauses_changed_elsewhere(&self) {
+        if let Err(e) = self.activity.refresh_pauses(&self.store).await {
+            tracing::warn!(error = %format!("{e:#}"), "could not read the pauses another member changed; reading them again at the next change");
+        }
+        self.monitor.send_modify(|_| {});
     }
 
     /// Pause one key for a destination: from now on its workers hold that key's messages (or
@@ -1096,6 +1107,7 @@ impl Engine {
         let switch = self.pause_switch(destination)?;
         let row = self.store.pause_key(destination, key, quarantine, reason, by, until).await?;
         switch.key_paused(row.clone());
+        switch.tell(&self.store).await;
         self.monitor.send_modify(|_| {});
         Ok(row)
     }
@@ -1107,6 +1119,7 @@ impl Engine {
         let resumed = self.store.resume_key(destination, key).await?;
         // Only now: a worker that saw the pause still here held, or found it gone in the database.
         switch.key_resumed(key);
+        switch.tell(&self.store).await;
         if resumed.deliveries > 0 {
             for (id, wake, index) in self.kept.destinations() {
                 if id == destination {
@@ -1223,14 +1236,35 @@ impl Engine {
         let queue = snapshot.queue(id);
         let (recent, normal_inflow, normal_send_ms) = self.activity.trend(id, now);
         let last_error = stats.last_error();
-        let paused = self.paused(id).map(|p| {
-            let day = |t: DateTime<Utc>| self.zone.at(t).date_naive();
-            let at = if day(p.at) == day(now) { "%H:%M" } else { "%Y-%m-%d %H:%M" };
-            let at = self.zone.at(p.at).format(at);
+        let day = |t: DateTime<Utc>| self.zone.at(t).date_naive();
+        let at = |t: DateTime<Utc>| {
+            let at = if day(t) == day(now) { "%H:%M" } else { "%Y-%m-%d %H:%M" };
+            self.zone.at(t).format(at).to_string()
+        };
+        let pause = self.paused(id);
+        let paused_by_engine = pause.as_ref().is_some_and(|p| p.by == crate::fallback::HELD_BY);
+        let paused = pause.map(|p| {
+            let at = at(p.at);
             match p.reason {
+                // `hold_after`'s: its reason begins with who held it.
+                Some(reason) if paused_by_engine => match reason.strip_prefix("held by the engine: ") {
+                    Some(why) => format!("held by the engine at {at}: {why}"),
+                    None => format!("held by the engine at {at}: {reason}"),
+                },
                 Some(reason) => format!("paused by {} at {at}: {reason}", p.by),
                 None => format!("paused by {} at {at} (no reason yet)", p.by),
             }
+        });
+        // Its receiver down and its messages going to its fallback (1.2.8), as this engine sees it.
+        let fallback = config.fallback.as_ref().and_then(|f| {
+            let on = stats.outage.on_fallback(f.after, std::time::Instant::now())?;
+            let why = last_error.as_ref().map(|(_, e)| format!(" (last error: {})", monitor::first_line(e)));
+            Some(format!(
+                "on its fallback since {}{}, {} sent there",
+                at(on.since),
+                why.unwrap_or_default(),
+                monitor::count(on.sent)
+            ))
         });
         // A Ductus link: what its receiver said (a pause, a smaller window).
         let said = stats.link_said();
@@ -1246,6 +1280,8 @@ impl Engine {
             last_sent: stats.last_sent.get(),
             last_error: last_error.as_ref().map(|(at, e)| (*at, e.as_str())),
             paused,
+            paused_by_engine,
+            fallback,
             held,
             window,
             differs: said.as_ref().filter(|s| s.connected).map(|s| s.differs.as_slice()).unwrap_or_default(),

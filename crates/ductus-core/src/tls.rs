@@ -111,13 +111,13 @@ pub fn outbound<'a>(
 ) -> Vec<(String, ConnectTls)> {
     let mut all = Vec::new();
     for c in configs {
-        for (name, d) in c.destinations() {
-            let tls = match &d.connector {
+        for d in c.connections() {
+            let tls = match d.connector() {
                 Destination::Mllp { tls: Some(t), .. } => t.clone(),
                 Destination::Http { ca, certificate, .. } => ConnectTls::new(ca, certificate),
                 _ => continue,
             };
-            all.push((format!("interface `{}` destination `{name}`", c.name), tls));
+            all.push((format!("interface `{}` destination `{}`", c.name, d.name()), tls));
         }
     }
     for (name, api) in &resources.apis {
@@ -350,8 +350,9 @@ pub fn presented<'a>(
             }
             _ => {}
         }
-        for (name, d) in c.destinations() {
-            let (tls, to) = match &d.connector {
+        for d in c.connections() {
+            let name = d.name();
+            let (tls, to) = match d.connector() {
                 Destination::Mllp { host, port, tls: Some(t), .. } => (t.clone(), format!("{host}:{port}")),
                 Destination::Http { url: Some(url), ca, certificate, .. } => {
                     let to = crate::resources::Endpoint::from_url(url).map(|e| format!("{}:{}", e.host, e.port));

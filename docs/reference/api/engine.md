@@ -494,6 +494,7 @@ An interface's own `console` level for a while.
 | Field | Type | |
 |---|---|---|
 | `connector` | text | Where it sends: `mllp lab.local:5000`, `http api billing /charges`, `file out`. |
+| `fallback` (optional) | [`FallbackInfo`](#fallbackinfo) or null |  |
 | `health` | [`DestinationHealth`](#destinationhealth) | Its state and why: behind, stalled, errors, and how it compares with normal. |
 | `name` | text |  |
 | `owner` (optional) | text or null | Set when it isn't the interface's owner. |
@@ -542,6 +543,16 @@ An interface's own `console` level for a while.
 | Field | Type | |
 |---|---|---|
 | `error` | text | What went wrong, in plain words. |
+
+### `FallbackInfo`
+
+A destination's `fallback:` (1.2.8).
+
+| Field | Type | |
+|---|---|---|
+| `after_seconds` | number | How long the receiver's sends must have failed first, in seconds. |
+| `connector` | text | Where it sends, said as `connector` is: `mllp lab-dr.local:5000`, `file /data/held`. |
+| `sent` | number | Messages sent there since the engine started. |
 
 ### `FindingInfo`
 

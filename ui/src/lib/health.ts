@@ -1,6 +1,7 @@
 // The engine's health states (decisions.md "Monitoring"), ranked so a list can show the worst
-// first. Interfaces: ok / hotspot / keyless / silent / missed / stopped. Destinations: ok / behind / error /
-// stalled / paused. A paused destination was paused on purpose: shown, but not an alarm.
+// first. Interfaces: ok / hotspot / keyless / silent / missed / stopped. Destinations: ok / fallback / behind /
+// error / stalled / paused. A paused destination was paused on purpose: shown, but not an alarm (one its
+// `hold_after` paused is stalled: someone has to resume it).
 
 import type { Schemas } from "@/api/client";
 
@@ -10,6 +11,7 @@ const STATES: Record<string, { tone: Tone; rank: number; label: string }> = {
   ok: { tone: "ok", rank: 0, label: "OK" },
   paused: { tone: "paused", rank: 1, label: "Paused" },
   hotspot: { tone: "warn", rank: 2, label: "Hot lane" },
+  fallback: { tone: "warn", rank: 2, label: "On fallback" },
   keyless: { tone: "warn", rank: 2, label: "Keys empty" },
   behind: { tone: "warn", rank: 2, label: "Behind" },
   silent: { tone: "warn", rank: 2, label: "Silent" },

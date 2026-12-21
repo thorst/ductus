@@ -18,6 +18,7 @@ Counters and histograms count from when the engine started (`rate()` and `increa
 | `ductus_empty_keys_total` | counter | `interface`, `key` | Messages stored whose key read empty: `key="ordering"` (`ordering.key`: it waited in one lane with every other keyless message) or `key="dedupe"` (every `dedupe.keys` empty: not checked for duplicates). Only for interfaces with that key. Mostly empty means a wrong key path (the interface is `keyless`). |
 | `ductus_deliveries_total` | counter | `interface`, `destination`, `outcome` | Messages a destination finished, by outcome (sent, filtered, quarantined). |
 | `ductus_delivery_retries_total` | counter | `interface`, `destination` | Temporary failures (each retry counts). |
+| `ductus_fallback_sent_total` | counter | `interface`, `destination` | Messages a destination sent to its `fallback:` receiver while its own was down (counted in `ductus_deliveries_total` too). Only for destinations with a fallback. |
 | `ductus_delivery_latency_seconds` | histogram | `interface`, `destination` | From receipt to sent, waiting in the queue included. |
 | `ductus_wait_seconds` | histogram | `interface`, `destination` | From stored to the destination's worker picking the message up, its first try: the backlog, a pause, its key's order (1.1.3). |
 | `ductus_send_seconds` | histogram | `interface`, `destination` | Each successful send: the receiver's time. |
@@ -26,7 +27,7 @@ Counters and histograms count from when the engine started (`rate()` and `increa
 | `ductus_queue_pending` | gauge | `interface`, `destination` | Messages waiting for a destination. |
 | `ductus_queue_quarantined` | gauge | `interface`, `destination` | Messages quarantined by a destination (needing a person). |
 | `ductus_queue_oldest_seconds` | gauge | `interface`, `destination` | How long the oldest message waiting for a destination has waited. |
-| `ductus_destination_state` | gauge | `interface`, `destination` | 0 ok, 1 behind (past its `behind` limit), 2 error (quarantined messages), 3 stalled, 4 paused. |
+| `ductus_destination_state` | gauge | `interface`, `destination` | 0 ok, 1 behind (past its `behind` limit), 2 error (quarantined messages), 3 stalled, 4 paused, 5 fallback (its receiver is down: messages go to its `fallback:`). The numbers aren't an order: fallback is the mildest problem. |
 | `ductus_interface_state` | gauge | `interface` | 0 ok, 1 silent (nothing within `active_within`), 2 missed (nothing by `active_by`), 3 stopped, 4 keyless (keys read empty: `empty_keys`), 5 hotspot (one lane carries most messages: `hotspot`). The numbers aren't an order: hotspot is the mildest problem, then keyless. |
 | `ductus_busiest_lane_share` | gauge | `interface` | The share (0 to 1) of an interface's latest messages with an ordering key (`monitor.hotspot.last`) that its busiest lane carried; only interfaces with at least 2 lanes, once a message arrived. 1 / lanes is even. |
 | `ductus_destination_paused` | gauge | `interface`, `destination` | 1 while a destination is paused on purpose (`ductus pause`). |

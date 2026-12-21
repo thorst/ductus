@@ -22,6 +22,7 @@ mod destination;
 pub mod doctor;
 pub mod events;
 pub mod extensions;
+pub mod fallback;
 pub mod fault;
 mod fetch_guard;
 mod files;
@@ -1326,6 +1327,8 @@ async fn run_engine(root: &Path, database_url: &str, mut options: EngineOptions)
     owner.watch(store.clone(), stopping.clone());
     // Its part of the cluster, and the coordinator's when it's this member that decides.
     if let (Some(joining), Some((cluster, coordinator))) = (joining, coordinator) {
+        engine.activity.join_cluster(ductus_store::cluster_channel(&cluster));
+        let pauses = Arc::new(tokio::sync::Notify::new());
         let member = joining.build(cluster::Engine {
             store: store.clone(),
             instance: instance.clone(),
@@ -1333,7 +1336,17 @@ async fn run_engine(root: &Path, database_url: &str, mut options: EngineOptions)
             environment: options.env.clone(),
             ownership: owner.ownership.clone(),
             ended: ended.clone(),
+            pauses: pauses.clone(),
         });
+        // Pauses another member changed (`P`, 1.2.8): read again, one at a time.
+        let (changed, woken) = (engine.clone(), member.clone());
+        tokio::spawn(ended.clone().run_until_cancelled_owned(async move {
+            loop {
+                pauses.notified().await;
+                changed.pauses_changed_elsewhere().await;
+                woken.wake_everyone();
+            }
+        }));
         tokio::spawn(member.clone().run());
         tokio::spawn(coordinator.coordinate(member));
     }

@@ -267,6 +267,9 @@ jobs:
       - name: Hotspots demo (one patient's message blocks its worker, a receiver down, a hot patient)
         run: BIN=target/release/ductus bash scripts/demo-hotspots.sh
 
+      - name: Fallback demo (a down lab's messages go to its fallback until it's back, a device that holds itself after a minute until resumed)
+        run: BIN=target/release/ductus bash scripts/demo-fallback.sh
+
       - name: When and keys demo (routing without code, one patient paused and resumed in order, a pause that ends by itself, keys kept out of the log)
         run: BIN=target/release/ductus bash scripts/demo-keys.sh
 

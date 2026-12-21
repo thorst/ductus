@@ -168,6 +168,8 @@ retry:
 - A failure that can't pass (an AR, a 4xx, the code throwing) isn't retried: it's quarantined at
   once. The code's own temporary errors (a database down) are always retried.
 - A destination can set its own `retry`.
+- A receiver where waiting isn't right: send to a [`fallback`](destinations.md#when-the-receiver-is-down-fallback-and-hold_after)
+  while it's down, or hold the destination after a while (`hold_after`) until a person resumes it.
 
 ## Repeats: `dedupe`
 

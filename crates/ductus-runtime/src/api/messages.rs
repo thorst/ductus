@@ -127,6 +127,9 @@ pub struct DeliveryInfo {
     last_error: Option<String>,
     /// What was sent, for destinations with `save_output: true`.
     output: Option<String>,
+    /// Sent to the destination's `fallback:` receiver while its own was down (1.2.8): the
+    /// destination's receiver never got it.
+    fallback: bool,
     /// The code that decided it (0.7.3.2). None while pending, when a person decided it (dismissed,
     /// replaced by an edited copy), when the engine did without code (a destination removed), or
     /// when an engine before 0.7.3.2 did.
@@ -254,6 +257,7 @@ async fn message(engine: Eng, caller: Caller, Path(id): Path<i64>) -> ApiResult<
             attempts: d.attempts,
             last_error: caller.error(d.last_error),
             output: d.output.filter(|_| may_read).map(|o| String::from_utf8_lossy(&o).into_owned()),
+            fallback: d.fallback,
             decided_by: d.code_version.map(|hash| DecidedBy {
                 version: crate::code::short(&hash),
                 hash: crate::code::hex(&hash),

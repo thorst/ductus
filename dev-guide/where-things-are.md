@@ -43,7 +43,7 @@ crates/ductus-runtime  engine: lib.rs (startup, its phases timed), code.rs (code
                        session (browser sign-in), ui (serves the embedded web UI; build.rs embeds ui/dist)),
                        project.rs (what code uses, via the type checker), ingest.rs (also the receiving
                        side of routes: accept_routed), http.rs, files.rs (file/SFTP sources; records: core's split.rs), sftp.rs,
-                       schedule.rs, worker.rs, child.rs (`isolation: process`: the engine's side and `ductus isolate`'s, JSON lines over the pipes), health.rs (stopped interfaces), destination.rs, keys.rs (re-exports
+                       schedule.rs, worker.rs (also `fallback:` and `hold_after` in its send loop, 1.2.8), fallback.rs (a destination's outage as its workers see it: when to send to the fallback, retry the receiver, hold), child.rs (`isolation: process`: the engine's side and `ductus isolate`'s, JSON lines over the pipes), health.rs (stopped interfaces), destination.rs, keys.rs (re-exports
                        core's keys.rs and document.rs), key_functions.rs (`{ script: key.ts }`: the
                        engine's one key thread and isolate, loads and calls, why a key failed),
                        allow.rs (who may connect: admissions per listener, the one task keeping host names

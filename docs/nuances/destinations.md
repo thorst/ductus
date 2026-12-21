@@ -22,7 +22,7 @@ What could surprise you here, why it is so, and what to do. Each entry has a lev
 - **What to do:** watch each destination's queue, not just the interface's.
 
 ## Pausing a destination: at once, no questions, and it holds (level 2)
-- **What:** `ductus pause <interface> [destination]` (or the API) stops sending to that destination at once: no new sends and no retries. A send already under way finishes. Messages keep arriving and wait, in order. No reason is needed to pause. Add one when there's time by running it again with `--reason "..."` (until then it shows "no reason yet"). The pause is stored, so a restart or a failover keeps it. A paused destination doesn't hold up a drain. `ductus resume <interface> [destination]` sends the backlog in order. Without arguments, `ductus resume` ends a drain.
+- **What:** `ductus pause <interface> [destination]` (or the API) stops sending to that destination at once: no new sends and no retries. A send already under way finishes. Messages keep arriving and wait, in order. No reason is needed to pause. Add one when there's time by running it again with `--reason "..."` (until then it shows "no reason yet"). The pause is stored, so a restart or a failover keeps it; in a cluster every member holds it within a moment (1.2.8: measured 0.05 s), and a resume reaches them the same way. A paused destination doesn't hold up a drain. `ductus resume <interface> [destination]` sends the backlog in order. Without arguments, `ductus resume` ends a drain.
 - **Why:** in an emergency (a receiver breached, a vendor sending garbage back) you stop the damage first and explain after. A destination that's merely down already waits and retries by itself, so it needs no pause.
 - **What to do:**
   - Down for minutes to hours: do nothing; it retries.
@@ -43,6 +43,24 @@ What could surprise you here, why it is so, and what to do. Each entry has a lev
   - One patient or order to sort out at the receiver: pause the key, fix it, resume it, and the receiver gets the key's messages in order.
   - Messages that must be looked at one by one (say, to edit and send a corrected copy): pause with `--quarantine`, then resend or dismiss them from the quarantine.
   - Many keys at once, or every key: pause the destination instead.
+
+## A message sent to the fallback never reaches the receiver (level 2)
+- **What:** with [`fallback:`](../configure/destinations.md#when-the-receiver-is-down-fallback-and-hold_after), a message the destination sends to its fallback while its receiver is down counts as sent for that destination. When the receiver is back it gets the messages after the switch back, not those that went to the fallback. The message's page says where each went ("to its fallback"; `fallback: true` in `GET /messages/{id}`), its last error says why (the receiver's failure), and `ductus_fallback_sent_total` counts them.
+- **Why:** a fallback is for a receiver that can be stood in for (a standby server that shares the receiver's data, a folder someone loads by hand). Sending everything again to the receiver afterwards would deliver twice wherever the stand-in already passed it on.
+- **What to do:**
+  - A fallback the receiver can't see (a folder): someone loads what went there once it's back. The destination's state, *fallback*, says how many went and since when; add `fallback` to an alert rule so someone hears.
+  - To send them to the receiver too: [resend](../operate/resend.md) them to the destination once it's back and has taken a message again (the destination's state is *ok*): until then a resent message can go to the fallback again.
+  - A receiver that must get every message itself: no fallback; it waits and catches up in order.
+
+## Each engine decides by itself when its receiver is down (level 3)
+- **What:** whether a destination is on its fallback, and how long `hold_after` has run, is judged by each engine from its own sends, in memory. In a cluster each member switches on its own, by the lanes it reads: one member can be on the fallback while another, whose sends work (or which has sent nothing yet), isn't. A restart starts from "the receiver works", so the first message after it waits `after` again. Only a send can tell the receiver is back: with no messages, a destination stays *fallback* until the next one. While on the fallback, the receiver is tried with a real message at most every back-off (doubling from `retry.initial_backoff` to `max_backoff`), one worker at a time; a receiver that doesn't answer costs that message its `timeout` before it goes to the fallback.
+- **Why:** a receiver can be down for one member and up for another (a firewall, a route), and a send is the only test that's sure. Keeping it in memory adds no database work to every send.
+- **What to do:** keep `after` above a receiver's usual restart (a few minutes), so a restart doesn't send messages to the fallback. Keep the destination's `timeout` short where tries cost the fallback's messages time.
+
+## `hold_after` holds until a person resumes it (level 2)
+- **What:** a destination with [`hold_after`](../configure/destinations.md#when-the-receiver-is-down-fallback-and-hold_after) pauses itself once it has delivered nothing for that long while its sends fail (to the receiver, and to its fallback if it has one). It's an ordinary pause, by `engine`, with the reason ("held by the engine: nothing delivered for 30 min (`hold_after`); last error: …"): stored, in the audit log as the engine's `destination.pause`, held on every member of a cluster, ended by `ductus resume` or the console. Unlike a person's pause, it shows as *stalled*, so the `stalled` alert fires. Nothing is retried while it holds, and it doesn't end when the receiver comes back. A destination whose messages fail for a reason that isn't an outage (each message refused for good with an error that looks temporary) holds too, once nothing got through for that long.
+- **Why:** for a receiver whose team must check it before it takes a backlog, or whose failed tries cost something: retrying until it works is the wrong default there, and a person decides when it resumes.
+- **What to do:** resume it once the receiver's team says it's ready: the backlog goes in order (at the destination's rate limit, if it has one). For a receiver that should simply catch up when it's back, leave `hold_after` out.
 
 ## Filtering and quarantine are per destination (level 2)
 - **What:** `return null`, `kill()` and `quarantine()` in a destination's function apply to that destination only. The message still goes to the others.

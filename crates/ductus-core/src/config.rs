@@ -890,6 +890,54 @@ pub struct DestinationConfig {
     pub owner: Option<String>,
     pub monitor: crate::monitor::DestinationMonitor,
     pub custom: crate::docs::Custom,
+    /// Where its messages go while its receiver is down (1.2.8): another connector, with the
+    /// destination's own code, format and retries.
+    pub fallback: Option<Box<Fallback>>,
+    /// Pause the destination once it has delivered nothing for this long while failing (1.2.8).
+    pub hold_after: Option<Duration>,
+}
+
+/// One connection a destination makes (`InterfaceConfig::connections`): its own, or its
+/// fallback's.
+#[derive(Debug, Clone)]
+pub struct Connection<'a> {
+    /// The destination's name.
+    pub destination_name: &'a str,
+    pub destination: &'a DestinationConfig,
+    /// Its `fallback:`'s connector, not its own.
+    pub fallback: bool,
+}
+
+impl<'a> Connection<'a> {
+    /// How it's named in messages and lists: `lab`, or `lab (fallback)`.
+    pub fn name(&self) -> String {
+        match self.fallback {
+            false => self.destination_name.to_string(),
+            true => format!("{} (fallback)", self.destination_name),
+        }
+    }
+
+    /// Where it's written in interface.yaml: `destinations.lab`, or `destinations.lab.fallback`.
+    pub fn at(&self) -> Vec<&'a str> {
+        let mut at = vec!["destinations", self.destination_name];
+        if self.fallback {
+            at.push("fallback");
+        }
+        at
+    }
+
+    pub fn connector(&self) -> &'a Destination {
+        &self.destination.connector
+    }
+}
+
+/// A destination's `fallback:` (1.2.8): after its sends have failed for `after`, its messages go
+/// to `destination` instead, the same destination with the fallback's connector (so its code,
+/// format, retries and owner are the destination's own).
+#[derive(Debug, Clone)]
+pub struct Fallback {
+    pub after: Duration,
+    pub destination: DestinationConfig,
 }
 
 /// A destination in a schema: one connector key (`mllp`, `file`, ...) beside the options, as
@@ -1066,6 +1114,102 @@ struct RawDestination {
     /// ana@hospital.org }`.
     #[serde(default)]
     custom: crate::docs::Custom,
+    /// Another receiver for this destination's messages while its own is down: after its sends
+    /// have failed for `after`, each message goes to the fallback instead, until a send to the
+    /// receiver works again. One connector key (`mllp`, `file`, `sftp` or `http`) beside `after`;
+    /// the message is the one this destination's code made, and its retries, rate limit and
+    /// owner are the destination's own.
+    ///
+    /// For a receiver with a standby (a second lab server, a disaster-recovery site), or a
+    /// folder someone loads by hand when the receiver is back. While the receiver is down, the
+    /// engine tries it again with a real message at most every `retry.max_backoff` (one worker at
+    /// a time), and sends the rest to the fallback; the first send there that works ends it. A
+    /// message sent to the fallback counts as sent: the receiver never gets it, and its page says
+    /// where it went. Each engine judges its own sends (in a cluster, each member). Not for
+    /// `interface` or `ductus` destinations. Default: none, the destination's messages wait and
+    /// are retried. Example: `fallback: { after: 5m, mllp: { host: lab-dr.hospital.org, port:
+    /// 7001 } }`.
+    #[serde(default)]
+    #[cfg_attr(test, schemars(with = "Option<Fallback>"))]
+    fallback: Option<RawFallback>,
+    /// Pause the destination by itself once it has delivered nothing for this long while its
+    /// sends fail (to the receiver, and to its `fallback` if it has one): the messages wait,
+    /// nothing is retried, and the destination shows as stalled ("held by the engine") until a
+    /// person resumes it (`ductus resume`, the console). For a receiver that must not get a
+    /// backlog unannounced when it comes back (its team checks it first), or one whose failures
+    /// cost something per try. The pause is recorded in the audit log as the engine's, and
+    /// reaches every member of a cluster. At least `1m`, and longer than `fallback.after`.
+    /// Default: none, retried until it works. Example: `hold_after: 30m`.
+    #[serde(default, deserialize_with = "duration_opt")]
+    #[cfg_attr(test, schemars(with = "Option<crate::schema::shapes::Duration>"))]
+    hold_after: Option<Duration>,
+}
+
+/// A destination's `fallback:` as written: `after` beside exactly one connector key.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawFallback {
+    #[serde(default = "defaults::fallback_after", deserialize_with = "duration")]
+    after: Duration,
+    #[serde(default)]
+    mllp: Option<serde_yaml_ng::Value>,
+    #[serde(default)]
+    file: Option<serde_yaml_ng::Value>,
+    #[serde(default)]
+    sftp: Option<serde_yaml_ng::Value>,
+    #[serde(default)]
+    http: Option<serde_yaml_ng::Value>,
+}
+
+/// `fallback:` in a schema: `after` beside one of the connectors it can use.
+#[cfg(test)]
+impl schemars::JsonSchema for Fallback {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "Fallback".into()
+    }
+    fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        let connectors = serde_json::to_value(Destination::json_schema(generator)).expect("JSON");
+        let duration =
+            serde_json::to_value(generator.subschema_for::<crate::schema::shapes::Duration>()).expect("JSON");
+        let after = serde_json::json!({
+            "allOf": [duration],
+            "description": "How long the destination's sends must have failed before its messages go to the fallback. \
+        A receiver's restart usually takes less; what goes to the fallback the receiver never gets. Default: `5m`. Example: `after: 2m`."
+        });
+        let one_of: Vec<serde_json::Value> = connectors["oneOf"]
+            .as_array()
+            .expect("one schema per connector")
+            .iter()
+            .filter_map(|variant| {
+                let (key, connector) = variant["properties"].as_object().and_then(|p| p.iter().next())?;
+                FALLBACK_CONNECTORS.contains(&key.as_str()).then(|| {
+                    let mut connector = connector.clone();
+                    if let (Some(d), None) = (variant.get("description"), connector.get("description")) {
+                        connector["description"] = d.clone();
+                    }
+                    serde_json::json!({
+                        "type": "object",
+                        "properties": { "after": after, key.as_str(): connector },
+                        "required": [key],
+                        "additionalProperties": false
+                    })
+                })
+            })
+            .collect();
+        schemars::json_schema!({ "oneOf": one_of, "x-type": "`after` and a connector (mllp, file, sftp, http)" })
+    }
+}
+
+/// The connectors a `fallback:` can use: those that send to a receiver (a route stores, and a
+/// link has its own answers).
+#[cfg(test)]
+const FALLBACK_CONNECTORS: [&str; 4] = ["mllp", "file", "sftp", "http"];
+
+/// One connector key's value as a connector: `(kind, value)` → `Destination`.
+fn read_connector(kind: &str, value: serde_yaml_ng::Value) -> std::result::Result<Destination, String> {
+    let map = serde_yaml_ng::Mapping::from_iter([(kind.into(), value)]);
+    serde_yaml_ng::with::singleton_map_recursive::deserialize(serde_yaml_ng::Value::Mapping(map))
+        .map_err(|e| e.to_string())
 }
 
 impl TryFrom<RawDestination> for DestinationConfig {
@@ -1079,18 +1223,25 @@ impl TryFrom<RawDestination> for DestinationConfig {
             ("interface", raw.interface),
             ("ductus", raw.ductus),
         ];
-        let mut connectors = connectors
-            .into_iter()
-            .filter_map(|(kind, value)| value.map(|v| serde_yaml_ng::Mapping::from_iter([(kind.into(), v)])));
-        let (Some(connector), None) = (connectors.next(), connectors.next()) else {
+        let mut connectors = connectors.into_iter().filter_map(|(kind, value)| value.map(|v| (kind, v)));
+        let (Some((kind, value)), None) = (connectors.next(), connectors.next()) else {
             return Err(
                 "a destination needs exactly one of `mllp`, `file`, `sftp`, `http`, `interface` or `ductus`".into()
             );
         };
-        let connector =
-            serde_yaml_ng::with::singleton_map_recursive::deserialize(serde_yaml_ng::Value::Mapping(connector))
-                .map_err(|e| e.to_string())?;
-        Ok(Self {
+        let connector = read_connector(kind, value)?;
+        let fallback = match raw.fallback {
+            None => None,
+            Some(f) => {
+                let connectors = [("mllp", f.mllp), ("file", f.file), ("sftp", f.sftp), ("http", f.http)];
+                let mut connectors = connectors.into_iter().filter_map(|(kind, value)| value.map(|v| (kind, v)));
+                let (Some((kind, value)), None) = (connectors.next(), connectors.next()) else {
+                    return Err("`fallback` needs `after` and exactly one of `mllp`, `file`, `sftp` or `http`".into());
+                };
+                Some((f.after, read_connector(kind, value).map_err(|e| format!("fallback: {e}"))?))
+            }
+        };
+        let mut destination = Self {
             connector,
             script: raw.script,
             transform: raw.transform,
@@ -1104,7 +1255,14 @@ impl TryFrom<RawDestination> for DestinationConfig {
             owner: raw.owner,
             monitor: raw.monitor,
             custom: raw.custom,
-        })
+            fallback: None,
+            hold_after: raw.hold_after,
+        };
+        if let Some((after, connector)) = fallback {
+            let alone = Self { connector, hold_after: None, ..destination.clone() };
+            destination.fallback = Some(Box::new(Fallback { after, destination: alone }));
+        }
+        Ok(destination)
     }
 }
 
@@ -1597,6 +1755,9 @@ mod defaults {
     pub fn max_backoff() -> std::time::Duration {
         std::time::Duration::from_secs(60)
     }
+    pub fn fallback_after() -> std::time::Duration {
+        std::time::Duration::from_secs(300)
+    }
     pub fn dedupe_keys() -> Vec<super::KeyPart> {
         vec!["MSH-10".into()]
     }
@@ -1811,42 +1972,52 @@ impl InterfaceConfig {
                     refuse!(key(&["ductus", "contract"]), "{}: contract: {problem}", what());
                 }
             }
-            if let Destination::Sftp { server, .. } = &d.connector
-                && server.trim().is_empty()
-            {
-                refuse!(key(&["sftp"]), "{}: SFTP needs `server` (a name under `sftp:` in resources.yaml)", what());
-            }
-            if let Destination::Http { url, api, path, ca, certificate, .. } = &d.connector {
-                let tls = ca.is_some() || certificate.is_some();
-                if tls && api.is_some() {
-                    refuse!(
-                        key(&["http"]),
-                        "{}: `ca` and `certificate` go on the API in resources.yaml (it brings them)",
-                        what()
-                    );
+            // The checks of a connector's own settings, for its fallback's too.
+            let fallback = d.fallback.as_ref().map(|f| (&f.destination.connector, true));
+            for (connector, of_fallback) in std::iter::once((&d.connector, false)).chain(fallback) {
+                let what = || match of_fallback {
+                    false => format!("destination `{name}`"),
+                    true => format!("destination `{name}`: fallback"),
+                };
+                let under: &[&'static str] = if of_fallback { &["fallback"] } else { &[] };
+                let key = |more: &[&'static str]| [here.as_slice(), under, more].concat();
+                if let Destination::Sftp { server, .. } = connector
+                    && server.trim().is_empty()
+                {
+                    refuse!(key(&["sftp"]), "{}: SFTP needs `server` (a name under `sftp:` in resources.yaml)", what());
                 }
-                if tls && url.as_deref().is_some_and(|u| !u.trim().to_ascii_lowercase().starts_with("https://")) {
-                    refuse!(key(&["http", "url"]), "{}: `ca` and `certificate` are for an https:// `url`", what());
-                }
-                match (url, api) {
-                    (Some(_), Some(_)) | (None, None) => {
+                if let Destination::Http { url, api, path, ca, certificate, .. } = connector {
+                    let tls = ca.is_some() || certificate.is_some();
+                    if tls && api.is_some() {
                         refuse!(
                             key(&["http"]),
-                            "{}: HTTP needs either `url` or `api` (a name under `apis:` in resources.yaml)",
+                            "{}: `ca` and `certificate` go on the API in resources.yaml (it brings them)",
                             what()
-                        )
+                        );
                     }
-                    (Some(_), None) if path.is_some() => {
-                        refuse!(
-                            key(&["http", "path"]),
-                            "{}: `path` goes with `api`; put it in the `url` instead",
-                            what()
-                        )
+                    if tls && url.as_deref().is_some_and(|u| !u.trim().to_ascii_lowercase().starts_with("https://")) {
+                        refuse!(key(&["http", "url"]), "{}: `ca` and `certificate` are for an https:// `url`", what());
                     }
-                    (Some(u), None) if crate::resources::Endpoint::from_url(u).is_none() => {
-                        refuse!(key(&["http", "url"]), "{}: `url` must be an http(s) URL, not `{u}`", what())
+                    match (url, api) {
+                        (Some(_), Some(_)) | (None, None) => {
+                            refuse!(
+                                key(&["http"]),
+                                "{}: HTTP needs either `url` or `api` (a name under `apis:` in resources.yaml)",
+                                what()
+                            )
+                        }
+                        (Some(_), None) if path.is_some() => {
+                            refuse!(
+                                key(&["http", "path"]),
+                                "{}: `path` goes with `api`; put it in the `url` instead",
+                                what()
+                            )
+                        }
+                        (Some(u), None) if crate::resources::Endpoint::from_url(u).is_none() => {
+                            refuse!(key(&["http", "url"]), "{}: `url` must be an http(s) URL, not `{u}`", what())
+                        }
+                        _ => {}
                     }
-                    _ => {}
                 }
             }
             if let Some(target) = d.route() {
@@ -1863,6 +2034,39 @@ impl InterfaceConfig {
             }
             if let Some(r) = &d.rate_limit {
                 at(&key(&["rate_limit"]), check_rate_limit(r).with_context(what))?;
+            }
+            let sends = !matches!(d.connector, Destination::Interface(_));
+            if d.fallback.is_some() && (!sends || matches!(d.connector, Destination::Ductus(_))) {
+                refuse!(
+                    key(&["fallback"]),
+                    "{}: `fallback` is for destinations that send to a receiver (mllp, file, sftp, http): a route stores in this database, and a link has its own answers",
+                    what()
+                );
+            }
+            if let Some(hold) = d.hold_after {
+                if !sends {
+                    refuse!(
+                        key(&["hold_after"]),
+                        "{}: `hold_after` is for destinations that send to a receiver: a route stores in this database",
+                        what()
+                    );
+                }
+                if hold < Duration::from_secs(60) {
+                    refuse!(
+                        key(&["hold_after"]),
+                        "{}: `hold_after` is at least `1m` (a shorter one holds the destination over a receiver's restart)",
+                        what()
+                    );
+                }
+                if let Some(f) = d.fallback.as_ref().filter(|f| hold <= f.after) {
+                    refuse!(
+                        key(&["hold_after"]),
+                        "{}: `hold_after` ({}) must be longer than `fallback.after` ({}), or the destination is held before its fallback is tried",
+                        what(),
+                        crate::monitor::human(hold),
+                        crate::monitor::human(f.after)
+                    );
+                }
             }
             if let Some(when) = &d.when {
                 // The paths read the message as it was received: the interface's own format.
@@ -1995,6 +2199,20 @@ impl InterfaceConfig {
     /// Every destination with its name, by name.
     pub fn destinations(&self) -> impl Iterator<Item = (&str, &DestinationConfig)> {
         self.destinations.iter().map(|(name, d)| (name.as_str(), d))
+    }
+
+    /// Every connection its destinations make, by name: each destination, then its `fallback`
+    /// (named "lab (fallback)", at `destinations.lab.fallback`). For what's checked or listed
+    /// per connection: certificates, keys, ports, resources, connection checks.
+    pub fn connections(&self) -> impl Iterator<Item = Connection<'_>> {
+        self.destinations().flat_map(|(name, d)| {
+            let fallback = d.fallback.as_ref().map(|f| Connection {
+                destination_name: name,
+                destination: &f.destination,
+                fallback: true,
+            });
+            std::iter::once(Connection { destination_name: name, destination: d, fallback: false }).chain(fallback)
+        })
     }
 
     /// "`adt` destination `lab`", for messages.
@@ -2143,9 +2361,9 @@ impl InterfaceConfig {
         if let Source::Sftp(FileSource { server: Some(s), .. }) = &self.source {
             out.push((Kind::Sftp, s.as_str(), "source".to_string(), vec!["source", "sftp", "server"]));
         }
-        for (name, d) in self.destinations() {
-            if let Some((kind, resource)) = d.resource() {
-                out.push((kind, resource, format!("destination `{name}`"), self.destination_key(name)));
+        for c in self.connections() {
+            if let Some((kind, resource)) = c.destination.resource() {
+                out.push((kind, resource, format!("destination `{}`", c.name()), c.at()));
             }
         }
         for db in self.dedicated_pools.keys() {
@@ -2666,6 +2884,85 @@ destinations:
                 .contains("destination `a`")
         );
         assert!(err(&format!("{head}destinations: {{}}")).contains("is required"));
+    }
+
+    /// `fallback:` and `hold_after` (1.2.8): read with the destination's own options, and refused
+    /// where they can't work.
+    #[test]
+    fn a_fallback_is_the_destination_with_another_connector() {
+        let yaml = r#"
+name: x
+source: { mllp: { port: 1 } }
+destinations:
+  lab:
+    mllp: { host: lab, port: 6662 }
+    output: json
+    retry: { max_attempts: 9 }
+    owner: lab-it@hospital.org
+    fallback: { after: 2m, sftp: { server: held, dir: inbound } }
+    hold_after: 30m
+  billing: { file: { dir: o }, fallback: { mllp: { host: dr, port: 7, tls: true } } }
+"#;
+        let c: InterfaceConfig = serde_yaml_ng::from_str(yaml).unwrap();
+        c.validate().unwrap();
+        let lab = &c.destinations["lab"];
+        let f = lab.fallback.as_ref().expect("a fallback");
+        assert_eq!((f.after, lab.hold_after), (Duration::from_secs(120), Some(Duration::from_secs(1800))));
+        assert!(matches!(&f.destination.connector, Destination::Sftp { server, .. } if server == "held"));
+        // Its code's output, retries and owner are the destination's own; it has no fallback itself.
+        assert_eq!(c.output_for(&f.destination), &Format::Json);
+        assert_eq!(c.retry_for(&f.destination).max_attempts, Some(9));
+        assert_eq!(f.destination.owner.as_deref(), Some("lab-it@hospital.org"));
+        assert!(f.destination.fallback.is_none() && f.destination.hold_after.is_none());
+        let billing = c.destinations["billing"].fallback.as_ref().unwrap();
+        assert_eq!(billing.after, Duration::from_secs(300), "the default");
+        // Connections: each destination, then its fallback, named and placed.
+        let all: Vec<(String, Vec<&str>)> = c.connections().map(|c| (c.name(), c.at())).collect();
+        assert_eq!(
+            all,
+            [
+                ("billing".to_string(), vec!["destinations", "billing"]),
+                ("billing (fallback)".to_string(), vec!["destinations", "billing", "fallback"]),
+                ("lab".to_string(), vec!["destinations", "lab"]),
+                ("lab (fallback)".to_string(), vec!["destinations", "lab", "fallback"]),
+            ]
+        );
+        assert_eq!(
+            c.resource_references(),
+            [(Kind::Sftp, "held", "destination `lab (fallback)`".to_string())],
+            "the fallback's server is a reference like any"
+        );
+
+        let err = |yaml: &str| match serde_yaml_ng::from_str::<InterfaceConfig>(yaml) {
+            Ok(c) => format!("{:#}", c.validate().unwrap_err()),
+            Err(e) => e.to_string(),
+        };
+        let head = "name: x\nsource: { mllp: { port: 1 } }\n";
+        let refused = [
+            ("a: { file: { dir: o }, fallback: { after: 1m } }", "exactly one of `mllp`, `file`, `sftp` or `http`"),
+            ("a: { file: { dir: o }, fallback: { file: { dir: p }, http: { url: 'http://h' } } }", "exactly one of"),
+            ("a: { file: { dir: o }, fallback: { interface: y } }", "unknown field `interface`"),
+            ("a: { file: { dir: o }, fallback: { file: { dir: p, bogus: 1 } } }", "bogus"),
+            ("a: { interface: y, fallback: { file: { dir: p } } }", "`fallback` is for destinations that send"),
+            (
+                "a: { ductus: { host: h, port: 1, interface: y, tls: { certificate: c } }, fallback: { file: { dir: p } } }",
+                "a link has its own answers",
+            ),
+            (
+                "a: { file: { dir: o }, fallback: { sftp: { server: '', dir: d } } }",
+                "destination `a`: fallback: SFTP needs `server`",
+            ),
+            ("a: { interface: y, hold_after: 5m }", "`hold_after` is for destinations that send"),
+            ("a: { file: { dir: o }, hold_after: 30s }", "at least `1m`"),
+            (
+                "a: { file: { dir: o }, hold_after: 5m, fallback: { after: 5m, file: { dir: p } } }",
+                "`hold_after` (5 min) must be longer than `fallback.after` (5 min)",
+            ),
+        ];
+        for (destinations, expected) in refused {
+            let text = err(&format!("{head}destinations: {{ {destinations} }}"));
+            assert!(text.contains(expected), "{destinations}: {text}");
+        }
     }
 
     /// `destination:` (before 0.7.4) is refused with what to write instead: a name suggested from

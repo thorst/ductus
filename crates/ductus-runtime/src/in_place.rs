@@ -206,21 +206,22 @@ impl Shared {
         d: &DestinationConfig,
         kept: KeptDestination,
     ) -> Result<Outlet> {
-        let tls = match &d.connector {
-            Destination::Mllp { tls: Some(t), .. } => Some(self.certificates.client(t)),
-            Destination::Http { api: Some(api), .. } => {
-                self.resources.apis.get(api).and_then(|a| self.certificates.named(&a.tls()).transpose())
+        let (tls, seal, server, api) = self.connection(config, name, d)?;
+        let fallback = match &d.fallback {
+            None => None,
+            Some(f) => {
+                let label = format!("{} (fallback)", name);
+                let (tls, seal, server, api) = self.connection(config, &label, &f.destination)?;
+                Some(Box::new(crate::worker::FallbackOutlet {
+                    after: f.after,
+                    destination: f.destination.clone(),
+                    tls,
+                    seal,
+                    server,
+                    api,
+                }))
             }
-            Destination::Http { ca, certificate, .. } => {
-                self.certificates.named(&ductus_core::tls::ConnectTls::new(ca, certificate)).transpose()
-            }
-            _ => None,
         };
-        let tls = tls.transpose().with_context(|| format!("{}: TLS", config.label_destination(name)))?;
-        let seal = ductus_core::pgp::on_destination(&d.connector)
-            .map(|p| crate::pgp::Seal::new(p, &self.certificates))
-            .transpose()
-            .with_context(|| format!("{}: OpenPGP", config.label_destination(name)))?;
         let route = match d.route() {
             Some(target) => Some(self.intake(target).with_context(|| {
                 format!("{}: routes to `{target}`, which isn't a queued interface here", config.label_destination(name))
@@ -266,16 +267,53 @@ impl Shared {
             limiter: kept.limiter.or_else(|| {
                 config.rate_limit_for(d).map(|r| Arc::new(Limiter::new(r.clone(), std::time::Instant::now())))
             }),
-            server: match &d.connector {
-                Destination::Sftp { server, .. } => self.resources.sftp.get(server).cloned(),
-                _ => None,
-            },
-            api: match &d.connector {
-                Destination::Http { api: Some(api), .. } => self.resources.apis.get(api).cloned(),
-                _ => None,
-            },
+            server,
+            api,
             route,
+            fallback,
         })
+    }
+
+    /// What one connector of `config`'s destination `name` connects with: its TLS settings (from
+    /// the engine's certificates: destinations naming the same CA and certificate share them), its
+    /// OpenPGP keys, its SFTP server or API from resources.yaml. For the destination's own
+    /// connector and its `fallback:`'s.
+    #[allow(clippy::type_complexity)]
+    fn connection(
+        &self,
+        config: &InterfaceConfig,
+        name: &str,
+        d: &DestinationConfig,
+    ) -> Result<(
+        Option<Arc<rustls::ClientConfig>>,
+        Option<crate::pgp::Seal>,
+        Option<ductus_core::resources::SftpServer>,
+        Option<ductus_core::resources::Api>,
+    )> {
+        let tls = match &d.connector {
+            Destination::Mllp { tls: Some(t), .. } => Some(self.certificates.client(t)),
+            Destination::Http { api: Some(api), .. } => {
+                self.resources.apis.get(api).and_then(|a| self.certificates.named(&a.tls()).transpose())
+            }
+            Destination::Http { ca, certificate, .. } => {
+                self.certificates.named(&ductus_core::tls::ConnectTls::new(ca, certificate)).transpose()
+            }
+            _ => None,
+        };
+        let tls = tls.transpose().with_context(|| format!("{}: TLS", config.label_destination(name)))?;
+        let seal = ductus_core::pgp::on_destination(&d.connector)
+            .map(|p| crate::pgp::Seal::new(p, &self.certificates))
+            .transpose()
+            .with_context(|| format!("{}: OpenPGP", config.label_destination(name)))?;
+        let server = match &d.connector {
+            Destination::Sftp { server, .. } => self.resources.sftp.get(server).cloned(),
+            _ => None,
+        };
+        let api = match &d.connector {
+            Destination::Http { api: Some(api), .. } => self.resources.apis.get(api).cloned(),
+            _ => None,
+        };
+        Ok((tls, seal, server, api))
     }
 }
 

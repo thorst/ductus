@@ -805,12 +805,50 @@ interfaces/**/interface.yaml destinations.<name>.ductus.tls.ca: text
 interfaces/**/interface.yaml destinations.<name>.ductus.tls.certificate: text
 interfaces/**/interface.yaml destinations.<name>.ductus.tls: ConnectTls
 interfaces/**/interface.yaml destinations.<name>.ductus: DuctusDestination
+interfaces/**/interface.yaml destinations.<name>.fallback.after: text
+interfaces/**/interface.yaml destinations.<name>.fallback.file.dir: text
+interfaces/**/interface.yaml destinations.<name>.fallback.file.pgp.armor: yes/no
+interfaces/**/interface.yaml destinations.<name>.fallback.file.pgp.encrypt: text
+interfaces/**/interface.yaml destinations.<name>.fallback.file.pgp.sign: text
+interfaces/**/interface.yaml destinations.<name>.fallback.file.pgp: Send
+interfaces/**/interface.yaml destinations.<name>.fallback.file: object
+interfaces/**/interface.yaml destinations.<name>.fallback.http.api: text
+interfaces/**/interface.yaml destinations.<name>.fallback.http.ca: text
+interfaces/**/interface.yaml destinations.<name>.fallback.http.certificate: text
+interfaces/**/interface.yaml destinations.<name>.fallback.http.headers: map of text
+interfaces/**/interface.yaml destinations.<name>.fallback.http.method: text
+interfaces/**/interface.yaml destinations.<name>.fallback.http.path: text
+interfaces/**/interface.yaml destinations.<name>.fallback.http.timeout: duration
+interfaces/**/interface.yaml destinations.<name>.fallback.http.url: text
+interfaces/**/interface.yaml destinations.<name>.fallback.http: object
+interfaces/**/interface.yaml destinations.<name>.fallback.mllp.ack = none
+interfaces/**/interface.yaml destinations.<name>.fallback.mllp.ack = wait
+interfaces/**/interface.yaml destinations.<name>.fallback.mllp.ack: choice
+interfaces/**/interface.yaml destinations.<name>.fallback.mllp.host: text
+interfaces/**/interface.yaml destinations.<name>.fallback.mllp.on_reject = quarantine
+interfaces/**/interface.yaml destinations.<name>.fallback.mllp.on_reject = retry
+interfaces/**/interface.yaml destinations.<name>.fallback.mllp.on_reject: choice
+interfaces/**/interface.yaml destinations.<name>.fallback.mllp.port: number
+interfaces/**/interface.yaml destinations.<name>.fallback.mllp.timeout: duration
+interfaces/**/interface.yaml destinations.<name>.fallback.mllp.tls.ca: text
+interfaces/**/interface.yaml destinations.<name>.fallback.mllp.tls.certificate: text
+interfaces/**/interface.yaml destinations.<name>.fallback.mllp.tls: true, or { ca, certificate }
+interfaces/**/interface.yaml destinations.<name>.fallback.mllp: object
+interfaces/**/interface.yaml destinations.<name>.fallback.sftp.dir: text
+interfaces/**/interface.yaml destinations.<name>.fallback.sftp.pgp.armor: yes/no
+interfaces/**/interface.yaml destinations.<name>.fallback.sftp.pgp.encrypt: text
+interfaces/**/interface.yaml destinations.<name>.fallback.sftp.pgp.sign: text
+interfaces/**/interface.yaml destinations.<name>.fallback.sftp.pgp: Send
+interfaces/**/interface.yaml destinations.<name>.fallback.sftp.server: text
+interfaces/**/interface.yaml destinations.<name>.fallback.sftp: object
+interfaces/**/interface.yaml destinations.<name>.fallback: `after` and a connector (mllp, file, sftp, http)
 interfaces/**/interface.yaml destinations.<name>.file.dir: text
 interfaces/**/interface.yaml destinations.<name>.file.pgp.armor: yes/no
 interfaces/**/interface.yaml destinations.<name>.file.pgp.encrypt: text
 interfaces/**/interface.yaml destinations.<name>.file.pgp.sign: text
 interfaces/**/interface.yaml destinations.<name>.file.pgp: Send
 interfaces/**/interface.yaml destinations.<name>.file: object
+interfaces/**/interface.yaml destinations.<name>.hold_after: text
 interfaces/**/interface.yaml destinations.<name>.http.api: text
 interfaces/**/interface.yaml destinations.<name>.http.ca: text
 interfaces/**/interface.yaml destinations.<name>.http.certificate: text

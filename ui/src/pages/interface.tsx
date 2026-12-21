@@ -311,6 +311,14 @@ function DestinationCard({ interfaceName, d }: { interfaceName: string; d: Schem
         <div className="min-w-0">
           <CardTitle>{d.name}</CardTitle>
           <div className="truncate font-mono text-xs text-muted">{d.connector}</div>
+          {d.fallback && (
+            <div
+              className="truncate font-mono text-xs text-muted"
+              title="Where its messages go while its receiver is down"
+            >
+              fallback after {duration(d.fallback.after_seconds)}: {d.fallback.connector}
+            </div>
+          )}
         </div>
         <HealthBadge state={h.state} />
       </CardHeader>
@@ -340,6 +348,7 @@ function DestinationCard({ interfaceName, d }: { interfaceName: string; d: Schem
           </Field>
           <Field label="Catching up in">{h.catch_up_seconds != null ? `~${duration(h.catch_up_seconds)}` : "–"}</Field>
           <Field label="Last sent">{ago(h.last_sent_at)}</Field>
+          {d.fallback && <Field label="Sent to fallback">{count(d.fallback.sent)}</Field>}
           {/* Rates come after the engine's first half minute; normal after an hour watched. */}
           {h.recent && (
             <Field label="In / out, last minutes">

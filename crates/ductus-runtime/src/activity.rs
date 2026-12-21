@@ -143,7 +143,13 @@ impl Paused {
 pub struct Pause {
     switch: watch::Sender<Option<Paused>>,
     keys: RwLock<KeyPauses>,
+    /// The cluster's channel once the engine joined one (shared by every switch: `Activity`'s).
+    cluster: Cluster,
 }
+
+/// The channel of the engine's cluster, set when it joins one (1.2.8): a pause or resume is told
+/// to the other members (`P`), and each reads the pauses again (`Activity::refresh_pauses`).
+pub type Cluster = Arc<std::sync::OnceLock<String>>;
 
 /// A destination's paused keys, and how many pauses have ended since the engine started.
 ///
@@ -178,6 +184,16 @@ impl Pause {
 
     pub fn is_paused(&self) -> bool {
         self.switch.borrow().is_some()
+    }
+
+    /// Tell the cluster's other members that this destination's pauses changed (a pause, a resume,
+    /// a key's), once the change is saved; nothing outside a cluster. A notice that can't be sent
+    /// is said in the log: the other members learn at their next start or takeover.
+    pub async fn tell(&self, store: &Store) {
+        let Some(channel) = self.cluster.get() else { return };
+        if let Err(e) = store.notify_cluster(channel, &["P".to_string()]).await {
+            tracing::warn!(error = %format!("{e:#}"), "could not tell the cluster's other members about a pause");
+        }
     }
 
     /// Set from a stored row (all `None`: not paused).
@@ -275,9 +291,16 @@ pub struct Activity {
     heaps: Arc<std::sync::OnceLock<Arc<crate::stats::Isolates>>>,
     /// ductus.yaml's `timezone`: whose clock the hours of the week are.
     zone: Zone,
+    /// The cluster's channel once the engine joined one (every pause switch shares it).
+    cluster: Cluster,
 }
 
 impl Activity {
+    /// The engine joined a cluster (1.2.8): pauses made here are told to the other members.
+    pub fn join_cluster(&self, channel: String) {
+        let _ = self.cluster.set(channel);
+    }
+
     /// A destination's last few minutes, and what's normal now: (recent, inflow per minute, send ms).
     pub fn trend(&self, destination: DestinationId, now: DateTime<Utc>) -> (Option<Recent>, Option<f64>, Option<f64>) {
         let Some(trends) = read(&self.trends).get(&destination).cloned() else { return (None, None, None) };
@@ -312,11 +335,12 @@ fn load_destinations(
     by_id: &mut HashMap<DestinationId, ductus_store::DestinationActivity>,
     now: DateTime<Utc>,
     zone: Zone,
+    cluster: &Cluster,
 ) -> Vec<(DestinationId, Arc<Pause>, Arc<Mutex<Trends>>)> {
     w.destinations
         .iter()
         .map(|(id, stats)| {
-            let pause = Arc::new(Pause::default());
+            let pause = Arc::new(Pause { cluster: cluster.clone(), ..Default::default() });
             let mut baseline = Baseline::default();
             if let Some(stored) = by_id.get_mut(id) {
                 baseline = Baseline::from_stored(stored.baseline_inflow.take(), stored.baseline_send_ms.take());
@@ -350,8 +374,9 @@ impl Activity {
         let mut pauses = HashMap::new();
         let mut trends = HashMap::new();
         let now = Utc::now();
+        let cluster = Cluster::default();
         for w in &watched {
-            for (id, pause, trend) in load_destinations(w, &mut by_id, now, zone) {
+            for (id, pause, trend) in load_destinations(w, &mut by_id, now, zone, &cluster) {
                 pause.set_keys(key_pauses.iter().filter(|k| k.destination_id == id).cloned());
                 pauses.insert(id, pause);
                 trends.insert(id, trend);
@@ -379,6 +404,7 @@ impl Activity {
             saver: Mutex::new(Some(saver)),
             heaps,
             zone,
+            cluster,
         })
     }
 
@@ -413,7 +439,7 @@ impl Activity {
                 stats: w.stats.clone(),
                 destinations: w.destinations.iter().filter(|(id, _)| new.contains(id)).cloned().collect(),
             };
-            let loaded = load_destinations(&fresh, &mut by_id, Utc::now(), self.zone);
+            let loaded = load_destinations(&fresh, &mut by_id, Utc::now(), self.zone, &self.cluster);
             let (mut pauses, mut trends) = (write(&self.pauses), write(&self.trends));
             for (id, pause, trend) in loaded {
                 pauses.entry(id).or_insert(pause);
@@ -466,6 +492,7 @@ impl Activity {
             saver: Mutex::new(None),
             heaps: Default::default(),
             zone: Zone::Server,
+            cluster: Default::default(),
         }
     }
 

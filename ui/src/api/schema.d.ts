@@ -2311,6 +2311,11 @@ export interface components {
             decided_by?: components["schemas"]["DecidedBy"] | null;
             destination: string;
             /**
+             * @description Sent to the destination's `fallback:` receiver while its own was down (1.2.8): the
+             *     destination's receiver never got it.
+             */
+            fallback: boolean;
+            /**
              * @description The last failure, or why it was filtered or quarantined. `hidden (needs the payloads
              *     permission)` for callers without it: the text can quote the message.
              */
@@ -2604,6 +2609,7 @@ export interface components {
         DestinationStatus: {
             /** @description Where it sends: `mllp lab.local:5000`, `http api billing /charges`, `file out`. */
             connector: string;
+            fallback?: components["schemas"]["FallbackInfo"] | null;
             /** @description Its state and why: behind, stalled, errors, and how it compares with normal. */
             health: components["schemas"]["DestinationHealth"];
             name: string;
@@ -2880,6 +2886,21 @@ export interface components {
         ErrorBody: {
             /** @description What went wrong, in plain words. */
             error: string;
+        };
+        /** @description A destination's `fallback:` (1.2.8). */
+        FallbackInfo: {
+            /**
+             * Format: int64
+             * @description How long the receiver's sends must have failed first, in seconds.
+             */
+            after_seconds: number;
+            /** @description Where it sends, said as `connector` is: `mllp lab-dr.local:5000`, `file /data/held`. */
+            connector: string;
+            /**
+             * Format: int64
+             * @description Messages sent there since the engine started.
+             */
+            sent: number;
         };
         FindingInfo: {
             /**

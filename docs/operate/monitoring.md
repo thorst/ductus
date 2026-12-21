@@ -13,7 +13,8 @@ and what to graph.
 | **ok** | both | nothing to report | |
 | **behind** | destination | past its `monitor.behind` (a count of waiting messages, the oldest one's age, or both), but still sending | the receiver is slower than the feed, or a rate limit: usually wait; call the vendor if it doesn't catch up |
 | **error** | destination | it has quarantined messages | look at them: [resend, correct or dismiss](resend.md) |
-| **stalled** | destination | messages waiting over a minute and nothing finished for a minute | the urgent one: the receiver is down, or one message keeps failing. [Hotspots](#where-a-backlog-sits-hotspots) says which |
+| **fallback** | destination | its receiver is down and its messages go to its [`fallback:`](../configure/destinations.md#when-the-receiver-is-down-fallback-and-hold_after) instead ("on its fallback since 14:02 (last error: …), 312 sent there") | nothing waits, but the receiver isn't getting them: look at the receiver, and at what it missed once it's back |
+| **stalled** | destination | messages waiting over a minute and nothing finished for a minute; or held by the engine (its `hold_after`) | the urgent one: the receiver is down, or one message keeps failing. [Hotspots](#where-a-backlog-sits-hotspots) says which. Held by the engine: resume it once the receiver is back |
 | **paused** | destination | paused on purpose, with who and why | resume it when the receiver is back |
 | **silent** | interface | nothing received within `monitor.active_within` | the sender, or the network between |
 | **missed** | interface | nothing received by `monitor.active_by` | the nightly file or batch didn't come |
@@ -296,7 +297,8 @@ groups:
         for: 2m
 ```
 
-`ductus_destination_state` is 0 ok, 1 behind, 2 error, 3 stalled, 4 paused;
+`ductus_destination_state` is 0 ok, 1 behind, 2 error, 3 stalled, 4 paused, 5 fallback (the
+mildest; `ductus_fallback_sent_total` counts what each destination with a fallback sent there);
 `ductus_interface_state` is 0 ok, 1 silent, 2 missed, 3 stopped, 4 keyless, 5 hotspot (the numbers
 aren't an order: hotspot is the mildest, then keyless; `ductus_empty_keys_total` counts the empty
 keys, and `ductus_busiest_lane_share` is the busiest lane's share of the latest messages, 1 / lanes

@@ -1,0 +1,34 @@
+# Results to receivers that each have somewhere else to go while they're down: a standby lab
+# server, a folder someone loads by hand, a second API, the payer's other SFTP server. A
+# destination that must not take a backlog unannounced holds itself instead.
+name: lab-results
+source: { mllp: { port: 2576 } }
+destinations:
+  lab:
+    mllp: { host: lab.hospital.org, port: 7001 }
+    fallback:
+      after: 5m
+      mllp: { host: lab-dr.hospital.org, port: 7001, timeout: 30000ms, ack: wait, on_reject: retry }
+  emr:
+    http: { url: "https://emr.hospital.org/results" }
+    fallback: { after: 10m, file: { dir: /data/held/emr, pgp: { encrypt: ours } } }
+    hold_after: 2h
+  billing:
+    http: { api: billing, path: /results }
+    fallback:
+      http:
+        url: "https://billing-dr.hospital.org/results"
+        ca: partner-ca
+        certificate: ductus-client
+        method: PUT
+        headers: { X-Facility: north }
+        timeout: 30000ms
+  partner:
+    http: { url: "https://partner.example.org/results" }
+    fallback: { http: { api: billing, path: /partner } }
+  payer:
+    sftp: { server: payer_sftp, dir: inbound }
+    fallback: { sftp: { server: payer_sftp_dr, dir: inbound, pgp: { encrypt: payer, sign: ours } } }
+  device:
+    mllp: { host: monitor.icu.local, port: 7002 }
+    hold_after: 15m

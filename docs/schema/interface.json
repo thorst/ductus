@@ -2115,6 +2115,12 @@
             "custom": {
               "$ref": "#/definitions/DestinationOptions/properties/custom"
             },
+            "fallback": {
+              "$ref": "#/definitions/DestinationOptions/properties/fallback"
+            },
+            "hold_after": {
+              "$ref": "#/definitions/DestinationOptions/properties/hold_after"
+            },
             "mllp": {
               "description": "Send each message over MLLP to a receiver (a lab system, another interface engine) and wait for its ACK: AA is delivered, AE is tried again, AR follows `on_reject`. One connection, kept open between messages. Example: `mllp: { host: lab.hospital.org, port: 7001 }`.",
               "type": "object",
@@ -2255,6 +2261,12 @@
             "custom": {
               "$ref": "#/definitions/DestinationOptions/properties/custom"
             },
+            "fallback": {
+              "$ref": "#/definitions/DestinationOptions/properties/fallback"
+            },
+            "hold_after": {
+              "$ref": "#/definitions/DestinationOptions/properties/hold_after"
+            },
             "file": {
               "description": "Write each message as a file in a folder of this server (or a share it mounts), named by the message's id and the output format (`1234.hl7`). Files are written under a hidden temporary name and renamed when complete, so a reader never sees half a file. Example: `file: { dir: outbound }`.",
               "type": "object",
@@ -2327,6 +2339,12 @@
             },
             "custom": {
               "$ref": "#/definitions/DestinationOptions/properties/custom"
+            },
+            "fallback": {
+              "$ref": "#/definitions/DestinationOptions/properties/fallback"
+            },
+            "hold_after": {
+              "$ref": "#/definitions/DestinationOptions/properties/hold_after"
             },
             "sftp": {
               "description": "Write each message as a file on an SFTP server, named like the `file` destination's. Files are written under a temporary name and renamed when complete, so a reader on the server never sees half a file. Example: `sftp: { server: lab_server, dir: inbound }`.",
@@ -2406,6 +2424,12 @@
             },
             "custom": {
               "$ref": "#/definitions/DestinationOptions/properties/custom"
+            },
+            "fallback": {
+              "$ref": "#/definitions/DestinationOptions/properties/fallback"
+            },
+            "hold_after": {
+              "$ref": "#/definitions/DestinationOptions/properties/hold_after"
             },
             "http": {
               "description": "Send each message as an HTTP request (POST unless `method` says otherwise) to a `url`, or to a `path` under an API from resources.yaml (`api: billing`, which brings its URL, headers, timeout and TLS). A 2xx answer is delivered; 408, 429, 5xx and network errors are tried again; any other 4xx is quarantined (the receiver refused this message). Example: `http: { api: billing, path: /charges }`.",
@@ -2533,6 +2557,12 @@
             "custom": {
               "$ref": "#/definitions/DestinationOptions/properties/custom"
             },
+            "fallback": {
+              "$ref": "#/definitions/DestinationOptions/properties/fallback"
+            },
+            "hold_after": {
+              "$ref": "#/definitions/DestinationOptions/properties/hold_after"
+            },
             "interface": {
               "description": "Put each message into another interface's queue: name an interface that has `source: internal`. It's stored there in the same transaction that marks it sent here: no network hop, nothing lost or sent twice between the two. The other interface's `format` must be what this destination outputs, and routes can't form a loop (`ductus validate` checks both). Example: `interface: adt-to-billing`.",
               "type": "string",
@@ -2582,6 +2612,12 @@
             },
             "custom": {
               "$ref": "#/definitions/DestinationOptions/properties/custom"
+            },
+            "fallback": {
+              "$ref": "#/definitions/DestinationOptions/properties/fallback"
+            },
+            "hold_after": {
+              "$ref": "#/definitions/DestinationOptions/properties/hold_after"
             },
             "ductus": {
               "description": "Send to an interface on another Ductus engine over the Ductus link (docs/link-protocol.md): up to the receiver's window of messages in flight on one connection, each acknowledged once it's stored there, in order per ordering key. Where MLLP waits a round trip per message, this is for sites far apart. The receiving interface has `source: { link }`. Example: `ductus: { host: ductus-b.hospital.org, port: 7701, interface: adt-in, tls: { certificate: engine-a } }`.",
@@ -2815,6 +2851,36 @@
           "additionalProperties": true,
           "default": {},
           "markdownDescription": "Your company's documentation fields for this destination (those whose `applies_to` in `docs-schema.yaml` includes `destination`). Default: none. Example: `custom: { analyst: ana@hospital.org }`."
+        },
+        "fallback": {
+          "description": "Another receiver for this destination's messages while its own is down: after its sends have failed for `after`, each message goes to the fallback instead, until a send to the receiver works again. One connector key (`mllp`, `file`, `sftp` or `http`) beside `after`; the message is the one this destination's code made, and its retries, rate limit and owner are the destination's own.\n\nFor a receiver with a standby (a second lab server, a disaster-recovery site), or a folder someone loads by hand when the receiver is back. While the receiver is down, the engine tries it again with a real message at most every `retry.max_backoff` (one worker at a time), and sends the rest to the fallback; the first send there that works ends it. A message sent to the fallback counts as sent: the receiver never gets it, and its page says where it went. Each engine judges its own sends (in a cluster, each member). Not for `interface` or `ductus` destinations. Default: none, the destination's messages wait and are retried. Example: `fallback: { after: 5m, mllp: { host: lab-dr.hospital.org, port: 7001 } }`.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Fallback"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "markdownDescription": "Another receiver for this destination's messages while its own is down: after its sends have failed for `after`, each message goes to the fallback instead, until a send to the receiver works again. One connector key (`mllp`, `file`, `sftp` or `http`) beside `after`; the message is the one this destination's code made, and its retries, rate limit and owner are the destination's own.\n\nFor a receiver with a standby (a second lab server, a disaster-recovery site), or a folder someone loads by hand when the receiver is back. While the receiver is down, the engine tries it again with a real message at most every `retry.max_backoff` (one worker at a time), and sends the rest to the fallback; the first send there that works ends it. A message sent to the fallback counts as sent: the receiver never gets it, and its page says where it went. Each engine judges its own sends (in a cluster, each member). Not for `interface` or `ductus` destinations. Default: none, the destination's messages wait and are retried. Example: `fallback: { after: 5m, mllp: { host: lab-dr.hospital.org, port: 7001 } }`."
+        },
+        "hold_after": {
+          "description": "Pause the destination by itself once it has delivered nothing for this long while its sends fail (to the receiver, and to its `fallback` if it has one): the messages wait, nothing is retried, and the destination shows as stalled (\"held by the engine\") until a person resumes it (`ductus resume`, the console). For a receiver that must not get a backlog unannounced when it comes back (its team checks it first), or one whose failures cost something per try. The pause is recorded in the audit log as the engine's, and reaches every member of a cluster. At least `1m`, and longer than `fallback.after`. Default: none, retried until it works. Example: `hold_after: 30m`.",
+          "x-type": "duration",
+          "markdownDescription": "Pause the destination by itself once it has delivered nothing for this long while its sends fail (to the receiver, and to its `fallback` if it has one): the messages wait, nothing is retried, and the destination shows as stalled (\"held by the engine\") until a person resumes it (`ductus resume`, the console). For a receiver that must not get a backlog unannounced when it comes back (its team checks it first), or one whose failures cost something per try. The pause is recorded in the audit log as the engine's, and reaches every member of a cluster. At least `1m`, and longer than `fallback.after`. Default: none, retried until it works. Example: `hold_after: 30m`.",
+          "anyOf": [
+            {
+              "pattern": "^\\s*[0-9]+\\s*(ms|s|m|h|d)\\s*$",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            {
+              "type": "string",
+              "pattern": "^\\$\\{[^}]+\\}$"
+            }
+          ]
         }
       },
       "additionalProperties": false,
@@ -3050,6 +3116,361 @@
       },
       "additionalProperties": false,
       "markdownDescription": "A destination's own expectations (`monitor:` on the destination)."
+    },
+    "Fallback": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "after": {
+              "description": "How long the destination's sends must have failed before its messages go to the fallback. A receiver's restart usually takes less; what goes to the fallback the receiver never gets. Default: `5m`. Example: `after: 2m`.",
+              "allOf": [
+                {
+                  "x-type": "duration",
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^\\s*[0-9]+\\s*(ms|s|m|h|d)\\s*$"
+                    },
+                    {
+                      "type": "string",
+                      "pattern": "^\\$\\{[^}]+\\}$"
+                    }
+                  ]
+                }
+              ],
+              "markdownDescription": "How long the destination's sends must have failed before its messages go to the fallback. A receiver's restart usually takes less; what goes to the fallback the receiver never gets. Default: `5m`. Example: `after: 2m`."
+            },
+            "mllp": {
+              "description": "Send each message over MLLP to a receiver (a lab system, another interface engine) and wait for its ACK: AA is delivered, AE is tried again, AR follows `on_reject`. One connection, kept open between messages. Example: `mllp: { host: lab.hospital.org, port: 7001 }`.",
+              "type": "object",
+              "properties": {
+                "host": {
+                  "description": "The receiver's host name or address. With `tls`, its certificate must be for this name. Required. Example: `host: lab.hospital.org`.",
+                  "type": "string",
+                  "markdownDescription": "The receiver's host name or address. With `tls`, its certificate must be for this name. Required. Example: `host: lab.hospital.org`."
+                },
+                "port": {
+                  "description": "The receiver's port. Required. Example: `port: 7001`.",
+                  "anyOf": [
+                    {
+                      "maximum": 65535,
+                      "type": "integer",
+                      "format": "uint16",
+                      "minimum": 0
+                    },
+                    {
+                      "type": "string",
+                      "pattern": "^\\$\\{[^}]+\\}$"
+                    }
+                  ],
+                  "markdownDescription": "The receiver's port. Required. Example: `port: 7001`."
+                },
+                "timeout": {
+                  "description": "How long one send may take: connecting if needed, sending, and waiting for the ACK. Past it the connection is dropped and the message tried again later (it may have arrived: receivers that dedupe on MSH-10 take care of the repeat). Raise it for a receiver that is slow to answer; on Windows keep it above `2s`. Default: `10s`. Example: `timeout: 30s`.",
+                  "x-type": "duration",
+                  "default": "10s",
+                  "anyOf": [
+                    {
+                      "pattern": "^\\s*[0-9]+\\s*(ms|s|m|h|d)\\s*$",
+                      "type": "string"
+                    },
+                    {
+                      "type": "string",
+                      "pattern": "^\\$\\{[^}]+\\}$"
+                    }
+                  ],
+                  "markdownDescription": "How long one send may take: connecting if needed, sending, and waiting for the ACK. Past it the connection is dropped and the message tried again later (it may have arrived: receivers that dedupe on MSH-10 take care of the repeat). Raise it for a receiver that is slow to answer; on Windows keep it above `2s`. Default: `10s`. Example: `timeout: 30s`."
+                },
+                "ack": {
+                  "description": "- `wait`: wait for the receiver's ACK before the next message; the message counts as delivered only on AA.\n- `none`: send and carry on without reading an answer, for the rare receiver that never sends ACKs. Nothing then tells the engine a message was refused or lost.\n\nDefault: `wait`. Example: `ack: none`.",
+                  "allOf": [
+                    {
+                      "$ref": "#/definitions/AckMode"
+                    }
+                  ],
+                  "markdownDescription": "- `wait`: wait for the receiver's ACK before the next message; the message counts as delivered only on AA.\n- `none`: send and carry on without reading an answer, for the rare receiver that never sends ACKs. Nothing then tells the engine a message was refused or lost.\n\nDefault: `wait`. Example: `ack: none`."
+                },
+                "on_reject": {
+                  "description": "What an AR (the receiver rejects the message) does: `quarantine` it for a person to look at, or `retry` it like an AE, for receivers that answer AR when they're busy or half-down. A message that keeps being refused holds up its lane while it's retried. AE is always tried again. Default: `quarantine`. Example: `on_reject: retry`.",
+                  "allOf": [
+                    {
+                      "$ref": "#/definitions/OnReject"
+                    }
+                  ],
+                  "markdownDescription": "What an AR (the receiver rejects the message) does: `quarantine` it for a person to look at, or `retry` it like an AE, for receivers that answer AR when they're busy or half-down. A message that keeps being refused holds up its lane while it's retried. AE is always tried again. Default: `quarantine`. Example: `on_reject: retry`."
+                },
+                "tls": {
+                  "description": "Send over TLS. `true` trusts the certificates this server trusts (the system's store); `{ ca, certificate }` also trusts the CA named by `ca`, and presents the client certificate named by `certificate`, both `certificates:` entries in resources.yaml. A receiver whose certificate isn't trusted or isn't for `host` is refused and tried again later, with the reason in the log and on the destination. Default: plain MLLP. Example: `tls: { ca: hie-ca, certificate: ductus-client }`.",
+                  "anyOf": [
+                    {
+                      "anyOf": [
+                        {
+                          "anyOf": [
+                            {
+                              "type": "boolean"
+                            },
+                            {
+                              "type": "string",
+                              "pattern": "^\\$\\{[^}]+\\}$"
+                            }
+                          ]
+                        },
+                        {
+                          "$ref": "#/definitions/ConnectTls"
+                        }
+                      ],
+                      "x-type": "true, or { ca, certificate }"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "markdownDescription": "Send over TLS. `true` trusts the certificates this server trusts (the system's store); `{ ca, certificate }` also trusts the CA named by `ca`, and presents the client certificate named by `certificate`, both `certificates:` entries in resources.yaml. A receiver whose certificate isn't trusted or isn't for `host` is refused and tried again later, with the reason in the log and on the destination. Default: plain MLLP. Example: `tls: { ca: hie-ca, certificate: ductus-client }`."
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "host",
+                "port"
+              ],
+              "markdownDescription": "Send each message over MLLP to a receiver (a lab system, another interface engine) and wait for its ACK: AA is delivered, AE is tried again, AR follows `on_reject`. One connection, kept open between messages. Example: `mllp: { host: lab.hospital.org, port: 7001 }`."
+            }
+          },
+          "required": [
+            "mllp"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "after": {
+              "description": "How long the destination's sends must have failed before its messages go to the fallback. A receiver's restart usually takes less; what goes to the fallback the receiver never gets. Default: `5m`. Example: `after: 2m`.",
+              "allOf": [
+                {
+                  "x-type": "duration",
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^\\s*[0-9]+\\s*(ms|s|m|h|d)\\s*$"
+                    },
+                    {
+                      "type": "string",
+                      "pattern": "^\\$\\{[^}]+\\}$"
+                    }
+                  ]
+                }
+              ],
+              "markdownDescription": "How long the destination's sends must have failed before its messages go to the fallback. A receiver's restart usually takes less; what goes to the fallback the receiver never gets. Default: `5m`. Example: `after: 2m`."
+            },
+            "file": {
+              "description": "Write each message as a file in a folder of this server (or a share it mounts), named by the message's id and the output format (`1234.hl7`). Files are written under a hidden temporary name and renamed when complete, so a reader never sees half a file. Example: `file: { dir: outbound }`.",
+              "type": "object",
+              "properties": {
+                "dir": {
+                  "description": "The folder to write to, made if missing (by the first message, and again by the next one if someone deletes it). Relative to the interface's folder unless written whole. Required. Example: `dir: /data/outbound/lab`.",
+                  "type": "string",
+                  "markdownDescription": "The folder to write to, made if missing (by the first message, and again by the next one if someone deletes it). Relative to the interface's folder unless written whole. Required. Example: `dir: /data/outbound/lab`."
+                },
+                "pgp": {
+                  "description": "OpenPGP: sign each file with our key (`sign:`) and encrypt it to the partner's (`encrypt:`), both `pgp:` entries in resources.yaml; the name gains `.pgp` (`.asc` with `armor: true`). A key that can't be used (expired, say) leaves the message waiting and retried, with why. Default: written as it is. Example: `pgp: { encrypt: payer, sign: ours }`.",
+                  "anyOf": [
+                    {
+                      "$ref": "#/definitions/Send"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "markdownDescription": "OpenPGP: sign each file with our key (`sign:`) and encrypt it to the partner's (`encrypt:`), both `pgp:` entries in resources.yaml; the name gains `.pgp` (`.asc` with `armor: true`). A key that can't be used (expired, say) leaves the message waiting and retried, with why. Default: written as it is. Example: `pgp: { encrypt: payer, sign: ours }`."
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "dir"
+              ],
+              "markdownDescription": "Write each message as a file in a folder of this server (or a share it mounts), named by the message's id and the output format (`1234.hl7`). Files are written under a hidden temporary name and renamed when complete, so a reader never sees half a file. Example: `file: { dir: outbound }`."
+            }
+          },
+          "required": [
+            "file"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "after": {
+              "description": "How long the destination's sends must have failed before its messages go to the fallback. A receiver's restart usually takes less; what goes to the fallback the receiver never gets. Default: `5m`. Example: `after: 2m`.",
+              "allOf": [
+                {
+                  "x-type": "duration",
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^\\s*[0-9]+\\s*(ms|s|m|h|d)\\s*$"
+                    },
+                    {
+                      "type": "string",
+                      "pattern": "^\\$\\{[^}]+\\}$"
+                    }
+                  ]
+                }
+              ],
+              "markdownDescription": "How long the destination's sends must have failed before its messages go to the fallback. A receiver's restart usually takes less; what goes to the fallback the receiver never gets. Default: `5m`. Example: `after: 2m`."
+            },
+            "sftp": {
+              "description": "Write each message as a file on an SFTP server, named like the `file` destination's. Files are written under a temporary name and renamed when complete, so a reader on the server never sees half a file. Example: `sftp: { server: lab_server, dir: inbound }`.",
+              "type": "object",
+              "properties": {
+                "server": {
+                  "description": "The SFTP server: an `sftp:` entry in resources.yaml, which holds its address and login. Required. Example: `server: lab_server`.",
+                  "type": "string",
+                  "markdownDescription": "The SFTP server: an `sftp:` entry in resources.yaml, which holds its address and login. Required. Example: `server: lab_server`."
+                },
+                "dir": {
+                  "description": "The folder on the server to write to, relative to the folder the login starts in unless written whole. Required. Example: `dir: inbound/adt`.",
+                  "type": "string",
+                  "markdownDescription": "The folder on the server to write to, relative to the folder the login starts in unless written whole. Required. Example: `dir: inbound/adt`."
+                },
+                "pgp": {
+                  "description": "OpenPGP, as on the `file` destination: `sign:` with our key, `encrypt:` to the partner's, `armor:` for text. Default: written as it is. Example: `pgp: { encrypt: payer, sign: ours }`.",
+                  "anyOf": [
+                    {
+                      "$ref": "#/definitions/Send"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "markdownDescription": "OpenPGP, as on the `file` destination: `sign:` with our key, `encrypt:` to the partner's, `armor:` for text. Default: written as it is. Example: `pgp: { encrypt: payer, sign: ours }`."
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "server",
+                "dir"
+              ],
+              "markdownDescription": "Write each message as a file on an SFTP server, named like the `file` destination's. Files are written under a temporary name and renamed when complete, so a reader on the server never sees half a file. Example: `sftp: { server: lab_server, dir: inbound }`."
+            }
+          },
+          "required": [
+            "sftp"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "after": {
+              "description": "How long the destination's sends must have failed before its messages go to the fallback. A receiver's restart usually takes less; what goes to the fallback the receiver never gets. Default: `5m`. Example: `after: 2m`.",
+              "allOf": [
+                {
+                  "x-type": "duration",
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^\\s*[0-9]+\\s*(ms|s|m|h|d)\\s*$"
+                    },
+                    {
+                      "type": "string",
+                      "pattern": "^\\$\\{[^}]+\\}$"
+                    }
+                  ]
+                }
+              ],
+              "markdownDescription": "How long the destination's sends must have failed before its messages go to the fallback. A receiver's restart usually takes less; what goes to the fallback the receiver never gets. Default: `5m`. Example: `after: 2m`."
+            },
+            "http": {
+              "description": "Send each message as an HTTP request (POST unless `method` says otherwise) to a `url`, or to a `path` under an API from resources.yaml (`api: billing`, which brings its URL, headers, timeout and TLS). A 2xx answer is delivered; 408, 429, 5xx and network errors are tried again; any other 4xx is quarantined (the receiver refused this message). Example: `http: { api: billing, path: /charges }`.",
+              "type": "object",
+              "properties": {
+                "url": {
+                  "description": "The address to send to, `https://` or `http://`. Give this or `api`, not both. A token in it, or in `headers`, belongs in a secret: `${secret:NAME}`. Example: `url: \"https://lab.example.org/api/orders\"`.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "markdownDescription": "The address to send to, `https://` or `http://`. Give this or `api`, not both. A token in it, or in `headers`, belongs in a secret: `${secret:NAME}`. Example: `url: \"https://lab.example.org/api/orders\"`."
+                },
+                "api": {
+                  "description": "An `apis:` entry in resources.yaml to send through: it brings the base URL, headers (an `Authorization` token) and timeout, so the same API is set up once for every interface and each environment. Give this or `url`. Example: `api: billing`.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "markdownDescription": "An `apis:` entry in resources.yaml to send through: it brings the base URL, headers (an `Authorization` token) and timeout, so the same API is set up once for every interface and each environment. Give this or `url`. Example: `api: billing`."
+                },
+                "path": {
+                  "description": "With `api`: the path under its URL (`/charges` under `https://billing/api/v2`). Default: the API's URL itself. Example: `path: /charges`.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "markdownDescription": "With `api`: the path under its URL (`/charges` under `https://billing/api/v2`). Default: the API's URL itself. Example: `path: /charges`."
+                },
+                "method": {
+                  "description": "The HTTP method: `POST`, `PUT`, `PATCH`, or any other the receiver expects. Default: `POST`. Example: `method: PUT`.",
+                  "type": "string",
+                  "default": "POST",
+                  "markdownDescription": "The HTTP method: `POST`, `PUT`, `PATCH`, or any other the receiver expects. Default: `POST`. Example: `method: PUT`."
+                },
+                "headers": {
+                  "description": "Headers sent with every request, added to the API's (and replacing an API header of the same name). Put tokens in secrets. Default: none (the API's, with `api`). Example: `headers: { X-Facility: north }`.",
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "default": {},
+                  "markdownDescription": "Headers sent with every request, added to the API's (and replacing an API header of the same name). Put tokens in secrets. Default: none (the API's, with `api`). Example: `headers: { X-Facility: north }`."
+                },
+                "timeout": {
+                  "description": "How long a request may take before it's given up and tried again later. Default: the API's `timeout`, else `10s`. Example: `timeout: 30s`.",
+                  "x-type": "duration",
+                  "markdownDescription": "How long a request may take before it's given up and tried again later. Default: the API's `timeout`, else `10s`. Example: `timeout: 30s`.",
+                  "anyOf": [
+                    {
+                      "pattern": "^\\s*[0-9]+\\s*(ms|s|m|h|d)\\s*$",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    {
+                      "type": "string",
+                      "pattern": "^\\$\\{[^}]+\\}$"
+                    }
+                  ]
+                },
+                "ca": {
+                  "description": "With an `https://` `url`: a CA to trust for this server besides the system's (a `certificates:` entry), when the receiver's certificate comes from a private CA. With `api`, the API's own `ca` applies instead. Example: `ca: lab-ca`.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "markdownDescription": "With an `https://` `url`: a CA to trust for this server besides the system's (a `certificates:` entry), when the receiver's certificate comes from a private CA. With `api`, the API's own `ca` applies instead. Example: `ca: lab-ca`."
+                },
+                "certificate": {
+                  "description": "With an `https://` `url`: the client certificate to present (a `certificates:` entry with its key), for receivers that ask for one (mutual TLS). With `api`, the API's own applies instead. Example: `certificate: ductus-client`.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "markdownDescription": "With an `https://` `url`: the client certificate to present (a `certificates:` entry with its key), for receivers that ask for one (mutual TLS). With `api`, the API's own applies instead. Example: `certificate: ductus-client`."
+                }
+              },
+              "additionalProperties": false,
+              "markdownDescription": "Send each message as an HTTP request (POST unless `method` says otherwise) to a `url`, or to a `path` under an API from resources.yaml (`api: billing`, which brings its URL, headers, timeout and TLS). A 2xx answer is delivered; 408, 429, 5xx and network errors are tried again; any other 4xx is quarantined (the receiver refused this message). Example: `http: { api: billing, path: /charges }`."
+            }
+          },
+          "required": [
+            "http"
+          ],
+          "additionalProperties": false
+        }
+      ],
+      "x-type": "`after` and a connector (mllp, file, sftp, http)"
     },
     "AckMode": {
       "anyOf": [

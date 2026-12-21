@@ -181,3 +181,78 @@ already inside reaches its last interface before the engine stops
 A destination can be paused (from the web UI, the API or `ductus pause adt-in lab`), at once,
 with a reason now or later (`--reason`): its messages wait, in order, until it's resumed, and a pause never alerts. For a
 receiver's planned downtime ([nuance](../nuances/destinations.md#pausing-a-destination-at-once-no-questions-and-it-holds-level-2)).
+In a cluster, a pause made on one member holds on every member within a moment.
+
+## When the receiver is down: `fallback` and `hold_after`
+
+By default a destination whose receiver is down waits: its messages stay in order and are
+[retried](delivery.md#failures-retry) until the receiver is back, then all go. Two settings change
+that for a receiver where waiting isn't the right answer:
+
+- [`fallback`](../reference/config/interface.md#destinationsnamefallback): another receiver for
+  the destination's messages while its own is down. After its sends have failed for `after`
+  (default `5m`), each message goes to the fallback instead: a standby server, a second site, or a
+  folder someone loads by hand. One connector (`mllp`, `file`, `sftp` or `http`) beside `after`;
+  the message is the one the destination's code made, with the destination's retries, rate limit
+  and owner.
+- [`hold_after`](../reference/config/interface.md#destinationsnamehold_after): the destination
+  pauses itself once it has delivered nothing for that long while its sends fail (to its receiver,
+  and to its fallback if it has one). Its messages wait, nothing is retried, and it shows as
+  *stalled* ("held by the engine"), so it alerts, until a person resumes it. For a receiver that
+  must not get a backlog unannounced when it comes back (its team checks it first), or one whose
+  failed tries cost something.
+
+```yaml
+# interfaces/lab-results/interface.yaml, in part
+destinations:
+  lab:
+    mllp: { host: lab.hospital.org, port: 7001 }
+    fallback:
+      after: 5m                                       # failing this long: send to the fallback
+      mllp: { host: lab-dr.hospital.org, port: 7001 } # the lab's disaster-recovery server
+  device:
+    mllp: { host: monitor.icu.local, port: 7002 }
+    hold_after: 15m                                   # then pause, until someone resumes it
+```
+
+While a destination is on its fallback, the engine tries the receiver again with a real message
+at most every `retry` back-off (doubling to `max_backoff`, a minute by default), one worker at a
+time; a failed try sends that message to the fallback at once. The first try that works ends it:
+the next messages go to the receiver. Here (`scripts/demo-fallback.sh`) a lab that was down got
+its fallback a folder, with `after: 3s`, and then came back; a device with `hold_after: 1m` held
+itself and was resumed once it was back:
+
+```
+== 20 results while the lab and the device are both down
+   lab: 20 sent to the fallback, 20 files in out/held
+   lab: fallback: on its fallback since 17:54 (last error: Connection refused (os error 111)), 20 sent there
+   message 5514694 for the lab: sent True Connection refused (os error 111)
+   ductus_fallback_sent_total{interface="results-fb",destination="lab"} 20
+== the lab is back: 10 more
+   lab: 10 sent to the lab itself; ok: ok, sent 0s ago
+== the device has failed for a minute: it holds itself
+   after 63s: device: stalled: held by the engine at 17:55: nothing delivered for 1 min (`hold_after`); last error: Connection refused (os error 111); resume it once the receiver is back, 30 waiting
+   audit log: engine destination.pause results-fb/device
+   its first message's attempts: 15, 6 s later 15 (nothing retried while held)
+== the device is back; someone resumes it
+   `results-fb` destination `device` resumed (paused since 2026-12-20 17:55): sending 30 waiting, in order
+   device: final: received 30 | unique 30 | duplicates 0 | out of order 0 | patients 10
+```
+
+- **A message sent to the fallback counts as sent**: the receiver never gets it, and the
+  message's page says where it went (its delivery reads "to its fallback", `fallback: true` in the
+  API) ([nuance](../nuances/destinations.md#a-message-sent-to-the-fallback-never-reaches-the-receiver-level-2)).
+  The destination's state is *fallback* while it lasts, an [alert condition](alerts.md) of its
+  own.
+- **Each engine judges its own sends**, in memory: in a cluster each member switches on its own,
+  and a restart starts from "the receiver works"
+  ([nuance](../nuances/destinations.md#each-engine-decides-by-itself-when-its-receiver-is-down-level-3)).
+- **A hold is a pause**: the audit log records it as the engine's `destination.pause`, it holds on
+  every member of a cluster, and `ductus resume` (or the console) ends it
+  ([nuance](../nuances/destinations.md#hold_after-holds-until-a-person-resumes-it-level-2)).
+  `hold_after` is at least `1m`, and longer than `fallback.after`.
+- **When not**: a receiver whose outages are short and that should get every message (most):
+  leave both out, and it catches up in order once back. A message that keeps failing at a receiver
+  that is up isn't an outage: `retry.max_attempts` quarantines it.
+- Not for `interface` destinations (they store in this database), and `fallback` not for `ductus`
+  ones.

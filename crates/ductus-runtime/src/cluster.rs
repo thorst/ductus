@@ -24,6 +24,10 @@
 //!   (`Member::loads`); the coordinator moves lanes by them. A member with nothing to report says
 //!   nothing, so an idle cluster sends nothing at all.
 //!
+//! - **Pauses (1.2.8).** A destination paused or resumed on one member (by a person, or by its
+//!   `hold_after`), or a key's, is said with `P`; every member reads the pauses again
+//!   (`control::Engine::pauses_changed_elsewhere`) and wakes its workers.
+//!
 //! All of it goes over one channel per cluster (`ductus_store::cluster_channel`).
 
 use crate::Wake;
@@ -240,6 +244,8 @@ pub(crate) struct Engine {
     pub environment: String,
     pub ownership: Arc<Ownership>,
     pub ended: CancellationToken,
+    /// Notified on `P` (another member changed a pause): the engine reads the pauses again.
+    pub pauses: Arc<Notify>,
 }
 
 /// An engine's membership of its cluster, while it runs: what the coordinator works with.
@@ -285,6 +291,12 @@ impl Member {
     /// Cancelled when the engine's run ends.
     pub fn ended(&self) -> &CancellationToken {
         &self.engine.ended
+    }
+
+    /// Wake every worker of this member's interfaces: they read their lanes again (after the
+    /// pauses changed elsewhere: a resumed key's messages are pending again).
+    pub fn wake_everyone(&self) {
+        self.interfaces.values().for_each(|r| r.wake.everyone());
     }
 
     /// Changes when a member says it started (`M`).
@@ -366,6 +378,7 @@ impl Member {
                 // The connection dropped and came back: what was said meanwhile is lost.
                 Ok(None) => {
                     tracing::warn!("the cluster's listening connection dropped; reading this engine's lanes again");
+                    self.engine.pauses.notify_one();
                     self.follow().await;
                     self.interfaces.values().for_each(|r| r.wake.everyone());
                 }
@@ -381,6 +394,7 @@ impl Member {
         match payload.split_once('\t').unwrap_or((payload, "")) {
             ("L", _) => self.follow().await,
             ("M", _) => self.membership.send_modify(|n| *n = n.wrapping_add(1)),
+            ("P", _) => self.engine.pauses.notify_one(),
             ("W", rest) => {
                 let Some((interface, lanes)) = rest.split_once('\t') else { return };
                 let Some(running) = self.interfaces.get(interface) else { return };

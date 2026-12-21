@@ -29,7 +29,7 @@ The audit log records who did what, to what, from where, and how it ended: on th
 | `message.replay` | Someone sent a message again to a destination that had already had it (sent or filtered). |
 | `message.edit` | Someone corrected a message and sent the corrected copy in its place. |
 | `message.dismiss` | Someone closed a quarantined delivery without sending it, with a reason. |
-| `destination.pause` | Someone paused a destination (with a reason, or added one later). |
+| `destination.pause` | Someone paused a destination (with a reason, or added one later), or the engine did for its `hold_after`. |
 | `destination.resume` | Someone resumed a paused destination. |
 | `destination.pause_key` | Someone paused one ordering key for a destination: its messages held (or quarantined), the rest sent (`detail.key`, `detail.reason`, `detail.until`, `detail.quarantine`). |
 | `destination.resume_key` | Someone resumed a paused key, or the engine did at its `until` (`detail.key`): what it held is sent first, in order. |

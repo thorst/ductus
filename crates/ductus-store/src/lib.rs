@@ -236,15 +236,22 @@ pub struct Done {
     /// The code version that decided it (`code_versions.id`; `Store::save_versions`), None when
     /// it isn't known.
     pub code_version: Option<i32>,
+    /// Sent to the destination's `fallback:` receiver, not its own (1.2.8; `deliveries.fallback`).
+    pub fallback: bool,
 }
 
 impl Done {
     pub fn sent(message: MessageRef, output: Option<Vec<u8>>) -> Self {
-        Self { message, status: Status::Sent, reason: None, output, code_version: None }
+        Self { message, status: Status::Sent, reason: None, output, code_version: None, fallback: false }
     }
 
     pub fn with(message: MessageRef, status: Status, reason: Option<&str>) -> Self {
-        Self { message, status, reason: reason.map(str::to_string), output: None, code_version: None }
+        Self { message, status, reason: reason.map(str::to_string), output: None, code_version: None, fallback: false }
+    }
+
+    /// Sent to the destination's fallback (1.2.8).
+    pub fn to_fallback(self) -> Self {
+        Self { fallback: true, ..self }
     }
 
     /// Decided by code version `id`.
@@ -271,6 +278,8 @@ pub struct Delivery {
     pub deployed_at: Option<DateTime<Utc>>,
     pub deployed_by: Option<String>,
     pub deployed_reason: Option<String>,
+    /// Sent to the destination's `fallback:` receiver (1.2.8); false otherwise.
+    pub fallback: bool,
 }
 
 /// What `Store::reconcile` changed to make stored deliveries match the configured destinations.
@@ -1029,7 +1038,7 @@ impl Store {
         sqlx::query_as::<_, Delivery>(
             "SELECT t.name AS destination, d.status, d.attempts, d.last_error, d.output,
                     v.hash AS code_version, dep.at AS deployed_at, dep.by_name AS deployed_by,
-                    dep.reason AS deployed_reason
+                    dep.reason AS deployed_reason, coalesce(d.fallback, false) AS fallback
              FROM deliveries d JOIN destinations t ON t.id = d.destination_id
              LEFT JOIN code_versions v ON v.id = d.code_version
              LEFT JOIN LATERAL (
@@ -1314,13 +1323,15 @@ async fn update_deliveries(
     let reasons: Vec<Option<&str>> = done.iter().map(|d| d.reason.as_deref()).collect();
     let outputs: Vec<Option<&[u8]>> = done.iter().map(|d| d.output.as_deref()).collect();
     let versions: Vec<Option<i32>> = done.iter().map(|d| d.code_version).collect();
+    // Null unless sent to the fallback: the column stays empty on almost every row.
+    let fallbacks: Vec<Option<bool>> = done.iter().map(|d| d.fallback.then_some(true)).collect();
     let Some((first, last)) = span(&times) else { return Ok(Vec::new()) };
     const UPDATE: &str = "WITH fence AS MATERIALIZED (SELECT ductus_fence($1, $10) AS ok)
          UPDATE deliveries d
          SET status = u.status, last_error = COALESCE(u.reason, d.last_error), output = u.output,
-             code_version = u.code_version, updated_at = now()
-         FROM unnest($2::bigint[], $3::timestamptz[], $4::smallint[], $5::text[], $6::bytea[], $9::int[])
-              AS u(id, received_at, status, reason, output, code_version), fence
+             code_version = u.code_version, fallback = u.fallback, updated_at = now()
+         FROM unnest($2::bigint[], $3::timestamptz[], $4::smallint[], $5::text[], $6::bytea[], $9::int[], $11::bool[])
+              AS u(id, received_at, status, reason, output, code_version, fallback), fence
          WHERE fence.ok AND d.message_id = u.id AND d.received_at = u.received_at AND d.destination_id = $1 AND d.status = 0
            AND d.received_at BETWEEN $7 AND $8";
     // The lane fence in RETURNING, not WHERE: a condition on `d` alone is pushed down to the scan
@@ -1342,6 +1353,7 @@ async fn update_deliveries(
         .bind(last)
         .bind(&versions)
         .bind(engine)
+        .bind(&fallbacks)
         .fetch_all(tx)
         .await
         .context("updating delivery statuses")

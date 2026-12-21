@@ -50,6 +50,12 @@ suite("health", () => {
     expect(problems(i).map((p) => p.state)).toEqual(["stalled", "hotspot"]);
   });
 
+  it("a destination on its fallback is a warning: its messages flow, but not to their receiver", () => {
+    expect(describe("fallback")).toEqual({ tone: "warn", rank: 2, label: "On fallback" });
+    const i = iface("ok", [destination("lab", "fallback"), destination("billing", "error")]);
+    expect(problems(i).map((p) => p.state)).toEqual(["error", "fallback"]);
+  });
+
   it("a stopped interface is the worst there is", () => {
     const i = iface("ok", [destination("lab", "stalled")], true);
     expect(problems(i)[0]).toEqual({ state: "stopped", summary: "ran past its timeout 3 times" });

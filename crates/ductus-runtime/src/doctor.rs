@@ -2544,10 +2544,10 @@ pub fn plan(
             // The link's listener is the engine's (`link.listen`), not the interface's.
             Source::Schedule(_) | Source::Internal | Source::Link(_) => {}
         }
-        for (name, d) in c.destinations() {
-            let label = format!("{} → {name}", c.name);
-            let resource = format!("{}/{name}", c.name);
-            match &d.connector {
+        for d in c.connections() {
+            let label = format!("{} → {}", c.name, d.name());
+            let resource = format!("{}/{}", c.name, d.destination_name);
+            match d.connector() {
                 Destination::Mllp { host, port, tls, .. } => {
                     let target = Target::Mllp { host: host.clone(), port: *port, tls: tls.clone() };
                     // The same receiver over TLS with other settings is checked on its own.

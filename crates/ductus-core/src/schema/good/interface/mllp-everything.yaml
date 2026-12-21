@@ -41,6 +41,8 @@ destinations:
     owner: lab-it@hospital.org
     monitor: { behind: { messages: 500, age: 10m } }
     custom: { analyst: ana@hospital.org }
+    fallback: { after: 2m, mllp: { host: lab-dr.hospital.org, port: 7001, tls: { ca: hie-ca, certificate: ductus-client } } }
+    hold_after: 30m
   device:
     mllp: { host: monitor.icu.local, port: 7002, ack: none, tls: true }
     when: { MSH-9.2: [A01, A02, A03], PID-3.1: { not: "" } }

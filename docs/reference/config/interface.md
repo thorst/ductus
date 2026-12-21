@@ -710,6 +710,193 @@ Behind once the oldest waiting message has waited this long, at least `1s`. Defa
 
 Your company's documentation fields for this destination (those whose `applies_to` in `docs-schema.yaml` includes `destination`). Default: none. Example: `custom: { analyst: ana@hospital.org }`.
 
+### `destinations.<name>.fallback`
+
+**Type:** `after` and a connector (mllp, file, sftp, http)
+
+### `destinations.<name>.fallback.after`
+
+**Type:** text
+
+How long the destination's sends must have failed before its messages go to the fallback. A receiver's restart usually takes less; what goes to the fallback the receiver never gets. Default: `5m`. Example: `after: 2m`.
+
+### `destinations.<name>.fallback.mllp`
+
+**Type:** settings, below
+
+Send each message over MLLP to a receiver (a lab system, another interface engine) and wait for its ACK: AA is delivered, AE is tried again, AR follows `on_reject`. One connection, kept open between messages. Example: `mllp: { host: lab.hospital.org, port: 7001 }`.
+
+### `destinations.<name>.fallback.mllp.host`
+
+**Type:** text · **Required**
+
+The receiver's host name or address. With `tls`, its certificate must be for this name. Required. Example: `host: lab.hospital.org`.
+
+### `destinations.<name>.fallback.mllp.port`
+
+**Type:** number · **Required**
+
+The receiver's port. Required. Example: `port: 7001`.
+
+### `destinations.<name>.fallback.mllp.timeout`
+
+**Type:** duration
+
+How long one send may take: connecting if needed, sending, and waiting for the ACK. Past it the connection is dropped and the message tried again later (it may have arrived: receivers that dedupe on MSH-10 take care of the repeat). Raise it for a receiver that is slow to answer; on Windows keep it above `2s`. Default: `10s`. Example: `timeout: 30s`.
+
+### `destinations.<name>.fallback.mllp.ack`
+
+**Type:** `wait`, `none`
+
+- `wait`: wait for the receiver's ACK before the next message; the message counts as delivered only on AA.
+- `none`: send and carry on without reading an answer, for the rare receiver that never sends ACKs. Nothing then tells the engine a message was refused or lost.
+
+Default: `wait`. Example: `ack: none`.
+
+### `destinations.<name>.fallback.mllp.on_reject`
+
+**Type:** `quarantine`, `retry`
+
+What an AR (the receiver rejects the message) does: `quarantine` it for a person to look at, or `retry` it like an AE, for receivers that answer AR when they're busy or half-down. A message that keeps being refused holds up its lane while it's retried. AE is always tried again. Default: `quarantine`. Example: `on_reject: retry`.
+
+### `destinations.<name>.fallback.mllp.tls`
+
+**Type:** true, or { ca, certificate }
+
+Send over TLS. `true` trusts the certificates this server trusts (the system's store); `{ ca, certificate }` also trusts the CA named by `ca`, and presents the client certificate named by `certificate`, both `certificates:` entries in resources.yaml. A receiver whose certificate isn't trusted or isn't for `host` is refused and tried again later, with the reason in the log and on the destination. Default: plain MLLP. Example: `tls: { ca: hie-ca, certificate: ductus-client }`.
+
+### `destinations.<name>.fallback.mllp.tls.ca`
+
+**Type:** text
+
+A CA to trust for this receiver besides the ones this server trusts: a `certificates:` entry in resources.yaml holding the CA's certificate, for a receiver whose certificate comes from a private CA. Default: the system's trusted CAs only. Example: `ca: hie-ca`.
+
+### `destinations.<name>.fallback.mllp.tls.certificate`
+
+**Type:** text
+
+The client certificate to present, for receivers that ask for one (mutual TLS): a `certificates:` entry with its key. Renewing its files takes effect without a restart. Default: none. Example: `certificate: ductus-client`.
+
+### `destinations.<name>.fallback.file`
+
+**Type:** settings, below
+
+Write each message as a file in a folder of this server (or a share it mounts), named by the message's id and the output format (`1234.hl7`). Files are written under a hidden temporary name and renamed when complete, so a reader never sees half a file. Example: `file: { dir: outbound }`.
+
+### `destinations.<name>.fallback.file.dir`
+
+**Type:** text · **Required**
+
+The folder to write to, made if missing (by the first message, and again by the next one if someone deletes it). Relative to the interface's folder unless written whole. Required. Example: `dir: /data/outbound/lab`.
+
+### `destinations.<name>.fallback.file.pgp`
+
+**Type:** settings, below
+
+OpenPGP: sign each file with our key (`sign:`) and encrypt it to the partner's (`encrypt:`), both `pgp:` entries in resources.yaml; the name gains `.pgp` (`.asc` with `armor: true`). A key that can't be used (expired, say) leaves the message waiting and retried, with why. Default: written as it is. Example: `pgp: { encrypt: payer, sign: ours }`.
+
+### `destinations.<name>.fallback.file.pgp.encrypt`
+
+**Type:** text
+
+Encrypt each file to this partner's key (a `pgp:` entry): only they can read it. The file's name gains `.pgp` (`.asc` with `armor: true`). Default: not encrypted. Example: `encrypt: payer`.
+
+### `destinations.<name>.fallback.file.pgp.sign`
+
+**Type:** text
+
+Sign each file with this key of ours (a `pgp:` entry with `private_key_file` or `private_key`), so the partner can tell it came from us. Default: not signed. Example: `sign: ours`.
+
+### `destinations.<name>.fallback.file.pgp.armor`
+
+**Type:** `true` or `false`
+
+Write the file as ASCII armor (`-----BEGIN PGP MESSAGE-----`, named `.asc`) rather than binary (`.pgp`), for partners whose tools ask for it. Default: `false`. Example: `armor: true`.
+
+### `destinations.<name>.fallback.sftp`
+
+**Type:** settings, below
+
+Write each message as a file on an SFTP server, named like the `file` destination's. Files are written under a temporary name and renamed when complete, so a reader on the server never sees half a file. Example: `sftp: { server: lab_server, dir: inbound }`.
+
+### `destinations.<name>.fallback.sftp.server`
+
+**Type:** text · **Required**
+
+The SFTP server: an `sftp:` entry in resources.yaml, which holds its address and login. Required. Example: `server: lab_server`.
+
+### `destinations.<name>.fallback.sftp.dir`
+
+**Type:** text · **Required**
+
+The folder on the server to write to, relative to the folder the login starts in unless written whole. Required. Example: `dir: inbound/adt`.
+
+### `destinations.<name>.fallback.sftp.pgp`
+
+**Type:** settings, below
+
+OpenPGP, as on the `file` destination: `sign:` with our key, `encrypt:` to the partner's, `armor:` for text. Default: written as it is. Example: `pgp: { encrypt: payer, sign: ours }`.
+
+Its settings are those of [`destinations.<name>.fallback.file.pgp`](#destinationsnamefallbackfilepgp).
+
+### `destinations.<name>.fallback.http`
+
+**Type:** settings, below
+
+Send each message as an HTTP request (POST unless `method` says otherwise) to a `url`, or to a `path` under an API from resources.yaml (`api: billing`, which brings its URL, headers, timeout and TLS). A 2xx answer is delivered; 408, 429, 5xx and network errors are tried again; any other 4xx is quarantined (the receiver refused this message). Example: `http: { api: billing, path: /charges }`.
+
+### `destinations.<name>.fallback.http.url`
+
+**Type:** text
+
+The address to send to, `https://` or `http://`. Give this or `api`, not both. A token in it, or in `headers`, belongs in a secret: `${secret:NAME}`. Example: `url: "https://lab.example.org/api/orders"`.
+
+### `destinations.<name>.fallback.http.api`
+
+**Type:** text
+
+An `apis:` entry in resources.yaml to send through: it brings the base URL, headers (an `Authorization` token) and timeout, so the same API is set up once for every interface and each environment. Give this or `url`. Example: `api: billing`.
+
+### `destinations.<name>.fallback.http.path`
+
+**Type:** text
+
+With `api`: the path under its URL (`/charges` under `https://billing/api/v2`). Default: the API's URL itself. Example: `path: /charges`.
+
+### `destinations.<name>.fallback.http.method`
+
+**Type:** text
+
+The HTTP method: `POST`, `PUT`, `PATCH`, or any other the receiver expects. Default: `POST`. Example: `method: PUT`.
+
+### `destinations.<name>.fallback.http.headers`
+
+**Type:** names, each with text
+
+Headers sent with every request, added to the API's (and replacing an API header of the same name). Put tokens in secrets. Default: none (the API's, with `api`). Example: `headers: { X-Facility: north }`.
+
+### `destinations.<name>.fallback.http.timeout`
+
+**Type:** duration
+
+How long a request may take before it's given up and tried again later. Default: the API's `timeout`, else `10s`. Example: `timeout: 30s`.
+
+### `destinations.<name>.fallback.http.ca`
+
+**Type:** text
+
+With an `https://` `url`: a CA to trust for this server besides the system's (a `certificates:` entry), when the receiver's certificate comes from a private CA. With `api`, the API's own `ca` applies instead. Example: `ca: lab-ca`.
+
+### `destinations.<name>.fallback.http.certificate`
+
+**Type:** text
+
+With an `https://` `url`: the client certificate to present (a `certificates:` entry with its key), for receivers that ask for one (mutual TLS). With `api`, the API's own applies instead. Example: `certificate: ductus-client`.
+
+### `destinations.<name>.hold_after`
+
+**Type:** text
+
 ### `destinations.<name>.mllp`
 
 **Type:** settings, below
@@ -785,23 +972,7 @@ The folder to write to, made if missing (by the first message, and again by the 
 
 OpenPGP: sign each file with our key (`sign:`) and encrypt it to the partner's (`encrypt:`), both `pgp:` entries in resources.yaml; the name gains `.pgp` (`.asc` with `armor: true`). A key that can't be used (expired, say) leaves the message waiting and retried, with why. Default: written as it is. Example: `pgp: { encrypt: payer, sign: ours }`.
 
-### `destinations.<name>.file.pgp.encrypt`
-
-**Type:** text
-
-Encrypt each file to this partner's key (a `pgp:` entry): only they can read it. The file's name gains `.pgp` (`.asc` with `armor: true`). Default: not encrypted. Example: `encrypt: payer`.
-
-### `destinations.<name>.file.pgp.sign`
-
-**Type:** text
-
-Sign each file with this key of ours (a `pgp:` entry with `private_key_file` or `private_key`), so the partner can tell it came from us. Default: not signed. Example: `sign: ours`.
-
-### `destinations.<name>.file.pgp.armor`
-
-**Type:** `true` or `false`
-
-Write the file as ASCII armor (`-----BEGIN PGP MESSAGE-----`, named `.asc`) rather than binary (`.pgp`), for partners whose tools ask for it. Default: `false`. Example: `armor: true`.
+Its settings are those of [`destinations.<name>.fallback.file.pgp`](#destinationsnamefallbackfilepgp).
 
 ### `destinations.<name>.sftp`
 
@@ -827,7 +998,7 @@ The folder on the server to write to, relative to the folder the login starts in
 
 OpenPGP, as on the `file` destination: `sign:` with our key, `encrypt:` to the partner's, `armor:` for text. Default: written as it is. Example: `pgp: { encrypt: payer, sign: ours }`.
 
-Its settings are those of [`destinations.<name>.file.pgp`](#destinationsnamefilepgp).
+Its settings are those of [`destinations.<name>.fallback.file.pgp`](#destinationsnamefallbackfilepgp).
 
 ### `destinations.<name>.http`
 

@@ -75,7 +75,9 @@ What was received and what each destination did with it:
   (`PID-3.1`). Needs the `payloads` permission, and opening it is logged *before* it's shown
   ([nuance](../nuances/people.md#payload-reads-are-logged-before-they-are-shown-level-3)).
 - **Destinations**: per destination, its status, attempts, error and when it was sent, and what
-  it was sent (recomputed by running its code again, unless it has `save_output: true`).
+  it was sent (recomputed by running its code again, unless it has `save_output: true`). A
+  delivery its destination sent to its [fallback](../configure/destinations.md#when-the-receiver-is-down-fallback-and-hold_after)
+  says "to its fallback" under its status.
   **Resend** (a quarantined delivery), **Replay** (a sent or filtered one), **Dismiss**.
 - **Edit and resend**: a corrected copy, sent to the destinations you choose.
 - **Try with today's code** (whoever may read the payload): opens the interface's Try tab on this

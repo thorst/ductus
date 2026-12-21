@@ -847,6 +847,9 @@ pub struct DestinationStatus {
     name: String,
     /// Where it sends: `mllp lab.local:5000`, `http api billing /charges`, `file out`.
     connector: String,
+    /// Its `fallback:` (1.2.8), when it has one: where its messages go once its receiver has
+    /// failed for `after`.
+    fallback: Option<FallbackInfo>,
     /// Set when it isn't the interface's owner.
     owner: Option<String>,
     /// Waiting to be delivered.
@@ -862,6 +865,17 @@ pub struct DestinationStatus {
     health: DestinationHealth,
     /// Counts and timings since the engine started.
     since_start: DestinationCounts,
+}
+
+/// A destination's `fallback:` (1.2.8).
+#[derive(Serialize, ToSchema)]
+pub struct FallbackInfo {
+    /// Where it sends, said as `connector` is: `mllp lab-dr.local:5000`, `file /data/held`.
+    connector: String,
+    /// How long the receiver's sends must have failed first, in seconds.
+    after_seconds: u64,
+    /// Messages sent there since the engine started.
+    sent: u64,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -1224,6 +1238,11 @@ fn interface_status(
             DestinationStatus {
                 name: name.into(),
                 connector: connector_label(&d.connector),
+                fallback: d.fallback.as_ref().map(|f| FallbackInfo {
+                    connector: connector_label(&f.destination.connector),
+                    after_seconds: f.after.as_secs(),
+                    sent: stats::get(&stats.to_fallback),
+                }),
                 owner: given(&d.owner)
                     .filter(|o| owner.is_none_or(|i| !ductus_core::owners::same(o, i)))
                     .map(Into::into),

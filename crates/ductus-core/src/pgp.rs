@@ -287,13 +287,13 @@ pub fn uses<'a>(configs: impl IntoIterator<Item = &'a InterfaceConfig>) -> Vec<K
                 }
             }
         }
-        for (name, d) in c.destinations() {
-            let Some(s) = on_destination(&d.connector) else { continue };
-            let kind = if matches!(d.connector, Destination::File { .. }) { "file" } else { "sftp" };
+        for d in c.connections() {
+            let Some(s) = on_destination(d.connector()) else { continue };
+            let kind = if matches!(d.connector(), Destination::File { .. }) { "file" } else { "sftp" };
             for (key, what) in [(&s.encrypt, Use::Encrypt), (&s.sign, Use::Sign)] {
                 if let Some(key) = key {
-                    let at = vec!["destinations", name, kind, "pgp", what.setting()];
-                    out.push(KeyUse { key, interface, what, place: format!("destination `{name}`"), at });
+                    let at = [d.at(), vec![kind, "pgp", what.setting()]].concat();
+                    out.push(KeyUse { key, interface, what, place: format!("destination `{}`", d.name()), at });
                 }
             }
         }
@@ -315,17 +315,18 @@ pub fn check<'a>(configs: impl IntoIterator<Item = &'a InterfaceConfig>, resourc
             let text = format!("interface `{}`: source: `pgp:` names no key: give `decrypt`, `verify` or both", c.name);
             problems.push(Problem::new(text, &c.name, &["source", c.source.kind(), "pgp"]));
         }
-        for (name, d) in c.destinations() {
-            if let Some(s) = on_destination(&d.connector)
+        for d in c.connections() {
+            if let Some(s) = on_destination(d.connector())
                 && s.encrypt.is_none()
                 && s.sign.is_none()
             {
                 let text = format!(
-                    "interface `{}`: destination `{name}`: `pgp:` names no key: give `encrypt`, `sign` or both",
-                    c.name
+                    "interface `{}`: destination `{}`: `pgp:` names no key: give `encrypt`, `sign` or both",
+                    c.name,
+                    d.name()
                 );
-                let kind = if matches!(d.connector, Destination::File { .. }) { "file" } else { "sftp" };
-                problems.push(Problem::new(text, &c.name, &["destinations", name, kind, "pgp"]));
+                let kind = if matches!(d.connector(), Destination::File { .. }) { "file" } else { "sftp" };
+                problems.push(Problem::new(text, &c.name, &[d.at(), vec![kind, "pgp"]].concat()));
             }
         }
     }

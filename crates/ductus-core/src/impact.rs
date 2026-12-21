@@ -133,8 +133,9 @@ pub fn impact<'a>(
 
         // Each destination.
         let mut covered = BTreeSet::new();
-        for (name, d) in c.destinations() {
-            let role = format!("destination {name}");
+        for connection in c.connections() {
+            let d = connection.destination;
+            let role = format!("destination {}", connection.name());
             let own = d.system();
             let mut reasons: Vec<String> = if own.is_known() {
                 system_reason(&role, &own).into_iter().collect()

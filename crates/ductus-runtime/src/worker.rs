@@ -16,6 +16,7 @@
 use crate::Wake;
 use crate::activity::{KeyCheck, Pause};
 use crate::destination::{SendError, Sender};
+use crate::fallback::Route;
 use crate::fault::Fault;
 use crate::health::Health;
 use crate::http::HttpCall;
@@ -99,6 +100,27 @@ pub struct Outlet {
     pub stats: Arc<DestinationStats>,
     /// Paused on purpose: its workers send nothing, and retry nothing, until it's resumed.
     pub pause: Arc<Pause>,
+    /// Its `fallback:` (1.2.8): what the fallback's connector connects with.
+    pub fallback: Option<Box<FallbackOutlet>>,
+}
+
+/// A destination's `fallback:` as its workers build their sender for it (each its own, as for
+/// the destination's receiver): the destination with the fallback's connector, and what that
+/// connects with (`Outlet`'s fields, for it).
+#[derive(Clone)]
+pub struct FallbackOutlet {
+    pub after: Duration,
+    pub destination: ductus_core::config::DestinationConfig,
+    pub server: Option<ductus_core::resources::SftpServer>,
+    pub api: Option<ductus_core::resources::Api>,
+    pub tls: Option<Arc<rustls::ClientConfig>>,
+    pub seal: Option<crate::pgp::Seal>,
+}
+
+/// A worker's sender to its destination's fallback (1.2.8), and when messages go there.
+struct ToFallback {
+    sender: Sender,
+    after: Duration,
 }
 
 /// Readiness report for one job: its interface name and whether its code loaded, with the files
@@ -787,6 +809,10 @@ struct Worker {
     when: Option<ductus_core::when::Compiled>,
     /// Where messages go: sent by `sender`, or stored in another interface by `route`.
     sender: Option<Sender>,
+    /// Its `fallback:`'s sender (1.2.8), for while the receiver is down (`fallback::Outage`).
+    fallback: Option<ToFallback>,
+    /// `hold_after` (1.2.8): the destination pauses itself once nothing was delivered this long.
+    hold_after: Option<Duration>,
     route: Option<Arc<Intake>>,
     /// A Ductus link: messages handed to it and not yet answered, in the order sent; settled
     /// before every flush that comes before a read (`settle_link`).
@@ -962,6 +988,12 @@ impl Worker {
             destination_id: outlet.id,
             lanes: job.lanes.clone(),
             sender: Sender::new(&config, destination, outlet.server, outlet.api, outlet.tls, outlet.seal),
+            fallback: outlet.fallback.and_then(|f| {
+                let f = *f;
+                let sender = Sender::new(&config, &f.destination, f.server, f.api, f.tls, f.seal)?;
+                Some(ToFallback { sender, after: f.after })
+            }),
+            hold_after: destination.hold_after,
             route: outlet.route,
             link: outlet.link,
             in_flight: Vec::new(),
@@ -1115,6 +1147,7 @@ impl Worker {
                 crate::link::Answer::Stored => {
                     self.stats.send.observe(f.sent.elapsed());
                     self.sent(f.reference);
+                    self.stats.outage.delivered();
                     self.link_backoff = self.retry.initial_backoff;
                     self.done(Done::sent(f.reference, f.output)).await;
                 }
@@ -1145,11 +1178,17 @@ impl Worker {
         }
         let Some((reference, attempts, error)) = failure else { return };
         self.trace = failed;
+        let now = Instant::now();
+        self.stats.outage.failed(now);
         let attempts = self.record_failure(reference, &error).await.unwrap_or(attempts + 1);
         if self.retry.max_attempts.is_some_and(|max| attempts as u32 >= max) {
             let error = error.after(&format!("gave up after {attempts} attempts: "));
             tracing::warn!(interface = %self.config.name, destination = %self.destination, id = reference.id, error = %self.said(&error), "quarantined");
             return self.quarantine(reference, &error).await;
+        }
+        if self.hold_after.is_some_and(|hold| self.stats.outage.stuck_for(now).is_some_and(|s| s >= hold)) {
+            self.flush().await;
+            return self.hold(&error).await; // the next read waits for the resume
         }
         let backoff = self.link_backoff;
         tracing::warn!(interface = %self.config.name, destination = %self.destination, id = reference.id, attempts, error = %self.said(&error), "delivery failed; retrying in {backoff:?}");
@@ -1413,37 +1452,77 @@ impl Worker {
         let mut backoff = retry.initial_backoff;
         loop {
             // Paused or stopping meanwhile (while its function ran, a rate-limit wait, a retry's
-            // back-off).
+            // back-off), or held by `hold_after`.
             if !self.hold_while_paused().await {
                 return;
             }
-            let sender = self.sender.as_mut().expect("not a route");
+            // The receiver, or its fallback while it's down (1.2.8, `fallback::Outage`).
+            let after = self.fallback.as_ref().map(|f| f.after);
+            let route = self.stats.outage.route(after, &retry, Instant::now());
+            let to_fallback = route == Route::Fallback;
+            let sender = match (route, self.fallback.as_mut()) {
+                (Route::Fallback, Some(f)) => &mut f.sender,
+                _ => self.sender.as_mut().expect("not a route"),
+            };
             let started = std::time::Instant::now();
             let result = sender.send(reference.id, &payload).await;
+            // A failure there is the fallback's: said so wherever it's shown.
+            let result = match result {
+                Err(SendError::Permanent(e)) if to_fallback => Err(SendError::Permanent(e.after("fallback: "))),
+                Err(SendError::Transient(e)) if to_fallback => Err(SendError::Transient(e.after("fallback: "))),
+                other => other,
+            };
             if self.trace.is_some() {
                 let fault = match &result {
                     Ok(()) => None,
                     Err(SendError::Permanent(e) | SendError::Transient(e)) => Some(e),
                 };
-                self.step("send", started.elapsed(), fault);
+                self.step(if to_fallback { "send to fallback" } else { "send" }, started.elapsed(), fault);
             }
             match result {
                 Ok(()) => {
                     self.stats.send.observe(started.elapsed());
                     self.sent(reference);
                     let output = self.save_output.then_some(payload);
-                    return self.done(Done::sent(reference, output)).await;
+                    let done = Done::sent(reference, output);
+                    let done = match to_fallback {
+                        false => {
+                            self.stats.outage.delivered();
+                            done
+                        }
+                        true => {
+                            self.stats.outage.fallback_delivered();
+                            stats::add(&self.stats.to_fallback);
+                            done.to_fallback()
+                        }
+                    };
+                    return self.done(done).await;
                 }
                 Err(SendError::Permanent(error)) => {
                     tracing::warn!(interface = %self.config.name, destination = %self.destination, id = reference.id, error = %self.said(&error), "destination rejected; quarantined");
                     return self.quarantine(reference, &error).await;
                 }
                 Err(SendError::Transient(error)) => {
+                    let now = Instant::now();
+                    match to_fallback {
+                        false => self.stats.outage.failed(now),
+                        true => self.stats.outage.fallback_failed(now),
+                    }
                     attempts = self.record_failure(reference, &error).await.unwrap_or(attempts + 1);
                     if retry.max_attempts.is_some_and(|max| attempts as u32 >= max) {
                         let error = error.after(&format!("gave up after {attempts} attempts: "));
                         tracing::warn!(interface = %self.config.name, destination = %self.destination, id = reference.id, error = %self.said(&error), "quarantined");
                         return self.quarantine(reference, &error).await;
+                    }
+                    if self.hold_after.is_some_and(|hold| self.stats.outage.stuck_for(now).is_some_and(|s| s >= hold)) {
+                        self.hold(&error).await;
+                        continue; // waits for the resume
+                    }
+                    // The receiver failed and its messages go to the fallback now: this one too,
+                    // at once (a down receiver costs one try per back-off, not one per message).
+                    if !to_fallback && self.fallback.as_ref().is_some_and(|f| self.stats.outage.past(f.after, now)) {
+                        tracing::warn!(interface = %self.config.name, destination = %self.destination, id = reference.id, attempts, error = %self.said(&error), "delivery failed; sending to the fallback");
+                        continue;
                     }
                     tracing::warn!(interface = %self.config.name, destination = %self.destination, id = reference.id, attempts, error = %self.said(&error), "delivery failed; retrying in {backoff:?}");
                     self.flush().await; // don't hold delivered statuses through a long outage
@@ -1452,6 +1531,44 @@ impl Worker {
                     }
                     backoff = (backoff * 2).min(retry.max_backoff);
                 }
+            }
+        }
+    }
+
+    /// `hold_after` (1.2.8): nothing was delivered for that long while sends failed, so the
+    /// destination pauses itself as a person's pause would (saved first, recorded in the audit
+    /// log as the engine's, told to the cluster's other members): its messages wait, and nothing
+    /// is retried, until someone resumes it. If the pause can't be saved, it's tried again at the
+    /// next failure; meanwhile the message is retried as usual.
+    async fn hold(&mut self, error: &Fault) {
+        let Some(hold) = self.hold_after else { return };
+        let reason = format!(
+            "held by the engine: nothing delivered for {} (`hold_after`); last error: {}; resume it once the receiver is back",
+            ductus_core::monitor::human(hold),
+            error.for_everyone()
+        );
+        let (destination, by) = (self.destination_id, crate::fallback::HELD_BY);
+        let subject = format!("{}/{}", self.config.name, self.destination);
+        let (interface, said) = (self.config.name.clone(), reason.clone());
+        let saved = self
+            .db(move |store| async move {
+                let audit = ductus_store::Audit::new(ductus_store::By::engine(), "destination.pause")
+                    .subject(&subject)
+                    .interface(&interface)
+                    .detail(serde_json::json!({ "reason": said, "hold_after": hold.as_secs() }));
+                store.record(&audit).await?;
+                store.pause(destination, by, Some(&said)).await
+            })
+            .await;
+        match saved {
+            Ok(row) => {
+                self.stats.outage.held();
+                self.pause.set(row);
+                self.pause.tell(&self.store).await;
+                tracing::warn!(interface = %self.config.name, destination = %self.destination, "{reason}");
+            }
+            Err(e) => {
+                tracing::error!(interface = %self.config.name, destination = %self.destination, error = %format!("{e:#}"), "holding the destination (`hold_after`) failed; retrying the message meanwhile");
             }
         }
     }

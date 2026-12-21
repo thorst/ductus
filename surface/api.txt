@@ -209,6 +209,7 @@ DecidedBy.version: text
 DeliveryInfo.attempts: integer
 DeliveryInfo.decided_by: DecidedBy
 DeliveryInfo.destination: text
+DeliveryInfo.fallback: boolean
 DeliveryInfo.last_error: text
 DeliveryInfo.output: text
 DeliveryInfo.status: text
@@ -295,6 +296,7 @@ DestinationHotspots.waiting: integer
 DestinationHotspots.workers: list of WorkerInfo
 DestinationHotspots.workers_total: integer
 DestinationStatus.connector: text
+DestinationStatus.fallback: FallbackInfo
 DestinationStatus.health: DestinationHealth
 DestinationStatus.name: text
 DestinationStatus.owner: text
@@ -382,6 +384,9 @@ Enrolment.key: text
 Enrolment.qr_svg: text
 Enrolment.uri: text
 ErrorBody.error: text
+FallbackInfo.after_seconds: integer
+FallbackInfo.connector: text
+FallbackInfo.sent: integer
 FindingInfo.kind: text
 FindingInfo.lane: integer
 FindingInfo.share: number

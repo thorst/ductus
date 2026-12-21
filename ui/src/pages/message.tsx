@@ -184,6 +184,14 @@ function Deliveries({ m, canOperate }: { m: Schemas["MessageDetail"]; canOperate
               <Td className="font-medium">{d.destination}</Td>
               <Td>
                 <StatusBadge status={d.status} />
+                {d.fallback && (
+                  <div
+                    className="mt-1 text-xs text-warn"
+                    title="Its receiver was down: this went to the destination's fallback"
+                  >
+                    to its fallback
+                  </div>
+                )}
               </Td>
               <Td className="text-right tabular-nums">{d.attempts}</Td>
               <Td className="max-w-md text-xs break-words">{d.last_error ?? ""}</Td>

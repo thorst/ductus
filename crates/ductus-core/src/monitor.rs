@@ -625,6 +625,11 @@ pub struct Facts<'a> {
     pub last_error: Option<(DateTime<Utc>, &'a str)>,
     /// Paused on purpose: how to say it ("paused by ann at 14:02 (no reason yet)").
     pub paused: Option<String>,
+    /// That pause is the engine's, by the destination's `hold_after` (1.2.8): stalled, not
+    /// paused, since a person has to resume it.
+    pub paused_by_engine: bool,
+    /// On its `fallback:` (1.2.8): how to say it ("on its fallback since 14:02, 312 sent there").
+    pub fallback: Option<String>,
     /// A Ductus link's receiver asked it to hold its messages (its drain, an operator's planned
     /// pause there): said as paused, not stalled, until the pause's end plus [`STALL_AFTER`].
     pub held: Option<Held>,
@@ -644,9 +649,9 @@ pub struct Facts<'a> {
     pub normal_send_ms: Option<f64>,
 }
 
-/// A destination's state, best to worst. The numbers are Prometheus's
-/// (`ductus_destination_state`): never change them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+/// A destination's state. The numbers are Prometheus's (`ductus_destination_state`): never
+/// change them (a new state gets the next number, whatever its rank: states compare by rank).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum State {
     Ok = 0,
     /// Past its `behind` limit.
@@ -657,17 +662,45 @@ pub enum State {
     Stalled = 3,
     /// Paused on purpose (said instead of stalled).
     Paused = 4,
+    /// Its receiver is down and its messages go to its `fallback:` (1.2.8): they flow, but not
+    /// where they belong. The mildest of the problems.
+    Fallback = 5,
 }
 
 impl State {
     pub fn label(self) -> &'static str {
         match self {
             State::Ok => "ok",
+            State::Fallback => "fallback",
             State::Behind => "behind",
             State::Error => "error",
             State::Stalled => "stalled",
             State::Paused => "paused",
         }
+    }
+
+    /// Best to worst (a pause outranks everything: it's said instead).
+    fn rank(self) -> u8 {
+        match self {
+            State::Ok => 0,
+            State::Fallback => 1,
+            State::Behind => 2,
+            State::Error => 3,
+            State::Stalled => 4,
+            State::Paused => 5,
+        }
+    }
+}
+
+impl PartialOrd for State {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for State {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.rank().cmp(&other.rank())
     }
 }
 
@@ -733,7 +766,8 @@ pub fn diagnose(facts: &Facts, now: DateTime<Utc>) -> Diagnosis {
         .as_ref()
         .filter(|h| h.until.is_none_or(|until| now < until + Span::from_std(STALL_AFTER).unwrap_or_default()));
     if let Some(paused) = &facts.paused {
-        state = State::Paused;
+        // Held by the engine (`hold_after`): a stall a person has to resume, not a person's pause.
+        state = if facts.paused_by_engine { State::Stalled } else { State::Paused };
         parts.push(format!("{paused}, {} waiting", count(facts.waiting)));
     } else if let Some(h) = held {
         state = State::Paused;
@@ -808,6 +842,11 @@ pub fn diagnose(facts: &Facts, now: DateTime<Utc>) -> Diagnosis {
 
     if !facts.differs.is_empty() {
         parts.push(format!("the receiving interface's contract differs: {}", facts.differs.join("; ")));
+    }
+
+    if let Some(fallback) = &facts.fallback {
+        state = state.max(State::Fallback);
+        parts.insert(0, fallback.clone());
     }
 
     if parts.is_empty() || state == State::Ok {
@@ -949,7 +988,7 @@ fn rate(x: f64) -> String {
     if x >= 10.0 { count(x.round() as u64) } else { format!("{:.1}", x) }
 }
 
-pub(crate) fn first_line(text: &str) -> String {
+pub fn first_line(text: &str) -> String {
     let line = text.lines().next().unwrap_or("");
     if line.chars().count() > 160 { format!("{}…", line.chars().take(160).collect::<String>()) } else { line.into() }
 }
@@ -1208,6 +1247,25 @@ mod tests {
         let stopped = diagnose(&Facts { stopped: Some("ran past its timeout 3 times"), recent: None, ..facts }, now);
         assert_eq!(stopped.state, State::Stalled);
         assert!(stopped.summary.starts_with("stalled: interface stopped (ran past its timeout 3 times)"));
+    }
+
+    #[test]
+    fn a_destination_on_its_fallback_or_held_by_the_engine_says_so() {
+        let now = Utc::now();
+        let flowing = Facts { last_sent: Some(now - Span::seconds(2)), ..Default::default() };
+        let on = "on its fallback since 14:02 (the receiver: connection refused), 312 sent there";
+        let d = diagnose(&Facts { fallback: Some(on.into()), ..flowing.clone() }, now);
+        assert_eq!((d.state, d.summary.as_str()), (State::Fallback, on));
+        // Worse states win, and the fallback is still said.
+        let d = diagnose(&Facts { fallback: Some(on.into()), quarantined: 1, ..flowing }, now);
+        assert_eq!(d.state, State::Error);
+        assert!(d.summary.starts_with(on) && d.summary.contains("error: 1 quarantined"), "{}", d.summary);
+        assert!(State::Fallback > State::Ok && State::Fallback < State::Behind && State::Paused > State::Stalled);
+        // Held by the engine (`hold_after`): stalled, so it alerts; a person's pause doesn't.
+        let said = "held by the engine at 14:32: nothing delivered for 30 min (`hold_after`)";
+        let held = Facts { waiting: 40, paused: Some(said.into()), paused_by_engine: true, ..Default::default() };
+        let d = diagnose(&held, now);
+        assert_eq!((d.state, d.summary), (State::Stalled, format!("{said}, 40 waiting")));
     }
 
     #[test]
