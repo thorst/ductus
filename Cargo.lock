@@ -1945,7 +1945,7 @@ dependencies = [
 
 [[package]]
 name = "ductus"
-version = "1.0.0-rc.2"
+version = "1.0.0-rc.3"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -1985,7 +1985,7 @@ dependencies = [
 
 [[package]]
 name = "ductus-core"
-version = "1.0.0-rc.2"
+version = "1.0.0-rc.3"
 dependencies = [
  "anyhow",
  "argon2 0.6.0",
@@ -2015,14 +2015,14 @@ dependencies = [
 
 [[package]]
 name = "ductus-hl7"
-version = "1.0.0-rc.2"
+version = "1.0.0-rc.3"
 dependencies = [
  "thiserror",
 ]
 
 [[package]]
 name = "ductus-link"
-version = "1.0.0-rc.2"
+version = "1.0.0-rc.3"
 dependencies = [
  "bytes",
  "serde",
@@ -2032,7 +2032,7 @@ dependencies = [
 
 [[package]]
 name = "ductus-mllp"
-version = "1.0.0-rc.2"
+version = "1.0.0-rc.3"
 dependencies = [
  "anyhow",
  "bytes",
@@ -2048,7 +2048,7 @@ dependencies = [
 
 [[package]]
 name = "ductus-runtime"
-version = "1.0.0-rc.2"
+version = "1.0.0-rc.3"
 dependencies = [
  "anyhow",
  "axum",
@@ -2106,7 +2106,7 @@ dependencies = [
 
 [[package]]
 name = "ductus-script"
-version = "1.0.0-rc.2"
+version = "1.0.0-rc.3"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -2138,7 +2138,7 @@ dependencies = [
 
 [[package]]
 name = "ductus-store"
-version = "1.0.0-rc.2"
+version = "1.0.0-rc.3"
 dependencies = [
  "anyhow",
  "chrono",
