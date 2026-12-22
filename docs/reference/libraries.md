@@ -946,6 +946,6 @@ The packages its production build bundles (the build tools and test tools aren't
 Made by `scripts/dev/dependencies.sh` from these files (a test fails when either changes and this page
 isn't made again):
 
-<!-- made from: Cargo.lock fec5597f25e1cf8d232214b8922f9978cadcab63d5d130de034ada4afbd96a17 ui/package-lock.json 84f2fa115ce842a48e2d22d8e96c16d7d7b6607ed6b243e8da6f9fd9d33dd483 -->
-- `Cargo.lock`, SHA-256 `fec5597f25e1cf8d232214b8922f9978cadcab63d5d130de034ada4afbd96a17`
+<!-- made from: Cargo.lock 49f0d797fb96a6c20ffccca3d6c7a766511a768f544d3ce6cdca16b5ac81d065 ui/package-lock.json 84f2fa115ce842a48e2d22d8e96c16d7d7b6607ed6b243e8da6f9fd9d33dd483 -->
+- `Cargo.lock`, SHA-256 `49f0d797fb96a6c20ffccca3d6c7a766511a768f544d3ce6cdca16b5ac81d065`
 - `ui/package-lock.json`, SHA-256 `84f2fa115ce842a48e2d22d8e96c16d7d7b6607ed6b243e8da6f9fd9d33dd483`
