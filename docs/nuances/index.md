@@ -17,7 +17,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 <!-- nuances: written by `ductus reference docs` from the pages; edit them, not these lists -->
 ## By subject
 
-- [Messages and delivery](delivery.md) (6)
+- [Messages and delivery](delivery.md) (7)
 - [The store (Postgres)](store.md) (9)
 - [Several engines on one database](engines.md) (5)
 - [Retention](retention.md) (7)
@@ -35,7 +35,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [Checking connections (`ductus doctor`)](doctor.md) (8)
 - [Measuring this machine (`ductus bench`)](bench.md) (6)
 - [Load testing an interface (`ductus bench interface`)](load-testing.md) (6)
-- [Files, SFTP and schedules](files.md) (11)
+- [Files, SFTP and schedules](files.md) (13)
 - [Operations: drain mode and the REST API](drain-and-api.md) (6)
 - [The web UI](web-ui.md) (4)
 - [Monitoring](monitoring.md) (17)
@@ -108,7 +108,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [The Windows files aren't signed: SmartScreen says "unknown publisher"](windows.md#the-windows-files-arent-signed-smartscreen-says-unknown-publisher-level-1) (Windows)
 - [Certificate files: write the drive](windows.md#certificate-files-write-the-drive-level-1) (Windows)
 
-## Level 2: Practitioner (150)
+## Level 2: Practitioner (151)
 
 - [Stopping the engine: what finishes and what waits](delivery.md#stopping-the-engine-what-finishes-and-what-waits-level-2) (Messages and delivery)
 - [A start waits 30 s for a database that refuses, then says why](store.md#a-start-waits-30-s-for-a-database-that-refuses-then-says-why-level-2) (The store (Postgres))
@@ -160,6 +160,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [Lookups are mocks unless `--real`, and `--real` never runs against production by name](load-testing.md#lookups-are-mocks-unless---real-and---real-never-runs-against-production-by-name-level-2) (Load testing an interface (`ductus bench interface`))
 - [A lookup answering nothing takes the code's other path](load-testing.md#a-lookup-answering-nothing-takes-the-codes-other-path-level-2) (Load testing an interface (`ductus bench interface`))
 - [An SFTP server that asks for a code as well can't be used](files.md#an-sftp-server-that-asks-for-a-code-as-well-cant-be-used-level-2) (Files, SFTP and schedules)
+- [An empty file is picked up, nothing is stored, and a warning says so](files.md#an-empty-file-is-picked-up-nothing-is-stored-and-a-warning-says-so-level-2) (Files, SFTP and schedules)
 - [Cron and monitor times are on the site's clock: the server's, unless you set `timezone`](files.md#cron-and-monitor-times-are-on-the-sites-clock-the-servers-unless-you-set-timezone-level-2) (Files, SFTP and schedules)
 - [A cron with a name in the wrong field is refused, and `SUN-SUN` is Sundays](files.md#a-cron-with-a-name-in-the-wrong-field-is-refused-and-sun-sun-is-sundays-level-2) (Files, SFTP and schedules)
 - [On Linux the service can write only `/var/lib/ductus` until you add a folder](files.md#on-linux-the-service-can-write-only-varlibductus-until-you-add-a-folder-level-2) (Files, SFTP and schedules)
@@ -261,11 +262,12 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [What goes to the Event Log, and what only to the files](windows.md#what-goes-to-the-event-log-and-what-only-to-the-files-level-2) (Windows)
 - [The Windows service can only touch what you give it](windows.md#the-windows-service-can-only-touch-what-you-give-it-level-2) (Windows)
 
-## Level 3: Professional (126)
+## Level 3: Professional (128)
 
 - [A message can be delivered twice](delivery.md#a-message-can-be-delivered-twice-level-3) (Messages and delivery)
 - [Your transform can run more than once for the same message](delivery.md#your-transform-can-run-more-than-once-for-the-same-message-level-3) (Messages and delivery)
 - [Only the original is stored; outputs are recomputed](delivery.md#only-the-original-is-stored-outputs-are-recomputed-level-3) (Messages and delivery)
+- [An HTTP repeat is answered `200`, not `202`](delivery.md#an-http-repeat-is-answered-200-not-202-level-3) (Messages and delivery)
 - [A slow receiver is answered one message at a time per worker](delivery.md#a-slow-receiver-is-answered-one-message-at-a-time-per-worker-level-3) (Messages and delivery)
 - [Each strict ACK waits for one round trip to the database and its flush](store.md#each-strict-ack-waits-for-one-round-trip-to-the-database-and-its-flush-level-3) (The store (Postgres))
 - [Postgres's tuning settings barely move what the engine gets; the disk and the distance do](store.md#postgress-tuning-settings-barely-move-what-the-engine-gets-the-disk-and-the-distance-do-level-3) (The store (Postgres))
@@ -316,6 +318,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [Only regular files are read: a symbolic link or a folder is left alone](files.md#only-regular-files-are-read-a-symbolic-link-or-a-folder-is-left-alone-level-3) (Files, SFTP and schedules)
 - [One file at a time, oldest first; a failure stops the rest](files.md#one-file-at-a-time-oldest-first-a-failure-stops-the-rest-level-3) (Files, SFTP and schedules)
 - [An SFTP server with only old algorithms is refused until you say otherwise](files.md#an-sftp-server-with-only-old-algorithms-is-refused-until-you-say-otherwise-level-3) (Files, SFTP and schedules)
+- [A file destination flushes each file to disk before it's delivered](files.md#a-file-destination-flushes-each-file-to-disk-before-its-delivered-level-3) (Files, SFTP and schedules)
 - [On SFTP, a file is written as `.name.tmp` and renamed](files.md#on-sftp-a-file-is-written-as-nametmp-and-renamed-level-3) (Files, SFTP and schedules)
 - [Missed runs collapse to one; a run waits for the one before](files.md#missed-runs-collapse-to-one-a-run-waits-for-the-one-before-level-3) (Files, SFTP and schedules)
 - [Daylight saving: a skipped time runs at the next minute, a repeated time runs once](files.md#daylight-saving-a-skipped-time-runs-at-the-next-minute-a-repeated-time-runs-once-level-3) (Files, SFTP and schedules)

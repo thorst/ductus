@@ -23,6 +23,16 @@ What could surprise you here, why it is so, and what to do. Each entry has a lev
 - **Why:** these date from before about 2014 and are weak enough that OpenSSH turned them off by default; accepting them silently would hide that a partner's server needs attention. Even older ones (`diffie-hellman-group1-sha1`, 3DES, DSA keys) aren't offered at all.
 - **What to do:** ask the partner to upgrade, or to turn on one of the newer algorithms. If they can't yet, set it for that one server and note when they expect to.
 
+## A file destination flushes each file to disk before it's delivered (level 3)
+- **What:** with `durability: strict` (the default), a `file` destination flushes each file's data, renames it, then flushes the folder, all before the message counts as delivered; an `sftp` destination asks the server to flush it (`fsync@openssh.com`, which OpenSSH offers; a server that doesn't is trusted with its own disk). Measured: 3.7 ms a file in WSL and 7.2 ms on a SATA SSD under load, where 0.05-0.1 ms without. One lane of a destination therefore writes at most about 140-270 files a second.
+- **Why:** a file the engine had written but the disk hadn't yet is lost if the machine loses power, while the database already says it was delivered. The soak's hard reset of its server showed it (1.0.0-rc.3): three files came back empty, their messages marked delivered, and the interface that read the folder had nothing to send.
+- **What to do:** nothing, usually. If one destination must write more files a second than that, give the interface an `ordering` key and more `workers`, so its lanes are written side by side (their flushes overlap), or set `durability: relaxed` on the interface where a lost file can be sent again another way: it then skips the flush, with the same trade as its ACKs.
+
+## An empty file is picked up, nothing is stored, and a warning says so (level 2)
+- **What:** a `file` or `sftp` source that picks up a file with nothing in it (or only whitespace) stores no message, moves or deletes the file as `after` says, and logs a warning: "file is empty (or only whitespace): nothing stored from it".
+- **Why:** an empty file is usually a writer that failed, or a server that lost power before the file's data reached its disk; keeping it would only have it read again. Before 1.0.0 it went with an ordinary "file stored ... records=0" line, easy to miss.
+- **What to do:** when you see the warning, ask the system that wrote the file to send it again, and look at why it wrote nothing. Alert on the log line if the folder's writer is one you can't watch otherwise.
+
 ## On SFTP, a file is written as `.name.tmp` and renamed (level 3)
 - **What:** an `sftp` destination writes each file under a temporary name starting with a dot, then renames it. The account therefore needs to be allowed to create, rename and (to replace a file sent before) delete in that folder. A folder where it may write but not look is fine. One where it may not rename isn't: the error says "the account must be allowed to rename there".
 - **Why:** the partner's own pickup never sees half a file. Replacing happens when a message is sent again after a crash: in one step on servers that can (OpenSSH's `posix-rename`), otherwise the old file is deleted first.

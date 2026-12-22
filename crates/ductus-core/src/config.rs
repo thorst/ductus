@@ -119,6 +119,12 @@ pub struct InterfaceConfig {
     ///   messages is lost, and the sender won't resend them because it has its ACK. An engine
     ///   crash alone loses nothing in either mode.
     ///
+    /// The same choice covers what `file` and `sftp` destinations write: with `strict` each file is
+    /// flushed to the disk (on SFTP, where the server offers `fsync@openssh.com`) before the
+    /// message counts as delivered, which costs a few milliseconds a file (3.7-7.2 ms measured);
+    /// `relaxed` skips that flush, so a power cut of the machine holding the folder can lose the
+    /// last files written.
+    ///
     /// Use `relaxed` only where one connection's peak is more than the disk allows and a lost
     /// message can be recovered another way (a resend from the source system, a nightly
     /// reconciliation). Before that, try a faster disk or more sender connections, which share

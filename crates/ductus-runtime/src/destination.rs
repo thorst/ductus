@@ -18,10 +18,31 @@ pub enum SendError {
 }
 
 pub enum Sender {
-    Mllp { client: ductus_mllp::Client, ack: AckMode, on_reject: OnReject },
-    File { dir: PathBuf, extension: String, seal: Option<crate::pgp::Seal> },
-    Http { client: reqwest::Client, method: reqwest::Method, url: String, headers: reqwest::header::HeaderMap },
-    Sftp { connection: Box<crate::sftp::Connection>, dir: String, extension: String, seal: Option<crate::pgp::Seal> },
+    Mllp {
+        client: ductus_mllp::Client,
+        ack: AckMode,
+        on_reject: OnReject,
+    },
+    /// `flush`: on the disk before it counts as delivered (the interface's `durability: strict`).
+    File {
+        dir: PathBuf,
+        extension: String,
+        seal: Option<crate::pgp::Seal>,
+        flush: bool,
+    },
+    Http {
+        client: reqwest::Client,
+        method: reqwest::Method,
+        url: String,
+        headers: reqwest::header::HeaderMap,
+    },
+    Sftp {
+        connection: Box<crate::sftp::Connection>,
+        dir: String,
+        extension: String,
+        seal: Option<crate::pgp::Seal>,
+        flush: bool,
+    },
 }
 
 /// A file's extension: the format's, then `.pgp`/`.asc` when it's sealed (`1234.hl7.pgp`).
@@ -92,6 +113,7 @@ impl Sender {
                 dir: dir.clone(),
                 extension: file_extension(output, &seal),
                 seal,
+                flush: config.durability == ductus_core::config::Durability::Strict,
             },
             Destination::Mllp { host, port, timeout, ack, on_reject, tls: _ } => {
                 let timeout = *timeout;
@@ -102,7 +124,8 @@ impl Sender {
                 Sender::Mllp { client, ack: *ack, on_reject: *on_reject }
             }
             Destination::File { dir, .. } => {
-                Sender::File { dir: config.dir.join(dir), extension: file_extension(output, &seal), seal }
+                let flush = config.durability == ductus_core::config::Durability::Strict;
+                Sender::File { dir: config.dir.join(dir), extension: file_extension(output, &seal), seal, flush }
             }
             Destination::Http { url, api: _, path, method, headers, timeout, .. } => {
                 let mut map = reqwest::header::HeaderMap::new();
@@ -166,28 +189,17 @@ impl Sender {
                     }
                 }
             }
-            Sender::File { dir, extension, seal } => {
-                let payload = sealed(seal, payload)?;
-                // Write then rename, so readers never see a partial file.
-                let tmp = dir.join(format!(".{id}.tmp"));
-                let write = async {
-                    // The folder is made when a write finds it missing (the first message, or
-                    // someone deleted it), not checked before every message: that was a call
-                    // through the blocking pool per message for a folder that almost always exists.
-                    match tokio::fs::write(&tmp, &payload).await {
-                        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                            tokio::fs::create_dir_all(&*dir).await?;
-                            tokio::fs::write(&tmp, &payload).await?;
-                        }
-                        other => other?,
-                    }
-                    tokio::fs::rename(&tmp, dir.join(format!("{id}.{extension}"))).await
-                };
-                write.await.map_err(|e| SendError::Transient(Fault::plain(e.to_string())))
+            Sender::File { dir, extension, seal, flush } => {
+                let payload = sealed(seal, payload)?.into_owned();
+                let (dir, name, flush) = (dir.clone(), format!("{id}.{extension}"), *flush);
+                tokio::task::spawn_blocking(move || write_file(&dir, id, &name, &payload, flush))
+                    .await
+                    .map_err(|e| SendError::Transient(Fault::plain(e.to_string())))?
+                    .map_err(|e| SendError::Transient(Fault::plain(e.to_string())))
             }
-            Sender::Sftp { connection, dir, extension, seal } => {
+            Sender::Sftp { connection, dir, extension, seal, flush } => {
                 let payload = sealed(seal, payload)?;
-                connection.put(dir, &format!("{id}.{extension}"), &payload).await.map_err(|e| {
+                connection.put(dir, &format!("{id}.{extension}"), &payload, *flush).await.map_err(|e| {
                     connection.reset();
                     SendError::Transient(Fault::plain(format!("{e:#}")))
                 })
@@ -219,6 +231,42 @@ impl Sender {
 /// A failed MLLP send: worth retrying, said plainly when TLS refused it.
 fn mllp_error(e: std::io::Error) -> SendError {
     SendError::Transient(Fault::plain(crate::tls::outbound_failure(&e).unwrap_or_else(|| e.to_string())))
+}
+
+/// A file destination's write: under a dot-name, then renamed, so a reader never sees half a file.
+/// With `flush` (`durability: strict`, the default) it's on the disk before it counts as
+/// delivered: the file's data is flushed (`sync_all`) before the rename and, on Unix, the folder
+/// after it (the new name is in the folder's own data). Without both, a power cut seconds after the
+/// delivery was recorded could leave no file, or an empty one under the right name, which the
+/// soak's hard reset of its server did (1.0.0-rc.3: three files empty after the reboot, their
+/// messages marked delivered). The flushes cost 3.7-7.2 ms a file where 0.05-0.1 without them
+/// (WSL; a SATA SSD under load): `relaxed` skips them, with the loss it already accepts. All
+/// through the blocking pool in one call.
+///
+/// The folder is made when the write finds it missing (the first message, or someone deleted it),
+/// not checked before every message.
+fn write_file(dir: &std::path::Path, id: i64, name: &str, payload: &[u8], flush: bool) -> std::io::Result<()> {
+    use std::io::Write;
+    let tmp = dir.join(format!(".{id}.tmp"));
+    let create = || std::fs::File::create(&tmp);
+    let mut file = match create() {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            std::fs::create_dir_all(dir)?;
+            create()?
+        }
+        other => other?,
+    };
+    file.write_all(payload)?;
+    if flush {
+        file.sync_all()?;
+    }
+    drop(file);
+    std::fs::rename(&tmp, dir.join(name))?;
+    #[cfg(unix)]
+    if flush {
+        std::fs::File::open(dir)?.sync_all()?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -293,6 +341,22 @@ mod tests {
         assert!(sender.send(3, b"MSH|3").await.is_ok());
         assert_eq!(std::fs::read(out.join("3.hl7")).unwrap(), b"MSH|3");
         assert!(!out.join(".3.tmp").exists() && !out.join("1.hl7").exists());
+    }
+
+    /// The flushes themselves can't be seen from here (a hard reset of the machine can: the soak
+    /// does one); what can: the file whole under its name, a resend of the same message replacing
+    /// it, no dot-file left, and a failed rename an error, never a delivery.
+    #[test]
+    fn a_file_is_written_whole_and_a_resend_replaces_it() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("a/b");
+        write_file(&dir, 7, "7.hl7", b"first", true).unwrap();
+        assert_eq!(std::fs::read(dir.join("7.hl7")).unwrap(), b"first");
+        write_file(&dir, 7, "7.hl7", b"again", false).unwrap();
+        assert_eq!(std::fs::read(dir.join("7.hl7")).unwrap(), b"again");
+        assert!(!dir.join(".7.tmp").exists());
+        std::fs::create_dir(dir.join("8.hl7")).unwrap();
+        assert!(write_file(&dir, 8, "8.hl7", b"x", true).is_err(), "a folder in the way is an error");
     }
 
     use crate::tls::testing::{ca, connecting, receiver_and_client, receiving};

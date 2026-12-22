@@ -112,6 +112,9 @@ resources.yaml with the address and login ([SFTP servers](resources.md#sftp-serv
   ([nuance](../nuances/files.md#only-regular-files-are-read-a-symbolic-link-or-a-folder-is-left-alone-level-3)).
 - **Files keep their order**, oldest first, one at a time: if one fails, later ones wait
   ([nuance](../nuances/files.md#one-file-at-a-time-oldest-first-a-failure-stops-the-rest-level-3)).
+- **An empty file stores nothing**: one with no content (or only whitespace) is moved or deleted
+  as `after` says, with a warning in the log, since it usually means its writer failed
+  ([nuance](../nuances/files.md#an-empty-file-is-picked-up-nothing-is-stored-and-a-warning-says-so-level-2)).
 - **`split: records`** makes each record a message (an HL7 batch at each MSH, CSV at each row
   with the header kept, fixed-length and text at each line), read as a stream, so a file of any
   size works; after a stop it carries on from the last record stored. Without it, a file is one

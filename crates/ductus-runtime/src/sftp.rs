@@ -159,8 +159,9 @@ impl Connection {
     }
 
     /// Write a file whole: under a temporary dot-name first, then renamed, so a reader never
-    /// sees half a file (and SFTP sources, ours included, skip dot-names).
-    pub async fn put(&mut self, dir: &str, name: &str, data: &[u8]) -> Result<()> {
+    /// sees half a file (and SFTP sources, ours included, skip dot-names). `flush`: on the server's
+    /// disk first, where it can say so (`durability: strict`).
+    pub async fn put(&mut self, dir: &str, name: &str, data: &[u8], flush: bool) -> Result<()> {
         let sftp = self.sftp().await?;
         if !exists(sftp, dir).await?.unwrap_or(true) {
             sftp.create_dir(dir).await.with_context(|| format!("creating {dir}"))?;
@@ -177,6 +178,13 @@ impl Connection {
             Err(e) => return Err(anyhow!(e).context(format!("creating {tmp}"))),
         };
         file.write_all(data).await.with_context(|| format!("writing {tmp}"))?;
+        // On the server's disk before it counts as delivered, where the server can say so
+        // (OpenSSH's fsync@openssh.com; others skip it, and their disk is theirs): a file the server
+        // still held in memory is lost if it loses power, as a local one was in the soak's hard reset.
+        if flush {
+            file.flush().await.with_context(|| format!("writing {tmp}"))?;
+            file.sync_all().await.with_context(|| format!("flushing {tmp} to the server's disk"))?;
+        }
         file.shutdown().await.with_context(|| format!("closing {tmp}"))?;
         // A plain rename doesn't replace a file on most servers. One with this name is an earlier
         // attempt at the same message (re-sent after a crash), so replacing it is right: in one
