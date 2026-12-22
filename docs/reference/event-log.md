@@ -50,6 +50,12 @@ The service's account was changed with `ductus service account`: from which, to 
 
 > The Ductus service's account was changed.
 
+## 1008 · Information
+
+A standby (`--standby`, the official build's automatic failover) waits to take this environment's interfaces over: at the service's start, and again after a start that found another engine running them. The service is running meanwhile, with nothing listening. Expected on the server that isn't running the interfaces. When it's the latest Ductus event on every server of the pair, none runs them: the other server's log says why its engine couldn't start.
+
+> Ductus stands by: it takes this environment's interfaces over when the engine running them (on another server) ends. Until then it runs nothing: no interface, no listener, no API.
+
 ## 1010 · Error
 
 An interface's code was stopped: it ran past its `timeout` three times in a row, or out of memory. Its messages wait; fix the code, deploy it and restart the service.

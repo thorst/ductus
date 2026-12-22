@@ -112,6 +112,12 @@ grant the computer account (`HOSPITAL\SERVER01$`), or the gMSA.
    These run as you, not as the service's account: a folder or a SQL Server Windows login can
    pass here and fail for the service. The service's log says "access denied" then.
 
+4. **Automatic failover** (the official build, optional): add `DUCTUS_STANDBY=1` on each server
+   of the pair, with the same project, database and `DUCTUS_ENV`. The service on the server that
+   starts second stands by (Running, nothing listening, Event Log 1008) and takes the interfaces
+   over when the other server's engine ends
+   ([high availability](../operate/high-availability.md#a-standby-that-takes-over-by-itself-official-build)).
+
 ## Start, stop, look
 
 ```powershell
@@ -177,6 +183,8 @@ refused, the slowest message 0.26 s to its ACK, 12,000 of 12,000 received once e
   one stops it, replaces it and starts the new one (12 connection attempts refused, longest wait 4.6 s; nothing lost). Pick a quiet
   moment for it. After it, only a release whose notes say it brings a new `ductus-service.exe`
   does the same ([nuance](../nuances/upgrades.md#on-windows-an-upgrade-hands-over-too-the-services-launcher-stays-level-2)).
+- **A standby** (`DUCTUS_STANDBY=1`, waiting) is upgraded the same way: a new standby on the new
+  version takes its place, and the service stays Running.
 - **A new version that can't take over is undone**: `msiexec` exits 1603, the version that was
   running runs on, and event 1032 says why. Fix that and run the MSI again.
 - **A large database change** that needs more than 10 minutes (`upgrade --check` says which do):

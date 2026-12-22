@@ -128,6 +128,7 @@ pub fn map(level: &Level, line: &Line) -> Mapped {
         _ if m.starts_with(events::STOP_TIMED_OUT) || m == events::STOP_CUT_SHORT => {
             Mapped::Event(Kind::Warning, id::STOPPED_FORCED)
         }
+        _ if m == events::STANDING_BY && *level == Level::INFO => Mapped::Event(Kind::Information, id::STANDING_BY),
         _ if m == events::PREVIOUS_RUN_UNCLEAN => Mapped::Event(Kind::Warning, id::PREVIOUS_RUN_UNCLEAN),
         _ if m == events::INTERFACE_STOPPED => Mapped::Event(Kind::Error, id::INTERFACE_STOPPED),
         _ if m == events::ALERT => {

@@ -118,7 +118,7 @@ mod tests {
             assert_eq!(find(&table, *id).as_deref(), Some(format!("{text}\r\n").as_str()), "{id}");
         }
         assert_eq!(find(&table, 999), None);
-        assert_eq!(find(&table, 1008), None);
+        assert_eq!(find(&table, 1009), None);
         let mut ids: Vec<u32> = MESSAGES.iter().map(|(id, _)| *id).collect();
         ids.sort();
         ids.dedup();

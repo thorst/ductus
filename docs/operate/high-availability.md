@@ -65,7 +65,7 @@ one starts and takes its interfaces over:
 
 ```text
 $ ductus run --standby --env failover-demo
-INFO ductus_runtime::standby: standby: waiting until nothing runs environment failover-demo (no API or listener until then) environment=failover-demo
+INFO ductus_runtime::standby: standby: waiting until nothing runs this environment (no API or listener until then) environment=failover-demo
 INFO ductus_enterprise: standby: waiting for the engine running this environment to end engines=["18f1ee868b687104-546a"]
 INFO ductus_enterprise: standby: the running engine ended engine=18f1ee868b687104-546a
 INFO ductus_runtime::standby: standby: starting, to take over environment failover-demo
@@ -108,9 +108,38 @@ liveness probe), `ready` to tell whether to send to it (its readiness probe).
 stops messages), with a warning. Other environments need none, so test the switch freely. The
 community edition refuses `--standby` and runs the standby below.
 
-**Not yet:** `--standby` as the Windows service (a later 1.2 release; until then the standby below,
-by hand); a standby that's loaded and ready before it takes over (it starts then: a quarter of a
-second for one interface, measured above, more for a large project).
+**Under systemd and the Windows service** (1.2.10): put `DUCTUS_STANDBY=1` in the service's
+`ductus.env` (`/etc/ductus/ductus.env`, `C:\ProgramData\Ductus\ductus.env`) on every server of
+the pair. A waiting standby is a started service:
+
+- **It says so.** `systemctl start ductus` returns at once and `systemctl status ductus` shows
+  `Status: "standing by: takes environment prod over when the engine running it ends"`; on Windows
+  the service is Running, and Event Log 1008 says it stands by. Nothing listens meanwhile.
+- **It stops at once** (`systemctl stop`, `Stop-Service`, a shutdown): measured 0.04 s on Windows.
+- **An upgrade reaches it** like any engine. The package's `systemctl reload ductus`, the Windows
+  installer, `ductus handover` and `ductus reload` start a new standby on the binary and
+  `ductus.env` installed now beside it; once that one stands by, it's the service's (systemd's
+  `MAINPID`, the Windows service's launcher) and the old one ends. Nothing was running, so nothing
+  pauses. `ductus reload --in-place-only` answers that there's nothing to apply in place.
+- **A standby that took over is an engine**: its upgrade is the ordinary handover. The engine
+  started by that handover reads who it replaces first: a standby, and it stands by in its place;
+  a running engine, and it takes over as any new engine does.
+
+Measured with the official build (`demo-failover.sh` on Linux with a stand-in for systemd's
+notify socket, `demo-failover-windows.ps1` under the Windows service's launcher): the reload
+replaced the waiting standby in under 0.1 s; then the running engine was killed and the new
+standby took over, its 30 waiting messages sent 0.27 s after the kill (Linux), ready 0.52 s
+after it (Windows).
+
+```text
+$ ductus reload --control /run/ductus/control --with-environment
+a standby runs no interface: the reload starts a new standby, which reads the settings and binary as they are now
+started /usr/bin/ductus (pid 1357): it stands by in this one's place once it has read its settings
+handed over to ductus 0.9.0 (pid 1357): it stands by in this one's place
+```
+
+**Not yet:** a standby that's loaded and ready before it takes over (it starts then: a quarter of
+a second for one interface, measured above, more for a large project).
 
 ## A cluster: engines that share interfaces (official build)
 

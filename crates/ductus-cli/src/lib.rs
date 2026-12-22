@@ -118,7 +118,9 @@ struct RunArgs {
     /// Automatic failover (the official build): while another engine runs this environment, wait
     /// (no API, no listener, no database work), and take its interfaces over when it ends. Run
     /// every server of the pair with it, with the same project and database: the first to start
-    /// runs, the others wait. Linux and containers (not yet the Windows service).
+    /// runs, the others wait. Under systemd and the Windows service a waiting standby counts as
+    /// started (status "standing by"), and an upgrade or a reload replaces it with a standby on
+    /// the version installed now.
     #[arg(long, env = "DUCTUS_STANDBY")]
     standby: bool,
     /// Clustering (the official build): run as a member of the cluster NAME. Every member started
@@ -1893,12 +1895,6 @@ pub fn main() -> Result<()> {
     if let Command::Run(args) = &cli.command
         && args.service
     {
-        if args.standby {
-            anyhow::bail!(
-                "`--standby` doesn't run as the Windows service yet: a later 1.2 release brings it. Until then, a \
-                 standby on Windows is started by hand (see the high availability guide)"
-            );
-        }
         #[cfg(windows)]
         std::process::exit(service::run(args.clone())?);
         #[cfg(not(windows))]
@@ -1987,8 +1983,18 @@ async fn run(cli: Cli) -> Result<()> {
     }
 
     match cli.command {
-        Command::Run(args) if args.standby && args.takeover.is_none() => {
-            exit_if_refused(ductus_runtime::standby::standby(|| args.clone().parts()).await)
+        Command::Run(args) if args.standby => {
+            // Only the first start takes the handover's descriptor (`DUCTUS_TAKEOVER`): a later
+            // one would read a closed descriptor, or another file's by then.
+            let first = std::cell::Cell::new(true);
+            let make = || {
+                let mut args = args.clone();
+                if !first.replace(false) {
+                    args.takeover = None;
+                }
+                args.parts()
+            };
+            exit_if_refused(ductus_runtime::standby::standby(make).await)
         }
         Command::Run(args) => {
             let (root, database_url, options) = args.parts()?;

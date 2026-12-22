@@ -11,6 +11,10 @@
 //! folder; the next start removes it. An upgrade that finds it leaves the service stopped: an
 //! engine stopped on purpose stays stopped. Windows shutting down leaves none.
 //!
+//! With `--standby` (the official build's automatic failover, 1.2.10) the service runs while the
+//! standby waits (`ductus_runtime::standby`): it says it's running, Stop ends the wait, and an
+//! upgrade or a reload replaces it with a standby on the version installed now.
+//!
 //! `paramchange` (`sc.exe control Ductus paramchange`) is a reload, as `systemctl reload` is on
 //! Linux: the project as it is now applied in place where it can (`ductus_runtime::reload`), else
 //! by the handover. Control 128 (`sc.exe control Ductus 128`) is always the handover, without an
@@ -70,11 +74,25 @@ pub fn run(args: RunArgs) -> Result<i32> {
     let reached_running = Arc::new(AtomicBool::new(false));
     let reached = reached_running.clone();
     let runtime = ductus_runtime::runtime()?;
+    let standby = args.standby;
     let result = runtime.block_on(async {
-        let (root, database_url, mut options) = args.parts()?;
-        options.stop_request = Some(stop);
-        options.takeover = ductus_runtime::handover::Takeover::launched();
-        options.on_started = Some(Box::new(move || reached.store(true, Ordering::SeqCst)));
+        // Each start's settings (a standby's are read again before each start it makes): the
+        // service's stop, the engine to take over from (the first start only: the launcher passes
+        // it once), and when it's running.
+        let make = || {
+            let (root, database_url, mut options) = args.clone().parts()?;
+            options.stop_request = Some(stop.clone());
+            options.takeover = ductus_runtime::handover::Takeover::launched();
+            let reached = reached.clone();
+            options.on_started = Some(Box::new(move || reached.store(true, Ordering::SeqCst)));
+            Ok((root, database_url, options))
+        };
+        if standby {
+            // A standby (the official build's automatic failover): the service runs while it
+            // waits, and its engine starts once nothing else runs this environment.
+            return ductus_runtime::standby::standby(make).await;
+        }
+        let (root, database_url, options) = make()?;
         ductus_runtime::run(&root, &database_url, options).await
     });
     let started = reached_running.load(Ordering::SeqCst);

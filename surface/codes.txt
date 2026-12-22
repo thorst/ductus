@@ -87,6 +87,7 @@ event log 1004: Warning
 event log 1005: Warning
 event log 1006: Error
 event log 1007: Information
+event log 1008: Information
 event log 1010: Error
 event log 1020: Error
 event log 1030: Warning

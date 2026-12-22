@@ -180,6 +180,10 @@ pub struct Predecessor {
     /// Who asked for this handover and why (absent from engines before 0.7.3).
     #[serde(default)]
     pub asked: Asked,
+    /// A waiting standby hands over (1.2.10; absent before, so false): the new engine stands by in
+    /// its place (`StandbyControl`), instead of taking interfaces over.
+    #[serde(default)]
+    pub standby: bool,
 }
 
 /// How this engine took over (`GET /engine`, the audit log's `engine.handover`).
@@ -667,6 +671,155 @@ impl Control {
     }
 }
 
+/// Where a waiting standby takes handover requests (1.2.10): an upgrade (the Windows installer's
+/// `ductus service upgraded`, a package's `systemctl reload`), `ductus handover`, `ductus reload`,
+/// `SIGHUP` and the service's `paramchange` reach a standby as they reach an engine. A standby
+/// runs nothing, so there's nothing to apply in place and nobody's sending to pause: it starts
+/// the binary installed now beside itself, as a standby (`Predecessor::standby`), and once that
+/// one stands by it passes it the service (`MAINPID`) and ends. The new one reads its settings
+/// then, as any start does: a new binary, a changed env file.
+pub struct StandbyControl {
+    requests: mpsc::Receiver<Requested>,
+    busy: Arc<AtomicBool>,
+    how: How,
+}
+
+impl StandbyControl {
+    /// Take requests over the control socket (Linux, under the package's unit; not as PID 1,
+    /// whose exit would end the container) or the Windows service's pipe. None elsewhere: a
+    /// standby started in a terminal is stopped and started again instead.
+    pub fn listen() -> Option<Self> {
+        let busy = Arc::new(AtomicBool::new(false));
+        #[cfg(target_os = "linux")]
+        let (channel, how) = {
+            if std::process::id() == 1 {
+                return None;
+            }
+            match linux::listen(&control_path()?, busy.clone()) {
+                Ok(channel) => (channel, How::Process),
+                Err(e) => {
+                    tracing::warn!(error = %format!("{e:#}"), "no control socket: `ductus handover` can't reach this standby");
+                    return None;
+                }
+            }
+        };
+        #[cfg(windows)]
+        let (channel, how) = {
+            crate::launcher::current()?;
+            match windows::listen(&control_path()?, busy.clone()) {
+                Ok(channel) => (channel, How::Launched { rebuild: None }),
+                Err(e) => {
+                    tracing::warn!(error = %format!("{e:#}"), "no control pipe: `ductus handover` can't reach this standby");
+                    return None;
+                }
+            }
+        };
+        #[cfg(not(any(target_os = "linux", windows)))]
+        let (channel, how): ((mpsc::Sender<Requested>, mpsc::Receiver<Requested>), How) = return None;
+        let (asker, requests) = channel;
+        *RELOADS.lock().unwrap() = Some((asker, busy.clone()));
+        listen_for_hangup();
+        Some(Self { requests, busy, how })
+    }
+
+    /// Resolves once a new standby stands by in this one's place (its asker answered): this one
+    /// ends now. A request that fails is answered here and the next one waited for. `instance`:
+    /// this standby's, for the new one's log.
+    pub async fn handed_over(&mut self, instance: &str) {
+        while let Some(mut requested) = self.requests.recv().await {
+            self.busy.store(true, Ordering::SeqCst);
+            if requested.request.in_place_only {
+                let text =
+                    "a standby runs no interface: nothing to apply in place (it reads the project when it takes over)";
+                requested.answer("reload", true, text.into(), None).await;
+            } else {
+                // A reload is a handover here: what a reload would apply is what the new one reads.
+                if requested.request.in_place {
+                    requested.say("a standby runs no interface: the reload starts a new standby, which reads the settings and binary as they are now").await;
+                }
+                if stand_aside(requested, instance, &self.how).await {
+                    return;
+                }
+            }
+            self.busy.store(false, Ordering::SeqCst);
+        }
+        std::future::pending().await
+    }
+}
+
+impl Drop for StandbyControl {
+    /// The standby took over, or ends: the system's reloads go to the engine that runs now.
+    fn drop(&mut self) {
+        let mut reloads = RELOADS.lock().unwrap();
+        if reloads.as_ref().is_some_and(|(_, busy)| Arc::ptr_eq(busy, &self.busy)) {
+            *reloads = None;
+        }
+    }
+}
+
+/// A waiting standby's handover: start the new one as a standby and wait until it stands by
+/// (true: it's the service's now, the asker answered), or say why it couldn't (this one waits on).
+async fn stand_aside(mut requested: Requested, instance: &str, how: &How) -> bool {
+    let here =
+        format!("This standby (pid {}, ductus {}) goes on waiting.", std::process::id(), env!("CARGO_PKG_VERSION"));
+    let me = Predecessor {
+        pid: std::process::id(),
+        version: env!("CARGO_PKG_VERSION").into(),
+        instance: instance.to_string(),
+        asked: requested.request.asked.clone(),
+        standby: true,
+    };
+    let started = match how {
+        #[cfg(target_os = "linux")]
+        How::Process => linux::spawn(&requested.request, &me).await,
+        #[cfg(windows)]
+        How::Launched { .. } => windows::spawn(&me).await,
+        _ => Err(anyhow::anyhow!("a standby hands over only to a new process")),
+    };
+    let mut started = match started {
+        Ok(started) => started,
+        Err(e) => {
+            requested.done(false, format!("couldn't start the new standby: {e:#}. {here}")).await;
+            return false;
+        }
+    };
+    requested
+        .say(format!("started {}: it stands by in this one's place once it has read its settings", started.what))
+        .await;
+    let limit = Duration::from_secs(requested.request.timeout_secs.max(1));
+    let failure = match tokio::time::timeout(limit, started.link.receive()).await {
+        Ok(Ok(Some(ToOld::Ready { pid, version, .. }))) => {
+            // The service's from here: never stopped with this one.
+            match &mut started.unready {
+                #[cfg(target_os = "linux")]
+                Unready::Process(child) => drop(child.take()),
+                #[cfg(windows)]
+                Unready::Launched(ended) => drop(ended.take()),
+                Unready::InProcess(_) => {}
+            }
+            crate::systemd::main_pid(pid);
+            let _ = started.link.send(ToNew::Released { stop_ms: 0 }).await;
+            let text = format!("handed over to ductus {version} (pid {pid}): it stands by in this one's place");
+            requested.done(true, text).await;
+            return true;
+        }
+        Ok(Ok(Some(ToOld::Failed(error)))) => {
+            started.unready.end().await;
+            format!("the new standby can't stand by:\n{error}")
+        }
+        Ok(_) => {
+            let ended = started.unready.end().await;
+            format!("the new standby ended ({ended}) before it stood by: {ITS_LOG} says why")
+        }
+        Err(_) => {
+            drop(started);
+            format!("the new standby didn't stand by within {limit:?} and was stopped")
+        }
+    };
+    requested.done(false, format!("{failure}\n{here}")).await;
+    false
+}
+
 /// `SIGHUP` asks for a reload (once per process; before, its default ended the engine).
 fn listen_for_hangup() {
     #[cfg(unix)]
@@ -904,6 +1057,7 @@ async fn start(mut requested: Requested, engine: &Engine, how: &How) -> Option<S
         version: env!("CARGO_PKG_VERSION").into(),
         instance: engine.instance.clone(),
         asked: requested.request.asked.clone(),
+        standby: false,
     };
     let began = Instant::now();
     let started = match how {
@@ -1231,7 +1385,13 @@ mod linux {
         let me = unsafe { libc::geteuid() };
         tokio::spawn(async move {
             loop {
-                let stream = match listener.accept().await {
+                // Until the engine lets go of its requests (a standby that took over, a handover
+                // in this process): the next listener on the path is another engine's.
+                let accepted = tokio::select! {
+                    accepted = listener.accept() => accepted,
+                    _ = tx.closed() => return,
+                };
+                let stream = match accepted {
                     Ok((stream, _)) => stream,
                     Err(e) => {
                         tracing::warn!(error = %e, "the control socket couldn't take a connection");
@@ -1368,7 +1528,13 @@ mod linux {
             new.send(&ToOld::Failed("unknown field `bogus`".into())).await.unwrap();
             drop(new);
             let mut old = Lined::new(old);
-            let me = Predecessor { pid: 1, version: "0".into(), instance: "i".into(), asked: Asked::default() };
+            let me = Predecessor {
+                pid: 1,
+                version: "0".into(),
+                instance: "i".into(),
+                asked: Asked::default(),
+                standby: false,
+            };
             let sent = old.send(&ToNew::From(me)).await;
             assert!(sent.as_ref().is_err_and(|e| e.kind() == io::ErrorKind::BrokenPipe), "{sent:?}");
             let said = old.receive::<ToOld>().await.unwrap();
@@ -1400,5 +1566,25 @@ mod ready_tests {
         let text = serde_json::to_string(&newer).unwrap();
         let Ok(ToOld::Ready { instance, .. }) = serde_json::from_str::<ToOld>(&text) else { panic!("{text}") };
         assert_eq!(instance.as_deref(), Some("abc-1"));
+    }
+
+    /// A waiting standby hands over saying so (1.2.10): the new engine stands by in its place. An
+    /// engine before says nothing of it: a running engine, taken over from as before.
+    #[test]
+    fn a_standby_that_hands_over_says_so_and_older_engines_are_running_ones() {
+        let older = r#"{"from":{"pid":7,"version":"1.2.9","instance":"i-1","asked":{}}}"#;
+        let Ok(ToNew::From(from)) = serde_json::from_str::<ToNew>(older) else { panic!("an older From reads") };
+        assert!(!from.standby);
+        let standby = ToNew::From(Predecessor {
+            pid: 8,
+            version: "1.2.10".into(),
+            instance: "i-2".into(),
+            asked: Asked::default(),
+            standby: true,
+        });
+        let text = serde_json::to_string(&standby).unwrap();
+        assert!(text.contains(r#""standby":true"#), "{text}");
+        let Ok(ToNew::From(from)) = serde_json::from_str::<ToNew>(&text) else { panic!("{text}") };
+        assert!(from.standby && from.pid == 8);
     }
 }

@@ -4,6 +4,9 @@
 
 /// The engine is up (every interface and the API).
 pub const STARTED: &str = "started";
+/// A standby waits to take over (1.2.10, `ductus run --standby`): before its start, and again
+/// after a start found the interfaces run (field `environment`).
+pub const STANDING_BY: &str = "standby: waiting until nothing runs this environment (no API or listener until then)";
 /// A stop finished what was in hand.
 pub const STOPPED: &str = "stopped";
 /// A stop gave up waiting for the messages in hand (its message goes on with the limit).

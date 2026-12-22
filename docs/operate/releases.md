@@ -596,7 +596,7 @@ deploying: the gate runs (or a recent passing check is reused), then it's applie
 release 7427b4d0a2b8 (project integrations, branch main) to environment `prod`
 gate: passed in 0.29 s (no passing check of it here by Ductus 0.9.0 in the last 1 h, with nothing deployed to `prod` since)
   needs the handover: nothing ran here before: the first release starts by the handover
-  started /home/todd/target/release/ductus (pid 2763): it reads the project, migrates the database and loads every interface's code while this one runs
+  started /usr/bin/ductus (pid 2763): it reads the project, migrates the database and loads every interface's code while this one runs
   ductus 0.9.0 (pid 2763) is ready after 193 ms and receives beside this one: stopping this one
   this engine stopped in 0 ms and let go of its interfaces: the new one takes them
 ✓ handed over to ductus 0.9.0 (pid 2763): receiving never stopped, sending paused 49 ms

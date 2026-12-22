@@ -13,6 +13,8 @@ pub const PREVIOUS_RUN_UNCLEAN: u32 = 1004;
 pub const NEEDS_PASSWORD: u32 = 1005;
 pub const ENDED_ON_ERROR: u32 = 1006;
 pub const ACCOUNT_CHANGED: u32 = 1007;
+/// A standby (`--standby`, the official build) waits to take over: `%1` the details.
+pub const STANDING_BY: u32 = 1008;
 pub const INTERFACE_STOPPED: u32 = 1010;
 pub const CRITICAL_ALERT: u32 = 1020;
 /// Written by ductus-service.exe (`ductus_service::eventlog`, the same numbers).
@@ -42,6 +44,10 @@ pub const MESSAGES: &[(u32, &str)] = &[
     ),
     (ENDED_ON_ERROR, "Ductus stopped on an error.%n%n%1"),
     (ACCOUNT_CHANGED, "The Ductus service's account was changed.%n%n%1"),
+    (
+        STANDING_BY,
+        "Ductus stands by: it takes this environment's interfaces over when the engine running them (on another server) ends. Until then it runs nothing: no interface, no listener, no API.%n%n%1",
+    ),
     (
         INTERFACE_STOPPED,
         "An interface was stopped: its code ran away. Its messages wait until the code is fixed and the engine is restarted.%n%n%1",
@@ -100,6 +106,11 @@ pub const ABOUT: &[(u32, &str, &str)] = &[
         ACCOUNT_CHANGED,
         "Information",
         "The service's account was changed with `ductus service account`: from which, to which, and by whom.",
+    ),
+    (
+        STANDING_BY,
+        "Information",
+        "A standby (`--standby`, the official build's automatic failover) waits to take this environment's interfaces over: at the service's start, and again after a start that found another engine running them. The service is running meanwhile, with nothing listening. Expected on the server that isn't running the interfaces. When it's the latest Ductus event on every server of the pair, none runs them: the other server's log says why its engine couldn't start.",
     ),
     (
         INTERFACE_STOPPED,
