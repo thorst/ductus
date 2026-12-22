@@ -11,7 +11,7 @@ destinations:
       mllp: { host: lab-dr.hospital.org, port: 7001, timeout: 30000ms, ack: wait, on_reject: retry }
   emr:
     http: { url: "https://emr.hospital.org/results" }
-    fallback: { after: 10m, file: { dir: /data/held/emr, pgp: { encrypt: ours } } }
+    fallback: { after: 10m, file: { dir: /data/held/emr, flush: true, pgp: { encrypt: ours } } }
     hold_after: 2h
   billing:
     http: { api: billing, path: /results }
@@ -28,7 +28,7 @@ destinations:
     fallback: { http: { api: billing, path: /partner } }
   payer:
     sftp: { server: payer_sftp, dir: inbound }
-    fallback: { sftp: { server: payer_sftp_dr, dir: inbound, pgp: { encrypt: payer, sign: ours } } }
+    fallback: { sftp: { server: payer_sftp_dr, dir: inbound, flush: true, pgp: { encrypt: payer, sign: ours } } }
   device:
     mllp: { host: monitor.icu.local, port: 7002 }
     hold_after: 15m

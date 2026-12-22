@@ -956,7 +956,7 @@ jobs:
       - name: The release's files (made and checked)
         run: |
           bash scripts/dev/release-files.sh "$RELEASE_VERSION" artifacts release
-          # @PACKAGE_VERSION@: nfpm's spelling in the .deb and .rpm names (0.6.1-rc.1 is 0.6.1~rc.1).
+          # @PACKAGE_VERSION@: the .deb and .rpm names (0.6.1-rc.1 is 0.6.1.rc.1, as release-files.sh names them).
           # What's new in this version first (packaging/whats-new/<version>.md, written for each
           # release; a dry run has none), then what every release says.
           notes=packaging/release-notes.md
@@ -976,7 +976,7 @@ jobs:
             signature='The Windows files are not code-signed: SmartScreen says "unknown publisher".'
           fi
           for f in $notes "$RUNNER_TEMP/libraries.md"; do cat "$f"; echo; done |
-            sed -e "s/@SIGNATURE@/$signature/" -e "s/@PACKAGE_VERSION@/${RELEASE_VERSION/-/\~}/g" -e "s/@VERSION@/$RELEASE_VERSION/g" >release-notes.md
+            sed -e "s/@SIGNATURE@/$signature/" -e "s/@PACKAGE_VERSION@/${RELEASE_VERSION/-/.}/g" -e "s/@VERSION@/$RELEASE_VERSION/g" >release-notes.md
           # A tag without its own "What's new" is a release nobody described: say so before it's made.
           if [ "$RELEASE_KIND" = tag ] && [ ! -f "packaging/whats-new/$RELEASE_VERSION.md" ]; then
             echo "no packaging/whats-new/$RELEASE_VERSION.md: write what's new in $RELEASE_VERSION, commit, and tag again" >&2

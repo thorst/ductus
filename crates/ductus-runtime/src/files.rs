@@ -422,10 +422,20 @@ impl FileWatcher {
                 None => self.read_whole(reader, size, &key, &mut state).await?,
             };
             let seconds = started.elapsed().as_secs_f64();
-            tracing::info!(
-                interface = %self.name(), file = %e.name, records = state.records, queued = stored,
-                seconds = format!("{seconds:.2}"), "file stored"
-            );
+            if state.records == 0 {
+                // Never silent: an empty file is usually a writer that failed or lost power before
+                // its data reached the disk (the soak's hard reset left three, their messages gone).
+                tracing::warn!(
+                    interface = %self.name(), file = %e.name, after = match self.source.after { After::Move => "move", After::Delete => "delete" },
+                    "file is empty (or only whitespace): nothing stored from it; it goes as `after` says. \
+                     If its sender should have written something, ask it to send again"
+                );
+            } else {
+                tracing::info!(
+                    interface = %self.name(), file = %e.name, records = state.records, queued = stored,
+                    seconds = format!("{seconds:.2}"), "file stored"
+                );
+            }
         }
         self.finish(e, &key).await
     }
@@ -698,8 +708,8 @@ mod tests {
             };
 
             step("a destination's write: a new file, then the same name again");
-            out.put(&dir, "a b é.hl7", b"first").await.unwrap_or_else(|e| panic!("{name}: {e:#}"));
-            out.put(&dir, "a b é.hl7", b"second, longer").await.unwrap_or_else(|e| panic!("{name}: {e:#}"));
+            out.put(&dir, "a b é.hl7", b"first", true).await.unwrap_or_else(|e| panic!("{name}: {e:#}"));
+            out.put(&dir, "a b é.hl7", b"second, longer", true).await.unwrap_or_else(|e| panic!("{name}: {e:#}"));
             step("a temporary file left by a crash");
             {
                 use tokio::io::AsyncWriteExt;
@@ -708,7 +718,7 @@ mod tests {
                 left.write_all(b"half of a much longer message").await.unwrap();
                 left.shutdown().await.unwrap();
             }
-            out.put(&dir, "left.hl7", b"whole").await.unwrap_or_else(|e| panic!("{name}: {e:#}"));
+            out.put(&dir, "left.hl7", b"whole", true).await.unwrap_or_else(|e| panic!("{name}: {e:#}"));
 
             step("listing");
             let sftp = out.sftp().await.unwrap();
@@ -728,7 +738,7 @@ mod tests {
 
             step("archiving, also over the same name, and deleting");
             backend.archive("a b é.hl7").await.unwrap_or_else(|e| panic!("{name}: {e:#}"));
-            out.put(&dir, "a b é.hl7", b"again").await.unwrap();
+            out.put(&dir, "a b é.hl7", b"again", true).await.unwrap();
             backend.archive("a b é.hl7").await.unwrap_or_else(|e| panic!("{name}: {e:#}"));
             backend.delete("left.hl7").await.unwrap_or_else(|e| panic!("{name}: {e:#}"));
             assert!(backend.list().await.unwrap().is_empty(), "{name}");
@@ -758,7 +768,7 @@ mod tests {
             step("a large file, there and back");
             let large: Vec<u8> = (0..24_000_000u32).map(|i| (i.wrapping_mul(2_654_435_761) >> 24) as u8).collect();
             let started = std::time::Instant::now();
-            out.put(&dir, "large.bin", &large).await.unwrap_or_else(|e| panic!("{name}: {e:#}"));
+            out.put(&dir, "large.bin", &large, true).await.unwrap_or_else(|e| panic!("{name}: {e:#}"));
             let written = started.elapsed();
             let started = std::time::Instant::now();
             let mut back = Vec::new();

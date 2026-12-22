@@ -110,8 +110,12 @@ groups=ou=groups,dc=example,dc=org
 "$DIR/slapadd" -q -f "$DIR/slapd.conf" -l "$DIR/data.ldif"
 
 "$DIR/slapd" -f "$DIR/slapd.conf" -h "ldap://127.0.0.1:$PORT/ ldaps://127.0.0.1:$TLS_PORT/" 2>"$DIR/slapd.log"
+# Ready when this slapd is running (it writes its pid file only once it holds both ports: a port
+# already taken, as by another test's slapd given the same free port, ends it) and both ports
+# answer. Ports answering alone could be that other slapd, which then stops under us.
 for _ in $(seq 1 100); do
-  if (exec 3<>"/dev/tcp/127.0.0.1/$PORT") 2>/dev/null && (exec 3<>"/dev/tcp/127.0.0.1/$TLS_PORT") 2>/dev/null; then
+  if [ -s "$DIR/slapd.pid" ] && kill -0 "$(cat "$DIR/slapd.pid")" 2>/dev/null &&
+    (exec 3<>"/dev/tcp/127.0.0.1/$PORT") 2>/dev/null && (exec 3<>"/dev/tcp/127.0.0.1/$TLS_PORT") 2>/dev/null; then
     exit 0
   fi
   sleep 0.1

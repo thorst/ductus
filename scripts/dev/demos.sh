@@ -6,6 +6,9 @@ cd "$(dirname "$0")/../.."
 source scripts/dev/db.sh
 export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$HOME/target}
 export BIN=$CARGO_TARGET_DIR/release/ductus
+# check.sh trims the build outputs at its end, with `cargo clean` past TARGET_LIMIT_GB: then no
+# binary is left, and every demo would fail without saying why.
+[ -x "$BIN" ] || { echo "no release binary at $BIN: build it first (cargo build --release -p ductus)"; exit 1; }
 [ -x "$HOME/.local/node/bin/node" ] && export PATH="$HOME/.local/node/bin:$PATH"
 pkill -f 'ductus (run|sink|gen)' 2>/dev/null || true
 pkill -x cert-server 2>/dev/null || true

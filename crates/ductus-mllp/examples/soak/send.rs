@@ -62,7 +62,10 @@ impl To {
                 code => bail!("answered {code}"),
             },
             To::Http(http) => match tokio::time::timeout(TIMEOUT, http.post(message)).await {
-                Ok(Ok(202)) => Ok(()),
+                // 202 stored, 200 a repeat the engine already has (dedupe): both done. Taking only
+                // 202 resent a stored-but-timed-out post for the dedupe window (24 h) in the 1.0 soak,
+                // then the engine took it in as new: one message delivered twice.
+                Ok(Ok(200 | 202)) => Ok(()),
                 Ok(Ok(status)) => bail!("answered {status}"),
                 Ok(Err(e)) => {
                     http.stream = None;

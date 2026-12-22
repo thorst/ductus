@@ -136,7 +136,7 @@ pub(super) fn write_project(root: &Path, count: usize) -> Result<()> {
         std::fs::write(
             folder.join("interface.yaml"),
             format!(
-                "name: {name}\nsource: {{ mllp: {{ host: 127.0.0.1, port: {port} }} }}\nordering: {{ key: PID-3.1 }}\nscript: transform.ts\ndestinations: {{ out: {{ file: {{ dir: out }} }} }}\n"
+                "name: {name}\nsource: {{ mllp: {{ host: 127.0.0.1, port: {port} }} }}\nordering: {{ key: PID-3.1 }}\nscript: transform.ts\ndestinations: {{ out: {{ file: {{ dir: out, flush: false }} }} }}\n"
             ),
         )?;
         std::fs::write(
@@ -148,12 +148,30 @@ pub(super) fn write_project(root: &Path, count: usize) -> Result<()> {
     Ok(())
 }
 
-/// `count` loopback ports nothing listens on now (all held at once while picked, so none twice).
+/// `count` loopback ports nothing listens on now, all held at once while picked, so none twice.
+///
+/// Below every system's ephemeral range (Linux's starts at 32768, Windows' and macOS's at 49152):
+/// a port the kernel gives for `:0` is one it also gives to outgoing connections, and in the gap
+/// between letting it go and the engine binding it, another test's connection took one of the
+/// thousand (CI, 2026-12-14: "port 35161 is in use"). Starting where the process id says, so two
+/// benches at once rarely pick the same ones.
 fn ports(count: usize) -> Result<Vec<u16>> {
-    let held: Vec<std::net::TcpListener> = (0..count)
-        .map(|_| std::net::TcpListener::bind("127.0.0.1:0"))
-        .collect::<std::io::Result<_>>()
-        .context("finding free ports for the memory scenario")?;
+    const FIRST: u32 = 10_000;
+    const SPAN: u32 = 32_768 - FIRST;
+    let start = std::process::id() % SPAN;
+    let mut held = Vec::with_capacity(count);
+    for i in 0..SPAN {
+        if held.len() == count {
+            break;
+        }
+        // In use or reserved (Windows keeps ranges for Hyper-V): the next one.
+        if let Ok(listener) = std::net::TcpListener::bind(("127.0.0.1", (FIRST + (start + i) % SPAN) as u16)) {
+            held.push(listener);
+        }
+    }
+    if held.len() < count {
+        bail!("only {} of the {count} ports the memory scenario needs are free between {FIRST} and 32767", held.len());
+    }
     held.iter().map(|l| Ok(l.local_addr()?.port())).collect()
 }
 

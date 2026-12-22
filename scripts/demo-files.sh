@@ -181,6 +181,12 @@ check "3 messages from one batch file" "3" "$(count $OUT)"
 check "envelope segments dropped" "MSH PID OBX" "$(head -c 300 $OUT/$(ls $OUT | sort -n | head -1) | tr '\r' '\n' | cut -c1-3 | tr '\n' ' ' | sed 's/ $//')"
 wait_for 5 '[ ! -f interfaces/lab-batch/in/results.hl7 ]' || true
 check "after: delete removed the file" "gone" "$([ -f interfaces/lab-batch/in/results.hl7 ] && echo there || echo gone)"
+# An empty file (a writer that failed, or lost power before its data reached the disk): nothing
+# stored, the file goes as `after` says, and the log says so as a warning, never silently.
+: >interfaces/lab-batch/in/empty.hl7
+wait_for 10 '[ ! -f interfaces/lab-batch/in/empty.hl7 ]' || true
+check "an empty file warned about" "yes" "$(grep 'file=empty.hl7' run.log | grep -q 'WARN.*file is empty' && echo yes || echo no)"
+check "and still 3 messages" "3" "$(count $OUT)"
 
 echo "== schedule"
 OUT=interfaces/nightly/out

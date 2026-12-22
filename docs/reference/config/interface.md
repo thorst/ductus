@@ -813,6 +813,12 @@ Sign each file with this key of ours (a `pgp:` entry with `private_key_file` or 
 
 Write the file as ASCII armor (`-----BEGIN PGP MESSAGE-----`, named `.asc`) rather than binary (`.pgp`), for partners whose tools ask for it. Default: `false`. Example: `armor: true`.
 
+### `destinations.<name>.fallback.file.flush`
+
+**Type:** `true` or `false`
+
+Flush each file, and the folder that names it, to the disk before its message counts as delivered, so a power cut right after can't leave a delivered message without its file (or with an empty one). It costs a few milliseconds a file (3.7-7.2 ms measured, 0.05-0.1 ms without), so one lane writes at most about 140-270 files a second. Turn it off only for a folder whose files can be lost in a crash of this machine: a scratch copy, a test's, one the receiver also gets another way. Default: `true`. Example: `flush: false`.
+
 ### `destinations.<name>.fallback.sftp`
 
 **Type:** settings, below
@@ -838,6 +844,12 @@ The folder on the server to write to, relative to the folder the login starts in
 OpenPGP, as on the `file` destination: `sign:` with our key, `encrypt:` to the partner's, `armor:` for text. Default: written as it is. Example: `pgp: { encrypt: payer, sign: ours }`.
 
 Its settings are those of [`destinations.<name>.fallback.file.pgp`](#destinationsnamefallbackfilepgp).
+
+### `destinations.<name>.fallback.sftp.flush`
+
+**Type:** `true` or `false`
+
+Ask the server to flush each file to its disk before its message counts as delivered, where it can (OpenSSH's `fsync@openssh.com`; a server without it is trusted with its own disk). One more round trip a file. Turn it off only where a file lost in a crash of the server can be sent again another way. Default: `true`. Example: `flush: false`.
 
 ### `destinations.<name>.fallback.http`
 
@@ -974,6 +986,12 @@ OpenPGP: sign each file with our key (`sign:`) and encrypt it to the partner's (
 
 Its settings are those of [`destinations.<name>.fallback.file.pgp`](#destinationsnamefallbackfilepgp).
 
+### `destinations.<name>.file.flush`
+
+**Type:** `true` or `false`
+
+Flush each file, and the folder that names it, to the disk before its message counts as delivered, so a power cut right after can't leave a delivered message without its file (or with an empty one). It costs a few milliseconds a file (3.7-7.2 ms measured, 0.05-0.1 ms without), so one lane writes at most about 140-270 files a second. Turn it off only for a folder whose files can be lost in a crash of this machine: a scratch copy, a test's, one the receiver also gets another way. Default: `true`. Example: `flush: false`.
+
 ### `destinations.<name>.sftp`
 
 **Type:** settings, below
@@ -999,6 +1017,12 @@ The folder on the server to write to, relative to the folder the login starts in
 OpenPGP, as on the `file` destination: `sign:` with our key, `encrypt:` to the partner's, `armor:` for text. Default: written as it is. Example: `pgp: { encrypt: payer, sign: ours }`.
 
 Its settings are those of [`destinations.<name>.fallback.file.pgp`](#destinationsnamefallbackfilepgp).
+
+### `destinations.<name>.sftp.flush`
+
+**Type:** `true` or `false`
+
+Ask the server to flush each file to its disk before its message counts as delivered, where it can (OpenSSH's `fsync@openssh.com`; a server without it is trusted with its own disk). One more round trip a file. Turn it off only where a file lost in a crash of the server can be sent again another way. Default: `true`. Example: `flush: false`.
 
 ### `destinations.<name>.http`
 

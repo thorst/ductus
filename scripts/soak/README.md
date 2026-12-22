@@ -90,8 +90,16 @@ scp server:soak/data/samples.csv server:soak/data/events.csv run1/
 soak report --dir run1 --samples run1/samples.csv --events run1/events.csv
 ```
 
-**7. Take it away:** `docker compose down --volumes` on the server, then delete the folder (what
-the container wrote in `data/` belongs to root).
+**7. Keep the logs, then take it away.** The engine's log and Postgres's live in the containers,
+and `down` deletes them: read anything odd in the report against them first. On the server:
+
+```sh
+docker exec soak_server journalctl -u ductus --no-pager -o short-iso | gzip > data/engine.log.gz
+docker logs -t soak_postgres 2>&1 | gzip > data/postgres.log.gz
+```
+
+Copy `data/` (samples, events, metrics, both logs) to the run's folder, then `docker compose down
+--volumes` and delete the folder (what the container wrote in `data/` belongs to root).
 
 ## What passes
 
@@ -109,6 +117,15 @@ The report ends in PASS or FAIL (exit code 1). It fails on:
 Not judged, to be read: the times to the ACK and to the receiver by the hour (also in
 `hours.csv`), the memory interface code keeps, threads, open files, connections, and the bytes
 each message takes in the database.
+
+**Memory over time** (the table after "The server": the last sample of each hour, of each day past
+two days) is what to read when a process ran less than a day, as in a 24-hour rehearsal, whose
+last engine starts after the faults. A warm-up rises, then levels off or falls back as interface
+code's heaps are first collected in full (on bot1 in December 2026: 237 MB after the upgrade, 392 MB
+five hours later, back to 332 MB). A leak keeps climbing at much the same rate per message. If the
+line still climbs at the end of a short run, run for longer before a release; if memory rises
+while "Kept by code" stays flat, it's the allocator's, not ours (the roadmap's test of mimalloc and
+jemalloc).
 
 ## What's kept
 

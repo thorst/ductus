@@ -1227,8 +1227,8 @@ fn connector_label(d: &Destination) -> String {
             Some(tls) => format!("mllp {host}:{port} over TLS{}", tls.describe()),
             None => format!("mllp {host}:{port}"),
         },
-        Destination::File { dir, pgp } => format!("file {}{}", dir.display(), sealed(pgp)),
-        Destination::Sftp { server, dir, pgp } => format!("sftp {server}:{dir}{}", sealed(pgp)),
+        Destination::File { dir, pgp, .. } => format!("file {}{}", dir.display(), sealed(pgp)),
+        Destination::Sftp { server, dir, pgp, .. } => format!("sftp {server}:{dir}{}", sealed(pgp)),
         Destination::Http { url: Some(url), method, .. } => {
             format!("http {} {}", method.to_ascii_uppercase(), strip_query(url))
         }

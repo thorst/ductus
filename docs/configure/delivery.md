@@ -184,7 +184,10 @@ dedupe:
   window: 24h         # the default
 ```
 
-A repeat is stored with the status `duplicate`, so it can be found, but never queued. **Use it**
+A repeat is stored with the status `duplicate`, so it can be found, but never queued. Its sender is
+answered as if it were new, so it stops resending: MLLP `AA`, but HTTP `200` with
+`{"duplicate": true}` where a new message gets `202`
+([nuance](../nuances/delivery.md#an-http-repeat-is-answered-200-not-202-level-3)). **Use it**
 when the receiver can't tolerate repeats and the sender is known to resend. Most HL7 receivers
 already ignore a repeated MSH-10, so it's often not needed. Choose keys a resend repeats and a
 new message never does; cover the longest a sender may take to resend (after a weekend, `7d`).
@@ -229,6 +232,10 @@ HTTP 202) waits for the message to be on the database's disk.
   fraction of a second of acknowledged messages is lost, and senders won't resend them. An engine
   crash loses nothing in either mode
   ([nuance](../nuances/ordering.md#durability-relaxed-can-lose-the-last-fraction-of-a-second-level-4)).
+
+`durability` is about ACKs. What `file` and `sftp` destinations write is flushed to the disk
+before it counts as delivered whatever it says; each of those destinations has its own `flush`
+([nuance](../nuances/files.md#a-file-destination-flushes-each-file-to-disk-before-its-delivered-level-3)).
 
 **Use `relaxed` only** where one connection's peak is more than the disk allows and a lost message
 can be recovered another way (a resend from the source, a nightly reconciliation). Try a faster
