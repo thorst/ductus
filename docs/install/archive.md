@@ -17,7 +17,7 @@ and upgrade in place with no connection refused.
 |---|---|
 | `ductus` (`ductus.exe`) | The engine and its command line; the web UI is inside it. |
 | `typescript/` | TypeScript 7's compiler (`tsc`, a native program, and the `lib.*.d.ts` files it reads), Apache-2.0: what `ductus validate`, and so `upgrade --check` and the deploy gate, type-check interface code with. `ductus` finds it beside itself: keep the two together ([nuance](../nuances/upgrades.md#the-typescript-folder-goes-wherever-the-program-goes-level-1)). About 27 MB. |
-| `LICENSE` | Apache-2.0. |
+| `LICENSE` | Apache-2.0. The official build's archive also holds `LICENSE-OFFICIAL`, the license of its paid features. |
 | `README.md` | What this page says, in short. |
 | `ductus.service`, `ductus.env` (Linux only) | The systemd unit and settings file the packages install, as samples. |
 

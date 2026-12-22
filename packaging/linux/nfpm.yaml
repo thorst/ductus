@@ -15,6 +15,8 @@ description: |
   stored in PostgreSQL. Runs as the ductus service; settings in /etc/ductus/ductus.env.
 vendor: Ductus
 homepage: https://getductus.com
+# The official build's packages say theirs: the Dockerfile writes it over this line (nfpm doesn't
+# expand variables here), so keep it exactly `license: Apache-2.0`.
 license: Apache-2.0
 
 contents:
@@ -25,6 +27,10 @@ contents:
   # type-check with: ductus looks for it in ../lib/ductus/typescript from its own folder.
   - src: /typescript
     dst: /usr/lib/ductus/typescript
+    type: tree
+  # The licenses the binary is under: LICENSE, and the official build's LICENSE-OFFICIAL beside it.
+  - src: /licenses
+    dst: /usr/share/doc/ductus
     type: tree
   - src: packaging/linux/ductus.service
     dst: /usr/lib/systemd/system/ductus.service

@@ -56,6 +56,7 @@ configured yet. It prints what to do next, which is the rest of this page.
 | `/usr/lib/systemd/system/ductus.service` | The service: runs as `ductus`, sandboxed (below). |
 | `/etc/ductus/ductus.env` | Settings: the database URL, the project, the environment, the secrets key. Readable by root and the `ductus` group only. An upgrade never replaces it. |
 | `/var/lib/ductus` | The service's home and the only place it can write. The project goes in `/var/lib/ductus/project`. |
+| `/usr/share/doc/ductus/` | The licenses: `LICENSE` (Apache-2.0), and in the official build `LICENSE-OFFICIAL` for its paid features. |
 
 **The sandbox.** The unit lets the engine use the network and its own folder, and nothing else:
 the rest of the file system is read-only to it (`ProtectSystem=strict`), home folders are

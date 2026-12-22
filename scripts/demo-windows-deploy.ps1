@@ -89,8 +89,12 @@ try {
     $tools = Join-Path $work "ductus-tools.exe"
     Copy-Item $exe $tools -Force
     $env:DUCTUS_DATABASE_URL = $DatabaseUrl
-    $script:secret = ((Native { & $tools token create $token --role operator --permission deploy }).Out -split "`r?`n")[0].Trim()
-    Check "a deploy token" ($script:secret.Length -gt 20)
+    # The secret is stdout's line; the note after it goes to stderr. Never read them merged: the two
+    # pipes' order isn't kept, and the note came first twice in CI (the deploy then refused: 401
+    # unknown token), so stdout alone, and a check that it's one word.
+    $created = & { $ErrorActionPreference = "Continue"; & $tools token create $token --role operator --permission deploy 2>$null }
+    $script:secret = "$($created | Select-Object -First 1)".Trim()
+    Check "a deploy token" ($script:secret -match '^\S{20,}$')
     $sink = Start-Process $tools -ArgumentList "sink --port 6662" -PassThru -NoNewWindow -RedirectStandardOutput "$work\sink.log" -RedirectStandardError "$work\sink.err"
 
     # A project in git: init's interface, sending to the receiver.

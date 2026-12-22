@@ -2,6 +2,10 @@
 #   docker build -t ductus:dev .                                         the image
 #   docker build --target packages --build-arg VERSION=0.6.0-dev.20261028 --output dist .
 #                                              .deb, .rpm and the portable .tar.gz into dist/
+# The official build (1.2.10; the private ductus-enterprise repo's CI): the same targets with its
+# workspace as a second context and its license, e.g.
+#   docker build -t ductus-official:dev --build-context enterprise=../ductus-enterprise \
+#     --build-arg LICENSE=LicenseRef-Ductus-Enterprise .
 # Releases are at ghcr.io/thorst/ductus (.github/workflows/image.yml). The project (interfaces/, ductus.yaml, ...) is mounted at
 # /project, and Postgres runs elsewhere (packaging/docker/compose.yaml). See packaging/README.md.
 #
@@ -22,6 +26,10 @@ RUN npm ci --no-audit --no-fund
 COPY ui/ ./
 RUN npm run build
 
+# The official build's workspace when `--build-context enterprise=<its folder>` names one (a named
+# context replaces the stage of its name); otherwise this, nothing, and the community edition.
+FROM scratch AS enterprise
+
 # The engine, built on Rocky Linux 9: it then needs glibc 2.34 or later, so the same binary runs
 # on RHEL 9 and its rebuilds, Ubuntu 22.04, Debian 12 and later, and in the image below (a binary
 # built on a newer system wouldn't start on older ones). Stays on 9 on purpose: Rocky 10's glibc
@@ -29,6 +37,9 @@ RUN npm run build
 FROM quay.io/rockylinux/rockylinux:9@sha256:bb5755f96bec05ff26165e779ec843d7167544be9e50770508f307019a6d05c4 AS engine
 # amd64 or arm64; the names TypeScript's packages and our archive use for it (linux-x64, linux-arm64).
 ARG TARGETARCH
+# What the packages and the image say their license is (SPDX): checked below against the edition
+# built, so an official build can't go out labelled Apache-2.0, nor the community one proprietary.
+ARG LICENSE=Apache-2.0
 RUN dnf install -y --setopt=install_weak_deps=False gcc gcc-c++ make perl python3 \
     && dnf clean all \
     && curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
@@ -47,15 +58,29 @@ COPY scripts/dev/tsc.sh /tmp/tsc.sh
 RUN bash /tmp/tsc.sh "linux-$(bash /tmp/tsc.sh --arch "$TARGETARCH")" /typescript
 COPY . .
 COPY --from=ui /src/ui/dist ui/dist
+COPY --from=enterprise / /work/enterprise/
+# The official binary is the enterprise workspace's (its README): the core is a path dependency
+# beside it, `../ductus` at a release's tag or `../ductus-1.2` while 1.2 is built, so both names
+# lead here. /licenses: each license the binary is under, shipped beside it in every format.
 RUN --mount=type=cache,target=/root/.cargo/registry \
     --mount=type=cache,target=/target \
-    cargo auditable build --release --locked --bin ductus && cp /target/release/ductus /ductus
+    mkdir /licenses && install -m 0644 LICENSE /licenses/LICENSE \
+    && if [ -f /work/enterprise/Cargo.toml ]; then \
+         [ "$LICENSE" != Apache-2.0 ] || { echo "the official build isn't Apache-2.0: pass --build-arg LICENSE=LicenseRef-Ductus-Enterprise" >&2; exit 1; }; \
+         ln -s /src /work/ductus && ln -s /src /work/ductus-1.2 && install -m 0644 /work/enterprise/LICENSE /licenses/LICENSE-OFFICIAL \
+         && cd /work/enterprise && cargo auditable build --release --locked -p ductus-enterprise --bin ductus; \
+       else \
+         [ "$LICENSE" = Apache-2.0 ] || { echo "the community edition is Apache-2.0, not $LICENSE (an official build passes --build-context enterprise=...)" >&2; exit 1; }; \
+         cargo auditable build --release --locked --bin ductus; \
+       fi \
+    && cp /target/release/ductus /ductus
 
 # The .deb and .rpm (nfpm, packaging/linux/nfpm.yaml). Pinned by version and digest, so a release
 # can be packaged again the same way; bumped on purpose (the digest: docker buildx imagetools
 # inspect ghcr.io/goreleaser/nfpm:<version>).
 FROM ghcr.io/goreleaser/nfpm:v2.49.0@sha256:9ea46a59c4d055ef7071b22f3520b53e8dad98e18043b2f881b53bd7ffec634e AS package-build
 ARG VERSION=0.0.0-dev
+ARG LICENSE=Apache-2.0
 # nfpm takes Go's names (amd64, arm64), Docker's too, and writes each format's own: the .deb is
 # _amd64/_arm64, the .rpm .x86_64/.aarch64.
 ARG TARGETARCH
@@ -63,8 +88,12 @@ WORKDIR /src
 COPY packaging/linux packaging/linux
 COPY --from=engine /ductus /ductus
 COPY --from=engine /typescript /typescript
+COPY --from=engine /licenses /licenses
 ENV ARCH=${TARGETARCH} VERSION=${VERSION}
-RUN mkdir /out \
+# nfpm expands variables in a few fields only, not `license`: the copy here gets it written in.
+RUN sed -i "s/^license: Apache-2.0\$/license: ${LICENSE}/" packaging/linux/nfpm.yaml \
+    && grep -qx "license: ${LICENSE}" packaging/linux/nfpm.yaml \
+    && mkdir /out \
     && nfpm package --config packaging/linux/nfpm.yaml --packager deb --target /out/ \
     && nfpm package --config packaging/linux/nfpm.yaml --packager rpm --target /out/
 
@@ -78,7 +107,8 @@ ARG TARGETARCH
 COPY scripts/dev/tsc.sh /tmp/tsc.sh
 COPY --from=engine /ductus /a/ductus-${VERSION}/ductus
 COPY --from=engine /typescript /a/ductus-${VERSION}/typescript
-COPY LICENSE packaging/archive/README.md packaging/linux/ductus.service packaging/linux/ductus.env /a/ductus-${VERSION}/
+COPY --from=engine /licenses/ /a/ductus-${VERSION}/
+COPY packaging/archive/README.md packaging/linux/ductus.service packaging/linux/ductus.env /a/ductus-${VERSION}/
 RUN mkdir /out && tar -C /a --owner=0 --group=0 \
     -czf "/out/ductus-${VERSION}-linux-$(bash /tmp/tsc.sh --arch "$TARGETARCH").tar.gz" ductus-${VERSION}
 
@@ -99,11 +129,13 @@ RUN apt-get update && apt-get upgrade -y --no-install-recommends \
 COPY --from=engine /ductus /usr/local/bin/ductus
 # TypeScript's compiler, where ductus looks from /usr/local/bin (`validate`, the deploy gate).
 COPY --from=engine /typescript /usr/local/lib/ductus/typescript
+COPY --from=engine /licenses /usr/share/doc/ductus
 ARG VERSION=dev
+ARG LICENSE=Apache-2.0
 LABEL org.opencontainers.image.title="Ductus" \
       org.opencontainers.image.description="Healthcare integration engine" \
       org.opencontainers.image.version="${VERSION}" \
-      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.licenses="${LICENSE}" \
       org.opencontainers.image.source="https://github.com/thorst/ductus"
 USER ductus
 WORKDIR /project

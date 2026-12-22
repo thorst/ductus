@@ -54,7 +54,7 @@ new version, and which settings it deprecates. Exit 1 on anything that would ref
 
 ## Portable archive
 
-`ductus-<version>-linux-x64.tar.gz` and `-linux-arm64.tar.gz` (the binary, `typescript/`, `LICENSE`, the unit and
+`ductus-<version>-linux-x64.tar.gz` and `-linux-arm64.tar.gz` (the binary, `typescript/`, `LICENSE` (and the official build's `LICENSE-OFFICIAL`), the unit and
 `ductus.env` as samples) and `ductus-<version>-windows-x64.zip` (`ductus.exe`, `typescript\`,
 `LICENSE`): the program without an installer,
 for `upgrade --check` before installing and for servers that can't use the packages. Its
@@ -64,6 +64,32 @@ ductus.exe -TypeScript <dir> -Version 0.6.0-dev.20261028` (`<dir>`: `bash script
 win32-x64 <dir>`). CI builds both, runs each one's `upgrade --check`
 (`demo-packages.sh`, the `windows` job) and keeps them as artifacts; releases attach them
 (below).
+
+## The official build
+
+The official binary (decisions.md "Repository split") is this engine with the paid
+implementations registered, built in the private `ductus-enterprise` repo. Its Linux files come
+out of **this Dockerfile**, so they are made exactly as the community edition's: the workspace is
+a second build context, which replaces the Dockerfile's empty `enterprise` stage, and the engine
+stage then builds that workspace's `ductus` instead (the core beside it at `/work/ductus` and
+`/work/ductus-1.2`, the two names its `Cargo.toml` may use):
+
+```sh
+docker build --target packages --build-arg VERSION=1.2.0 --output dist \
+  --build-context enterprise=../ductus-enterprise --build-arg LICENSE=LicenseRef-Ductus-Enterprise .
+```
+
+- **`LICENSE` is checked against the edition built**: an official build left at the default
+  `Apache-2.0` stops ("the official build isn't Apache-2.0"), and so does the community edition
+  given another one. It goes in the image's `org.opencontainers.image.licenses` label and the
+  .rpm's License; the files carry `LICENSE-OFFICIAL` beside `LICENSE` (`/usr/share/doc/ductus/`, the
+  archive's top folder).
+- **Without the context nothing changes**: the stage is `FROM scratch`, copied in as nothing, and
+  the community edition is built as before.
+- **Its CI** (the enterprise repo's `ci.yml` and `scripts/official-build.sh`) builds them on each
+  push there, checks the license, files and `ductus license` (`edition: enterprise`), runs
+  `scripts/demo-docker.sh` and `scripts/dev/scan-image.sh` on its image, and keeps the files 3 days.
+  Linux x64 only for now (a private repo's minutes count; arm64 and Windows runners cost extra).
 
 ## Releases
 
@@ -220,6 +246,7 @@ TypeScript's `linux-arm64` package as it does the others. The image is built on 
 | `/usr/lib/systemd/system/ductus.service` | the service (runs as `ductus`, hardened: writes only `/var/lib/ductus`) |
 | `/etc/ductus/ductus.env` | settings: root and the `ductus` group only; an upgrade never replaces it |
 | `/var/lib/ductus` | the service's home; the project goes in `/var/lib/ductus/project` |
+| `/usr/share/doc/ductus/` | the licenses: `LICENSE` (Apache-2.0), and `LICENSE-OFFICIAL` in the official build |
 
 - **Install:** creates the `ductus` user; doesn't start or enable the service (nothing is
   configured yet) and prints the next steps: edit `ductus.env`, clone the project,
