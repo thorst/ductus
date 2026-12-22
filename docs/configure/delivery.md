@@ -231,8 +231,8 @@ HTTP 202) waits for the message to be on the database's disk.
   crash loses nothing in either mode
   ([nuance](../nuances/ordering.md#durability-relaxed-can-lose-the-last-fraction-of-a-second-level-4)).
 
-The same choice covers the files `file` and `sftp` destinations write: with `strict` each is flushed
-to the disk before its message counts as delivered (3.7-7.2 ms a file measured), with `relaxed` not
+`durability` is about ACKs. What `file` and `sftp` destinations write is flushed to the disk
+before it counts as delivered whatever it says; each of those destinations has its own `flush`
 ([nuance](../nuances/files.md#a-file-destination-flushes-each-file-to-disk-before-its-delivered-level-3)).
 
 **Use `relaxed` only** where one connection's peak is more than the disk allows and a lost message

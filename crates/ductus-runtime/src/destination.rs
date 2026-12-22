@@ -23,7 +23,7 @@ pub enum Sender {
         ack: AckMode,
         on_reject: OnReject,
     },
-    /// `flush`: on the disk before it counts as delivered (the interface's `durability: strict`).
+    /// `flush`: on the disk before it counts as delivered (the destination's `flush`, default on).
     File {
         dir: PathBuf,
         extension: String,
@@ -108,12 +108,12 @@ impl Sender {
             // A route stores; a link has its own connection, shared by the destination's workers
             // (`Outlet::link`).
             Destination::Interface(_) | Destination::Ductus(_) => return None,
-            Destination::Sftp { server: name, dir, .. } => Sender::Sftp {
+            Destination::Sftp { server: name, dir, flush, .. } => Sender::Sftp {
                 connection: Box::new(crate::sftp::Connection::new(name, server.expect("checked at startup"))),
                 dir: dir.clone(),
                 extension: file_extension(output, &seal),
                 seal,
-                flush: config.durability == ductus_core::config::Durability::Strict,
+                flush: *flush,
             },
             Destination::Mllp { host, port, timeout, ack, on_reject, tls: _ } => {
                 let timeout = *timeout;
@@ -123,10 +123,12 @@ impl Sender {
                 };
                 Sender::Mllp { client, ack: *ack, on_reject: *on_reject }
             }
-            Destination::File { dir, .. } => {
-                let flush = config.durability == ductus_core::config::Durability::Strict;
-                Sender::File { dir: config.dir.join(dir), extension: file_extension(output, &seal), seal, flush }
-            }
+            Destination::File { dir, flush, .. } => Sender::File {
+                dir: config.dir.join(dir),
+                extension: file_extension(output, &seal),
+                seal,
+                flush: *flush,
+            },
             Destination::Http { url, api: _, path, method, headers, timeout, .. } => {
                 let mut map = reqwest::header::HeaderMap::new();
                 map.insert(
@@ -234,13 +236,13 @@ fn mllp_error(e: std::io::Error) -> SendError {
 }
 
 /// A file destination's write: under a dot-name, then renamed, so a reader never sees half a file.
-/// With `flush` (`durability: strict`, the default) it's on the disk before it counts as
+/// With `flush` (the destination's, on by default) it's on the disk before it counts as
 /// delivered: the file's data is flushed (`sync_all`) before the rename and, on Unix, the folder
 /// after it (the new name is in the folder's own data). Without both, a power cut seconds after the
 /// delivery was recorded could leave no file, or an empty one under the right name, which the
 /// soak's hard reset of its server did (1.0.0-rc.3: three files empty after the reboot, their
 /// messages marked delivered). The flushes cost 3.7-7.2 ms a file where 0.05-0.1 without them
-/// (WSL; a SATA SSD under load): `relaxed` skips them, with the loss it already accepts. All
+/// (WSL; a SATA SSD under load): `flush: false` skips them for a folder that can lose files. All
 /// through the blocking pool in one call.
 ///
 /// The folder is made when the write finds it missing (the first message, or someone deleted it),

@@ -106,13 +106,13 @@
       "markdownDescription": "Database connections of the interface's own, by resources.yaml database name: `{ patient_db: 4 }` gives it 4 connections to `patient_db` that no other interface uses. Only with `isolation: dedicated`.\n\nIts `db(\"patient_db\")` calls use these first, so a busy interface can't take every connection of the shared pool (`max_connections`) from the others, nor theirs from it. Add them when a dedicated interface's lookups queue for connections, or when it must keep working while other interfaces are busy. Default: none. Example: `dedicated_pools: { patient_db: 4 }`."
     },
     "durability": {
-      "description": "When a sender gets its acknowledgement (ACK, or HTTP 202): after the message is safely on the database's disk, or as soon as the database has it.\n\n- `strict`: the ACK waits until the database has flushed the message to disk. Once a sender has its ACK, the message survives a crash or power loss of any machine.\n- `relaxed`: the ACK goes out without waiting for the flush. One sender connection can go much faster: with `strict` it can't send faster than one message per disk flush (about 400 a second at 2.4 ms a flush; `ductus doctor` measures yours). The cost: if the *database server* crashes or loses power, the last fraction of a second of acknowledged messages is lost, and the sender won't resend them because it has its ACK. An engine crash alone loses nothing in either mode.\n\nThe same choice covers what `file` and `sftp` destinations write: with `strict` each file is flushed to the disk (on SFTP, where the server offers `fsync@openssh.com`) before the message counts as delivered, which costs a few milliseconds a file (3.7-7.2 ms measured); `relaxed` skips that flush, so a power cut of the machine holding the folder can lose the last files written.\n\nUse `relaxed` only where one connection's peak is more than the disk allows and a lost message can be recovered another way (a resend from the source system, a nightly reconciliation). Before that, try a faster disk or more sender connections, which share flushes. Default: `strict`. Example: `durability: relaxed`.",
+      "description": "When a sender gets its acknowledgement (ACK, or HTTP 202): after the message is safely on the database's disk, or as soon as the database has it.\n\n- `strict`: the ACK waits until the database has flushed the message to disk. Once a sender has its ACK, the message survives a crash or power loss of any machine.\n- `relaxed`: the ACK goes out without waiting for the flush. One sender connection can go much faster: with `strict` it can't send faster than one message per disk flush (about 400 a second at 2.4 ms a flush; `ductus doctor` measures yours). The cost: if the *database server* crashes or loses power, the last fraction of a second of acknowledged messages is lost, and the sender won't resend them because it has its ACK. An engine crash alone loses nothing in either mode.\n\nUse `relaxed` only where one connection's peak is more than the disk allows and a lost message can be recovered another way (a resend from the source system, a nightly reconciliation). Before that, try a faster disk or more sender connections, which share flushes. Default: `strict`. Example: `durability: relaxed`.",
       "allOf": [
         {
           "$ref": "#/definitions/Durability"
         }
       ],
-      "markdownDescription": "When a sender gets its acknowledgement (ACK, or HTTP 202): after the message is safely on the database's disk, or as soon as the database has it.\n\n- `strict`: the ACK waits until the database has flushed the message to disk. Once a sender has its ACK, the message survives a crash or power loss of any machine.\n- `relaxed`: the ACK goes out without waiting for the flush. One sender connection can go much faster: with `strict` it can't send faster than one message per disk flush (about 400 a second at 2.4 ms a flush; `ductus doctor` measures yours). The cost: if the *database server* crashes or loses power, the last fraction of a second of acknowledged messages is lost, and the sender won't resend them because it has its ACK. An engine crash alone loses nothing in either mode.\n\nThe same choice covers what `file` and `sftp` destinations write: with `strict` each file is flushed to the disk (on SFTP, where the server offers `fsync@openssh.com`) before the message counts as delivered, which costs a few milliseconds a file (3.7-7.2 ms measured); `relaxed` skips that flush, so a power cut of the machine holding the folder can lose the last files written.\n\nUse `relaxed` only where one connection's peak is more than the disk allows and a lost message can be recovered another way (a resend from the source system, a nightly reconciliation). Before that, try a faster disk or more sender connections, which share flushes. Default: `strict`. Example: `durability: relaxed`."
+      "markdownDescription": "When a sender gets its acknowledgement (ACK, or HTTP 202): after the message is safely on the database's disk, or as soon as the database has it.\n\n- `strict`: the ACK waits until the database has flushed the message to disk. Once a sender has its ACK, the message survives a crash or power loss of any machine.\n- `relaxed`: the ACK goes out without waiting for the flush. One sender connection can go much faster: with `strict` it can't send faster than one message per disk flush (about 400 a second at 2.4 ms a flush; `ductus doctor` measures yours). The cost: if the *database server* crashes or loses power, the last fraction of a second of acknowledged messages is lost, and the sender won't resend them because it has its ACK. An engine crash alone loses nothing in either mode.\n\nUse `relaxed` only where one connection's peak is more than the disk allows and a lost message can be recovered another way (a resend from the source system, a nightly reconciliation). Before that, try a faster disk or more sender connections, which share flushes. Default: `strict`. Example: `durability: relaxed`."
     },
     "destinations": {
       "description": "Where messages go, each by a name you choose (lower-case letters, digits, `-` and `_`): the name the web UI, alerts, `ductus pause adt-in lab` and the history show. Each gets every message and is delivered independently: its own queue, order, retries and pause, so one that's down holds up only itself. Each prepares the original message with its own code (`script:` on the destination, or the interface's `script` and its `transform:` function).\n\nA message is finished once every destination is done with it. Adding a destination later gives it only the messages still in flight, not older ones; removing one, or renaming it, filters what was waiting for it. Choose names that say where it goes (`lab`, `billing`), not `default` or `out`. An HTTP source in `respond` mode has none: its answer is the result. Required otherwise. Example: `destinations: { lab: { mllp: { host: lab.hospital.org, port: 7001 } }, archive: { file: { dir: archive } } }`.",
@@ -2054,6 +2054,20 @@
                     }
                   ],
                   "markdownDescription": "OpenPGP: sign each file with our key (`sign:`) and encrypt it to the partner's (`encrypt:`), both `pgp:` entries in resources.yaml; the name gains `.pgp` (`.asc` with `armor: true`). A key that can't be used (expired, say) leaves the message waiting and retried, with why. Default: written as it is. Example: `pgp: { encrypt: payer, sign: ours }`."
+                },
+                "flush": {
+                  "description": "Flush each file, and the folder that names it, to the disk before its message counts as delivered, so a power cut right after can't leave a delivered message without its file (or with an empty one). It costs a few milliseconds a file (3.7-7.2 ms measured, 0.05-0.1 ms without), so one lane writes at most about 140-270 files a second. Turn it off only for a folder whose files can be lost in a crash of this machine: a scratch copy, a test's, one the receiver also gets another way. Default: `true`. Example: `flush: false`.",
+                  "default": true,
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "type": "string",
+                      "pattern": "^\\$\\{[^}]+\\}$"
+                    }
+                  ],
+                  "markdownDescription": "Flush each file, and the folder that names it, to the disk before its message counts as delivered, so a power cut right after can't leave a delivered message without its file (or with an empty one). It costs a few milliseconds a file (3.7-7.2 ms measured, 0.05-0.1 ms without), so one lane writes at most about 140-270 files a second. Turn it off only for a folder whose files can be lost in a crash of this machine: a scratch copy, a test's, one the receiver also gets another way. Default: `true`. Example: `flush: false`."
                 }
               },
               "additionalProperties": false,
@@ -2129,6 +2143,20 @@
                     }
                   ],
                   "markdownDescription": "OpenPGP, as on the `file` destination: `sign:` with our key, `encrypt:` to the partner's, `armor:` for text. Default: written as it is. Example: `pgp: { encrypt: payer, sign: ours }`."
+                },
+                "flush": {
+                  "description": "Ask the server to flush each file to its disk before its message counts as delivered, where it can (OpenSSH's `fsync@openssh.com`; a server without it is trusted with its own disk). One more round trip a file. Turn it off only where a file lost in a crash of the server can be sent again another way. Default: `true`. Example: `flush: false`.",
+                  "default": true,
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "type": "string",
+                      "pattern": "^\\$\\{[^}]+\\}$"
+                    }
+                  ],
+                  "markdownDescription": "Ask the server to flush each file to its disk before its message counts as delivered, where it can (OpenSSH's `fsync@openssh.com`; a server without it is trusted with its own disk). One more round trip a file. Turn it off only where a file lost in a crash of the server can be sent again another way. Default: `true`. Example: `flush: false`."
                 }
               },
               "additionalProperties": false,

@@ -119,12 +119,6 @@ pub struct InterfaceConfig {
     ///   messages is lost, and the sender won't resend them because it has its ACK. An engine
     ///   crash alone loses nothing in either mode.
     ///
-    /// The same choice covers what `file` and `sftp` destinations write: with `strict` each file is
-    /// flushed to the disk (on SFTP, where the server offers `fsync@openssh.com`) before the
-    /// message counts as delivered, which costs a few milliseconds a file (3.7-7.2 ms measured);
-    /// `relaxed` skips that flush, so a power cut of the machine holding the folder can lose the
-    /// last files written.
-    ///
     /// Use `relaxed` only where one connection's peak is more than the disk allows and a lost
     /// message can be recovered another way (a resend from the source system, a nightly
     /// reconciliation). Before that, try a faster disk or more sender connections, which share
@@ -1024,6 +1018,15 @@ pub enum Destination {
         /// payer, sign: ours }`.
         #[serde(default)]
         pgp: Option<crate::pgp::Send>,
+        /// Flush each file, and the folder that names it, to the disk before its message counts
+        /// as delivered, so a power cut right after can't leave a delivered message without its
+        /// file (or with an empty one). It costs a few milliseconds a file (3.7-7.2 ms measured,
+        /// 0.05-0.1 ms without), so one lane writes at most about 140-270 files a second. Turn it
+        /// off only for a folder whose files can be lost in a crash of this machine: a scratch
+        /// copy, a test's, one the receiver also gets another way. Default: `true`. Example:
+        /// `flush: false`.
+        #[serde(default = "defaults::yes")]
+        flush: bool,
     },
     /// Write each message as a file on an SFTP server, named like the `file` destination's.
     /// Files are written under a temporary name and renamed when complete, so a reader on the
@@ -1040,6 +1043,12 @@ pub enum Destination {
         /// payer, sign: ours }`.
         #[serde(default)]
         pgp: Option<crate::pgp::Send>,
+        /// Ask the server to flush each file to its disk before its message counts as delivered,
+        /// where it can (OpenSSH's `fsync@openssh.com`; a server without it is trusted with its
+        /// own disk). One more round trip a file. Turn it off only where a file lost in a crash
+        /// of the server can be sent again another way. Default: `true`. Example: `flush: false`.
+        #[serde(default = "defaults::yes")]
+        flush: bool,
     },
     /// Send each message as an HTTP request (POST unless `method` says otherwise) to a `url`, or
     /// to a `path` under an API from resources.yaml (`api: billing`, which brings its URL,
@@ -1356,6 +1365,9 @@ impl Default for Retry {
 }
 
 mod defaults {
+    pub fn yes() -> bool {
+        true
+    }
     pub fn workers() -> u32 {
         4
     }
@@ -2216,6 +2228,16 @@ rate_limit: { per_minute: 100, burst: 500, over_limit: drop }
             sftp.resource_references(),
             [(Kind::Sftp, "lab", "source".into()), (Kind::Sftp, "emr", "destination `receiver`".into())]
         );
+        let flush = |c: &InterfaceConfig| match &c.destinations().next().unwrap().1.connector {
+            Destination::File { flush, .. } | Destination::Sftp { flush, .. } => *flush,
+            _ => panic!(),
+        };
+        assert!(flush(&csv) && flush(&sftp), "a file is flushed to the disk unless asked not to");
+        let unflushed = load(
+            "name: c2\nsource: { file: { dir: in } }\ndestinations: { sink: { file: { dir: o, flush: false } } }\n",
+        )
+        .unwrap();
+        assert!(!flush(&unflushed));
 
         let err = |yaml: &str| format!("{:#}", load(yaml).unwrap_err());
         assert!(err(&format!("name: d\nsource: {{ sftp: {{ dir: x }} }}\n{dest}")).contains("needs `server`"));

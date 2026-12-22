@@ -136,7 +136,7 @@ pub(super) fn write_project(root: &Path, count: usize) -> Result<()> {
         std::fs::write(
             folder.join("interface.yaml"),
             format!(
-                "name: {name}\nsource: {{ mllp: {{ host: 127.0.0.1, port: {port} }} }}\nordering: {{ key: PID-3.1 }}\nscript: transform.ts\ndestinations: {{ out: {{ file: {{ dir: out }} }} }}\n"
+                "name: {name}\nsource: {{ mllp: {{ host: 127.0.0.1, port: {port} }} }}\nordering: {{ key: PID-3.1 }}\nscript: transform.ts\ndestinations: {{ out: {{ file: {{ dir: out, flush: false }} }} }}\n"
             ),
         )?;
         std::fs::write(

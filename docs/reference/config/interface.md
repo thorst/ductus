@@ -435,8 +435,6 @@ When a sender gets its acknowledgement (ACK, or HTTP 202): after the message is 
 - `strict`: the ACK waits until the database has flushed the message to disk. Once a sender has its ACK, the message survives a crash or power loss of any machine.
 - `relaxed`: the ACK goes out without waiting for the flush. One sender connection can go much faster: with `strict` it can't send faster than one message per disk flush (about 400 a second at 2.4 ms a flush; `ductus doctor` measures yours). The cost: if the *database server* crashes or loses power, the last fraction of a second of acknowledged messages is lost, and the sender won't resend them because it has its ACK. An engine crash alone loses nothing in either mode.
 
-The same choice covers what `file` and `sftp` destinations write: with `strict` each file is flushed to the disk (on SFTP, where the server offers `fsync@openssh.com`) before the message counts as delivered, which costs a few milliseconds a file (3.7-7.2 ms measured); `relaxed` skips that flush, so a power cut of the machine holding the folder can lose the last files written.
-
 Use `relaxed` only where one connection's peak is more than the disk allows and a lost message can be recovered another way (a resend from the source system, a nightly reconciliation). Before that, try a faster disk or more sender connections, which share flushes. Default: `strict`. Example: `durability: relaxed`.
 
 ### `destinations`
@@ -687,6 +685,12 @@ Sign each file with this key of ours (a `pgp:` entry with `private_key_file` or 
 
 Write the file as ASCII armor (`-----BEGIN PGP MESSAGE-----`, named `.asc`) rather than binary (`.pgp`), for partners whose tools ask for it. Default: `false`. Example: `armor: true`.
 
+### `destinations.<name>.file.flush`
+
+**Type:** `true` or `false`
+
+Flush each file, and the folder that names it, to the disk before its message counts as delivered, so a power cut right after can't leave a delivered message without its file (or with an empty one). It costs a few milliseconds a file (3.7-7.2 ms measured, 0.05-0.1 ms without), so one lane writes at most about 140-270 files a second. Turn it off only for a folder whose files can be lost in a crash of this machine: a scratch copy, a test's, one the receiver also gets another way. Default: `true`. Example: `flush: false`.
+
 ### `destinations.<name>.sftp`
 
 **Type:** settings, below
@@ -712,6 +716,12 @@ The folder on the server to write to, relative to the folder the login starts in
 OpenPGP, as on the `file` destination: `sign:` with our key, `encrypt:` to the partner's, `armor:` for text. Default: written as it is. Example: `pgp: { encrypt: payer, sign: ours }`.
 
 Its settings are those of [`destinations.<name>.file.pgp`](#destinationsnamefilepgp).
+
+### `destinations.<name>.sftp.flush`
+
+**Type:** `true` or `false`
+
+Ask the server to flush each file to its disk before its message counts as delivered, where it can (OpenSSH's `fsync@openssh.com`; a server without it is trusted with its own disk). One more round trip a file. Turn it off only where a file lost in a crash of the server can be sent again another way. Default: `true`. Example: `flush: false`.
 
 ### `destinations.<name>.http`
 

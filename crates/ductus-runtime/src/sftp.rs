@@ -160,7 +160,7 @@ impl Connection {
 
     /// Write a file whole: under a temporary dot-name first, then renamed, so a reader never
     /// sees half a file (and SFTP sources, ours included, skip dot-names). `flush`: on the server's
-    /// disk first, where it can say so (`durability: strict`).
+    /// disk first, where it can say so (the destination's `flush`).
     pub async fn put(&mut self, dir: &str, name: &str, data: &[u8], flush: bool) -> Result<()> {
         let sftp = self.sftp().await?;
         if !exists(sftp, dir).await?.unwrap_or(true) {

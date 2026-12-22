@@ -784,6 +784,7 @@ interfaces/**/interface.yaml destinations.<name>.ductus.tls.certificate: text
 interfaces/**/interface.yaml destinations.<name>.ductus.tls: ConnectTls
 interfaces/**/interface.yaml destinations.<name>.ductus: DuctusDestination
 interfaces/**/interface.yaml destinations.<name>.file.dir: text
+interfaces/**/interface.yaml destinations.<name>.file.flush: yes/no
 interfaces/**/interface.yaml destinations.<name>.file.pgp.armor: yes/no
 interfaces/**/interface.yaml destinations.<name>.file.pgp.encrypt: text
 interfaces/**/interface.yaml destinations.<name>.file.pgp.sign: text
@@ -851,6 +852,7 @@ interfaces/**/interface.yaml destinations.<name>.retry: object
 interfaces/**/interface.yaml destinations.<name>.save_output: yes/no
 interfaces/**/interface.yaml destinations.<name>.script: text
 interfaces/**/interface.yaml destinations.<name>.sftp.dir: text
+interfaces/**/interface.yaml destinations.<name>.sftp.flush: yes/no
 interfaces/**/interface.yaml destinations.<name>.sftp.pgp.armor: yes/no
 interfaces/**/interface.yaml destinations.<name>.sftp.pgp.encrypt: text
 interfaces/**/interface.yaml destinations.<name>.sftp.pgp.sign: text

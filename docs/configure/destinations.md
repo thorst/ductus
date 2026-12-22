@@ -139,7 +139,8 @@ Each message is a file named by the message's id and the output format (`1234.hl
 under a hidden temporary name and renamed when complete, so a reader never sees half a file. It's
 on the disk before the message counts as delivered: the file and its folder are flushed (on SFTP,
 where the server offers it), so a power cut right after can't leave a delivered message without its
-file. That costs a few milliseconds a file; `durability: relaxed` skips it
+file. That costs a few milliseconds a file; `flush: false` skips it for a folder that can lose
+files in a crash
 ([nuance](../nuances/files.md#a-file-destination-flushes-each-file-to-disk-before-its-delivered-level-3)). A
 `file` destination's `dir` is relative to the interface's folder unless written whole, and is made
 if it's missing; the service must be allowed to write there (Linux:
