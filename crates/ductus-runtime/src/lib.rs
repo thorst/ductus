@@ -582,6 +582,8 @@ async fn run_engine(root: &Path, database_url: &str, mut options: EngineOptions)
         .into_iter()
         .map(|(kind, name, docs)| ductus_store::DocsRow { kind, name, docs: docs.to_string() })
         .collect();
+    // Every queued interface, for `settle_finished` beside the start.
+    let to_settle = queued.clone();
     let charge = Charge { destinations, ids: all_ids.clone(), queued };
     // Each interface's retention, before anything is stored: intake needs the tier.
     let defaults = retention::Defaults { retention: settings.retention, quarantined: settings.quarantined };
@@ -1175,14 +1177,16 @@ async fn run_engine(root: &Path, database_url: &str, mut options: EngineOptions)
         }
     }
     // Messages left pending with nothing pending for them (after a crash, or reconcile's
-    // changes): workers don't wait for their overall status, so it's set after the start.
+    // changes): workers don't wait for their overall status, so it's set after the start, for
+    // every queued interface (`with_waiting` finds only those with a delivery pending). Once
+    // stored deliveries are reconciled (`waiting` is set then).
     let settling = store.clone();
-    let busy: Vec<String> = waiting.get().map(|w| w.iter().cloned().collect()).unwrap_or_default();
+    let reconciled = waiting.get().is_some();
     tokio::spawn(async move {
-        if busy.is_empty() {
+        if !reconciled || to_settle.is_empty() {
             return;
         }
-        match settling.settle_finished(&busy).await {
+        match settling.settle_finished(&to_settle).await {
             Ok(0) => {}
             Ok(n) => tracing::info!(messages = n, "set the overall status of messages whose deliveries were all done"),
             Err(e) => {
@@ -1417,7 +1421,7 @@ async fn take_charge(store: &Store, charge: &Charge, phases: &mut Phases) -> Res
         store.reconcile(&busy, &busy_ids).await.context("matching stored deliveries to the destinations")?
     };
     for (interface, count) in &changes.added {
-        tracing::info!(%interface, count, "queued messages in flight for destinations they had no delivery for (new destination, or stored by an older version)");
+        tracing::info!(%interface, count, "queued messages in flight for destinations they had no delivery for (a destination added)");
     }
     for (interface, destination, count) in &changes.removed {
         tracing::warn!(%interface, %destination, count, "destination is no longer in interface.yaml: its pending deliveries were marked filtered");

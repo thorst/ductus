@@ -485,7 +485,7 @@ pub(crate) async fn measure(url: &str, running: &Running, plan: &Plan) -> Result
         root,
         STRICT,
         &format!(
-            "name: {STRICT}\nsource: {{ mllp: {{ host: 127.0.0.1, port: {port} }} }}\nordering: {{ key: PID-3.1 }}\nisolation: dedicated\ndurability: strict\ndestinations: {{ out: {{ file: {{ dir: out }} }} }}\n"
+            "name: {STRICT}\nsource: {{ mllp: {{ host: 127.0.0.1, port: {port} }} }}\nordering: {{ key: PID-3.1 }}\nisolation: dedicated\ndurability: strict\ndestinations: {{ out: {{ file: {{ dir: out, flush: false }} }} }}\n"
         ),
     )?;
     for (path, text) in &plan.extra {
@@ -773,7 +773,7 @@ mod tests {
             extra: vec![
                 (
                     "interfaces/budget-every-second/interface.yaml".into(),
-                    "name: budget-every-second\nsource: { schedule: { every: 1s } }\nformat: text\nscript: run.ts\ndestinations: { out: { file: { dir: out } } }\n".into(),
+                    "name: budget-every-second\nsource: { schedule: { every: 1s } }\nformat: text\nscript: run.ts\ndestinations: { out: { file: { dir: out, flush: false } } }\n".into(),
                 ),
                 (
                     "interfaces/budget-every-second/run.ts".into(),

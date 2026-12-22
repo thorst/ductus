@@ -21,6 +21,11 @@ What could surprise you here, why it is so, and what to do. Each entry has a lev
 - **Why:** an upgrade or a server reboot shouldn't count as a crash.
 - **What to do:** prefer `ductus drain --stop` before planned work (it also lets the queues empty first); a plain service stop is just as safe for messages. Keep a transform's `timeout` well under the stop limit, and give the service manager longer than the stop limit (the packages set 45 s; Docker's default is 10 s, so use `docker stop --time 45` or `stop_grace_period`).
 
+## An HTTP repeat is answered `200`, not `202` (level 3)
+- **What:** with `dedupe`, a message sent again within the window is answered as received, so the sender stops: MLLP `AA` as for any message, HTTP `200` with `{"duplicate": true}` where a new one gets `202 Accepted`.
+- **Why:** the repeat isn't queued (it's stored with the status `duplicate`), and the sender should know it was seen before; `202` would say it was taken in as new.
+- **What to do:** have HTTP senders treat any `2xx` as done. One that accepts only `202` resends the repeat until the window ends, then the engine takes it in as new and it's delivered twice: our own soak's sender did, for 24 hours (a timed-out post that had been stored, resent).
+
 ## A "done" marker can't prevent duplicates (level 5)
 - **What:** recording "this insert happened" in the engine's database doesn't make an insert in *another* database happen exactly once: the two writes can't share a transaction, so a crash between them still repeats the insert on re-run.
 - **What to do:** put the guarantee where the data lands: a unique key or upsert in the target table, or an idempotency key the receiving API checks. Use the message's stable key `meta.id` (the second argument of `transform`: `transform(msg, meta)`) for it. It's unique within one engine database; add something per environment if several engines write to the same place.

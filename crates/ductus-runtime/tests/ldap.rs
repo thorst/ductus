@@ -46,15 +46,23 @@ impl Slapd {
             eprintln!("(LDAP tests skipped: apt-get install slapd)");
             return None;
         }
-        let dir = tempfile::Builder::new().prefix("ductus-ldap.").tempdir().unwrap();
-        let (port, tls_port) = (free_port(), free_port());
-        let started = std::process::Command::new("bash")
-            .arg(script())
-            .args(["start", dir.path().to_str().unwrap(), &port.to_string(), &tls_port.to_string()])
-            .status()
-            .unwrap();
-        assert!(started.success(), "slapd didn't start");
-        Some(Self { dir, port, tls_port })
+        // Tests run at once, so two can be given the same free port: the second slapd then can't
+        // listen and the script fails; start again with other ports.
+        for _ in 0..3 {
+            let dir = tempfile::Builder::new().prefix("ductus-ldap.").tempdir().unwrap();
+            let (port, tls_port) = (free_port(), free_port());
+            let started = std::process::Command::new("bash")
+                .arg(script())
+                .args(["start", dir.path().to_str().unwrap(), &port.to_string(), &tls_port.to_string()])
+                .status()
+                .unwrap();
+            // Dropped on a failure: stopped, in case it started after the script gave up on it.
+            let slapd = Self { dir, port, tls_port };
+            if started.success() {
+                return Some(slapd);
+            }
+        }
+        panic!("slapd didn't start three times (its log is printed above)");
     }
 
     fn stop(&self) {

@@ -66,9 +66,11 @@ sha256sum: WARNING: 1 computed checksum did NOT match
 sha256sum: SHA256SUMS: no file was verified
 ```
 
-The second exits 1, so a script can stop on it. (A development build's `.deb` and `.rpm` are
-named with `~` where the version has `-`, as in `ductus_1.0.0~dev.2_amd64.deb`: that is how
-Debian and RPM spell "sorts before the release".)
+The second exits 1, so a script can stop on it. (A pre-release's `.deb` and `.rpm` are named with
+a dot where the version has `-`, as in `ductus_1.0.0.rc.2_amd64.deb`; inside, the package's version
+is `1.0.0~rc.2`, Debian's and RPM's way of saying "sorts before 1.0.0", so `apt` and `dnf` upgrade
+it to the release. Up to 1.0.0-rc.2, `SHA256SUMS` named these files with the `~`, which the release
+page doesn't: rename the file you downloaded to that name, or compare hashes as on Windows below.)
 
 On Windows, in PowerShell, the hash of the file, then the line `SHA256SUMS` has for it:
 

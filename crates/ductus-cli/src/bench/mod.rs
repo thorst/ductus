@@ -267,7 +267,7 @@ impl Pass<'_> {
         let port = free_port()?;
         let name = self.name(s.id);
         let interface = format!(
-            "name: {name}\nsource: {{ mllp: {{ host: 127.0.0.1, port: {port} }} }}\nordering: {{ key: PID-3.1 }}\ndurability: {}\ndestinations: {{ out: {{ file: {{ dir: out }} }} }}\n",
+            "name: {name}\nsource: {{ mllp: {{ host: 127.0.0.1, port: {port} }} }}\nordering: {{ key: PID-3.1 }}\ndurability: {}\ndestinations: {{ out: {{ file: {{ dir: out, flush: false }} }} }}\n",
             s.durability
         );
         project(dir.path(), &name, &interface)?;
@@ -308,7 +308,7 @@ impl Pass<'_> {
             "name: {name}\nsource: {{ mllp: {{ host: 127.0.0.1, port: {port} }} }}\nordering: {{ key: PID-3.1 }}\ndestinations:\n"
         );
         for d in 1..=destinations {
-            interface += &format!("  d{d}: {{ file: {{ dir: out/d{d} }} }}\n");
+            interface += &format!("  d{d}: {{ file: {{ dir: out/d{d}, flush: false }} }}\n");
         }
         project(dir.path(), &name, &interface)?;
         start(dir.path(), self.url, self.running, self.db_connections).await?;
@@ -361,7 +361,7 @@ impl Pass<'_> {
         let dir = tempfile::tempdir().context("making the bench's project folder")?;
         let name = self.name("file-csv");
         let interface = format!(
-            "name: {name}\nsource: {{ file: {{ dir: in, pattern: \"*.csv\", poll: 100ms, split: records }} }}\nformat: csv\nscript: transform.ts\ndestinations: {{ out: {{ file: {{ dir: out }} }} }}\n"
+            "name: {name}\nsource: {{ file: {{ dir: in, pattern: \"*.csv\", poll: 100ms, split: records }} }}\nformat: csv\nscript: transform.ts\ndestinations: {{ out: {{ file: {{ dir: out, flush: false }} }} }}\n"
         );
         project(dir.path(), &name, &interface)?;
         let folder = dir.path().join("interfaces").join(&name);
@@ -572,7 +572,10 @@ async fn send(to: &str, connections: u64, budget: Budget, first: u64) -> Sending
     Sending { sent, elapsed: start.elapsed() }
 }
 
-/// What every bench project has: ductus.yaml and the bench environment.
+/// What every bench project has: ductus.yaml and the bench environment. Its interfaces' folders
+/// are written with `flush: false`: they stand in for receivers, and the bench measures the
+/// engine, not this disk's flushes (a few milliseconds a file, which would cap a lane at a few
+/// hundred files a second and leave fan-out to 25 measuring the disk).
 pub(crate) fn project_files(root: &Path) -> Result<()> {
     std::fs::create_dir_all(root.join("environments"))?;
     std::fs::write(root.join("ductus.yaml"), "{}\n")?;

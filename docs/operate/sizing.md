@@ -18,7 +18,10 @@ than any estimate. And the shape comes first (one server or two, a standby or no
 Run `ductus bench` on the engine's server against the database it will use (or on one like it),
 then read your workload against these. Every example below uses one workstation's run (8 cores,
 an SSD, Postgres on the same machine; [the run](bench.md#a-run)); yours will differ, which is why
-you run it.
+you run it. On an older server (a 2014 Xeon with 4 cores and a budget SATA SSD, beside other
+work), strict MLLP stored about 450 messages a second on one connection and 3,500–4,900 on 16,
+relaxed 11,000–17,500, a CSV 11,000–19,000 rows a second
+([the numbers](../architecture.md#performance-notes-measured-wsl-25-ms-fsync-disk)).
 
 | Your traffic | The bench's number | Limits | When it's not enough |
 |---|---|---|---|

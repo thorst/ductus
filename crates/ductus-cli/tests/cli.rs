@@ -1494,8 +1494,10 @@ async fn messages_waiting_at_the_start_are_saved_with_the_code_that_decided_them
         (format!("interfaces/{name}/interface.yaml").as_str(), yaml.as_str()),
         (format!("interfaces/{name}/transform.ts").as_str(), code),
     ]);
-    // Stored before any engine ran it: the start gives them their deliveries (`reconcile`).
+    // Stored before this engine ran it, with their deliveries (as every engine stores them).
     let store = ductus_store::Store::connect(&db, 2).await.unwrap();
+    let destinations = [(name.clone(), "archive".to_string()), (name.clone(), "lab".to_string())];
+    let ids = store.destination_ids(&destinations).await.unwrap();
     for i in 1..=3 {
         let payload = format!("MSH|^~\\&|EHR|HOSP|X|HOSP|20261105||ADT^A01|{i}|P|2.5\rPID|1||{i}\r");
         let message = ductus_store::NewMessage {
@@ -1505,7 +1507,7 @@ async fn messages_waiting_at_the_start_are_saved_with_the_code_that_decided_them
             control_id: None,
             payload: payload.as_bytes(),
             relaxed: false,
-            destinations: &[],
+            destinations: &ids,
             tier: 21,
         };
         store.insert(message).await.unwrap();
@@ -2931,9 +2933,22 @@ async fn otlp_pushes_what_metrics_serves() {
             .find(|p| attribute(&p.attributes, "interface").as_deref() == Some(&name))
             .and_then(int)
     };
+    // The destination's latency for the interface: a histogram point, once a message was sent.
+    let latency_of = |request: &proto::ExportMetricsServiceRequest| {
+        let metrics = &request.resource_metrics[0].scope_metrics[0].metrics;
+        let m = metrics.iter().find(|m| m.name == "ductus_delivery_latency_seconds")?;
+        m.histogram
+            .as_ref()?
+            .data_points
+            .iter()
+            .find(|p| attribute(&p.attributes, "interface").as_deref() == Some(&name))
+            .cloned()
+    };
+    // Received is counted at the ACK, latency at the send a moment later: a push between the two
+    // (seen on CI's Windows runner) has 3 received and fewer sent, so wait for one with both.
     let (headers, request) = loop {
         let (headers, request) = collector.next().await;
-        if received(&request) == Some(3) {
+        if received(&request) == Some(3) && latency_of(&request).is_some_and(|p| p.count == 3) {
             break (headers, request);
         }
     };
@@ -2948,15 +2963,7 @@ async fn otlp_pushes_what_metrics_serves() {
     let metrics = &request.resource_metrics[0].scope_metrics[0].metrics;
     let sum = metrics.iter().find(|m| m.name == "ductus_messages_received_total").unwrap().sum.clone().unwrap();
     assert!(sum.is_monotonic && sum.aggregation_temporality == 2, "a cumulative counter");
-    let latency = metrics.iter().find(|m| m.name == "ductus_delivery_latency_seconds").unwrap();
-    let point = latency
-        .histogram
-        .as_ref()
-        .unwrap()
-        .data_points
-        .iter()
-        .find(|p| attribute(&p.attributes, "interface").as_deref() == Some(&name));
-    let point = point.expect("the destination's latency");
+    let point = latency_of(&request).expect("the destination's latency");
     assert_eq!((point.count, point.bucket_counts.iter().sum::<u64>(), point.explicit_bounds.len()), (3, 3, 17));
     assert_eq!(attribute(&point.attributes, "destination").as_deref(), Some("out"));
 

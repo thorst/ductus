@@ -19,7 +19,9 @@
 #   ductus-<v>-{linux-x64,linux-arm64,windows-x64}.cdx.json  ductus-<v>-web-ui.cdx.json   SBOMs
 #   SHA256SUMS                     every file above
 #
-# (<v> in the .deb and .rpm names is nfpm's: a pre-release 0.6.1-rc.1 is written 0.6.1~rc.1.)
+# (A pre-release's .deb and .rpm are named with a dot, 0.6.1.rc.1 for 0.6.1-rc.1. nfpm writes
+# 0.6.1~rc.1, Debian's and RPM's "sorts before", but GitHub turns a ~ in an asset's name into a dot,
+# so SHA256SUMS named files the release didn't hold. The version inside keeps the ~.)
 # Each package is opened and must say VERSION; the docs zip must open at index.html with every
 # link inside it working; SHA256SUMS must verify. Exit 1 with what's wrong. This runs on x64, so
 # the arm64 archive's program is checked by its machine type here and by `--version` in
@@ -34,6 +36,7 @@ export PATH="$HOME/.local/bin:$PATH"
 [ $# -eq 3 ] || { echo "usage: release-files.sh VERSION IN OUT" >&2; exit 2; }
 version=$1 in=$(realpath "$2") out=$(realpath -m "$3")
 nfpm=${version/-/\~} # nfpm's spelling of a pre-release (Debian's and RPM's "sorts before")
+pkg=${version/-/.}   # the packages' file names: GitHub's spelling of nfpm's (above)
 msi=${version%%-*}   # an MSI's ProductVersion: three numbers (packaging/windows/build.ps1)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -47,7 +50,7 @@ check() { # check <what> <condition...>
 }
 
 # The packages, found by name wherever the download put them.
-take() {
+take() { # take <name among the artifacts> [<name in OUT>]
   local found
   found=$(find "$in" -type f -name "$1")
   if [ "$(echo "$found" | grep -c .)" != 1 ]; then
@@ -56,15 +59,15 @@ take() {
   $1"
     return
   fi
-  cp "$found" "$out/"
+  cp "$found" "$out/${2:-$1}"
 }
 # Linux by architecture: <deb's> <rpm's> <archive's> names, and what `file` calls its programs.
 linux_arches=("amd64 x86_64 x64 x86-64" "arm64 aarch64 arm64 ARM aarch64")
 msifile=ductus-$version-x64.msi zip=ductus-$version-windows-x64.zip
 for a in "${linux_arches[@]}"; do
   read -r d r t _ <<<"$a"
-  take "ductus_${nfpm}_$d.deb"
-  take "ductus-${nfpm}-1.$r.rpm"
+  take "ductus_${nfpm}_$d.deb" "ductus_${pkg}_$d.deb"
+  take "ductus-${nfpm}-1.$r.rpm" "ductus-${pkg}-1.$r.rpm"
   take "ductus-$version-linux-$t.tar.gz"
   take "ductus-$version-image-linux-$t.tar.gz"
 done
@@ -83,7 +86,7 @@ tsc_version=$(sed -n 's/^VERSION=//p' scripts/dev/tsc.sh)
 here=$(bash scripts/dev/tsc.sh --arch "$(uname -m)")
 for a in "${linux_arches[@]}"; do
   read -r d r t machine <<<"$a"
-  deb=ductus_${nfpm}_$d.deb rpm=ductus-${nfpm}-1.$r.rpm tgz=ductus-$version-linux-$t.tar.gz
+  deb=ductus_${pkg}_$d.deb rpm=ductus-${pkg}-1.$r.rpm tgz=ductus-$version-linux-$t.tar.gz
   check "$deb is version $nfpm for $d" \
     '[ "$(dpkg-deb -f "$out/$deb" Version)" = "$nfpm" ] && [ "$(dpkg-deb -f "$out/$deb" Architecture)" = "$d" ]'
   check "$rpm is version $nfpm for $r" \
@@ -227,6 +230,7 @@ check "the web UI's SBOM lists its packages ($(sbom "$out/ductus-$version-web-ui
 # Checksums last, over everything.
 (cd "$out" && sha256sum -- * >SHA256SUMS)
 check "SHA256SUMS verifies" '(cd "$out" && sha256sum --check --quiet SHA256SUMS)'
+check "no file name has a ~ (GitHub would rename it, and SHA256SUMS would name what the release lacks)" '! ls "$out" | grep -qF "~"'
 
 [ -z "$fail" ] || { echo "the release isn't right:$fail" >&2; exit 1; }
 echo "== $out" >&2

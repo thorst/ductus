@@ -1132,6 +1132,15 @@ pub enum Destination {
         /// payer, sign: ours }`.
         #[serde(default)]
         pgp: Option<crate::pgp::Send>,
+        /// Flush each file, and the folder that names it, to the disk before its message counts
+        /// as delivered, so a power cut right after can't leave a delivered message without its
+        /// file (or with an empty one). It costs a few milliseconds a file (3.7-7.2 ms measured,
+        /// 0.05-0.1 ms without), so one lane writes at most about 140-270 files a second. Turn it
+        /// off only for a folder whose files can be lost in a crash of this machine: a scratch
+        /// copy, a test's, one the receiver also gets another way. Default: `true`. Example:
+        /// `flush: false`.
+        #[serde(default = "defaults::yes")]
+        flush: bool,
     },
     /// Write each message as a file on an SFTP server, named like the `file` destination's.
     /// Files are written under a temporary name and renamed when complete, so a reader on the
@@ -1148,6 +1157,12 @@ pub enum Destination {
         /// payer, sign: ours }`.
         #[serde(default)]
         pgp: Option<crate::pgp::Send>,
+        /// Ask the server to flush each file to its disk before its message counts as delivered,
+        /// where it can (OpenSSH's `fsync@openssh.com`; a server without it is trusted with its
+        /// own disk). One more round trip a file. Turn it off only where a file lost in a crash
+        /// of the server can be sent again another way. Default: `true`. Example: `flush: false`.
+        #[serde(default = "defaults::yes")]
+        flush: bool,
     },
     /// Send each message as an HTTP request (POST unless `method` says otherwise) to a `url`, or
     /// to a `path` under an API from resources.yaml (`api: billing`, which brings its URL,
@@ -1532,6 +1547,9 @@ impl Default for Retry {
 }
 
 mod defaults {
+    pub fn yes() -> bool {
+        true
+    }
     pub fn workers() -> u32 {
         4
     }
@@ -2526,6 +2544,16 @@ rate_limit: { per_minute: 100, burst: 500, over_limit: drop }
             sftp.resource_references(),
             [(Kind::Sftp, "lab", "source".into()), (Kind::Sftp, "emr", "destination `receiver`".into())]
         );
+        let flush = |c: &InterfaceConfig| match &c.destinations().next().unwrap().1.connector {
+            Destination::File { flush, .. } | Destination::Sftp { flush, .. } => *flush,
+            _ => panic!(),
+        };
+        assert!(flush(&csv) && flush(&sftp), "a file is flushed to the disk unless asked not to");
+        let unflushed = load(
+            "name: c2\nsource: { file: { dir: in } }\ndestinations: { sink: { file: { dir: o, flush: false } } }\n",
+        )
+        .unwrap();
+        assert!(!flush(&unflushed));
 
         let err = |yaml: &str| format!("{:#}", load(yaml).unwrap_err());
         assert!(err(&format!("name: d\nsource: {{ sftp: {{ dir: x }} }}\n{dest}")).contains("needs `server`"));

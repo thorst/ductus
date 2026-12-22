@@ -44,9 +44,9 @@ destinations:
     mllp: { host: monitor.icu.local, port: 7002, ack: none, tls: true }
     when: { MSH-9.2: [A01, A02, A03], PID-3.1: { not: "" } }
   archive:
-    file: { dir: /data/archive/adt }
+    file: { dir: /data/archive/adt, flush: true }
   quest:
-    sftp: { server: quest, dir: inbound/adt }
+    sftp: { server: quest, dir: inbound/adt, flush: true }
   billing:
     http:
       api: billing
