@@ -28,6 +28,7 @@ import { RetentionPage } from "@/pages/retention";
 import { SignInPage } from "@/pages/sign-in";
 import { TokensPage } from "@/pages/tokens";
 import { UsersPage } from "@/pages/users";
+import { pages } from "@extensions";
 
 const root = createRootRouteWithContext<{ queryClient: QueryClient }>()({
   component: Outlet,
@@ -258,6 +259,11 @@ const message = createRoute({
   component: MessagePage,
 });
 
+/** A build's own pages (`src/extensions`); none in the community edition. */
+const extensionPages = pages.map((p) =>
+  createRoute({ getParentRoute: () => app, path: p.path, component: p.component }),
+);
+
 const tree = root.addChildren([
   signIn,
   app.addChildren([
@@ -283,6 +289,7 @@ const tree = root.addChildren([
     apiReference,
     appearance,
     message,
+    ...extensionPages,
   ]),
 ]);
 

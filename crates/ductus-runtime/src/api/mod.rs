@@ -120,8 +120,13 @@ fn parts() -> (axum::Router<Shared>, utoipa::openapi::OpenApi) {
         .merge(license::routes())
         .merge(tokens::routes())
         .merge(trying::routes())
+        // The build's own operations (the official build's), checked when they were installed.
+        .merge(crate::extensions::get().api.as_ref().map_or_else(OpenApiRouter::new, |api| (api.routes)()))
         .split_for_parts()
 }
+
+/// The values an `ACCESS` row may have (see `ACCESS`).
+pub const ACCESSES: &[&str] = &["public", "signed", "user", "operator", "admin", "audit", "deploy", "download"];
 
 /// Who may call what, in one place, and enforced from here (`enforce`, before the handler reads
 /// anything; handlers check again). Every operation in the API document has a row (and the other
@@ -629,9 +634,14 @@ async fn identify(parts: &Parts, engine: &Shared) -> Result<Caller, ApiError> {
     }
 }
 
-/// The `ACCESS` row of `method` `path` (the route's pattern, `/messages/{id}`), if it has one.
+/// The `ACCESS` row of `method` `path` (the route's pattern, `/messages/{id}`), if it has one, or
+/// the build's own row for one of its operations (`extensions::Api`).
 pub fn access_of(method: &str, path: &str) -> Option<&'static str> {
-    ACCESS.iter().find(|(m, p, _)| *m == method && *p == path).map(|(_, _, a)| *a)
+    access_in(crate::extensions::get().api.as_ref().map_or(&[][..], |api| api.access), method, path)
+}
+
+fn access_in(theirs: &[(&str, &str, &'static str)], method: &str, path: &str) -> Option<&'static str> {
+    ACCESS.iter().chain(theirs).find(|(m, p, _)| *m == method && *p == path).map(|(_, _, a)| *a)
 }
 
 /// Whether `caller` passes `access` (an `ACCESS` value): the same rules the handlers apply.
@@ -781,12 +791,21 @@ mod tests {
              (a public row must be the operations the document marks `security: []`)"
         );
         for (method, path, access) in ACCESS {
-            assert!(
-                ["public", "signed", "user", "operator", "admin", "audit", "deploy", "download"].contains(access),
-                "{method} {path}: {access}"
-            );
+            assert!(super::ACCESSES.contains(access), "{method} {path}: {access}");
             assert_eq!(super::access_of(method, path), Some(*access), "{method} {path} is listed twice");
         }
+    }
+
+    /// A build's own operations are enforced by their own rows (`extensions::Api`), beside the
+    /// core's: `enforce` would pass a path it found no row for.
+    #[test]
+    fn a_build_s_own_rows_are_looked_up_beside_the_core_s() {
+        let theirs = [("GET", "/license/usage", "signed"), ("PUT", "/plugged", "admin")];
+        assert_eq!(super::access_in(&theirs, "PUT", "/plugged"), Some("admin"));
+        assert_eq!(super::access_in(&theirs, "GET", "/license"), Some("signed"));
+        assert_eq!(super::access_in(&theirs, "PUT", "/license"), Some("admin"));
+        assert_eq!(super::access_in(&theirs, "GET", "/plugged"), None);
+        assert_eq!(super::access_in(&[], "PUT", "/plugged"), None, "the community edition has none");
     }
 
     /// utoipa names an operation after its handler, and two modules' `list` once shared one

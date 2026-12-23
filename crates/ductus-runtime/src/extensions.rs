@@ -16,6 +16,10 @@
 //!   `--cluster` is refused.
 //! - `Failover`: what a standby waits for (1.2.2, `crate::standby`); none in the community
 //!   edition.
+//! - `Api`: API operations of the build's own, beside the core's under `/api/v1` (each with who
+//!   may call it), and so in the API document and its reference; none in the community edition.
+//!   The console's pages that go with them are the web UI's (`ui/src/extensions`), chosen when the
+//!   UI is built (`DUCTUS_UI_EXTENSIONS`), since the binary embeds the UI it was built with.
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -35,12 +39,26 @@ pub struct Extensions {
     /// Automatic failover (`ductus run --standby`, 1.2.2): what a standby waits for. None (the
     /// community edition): `--standby` is refused, saying what to do instead.
     pub failover: Option<Arc<dyn Failover>>,
+    /// API operations of this build's own (the official build's paid pages call them). None (the
+    /// community edition): the core's operations only.
+    pub api: Option<Api>,
+}
+
+/// API operations a build adds to the core's: served under `/api/v1` beside them, in the API
+/// document (so `ductus api-spec` and the reference include them) and enforced like them.
+pub struct Api {
+    /// The operations, as `utoipa_axum` routes (`#[utoipa::path]` handlers).
+    pub routes: fn() -> utoipa_axum::router::OpenApiRouter<crate::api::Shared>,
+    /// Who may call each: `(method, path, access)`, the same values as the core's `api::ACCESS`.
+    /// Every operation needs its row (a path without one would be served unchecked), so
+    /// `install` refuses a build whose rows and operations differ.
+    pub access: &'static [(&'static str, &'static str, &'static str)],
 }
 
 impl Extensions {
     /// The open core's: no paid features, no clusters, no standby.
     pub fn community() -> Self {
-        Self { edition: "community", licenses: Arc::new(NoLicenses), coordinator: None, failover: None }
+        Self { edition: "community", licenses: Arc::new(NoLicenses), coordinator: None, failover: None, api: None }
     }
 }
 
@@ -63,9 +81,54 @@ static INSTALLED: OnceLock<Extensions> = OnceLock::new();
 
 /// Run with `extensions` instead of the community edition's: once, from `main`, before anything
 /// reads them. A second call (or one after something read them) is refused, so a process never
-/// mixes two editions' answers.
+/// mixes two editions' answers. Refused too when the build's API operations and their `access`
+/// rows differ (`check_api`), so a build that would serve an operation unchecked never starts.
 pub fn install(extensions: Extensions) -> anyhow::Result<()> {
+    if let Some(api) = &extensions.api {
+        check_api(api)?;
+    }
     INSTALLED.set(extensions).map_err(|_| anyhow::anyhow!("this build's extensions were set already"))
+}
+
+/// Whether a build's API operations can be served: each has exactly one `access` row with a known
+/// value, each row names one of them, and none takes a path of the core's (which would be served
+/// twice, or answer for the core's row).
+pub fn check_api(api: &Api) -> anyhow::Result<()> {
+    let (_, doc) = (api.routes)().split_for_parts();
+    let mut operations = BTreeSet::new();
+    for (path, item) in &doc.paths.paths {
+        let methods = [
+            ("GET", item.get.is_some()),
+            ("PUT", item.put.is_some()),
+            ("POST", item.post.is_some()),
+            ("DELETE", item.delete.is_some()),
+            ("PATCH", item.patch.is_some()),
+        ];
+        for (method, _) in methods.into_iter().filter(|(_, has)| *has) {
+            operations.insert((method.to_string(), path.clone()));
+        }
+    }
+    let mut rows = BTreeSet::new();
+    for (method, path, access) in api.access {
+        anyhow::ensure!(
+            crate::api::ACCESSES.contains(access),
+            "the build's API operation {method} {path} has the access `{access}`: use one of {:?}",
+            crate::api::ACCESSES
+        );
+        anyhow::ensure!(
+            crate::api::ACCESS.iter().all(|(_, p, _)| p != path),
+            "the build's API operation {method} {path} takes a path of the core's: give it one of its own"
+        );
+        anyhow::ensure!(rows.insert((method.to_string(), path.to_string())), "{method} {path} has two access rows");
+    }
+    let unchecked: Vec<_> = operations.difference(&rows).collect();
+    let stale: Vec<_> = rows.difference(&operations).collect();
+    anyhow::ensure!(
+        unchecked.is_empty() && stale.is_empty(),
+        "the build's API operations and their access rows differ: add rows for {unchecked:?}, drop the rows for \
+         {stale:?}"
+    );
+    Ok(())
 }
 
 /// The implementations in force.
@@ -163,5 +226,55 @@ mod tests {
         assert!(community.coordinator.is_none(), "no clusters in the community edition");
         assert!(Share::All.runs(7) && Share::Only([1, 3].into()).runs(3) && !Share::Only([1, 3].into()).runs(2));
         assert!(community.failover.is_none(), "no standby in the community edition");
+        assert!(community.api.is_none(), "no API operations of its own in the community edition");
+    }
+
+    mod plugged {
+        use crate::api::{Caller, Eng};
+        use utoipa_axum::{router::OpenApiRouter, routes};
+
+        #[utoipa::path(get, path = "/plugged", responses((status = 200, body = String)))]
+        pub async fn plugged(_engine: Eng, _caller: Caller) -> String {
+            "plugged".into()
+        }
+
+        #[utoipa::path(put, path = "/plugged", responses((status = 200, body = String)))]
+        pub async fn change(_engine: Eng, _caller: Caller) -> String {
+            "changed".into()
+        }
+
+        pub fn routes() -> OpenApiRouter<crate::api::Shared> {
+            OpenApiRouter::new().routes(routes!(plugged, change))
+        }
+
+        /// The core's own operation, offered again.
+        #[utoipa::path(get, path = "/license", responses((status = 200, body = String)))]
+        pub async fn license(_engine: Eng, _caller: Caller) -> String {
+            "mine".into()
+        }
+
+        pub fn taking() -> OpenApiRouter<crate::api::Shared> {
+            OpenApiRouter::new().routes(routes!(license))
+        }
+    }
+
+    /// A build's operation without its access row would be served unchecked (`enforce` passes a
+    /// path it has no row for): such a build is refused, as is a row without an operation, an
+    /// unknown access and a path of the core's.
+    #[test]
+    fn a_build_s_api_operations_each_need_their_access_row() {
+        let api = |access| Api { routes: plugged::routes, access };
+        check_api(&api(&[("GET", "/plugged", "signed"), ("PUT", "/plugged", "admin")])).unwrap();
+        let missing = check_api(&api(&[("GET", "/plugged", "signed")])).unwrap_err().to_string();
+        assert!(missing.contains("add rows for") && missing.contains("PUT"), "{missing}");
+        let stale = &[("GET", "/plugged", "signed"), ("PUT", "/plugged", "admin"), ("GET", "/gone", "signed")];
+        let stale = check_api(&api(stale)).unwrap_err().to_string();
+        assert!(stale.contains("drop the rows for") && stale.contains("/gone"), "{stale}");
+        let unknown = check_api(&api(&[("GET", "/plugged", "everyone"), ("PUT", "/plugged", "admin")]));
+        assert!(unknown.unwrap_err().to_string().contains("`everyone`"));
+        let twice = &[("GET", "/plugged", "signed"), ("GET", "/plugged", "admin"), ("PUT", "/plugged", "admin")];
+        assert!(check_api(&api(twice)).unwrap_err().to_string().contains("two access rows"));
+        let taken = Api { routes: plugged::taking, access: &[("GET", "/license", "signed")] };
+        assert!(check_api(&taken).unwrap_err().to_string().contains("path of the core's"));
     }
 }

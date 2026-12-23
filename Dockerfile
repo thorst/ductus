@@ -18,17 +18,20 @@
 # dependabot.yml) proposes the new digest each week, which is how the image gets Debian's and
 # Rocky's security fixes. CI scans the image built here (scripts/dev/scan-image.sh).
 
+# The official build's workspace when `--build-context enterprise=<its folder>` names one (a named
+# context replaces the stage of its name); otherwise this, nothing, and the community edition.
+FROM scratch AS enterprise
+
 # The web UI, embedded in the binary. The same files on every machine, so built on the builder's.
+# The official build's console pages (its ui/pages.tsx, ui/src/extensions/types.ts) are built in.
 FROM --platform=$BUILDPLATFORM node:24-trixie-slim@sha256:83079001d4ca6bf276035aa1c7b819b9542fc87a858a4fdc52ccc014bbf92143 AS ui
 WORKDIR /src/ui
 COPY ui/package.json ui/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY ui/ ./
-RUN npm run build
-
-# The official build's workspace when `--build-context enterprise=<its folder>` names one (a named
-# context replaces the stage of its name); otherwise this, nothing, and the community edition.
-FROM scratch AS enterprise
+COPY --from=enterprise / /enterprise/
+RUN if [ -f /enterprise/ui/pages.tsx ]; then export DUCTUS_UI_EXTENSIONS=/enterprise/ui/pages.tsx; fi \
+    && npm run build
 
 # The engine, built on Rocky Linux 9: it then needs glibc 2.34 or later, so the same binary runs
 # on RHEL 9 and its rebuilds, Ubuntu 22.04, Debian 12 and later, and in the image below (a binary

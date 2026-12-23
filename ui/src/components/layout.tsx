@@ -46,6 +46,9 @@ import {
 } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 
+import { withPages } from "@/extensions/types";
+import { pages } from "@extensions";
+
 type NavLink = {
   to: LinkProps["to"] & string;
   label: string;
@@ -57,7 +60,7 @@ type NavLink = {
 };
 
 /** Day to day first; then reports; then running the engine itself. */
-const NAV: { heading?: string; links: NavLink[] }[] = [
+const CORE_NAV: { heading?: string; links: NavLink[] }[] = [
   {
     links: [
       { to: "/", label: "Overview", icon: LayoutDashboard, exact: true },
@@ -90,6 +93,15 @@ const NAV: { heading?: string; links: NavLink[] }[] = [
     ],
   },
 ];
+
+/** With a build's own pages, each in its section (`src/extensions`). */
+const NAV = withPages(CORE_NAV, pages, (p): NavLink => ({
+  // Their paths aren't in the router's types (they're added when the UI is built).
+  to: p.path as NavLink["to"],
+  label: p.label,
+  icon: p.icon,
+  admin: p.admin,
+}));
 
 export function Layout() {
   const live = useLiveUpdates();

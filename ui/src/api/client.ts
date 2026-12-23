@@ -47,6 +47,16 @@ const middleware: Middleware = {
 };
 api.use(middleware);
 
+/**
+ * A call to an operation the generated types don't know: a build's own (`src/extensions`), whose
+ * pages declare what it answers. The same session, headers and sign-out as `api`'s calls.
+ */
+export async function request<T>(method: "GET" | "PUT" | "POST" | "DELETE", path: string, body?: unknown): Promise<T> {
+  type Call = (path: string, init: object) => Promise<{ data?: T; error?: unknown; response: Response }>;
+  const call = (api as unknown as Record<typeof method, Call>)[method];
+  return unwrap(await call(path, body === undefined ? {} : { body }));
+}
+
 /** The data of an openapi-fetch result, or its error thrown as an `ApiError`. */
 export function unwrap<T>(result: { data?: T; error?: unknown; response: Response }): T {
   if (result.response.ok && result.data !== undefined) return result.data;

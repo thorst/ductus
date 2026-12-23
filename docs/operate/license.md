@@ -65,6 +65,25 @@ The command reads the database (`--database-url` or `DUCTUS_DATABASE_URL`), like
 The console's **License** page (any signed-in person) shows the same; the banner above every
 page says when someone should act.
 
+## Production engines against the license (official build)
+
+The license says how many production engines it covers. The official build's console has a
+**Production engines** page (under **Engine**, any signed-in person) that lists the engines
+running in production on this database and the number the license allows, refreshed every 30
+seconds. `GET /api/v1/license/usage` answers the same, for a monitoring check: `counted` (each
+engine: `host`, `pid`, `version`, `started_at`, `cluster`), `standbys`, `licensed` (none without
+an accepted license) and `over`.
+
+- **What counts:** each engine alive in the environment `prod` (`ductus run --env prod`), and in a
+  cluster each member. Other environments never count: test and staging engines need no license.
+- **A standby waiting to take over doesn't count.** It runs nothing until the engine it watches
+  ends, so the count stays the same through a failover.
+- **More than the license allows stops nothing.** The page says so in red, with what to do:
+  stop an engine you don't need, or ask for a license that covers them and install it. The count
+  goes over briefly during a handover (`systemctl reload`, an upgrade), while the new engine gets
+  ready beside the old one; that's expected and ends with the handover.
+- The community edition has neither the page nor the operation: it counts nothing.
+
 ## Installing a license file
 
 The file comes from getductus.com when you buy or renew. Install it on any engine of the
