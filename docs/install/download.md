@@ -41,6 +41,26 @@ packages installed, upgraded and removed under real systemd (on both kinds of Li
 MSI installed, upgraded and removed as a service. Each Linux build is made on a machine of its
 own kind, never emulated. Nothing is built by hand.
 
+## Which edition the files are
+
+From 1.2, a release's files are the **official build**: the engine in this repository at the tag,
+with the paid features built in from the private `ductus-enterprise` repository at the same tag
+([Editions and license files](../operate/license.md)). One download for everyone: everything that
+isn't paid runs without a license file, exactly as the community edition does, and a paid feature
+is turned on by installing a file, never by reinstalling.
+
+- **What tells you which one you have:** the first line of `ductus license` (`edition:
+  enterprise` for the official build), and `LICENSE-OFFICIAL` beside `LICENSE` in each file (the
+  archive's folder, `/usr/share/doc/ductus/` from the packages, `C:\Program Files\Ductus\` from
+  the installer). The release's notes say it too.
+- **Every file is the same edition.** The release job refuses a release whose files mix the two.
+- **The community edition** (Apache-2.0, nothing paid) isn't a download: build it from the tag's
+  source (the [Dockerfile](https://github.com/thorst/ductus/blob/main/Dockerfile) builds it by
+  default). A release built without the private repository (a fork's) is the community edition's.
+- **What the attestation covers** ([below](#check-who-built-it-the-attestation)): that this
+  repository's release workflow built the file from its tagged commit. It names that commit, not
+  the private repository's, whose code isn't public.
+
 ## Check the checksum
 
 `SHA256SUMS` lists every file of the release with its SHA-256. Download it beside the files you

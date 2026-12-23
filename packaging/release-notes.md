@@ -22,6 +22,8 @@ Every file was built and tested by this repository's CI from the tagged commit: 
 demo, the packages under real systemd (x64 and arm64, each built and tested on a machine of its
 kind), the MSI installed, upgraded and removed as a service.
 
+@EDITION@
+
 ## Check a download before installing it
 
 ```sh

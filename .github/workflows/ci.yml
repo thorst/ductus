@@ -26,6 +26,19 @@ on:
         description: Build and check what a release would hold, with a test version (no tag, release or attestation)
         type: boolean
         default: false
+      enterprise_ref:
+        description: A dry run's official workspace (ductus-enterprise's branch, tag or commit; default main)
+        default: ""
+
+# The official build (1.2.10; docs/operate/license.md): a release's files are the official build's,
+# the core at the tag with the paid features of the private ductus-enterprise repository built in,
+# when this repository has that repository's read-only deploy key (the ENTERPRISE_DEPLOY_KEY
+# secret). Then `packaging`, `packaging-arm64`, `windows` and `release`, on a tag or a dry run
+# (OFFICIAL), check it out at the same tag (a dry run: `enterprise_ref`, else main) and move it
+# beside this checkout (scripts/dev/official.sh, which refuses a pair that isn't one release); each
+# builds and checks its files from it, and release-files.sh refuses a release that isn't all one
+# edition. Without the key (a fork, a pull request: secrets are never given to them), the files are
+# the community edition's, as before 1.2. No other run reads the key.
 
 # A newer push to the same branch cancels the run for the commit before it (a quick follow-up fix
 # then costs one run, not two). Manual runs are never cancelled and don't cancel others.
@@ -367,6 +380,8 @@ jobs:
   # Linux 9, for both), tested end to end. In parallel with `test`; nothing is published.
   packaging:
     runs-on: ${{ inputs.runner || 'ubuntu-latest' }}
+    env:
+      OFFICIAL: ${{ secrets.ENTERPRISE_DEPLOY_KEY != '' && (startsWith(github.ref, 'refs/tags/v') || inputs.dry_run) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -374,6 +389,19 @@ jobs:
       # checkout build 0.0.0-dryrun.<run>). Nothing on other runs.
       - name: The release's version
         run: bash scripts/dev/release-version.sh "$GITHUB_REF" "${{ inputs.dry_run }}" "$GITHUB_RUN_NUMBER" --apply >>"$GITHUB_ENV"
+      # The official build's workspace (1.2.10): see the `official` notes at the top.
+      - name: The official workspace (a release, with the enterprise key)
+        if: env.OFFICIAL == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: thorst/ductus-enterprise
+          ref: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || inputs.enterprise_ref || 'main' }}
+          ssh-key: ${{ secrets.ENTERPRISE_DEPLOY_KEY }}
+          persist-credentials: false
+          path: .official
+      - name: The official workspace is this release's (scripts/dev/official.sh)
+        if: env.OFFICIAL == 'true'
+        run: bash scripts/dev/official.sh .official "$RUNNER_TEMP/official" "$RELEASE_KIND" "$RELEASE_VERSION" >>"$GITHUB_ENV"
 
       - name: Sign in to ghcr.io (the mirrored Postgres image)
         run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
@@ -403,12 +431,23 @@ jobs:
 
       # The engine the demos tested, packaged again with the release's version: Docker reuses the
       # engine's build (dist/ is in .dockerignore, so nothing it reads changed), nfpm runs again.
+      # The official build's instead, with the key: its official-build.sh, the same Dockerfile with
+      # its workspace, which checks each file says the official license and the engine its edition.
       - name: The release's packages (a tag or a dry run)
         if: env.RELEASE_VERSION != ''
         run: |
-          docker build -q --target packages --build-arg VERSION="$RELEASE_VERSION" --output dist/release . >/dev/null
-          bash scripts/dev/save-image.sh "$RELEASE_VERSION" dist/release
+          if [ -n "${ENTERPRISE:-}" ]; then
+            IMAGE="ghcr.io/thorst/ductus:$RELEASE_VERSION" bash "$ENTERPRISE/scripts/official-build.sh" . "$RELEASE_VERSION" dist/release
+          else
+            docker build -q --target packages --build-arg VERSION="$RELEASE_VERSION" --output dist/release . >/dev/null
+            bash scripts/dev/save-image.sh "$RELEASE_VERSION" dist/release
+          fi
           ls -l dist/release
+      # The demos above ran the community image; the release's is the official build's: the
+      # container demo again, on it.
+      - name: The container demo on the official image (a release, with the enterprise key)
+        if: env.ENTERPRISE != ''
+        run: IMAGE="ghcr.io/thorst/ductus:$RELEASE_VERSION" BUILD=0 bash scripts/demo-docker.sh
 
       # The .deb, .rpm, .tar.gz and the image: the release's on a tag or a dry run, else the demo's
       # newer pair of packages.
@@ -528,10 +567,25 @@ jobs:
   # demo: it replays the x64 pages' commands word for word.
   packaging-arm64:
     runs-on: ubuntu-24.04-arm
+    env:
+      OFFICIAL: ${{ secrets.ENTERPRISE_DEPLOY_KEY != '' && (startsWith(github.ref, 'refs/tags/v') || inputs.dry_run) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: The release's version
         run: bash scripts/dev/release-version.sh "$GITHUB_REF" "${{ inputs.dry_run }}" "$GITHUB_RUN_NUMBER" --apply >>"$GITHUB_ENV"
+      # The official build's workspace (1.2.10): see the `official` notes at the top.
+      - name: The official workspace (a release, with the enterprise key)
+        if: env.OFFICIAL == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: thorst/ductus-enterprise
+          ref: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || inputs.enterprise_ref || 'main' }}
+          ssh-key: ${{ secrets.ENTERPRISE_DEPLOY_KEY }}
+          persist-credentials: false
+          path: .official
+      - name: The official workspace is this release's (scripts/dev/official.sh)
+        if: env.OFFICIAL == 'true'
+        run: bash scripts/dev/official.sh .official "$RUNNER_TEMP/official" "$RELEASE_KIND" "$RELEASE_VERSION" >>"$GITHUB_ENV"
 
       # mirror.yml copies both architectures of the Postgres image.
       - name: Sign in to ghcr.io (the mirrored Postgres image)
@@ -550,8 +604,14 @@ jobs:
       - name: The release's packages (a tag or a dry run)
         if: env.RELEASE_VERSION != ''
         run: |
-          docker build -q --target packages --build-arg VERSION="$RELEASE_VERSION" --output dist/release . >/dev/null
-          bash scripts/dev/save-image.sh "$RELEASE_VERSION" dist/release
+          if [ -n "${ENTERPRISE:-}" ]; then
+            # official-build.sh reads the .rpm's license with rpm, which this runner's image lacks.
+            command -v rpm >/dev/null || { sudo apt-get update -q && sudo apt-get install -y -q rpm; } >/dev/null
+            IMAGE="ghcr.io/thorst/ductus:$RELEASE_VERSION" bash "$ENTERPRISE/scripts/official-build.sh" . "$RELEASE_VERSION" dist/release
+          else
+            docker build -q --target packages --build-arg VERSION="$RELEASE_VERSION" --output dist/release . >/dev/null
+            bash scripts/dev/save-image.sh "$RELEASE_VERSION" dist/release
+          fi
           ls -l dist/release
           mkdir -p "$RUNNER_TEMP/a"
           tar -xzf "dist/release/ductus-$RELEASE_VERSION-linux-arm64.tar.gz" -C "$RUNNER_TEMP/a"
@@ -559,6 +619,9 @@ jobs:
           echo "$said"
           [ "$said" = "ductus $RELEASE_VERSION" ]
           "$RUNNER_TEMP/a/ductus-$RELEASE_VERSION/typescript/tsc" --version
+      - name: The container demo on the official image (a release, with the enterprise key)
+        if: env.ENTERPRISE != ''
+        run: IMAGE="ghcr.io/thorst/ductus:$RELEASE_VERSION" BUILD=0 bash scripts/demo-docker.sh
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -684,6 +747,8 @@ jobs:
       contents: read
       packages: read
       id-token: write
+    env:
+      OFFICIAL: ${{ secrets.ENTERPRISE_DEPLOY_KEY != '' && (startsWith(github.ref, 'refs/tags/v') || inputs.dry_run) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # On a tag or a dry run: RELEASE_VERSION, as in `packaging` (the dry run's rebuilds our crates
@@ -691,6 +756,20 @@ jobs:
       - name: The release's version
         shell: bash
         run: bash scripts/dev/release-version.sh "$GITHUB_REF" "${{ inputs.dry_run }}" "$GITHUB_RUN_NUMBER" --apply >>"$GITHUB_ENV"
+      # The official build's workspace (1.2.10): see the `official` notes at the top.
+      - name: The official workspace (a release, with the enterprise key)
+        if: env.OFFICIAL == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: thorst/ductus-enterprise
+          ref: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || inputs.enterprise_ref || 'main' }}
+          ssh-key: ${{ secrets.ENTERPRISE_DEPLOY_KEY }}
+          persist-credentials: false
+          path: .official
+      - name: The official workspace is this release's (scripts/dev/official.sh)
+        if: env.OFFICIAL == 'true'
+        shell: bash
+        run: bash scripts/dev/official.sh .official "$RUNNER_TEMP/official" "$RELEASE_KIND" "$RELEASE_VERSION" >>"$GITHUB_ENV"
       - name: Rust
         run: rustup toolchain install && rustc --version
       # One Windows cache for both Windows jobs, saved by `windows-tests` (its build covers this one's).
@@ -704,16 +783,26 @@ jobs:
           cache: npm
           cache-dependency-path: ui/package-lock.json
 
+      # The official build's has its console pages too (its ui/pages.tsx: ui/vite.config.ts).
       - name: Web UI (the binary embeds it)
         working-directory: ui
+        env:
+          DUCTUS_UI_EXTENSIONS: ${{ env.ENTERPRISE && format('{0}/ui/pages.tsx', env.ENTERPRISE) || '' }}
         run: npm ci --no-audit --no-fund && npm run build
 
-      # With the list of its crates inside, as the Dockerfile's (the same cargo-auditable).
+      # With the list of its crates inside, as the Dockerfile's (the same cargo-auditable). The
+      # official build's ductus.exe is its workspace's, built into this checkout's target\ so every
+      # step after takes it; the service's launcher is the core's either way.
       - name: Build
         shell: bash
         run: |
           cargo install --locked cargo-auditable@0.7.8
-          cargo auditable build --release --locked -p ductus -p ductus-service
+          if [ -n "${ENTERPRISE:-}" ]; then
+            cargo auditable build --release --locked -p ductus-service
+            CARGO_TARGET_DIR="$PWD/target" cargo auditable build --release --locked --manifest-path "$ENTERPRISE/Cargo.toml" -p ductus-enterprise --bin ductus
+          else
+            cargo auditable build --release --locked -p ductus -p ductus-service
+          fi
 
       # SIGNING: `azure`, `test` (a dry run without the account) or empty (nothing is signed). The
       # account's names are repository or environment variables: none is a secret.
@@ -768,7 +857,10 @@ jobs:
           # installer, which refuses an older one.
           $version = if ($env:RELEASE_VERSION) { $env:RELEASE_VERSION } else { ((& ./target/release/ductus.exe --version) -replace '^ductus ', '' -replace '-.*', '') + "-ci" }
           "INSTALLER_VERSION=$version" >> $env:GITHUB_ENV
-          ./packaging/windows/build.ps1 -Binary target/release/ductus.exe -TypeScript $env:TSC_DIR -Version $version -Out dist
+          # The official build's license beside the core's (LICENSE-OFFICIAL), in every one.
+          $official = @{}
+          if ($env:ENTERPRISE) { $official = @{ OfficialLicense = "$env:ENTERPRISE/LICENSE" } }
+          ./packaging/windows/build.ps1 -Binary target/release/ductus.exe -TypeScript $env:TSC_DIR -Version $version -Out dist @official
           # A second build, of another ductus.exe (one line more at its end: it runs the same, and
           # is another file): the demo's upgrades go from one to the other, as between two versions.
           # The same installer again would only be a maintenance run.
@@ -777,15 +869,18 @@ jobs:
             Copy-Item target/release/ductus.exe, target/release/ductus-service.exe $build
             Add-Content "$build/ductus.exe" $build
           }
-          ./packaging/windows/build.ps1 -Binary other/ductus.exe -TypeScript $env:TSC_DIR -Version $version -Out dist-upgrade
+          ./packaging/windows/build.ps1 -Binary other/ductus.exe -TypeScript $env:TSC_DIR -Version $version -Out dist-upgrade @official
           # A build numbered as the next minor version (the same program): the demo upgrades to it
           # and goes back, as a site would after an upgrade it regrets.
           $v = [version](($version -split '-')[0])
-          ./packaging/windows/build.ps1 -Binary newer/ductus.exe -TypeScript $env:TSC_DIR -Version "$($v.Major).$($v.Minor + 1).0" -Out dist-newer
+          ./packaging/windows/build.ps1 -Binary newer/ductus.exe -TypeScript $env:TSC_DIR -Version "$($v.Major).$($v.Minor + 1).0" -Out dist-newer @official
 
       - name: Portable archive (ductus-<version>-windows-x64.zip)
         shell: pwsh
-        run: ./packaging/windows/archive.ps1 -Binary target/release/ductus.exe -TypeScript $env:TSC_DIR -Version $env:INSTALLER_VERSION -Out dist
+        run: |
+          $official = @{}
+          if ($env:ENTERPRISE) { $official = @{ OfficialLicense = "$env:ENTERPRISE/LICENSE" } }
+          ./packaging/windows/archive.ps1 -Binary target/release/ductus.exe -TypeScript $env:TSC_DIR -Version $env:INSTALLER_VERSION -Out dist @official
 
       # ductus-postgres (0.8.9): PostgreSQL for the engine on Windows, its own installer, from
       # EDB's binaries (scripts/dev/pg-windows.sh; the ~390 MB zip kept between runs). Two
@@ -827,11 +922,13 @@ jobs:
         run: ./packaging/windows/sign.ps1 -Test:($env:SIGNING -eq "test") -Files (Get-Item dist/*.msi, dist-pg/*.msi).FullName
 
       # A second one for 0.9.0, which can't run on a database 1.0 made (no version goes back across
-      # a major).
+      # a major); a third for the official build's own check, below.
       - name: A Postgres for the service (ductus dev --database-only)
         shell: pwsh
         run: |
-          foreach ($name in "DEMO_DATABASE_URL", "RELEASED_DATABASE_URL") {
+          $names = @("DEMO_DATABASE_URL", "RELEASED_DATABASE_URL")
+          if ($env:ENTERPRISE) { $names += "OFFICIAL_DATABASE_URL" }
+          foreach ($name in $names) {
             $project = Join-Path $env:RUNNER_TEMP $name.ToLower()
             New-Item -ItemType Directory $project | Out-Null
             $log = "$project.log"
@@ -844,6 +941,17 @@ jobs:
             if (-not $url) { Get-Content $log, "$log.err" -ErrorAction SilentlyContinue; throw "no database" }
             "$name=$($url.Trim())" >> $env:GITHUB_ENV
           }
+
+      # The program the installers carry is the official build (as official-build.sh asks of the
+      # Linux files' engine).
+      - name: ductus.exe is the official build (a release, with the enterprise key)
+        if: env.ENTERPRISE != ''
+        shell: pwsh
+        run: |
+          $env:DUCTUS_DATABASE_URL = $env:OFFICIAL_DATABASE_URL
+          $said = & target/release/ductus.exe license
+          $said
+          if (-not ($said -match '^edition: enterprise$')) { throw "target/release/ductus.exe isn't the official build" }
 
       # And from 0.9.0's own installer, the last version whose service was ductus.exe itself (not in
       # a dry run, whose version is lower).
@@ -920,6 +1028,8 @@ jobs:
     if: ${{ startsWith(github.ref, 'refs/tags/v') || inputs.dry_run }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      OFFICIAL: ${{ secrets.ENTERPRISE_DEPLOY_KEY != '' && (startsWith(github.ref, 'refs/tags/v') || inputs.dry_run) }}
     # Only this job writes: the draft release (contents), and the attestations (id-token: the run's
     # identity, which Sigstore signs with).
     permissions:
@@ -933,6 +1043,20 @@ jobs:
           fetch-depth: 0
       - name: The release's version
         run: bash scripts/dev/release-version.sh "$GITHUB_REF" "${{ inputs.dry_run }}" "$GITHUB_RUN_NUMBER" --apply >>"$GITHUB_ENV"
+      # Here for the SBOMs (the official binary's crates) and to check every file is its edition.
+      # The official build's workspace (1.2.10): see the `official` notes at the top.
+      - name: The official workspace (a release, with the enterprise key)
+        if: env.OFFICIAL == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: thorst/ductus-enterprise
+          ref: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || inputs.enterprise_ref || 'main' }}
+          ssh-key: ${{ secrets.ENTERPRISE_DEPLOY_KEY }}
+          persist-credentials: false
+          path: .official
+      - name: The official workspace is this release's (scripts/dev/official.sh)
+        if: env.OFFICIAL == 'true'
+        run: bash scripts/dev/official.sh .official "$RUNNER_TEMP/official" "$RELEASE_KIND" "$RELEASE_VERSION" >>"$GITHUB_ENV"
       # cargo-cyclonedx reads the dependency tree through cargo.
       - name: Rust
         run: rustup toolchain install && rustc --version
@@ -955,7 +1079,9 @@ jobs:
           path: artifacts/windows
       - name: The release's files (made and checked)
         run: |
-          bash scripts/dev/release-files.sh "$RELEASE_VERSION" artifacts release
+          edition=community
+          [ -z "${ENTERPRISE:-}" ] || edition=official
+          EDITION=$edition bash scripts/dev/release-files.sh "$RELEASE_VERSION" artifacts release
           # @PACKAGE_VERSION@: the .deb and .rpm names (0.6.1-rc.1 is 0.6.1.rc.1, as release-files.sh names them).
           # What's new in this version first (packaging/whats-new/<version>.md, written for each
           # release; a dry run has none), then what every release says.
@@ -975,7 +1101,9 @@ jobs:
           else
             signature='The Windows files are not code-signed: SmartScreen says "unknown publisher".'
           fi
+          # Which edition the files are: its paragraph in place of @EDITION@ (packaging/editions/).
           for f in $notes "$RUNNER_TEMP/libraries.md"; do cat "$f"; echo; done |
+            sed -e "/^@EDITION@\$/r packaging/editions/$edition.md" -e '/^@EDITION@$/d' |
             sed -e "s/@SIGNATURE@/$signature/" -e "s/@PACKAGE_VERSION@/${RELEASE_VERSION/-/.}/g" -e "s/@VERSION@/$RELEASE_VERSION/g" >release-notes.md
           # A tag without its own "What's new" is a release nobody described: say so before it's made.
           if [ "$RELEASE_KIND" = tag ] && [ ! -f "packaging/whats-new/$RELEASE_VERSION.md" ]; then

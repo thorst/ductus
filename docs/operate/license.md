@@ -6,7 +6,9 @@ Ductus comes as two builds of the same engine:
   connector, the store, the console, high availability with lanes, link failover, everything in
   these docs that isn't marked paid. It has no paid features, so it takes no license file and
   never asks for one.
-- **The official build**, from [getductus.com](https://getductus.com). The same engine with the
+- **The official build**: every release's files from 1.2 (the packages, the installer, the
+  archives and the image `ghcr.io/thorst/ductus`: [which edition the files
+  are](../install/download.md#which-edition-the-files-are)). The same engine with the
   paid features for large, multi-site organizations added ([LICENSING.md](https://github.com/thorst/ductus/blob/main/LICENSING.md)
   lists them). Those features read a **license file**: who it's for, until when, how many
   production engines, which features (today `failover`: [a standby that takes over by
@@ -114,5 +116,7 @@ it grants in the detail.
 ## Moving to the official build, and back
 
 The official build reads the same database, the same project and the same `ductus.yaml`: switch
-the binary like an upgrade ([upgrade](../upgrade.md)), then install the file. Going back to the
-community edition is the same in reverse, before any paid feature is configured.
+the binary like an upgrade ([upgrade](../upgrade.md)), then install the file. From 1.2 a release's
+own files are the official build, so upgrading with them is the switch; nothing else changes until
+a file is installed. Going back to the community edition (built from the tag's source) is the
+same in reverse, before any paid feature is configured.

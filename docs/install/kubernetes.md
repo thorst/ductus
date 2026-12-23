@@ -31,9 +31,9 @@ one engine on Kubernetes can't (the chart's Recreate is a gap of one start; meas
   COPY . /project
   ```
 
-  For a cluster, the image needs the official build's binary (from getductus.com): add
-  `COPY ductus /usr/local/bin/ductus` with the official binary beside the Dockerfile. Or mount
-  the project as a volume instead (`project.volume`, below).
+  The image is the official build from 1.2 ([which edition the files
+  are](download.md#which-edition-the-files-are)), so a cluster needs nothing more in it than
+  your project. Or mount the project as a volume instead (`project.volume`, below).
 
 ## Install
 

@@ -3,6 +3,14 @@
 #
 #   bash scripts/dev/release-files.sh VERSION IN OUT
 #
+#   EDITION=official ENTERPRISE=DIR bash scripts/dev/release-files.sh VERSION IN OUT
+#
+# EDITION says which build the files must all be: `community` (the default: Apache-2.0, this
+# repository alone) or `official` (ci.yml, when the release job has the official workspace:
+# scripts/dev/official.sh, its folder in ENTERPRISE). Every archive, the zip and the MSI then hold
+# LICENSE-OFFICIAL, or none does: a release is one edition, never half of each. The SBOMs list the
+# crates of the binary the edition is (the official workspace's, the core's within it).
+#
 # IN holds the jobs' artifacts as downloaded (the .deb, .rpm and .tar.gz from `packaging` and
 # `packaging-arm64`, the .msi and .zip from `windows`, in any folders). OUT gets the release's
 # files, nothing else:
@@ -37,6 +45,15 @@ cd "$(dirname "$0")/../.."
 export PATH="$HOME/.local/bin:$PATH"
 [ $# -eq 3 ] || { echo "usage: release-files.sh VERSION IN OUT" >&2; exit 2; }
 version=$1 in=$(realpath "$2") out=$(realpath -m "$3")
+edition=${EDITION:-community}
+case "$edition" in
+  community) ;;
+  official) [ -f "${ENTERPRISE:-}/Cargo.toml" ] || { echo "EDITION=official needs ENTERPRISE, the official workspace (scripts/dev/official.sh)" >&2; exit 2; } ;;
+  *) echo "EDITION is community or official, not '$edition'" >&2; exit 2 ;;
+esac
+# edition_is yes|no: LICENSE-OFFICIAL is there, or not, as this edition's files must have it.
+edition_is() { if [ "$edition" = official ]; then [ "$1" = yes ]; else [ "$1" = no ]; fi; }
+yes_if() { if "$@"; then echo yes; else echo no; fi; }
 nfpm=${version/-/\~} # nfpm's spelling of a pre-release (Debian's and RPM's "sorts before")
 pkg=${version/-/.}   # the packages' file names: GitHub's spelling of nfpm's (above)
 msi=${version%%-*}   # an MSI's ProductVersion: three numbers (packaging/windows/build.ps1)
@@ -107,6 +124,8 @@ for a in "${linux_arches[@]}"; do
   fi
   check "$tgz holds the license, the unit and the settings file" \
     '[ -f "$bin/LICENSE" ] && [ -f "$bin/ductus.service" ] && [ -f "$bin/ductus.env" ]'
+  check "$tgz is the $edition edition's (LICENSE-OFFICIAL: $(yes_if test -f "$bin/LICENSE-OFFICIAL"))" \
+    'edition_is "$(yes_if test -f "$bin/LICENSE-OFFICIAL")"'
   # TypeScript's compiler where ductus looks for it (validate refuses to call a project valid
   # without it), with the lib.*.d.ts it can't run without.
   check "$deb holds /usr/lib/ductus/typescript/tsc and its libs" \
@@ -121,6 +140,9 @@ check "$pgmsi is ProductVersion $pgversion and holds postgres.exe, psql.exe, pg_
    [ "$(msiinfo export "$out/$pgmsi" File | tr -d "\r" | grep -ciP "[\t|](postgres|psql|pg_basebackup)\.exe\t")" -ge 3 ]' # (SHORT~1.EXE|long.exe); -P: -E has no \t
 check "ductus-postgres-setup.sh is a script bash reads" 'bash -n "$out/ductus-postgres-setup.sh"'
 check "$zip holds ductus-$version/ductus.exe" 'unzip -Z1 "$out/$zip" | grep -Fx "ductus-$version/ductus.exe" >/dev/null'
+zipped() { unzip -Z1 "$out/$zip" | grep -Fx "ductus-$version/$1" >/dev/null; }
+check "$zip holds ductus-$version/LICENSE" 'zipped LICENSE'
+check "$zip is the $edition edition's (LICENSE-OFFICIAL: $(yes_if zipped LICENSE-OFFICIAL))" 'edition_is "$(yes_if zipped LICENSE-OFFICIAL)"'
 check "$zip's ductus.exe lists its crates" 'unzip -p "$out/$zip" "ductus-$version/ductus.exe" | grep -aF .dep-v0 >/dev/null'
 check "$zip holds ductus-$version/typescript/tsc.exe and its libs" \
   '[ "$(unzip -Z1 "$out/$zip" | grep -E "^ductus-$version/typescript/(tsc\.exe|lib\.es2023\.d\.ts)$" | grep -c .)" = 2 ]'
@@ -130,6 +152,12 @@ check "$msifile installs ductus-service.exe, and ductus.exe twice (the command, 
    [ "$(grep -ciP "\t(.*\|)?ductus\.exe$" <<<"$files")" = 2 ]'
 check "$msifile installs typescript\\tsc.exe" \
   'msiinfo export "$out/$msifile" File | tr -d "\r" | grep -iE "tsc\.exe" >/dev/null'
+# installs ID NAME: ductus.wxs's file ID, under its name (`SHORT~1|long name` or the name alone).
+# By ID: TypeScript's folder holds a LICENSE of its own.
+installs() { msiinfo export "$out/$msifile" File | tr -d "\r" | cut -f1,3 | grep -E "^$1"$'\t'"(.*\|)?$2\$" >/dev/null; }
+check "$msifile installs LICENSE" 'installs LicenseFile LICENSE'
+check "$msifile is the $edition edition's (LICENSE-OFFICIAL: $(yes_if installs OfficialLicenseFile LICENSE-OFFICIAL))" \
+  'edition_is "$(yes_if installs OfficialLicenseFile LICENSE-OFFICIAL)"'
 
 # Signed (Authenticode), when there's a signing account (the installer is the one asked): then all
 # of it, or a release would be half trusted. Without one, none of it. All of it is: both installers, the zip's program and each program of ours the installer
@@ -217,11 +245,16 @@ check "every link inside $docs.zip works, unpacked (lychee, offline)" \
 echo "== the SBOMs" >&2
 export SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct)}
 builds=(linux-x64 linux-arm64 windows-x64)
+# The binary's crate: the core's CLI, or the official workspace's (the core's crates are its
+# dependencies, so they're listed too).
+binary=crates/ductus-cli name=ductus
+if [ "$edition" = official ]; then binary=$ENTERPRISE/crates/ductus-enterprise name=ductus-enterprise; fi
 for target in x86_64-unknown-linux-gnu:linux-x64 aarch64-unknown-linux-gnu:linux-arm64 x86_64-pc-windows-msvc:windows-x64; do
-  cargo cyclonedx -q --manifest-path crates/ductus-cli/Cargo.toml --format json --spec-version 1.5 \
+  cargo cyclonedx -q --manifest-path "$binary/Cargo.toml" --format json --spec-version 1.5 \
     --target "${target%%:*}" --no-build-deps --override-filename "release-sbom"
-  mv crates/ductus-cli/release-sbom.json "$out/ductus-$version-${target##*:}.cdx.json"
-  find crates -name 'release-sbom.json' -delete # it writes one beside every crate of the workspace
+  mv "$binary/release-sbom.json" "$out/ductus-$version-${target##*:}.cdx.json"
+  # It writes one beside every crate of the workspace.
+  find crates ${ENTERPRISE:+"$ENTERPRISE/crates"} -name 'release-sbom.json' -delete
 done
 (cd ui && npm sbom --sbom-format cyclonedx --omit dev --package-lock-only) >"$out/ductus-$version-web-ui.cdx.json"
 sbom() { # sbom FILE: the component it describes and how many it lists
@@ -229,8 +262,8 @@ sbom() { # sbom FILE: the component it describes and how many it lists
     console.log(`${b.metadata.component.name} ${b.metadata.component.version}, ${b.components.length} components`)' "$1"
 }
 for b in "${builds[@]}"; do
-  check "the $b SBOM describes ductus $version ($(sbom "$out/ductus-$version-$b.cdx.json"))" \
-    '[[ "$(sbom "$out/ductus-$version-$b.cdx.json")" == "ductus $version, "* ]]'
+  check "the $b SBOM describes $name $version ($(sbom "$out/ductus-$version-$b.cdx.json"))" \
+    '[[ "$(sbom "$out/ductus-$version-$b.cdx.json")" == "$name $version, "* ]]'
 done
 check "the web UI's SBOM lists its packages ($(sbom "$out/ductus-$version-web-ui.cdx.json"))" \
   '[[ "$(sbom "$out/ductus-$version-web-ui.cdx.json")" == *", "[1-9]*" components" ]]'
@@ -241,5 +274,5 @@ check "SHA256SUMS verifies" '(cd "$out" && sha256sum --check --quiet SHA256SUMS)
 check "no file name has a ~ (GitHub would rename it, and SHA256SUMS would name what the release lacks)" '! ls "$out" | grep -qF "~"'
 
 [ -z "$fail" ] || { echo "the release isn't right:$fail" >&2; exit 1; }
-echo "== $out" >&2
+echo "== $out (the $edition edition)" >&2
 (cd "$out" && ls -l --time-style=+ -- * | awk '{ printf "%12d  %s\n", $5, $NF }') >&2

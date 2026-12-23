@@ -39,6 +39,7 @@ nothing is configured yet, and without a database it would stop at once.
 | `C:\Program Files\Ductus\ductus.exe` | The command line (`ductus doctor`, `ductus reload`…). The folder is on the system `PATH`. |
 | `C:\Program Files\Ductus\engines\<version>-<build>\ductus.exe` | The same program: the engine the service runs (the web UI is inside it), in a folder of its own for each version, so the next version can start beside it. |
 | `C:\Program Files\Ductus\ductus-service.exe` | The service's own program: it starts the engine, keeps its listening ports open and, at an upgrade, starts the next one. Small, with a version of its own that rarely changes ([nuance](../nuances/upgrades.md#on-windows-an-upgrade-hands-over-too-the-services-launcher-stays-level-2)). |
+| `C:\Program Files\Ductus\LICENSE`, `LICENSE-OFFICIAL` | The licenses: `LICENSE` (Apache-2.0) and, in the official build (every release's installer from 1.2), `LICENSE-OFFICIAL` for its paid features. |
 | `C:\Program Files\Ductus\typescript\` | TypeScript 7's compiler (`tsc.exe` and the `lib.*.d.ts` files it reads, Apache-2.0): what `ductus validate` and the deploy gate type-check interface code with. |
 | `C:\ProgramData\Ductus\ductus.env` | Settings (`NAME=value` lines): the database URL, the project, the environment, the secrets key. Written once as a template; never overwritten. |
 | `C:\ProgramData\Ductus\project\` | The project (a Git clone, usually). |

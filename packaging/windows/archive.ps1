@@ -4,12 +4,14 @@
 #
 #   .\packaging\windows\archive.ps1 -Binary E:\target-win\release\ductus.exe -TypeScript $ts -Version 0.6.0-dev.20261028
 #
-# -TypeScript is the folder `bash scripts/dev/tsc.sh win32-x64 DIR` fills.
+# -TypeScript is the folder `bash scripts/dev/tsc.sh win32-x64 DIR` fills. -OfficialLicense: the
+# official build's license, in the zip as LICENSE-OFFICIAL beside LICENSE (as build.ps1's).
 param(
     [Parameter(Mandatory)] [string] $Binary,
     [Parameter(Mandatory)] [string] $TypeScript,
     [Parameter(Mandatory)] [string] $Version,
-    [string] $Out = "dist"
+    [string] $Out = "dist",
+    [string] $OfficialLicense = ""
 )
 $ErrorActionPreference = "Stop"
 $repo = Resolve-Path (Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) "..\..")
@@ -22,6 +24,7 @@ $files = [ordered]@{
     "LICENSE"    = Join-Path $repo "LICENSE"
     "README.md"  = Join-Path $repo "packaging\archive\README.md"
 }
+if ($OfficialLicense) { $files["LICENSE-OFFICIAL"] = Resolve-Path $OfficialLicense }
 foreach ($file in Get-ChildItem (Resolve-Path $TypeScript) -File) {
     $files["typescript/$($file.Name)"] = $file.FullName
 }

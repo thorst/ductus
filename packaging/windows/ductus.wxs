@@ -133,6 +133,16 @@
         DeleteServices had marked the key for deletion, and failed (error 1409, system error 1018)
         whenever the just-stopped service still held the key.
       -->
+      <!-- The licenses the program is under, beside it: the core's Apache-2.0 always, the official
+           build's own too when build.ps1 is given one (-OfficialLicense). -->
+      <Component Id="License" Bitness="always64">
+        <File Id="LicenseFile" Name="LICENSE" Source="$(License)" KeyPath="yes" />
+      </Component>
+<?ifdef OfficialLicense?>
+      <Component Id="OfficialLicense" Bitness="always64">
+        <File Id="OfficialLicenseFile" Name="LICENSE-OFFICIAL" Source="$(OfficialLicense)" KeyPath="yes" />
+      </Component>
+<?endif?>
       <Component Id="PreshutdownTimeout" Bitness="always64" Permanent="yes">
         <RegistryValue Root="HKLM" Key="SYSTEM\CurrentControlSet\Services\Ductus" Name="PreshutdownTimeout"
                        Type="integer" Value="90000" KeyPath="yes" />
