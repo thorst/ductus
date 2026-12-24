@@ -4,7 +4,7 @@ name = "ductus-service"
 # is higher than the installed one's (Windows Installer's rule for files with a version), and
 # replacing it is the one upgrade that has to stop the service. Raise it with any change here
 # (`launcher.sum`, src/lib.rs's test), and change it rarely.
-version = "1.0.0"
+version = "1.1.0"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true

@@ -70,9 +70,9 @@ A critical alert fired or escalated (the alert channels are told too), for tools
 
 ## 1030 · Warning
 
-The engine's process crashed and the service started it again, on the ports it kept open, so senders waited instead of being refused. What it printed as it crashed is in `service.log`; if it recurs, report it with that file.
+The engine's process crashed, or hung (it said nothing for 30 s, and the service ended it), and the service started it again, on the ports it kept open, so senders waited instead of being refused. The text below says which (`ended: hung` for a hang). What it printed before it ended is in `service.log`; if it recurs, report it with that file.
 
-> The Ductus engine crashed and is started again. The service kept its listening ports open: senders wait, none is refused. The messages it had in hand are processed again.
+> The Ductus engine crashed, or hung and was ended, and is started again. The service kept its listening ports open: senders wait, none is refused. The messages it had in hand are processed again.
 
 ## 1031 · Error
 

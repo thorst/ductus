@@ -40,11 +40,22 @@
 //! Also `READY=1` once every interface is up (`systemctl start` waits for it) and `STOPPING=1`.
 //! Without a keeper (no `NOTIFY_SOCKET`, not the Windows service: `ductus dev`, containers)
 //! nothing is stored.
+//!
+//! **The watchdog (1.2.10):** a hung engine (deadlocked, every worker stuck, its process stopped)
+//! keeps what it holds: its database sessions stay open, since its kernel still answers them, so
+//! its interfaces, a cluster's lanes and a standby's turn never move, and its messages wait for it
+//! however long it hangs (measured in the cluster soak's trial: a frozen member kept its lanes for
+//! the whole 40 s). So once it runs, the engine says `WATCHDOG=1` every so often from a task on its
+//! own scheduler, and its keeper ends one that stops saying it and starts it again, as after a
+//! crash: systemd (`WatchdogSec=30` in the package's unit; every half of `WATCHDOG_USEC`) and the
+//! Windows launcher (`ductus_service::protocol::WATCHDOG`, every third of it). One timer, one
+//! datagram or line each time, nothing else; none without a keeper that watches.
 
 use std::collections::{HashMap, HashSet};
 use std::io;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{LazyLock, Mutex};
+use std::time::Duration;
 use tokio::net::TcpListener;
 
 static SOCKETS: LazyLock<Sockets> = LazyLock::new(Sockets::from_env);
@@ -109,6 +120,27 @@ pub fn keep_only<'a>(addresses: impl IntoIterator<Item = (&'a str, u16)>) {
 /// Every interface and the API are up: `systemctl start` returns.
 pub fn ready(status: &str) {
     SOCKETS.notify_main(&format!("READY=1\nSTATUS={status}"));
+    watch();
+}
+
+/// From now on, tell the keeper that watches this process (`Sockets::watchdog`) that the engine
+/// still works, until the process ends. Once a process; said only while it's the service's (a
+/// takeover starts saying it once it took over: `promote`). The task runs on the engine's own
+/// scheduler, so a scheduler that no longer runs anything stops it.
+fn watch() {
+    let Some(every) = SOCKETS.watchdog else { return };
+    if SOCKETS.watching.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let Ok(runtime) = tokio::runtime::Handle::try_current() else { return };
+    runtime.spawn(async move {
+        let mut ticks = tokio::time::interval(every);
+        ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            ticks.tick().await;
+            SOCKETS.feed();
+        }
+    });
 }
 
 /// The engine is stopping: listeners that close from now on stay kept.
@@ -233,6 +265,10 @@ struct Sockets {
     wanted: Mutex<Option<HashSet<String>>>,
     /// While an engine starts beside another in this process: the sockets it bound anew.
     fresh: Mutex<Option<HashSet<String>>>,
+    /// How often to say `WATCHDOG=1`, when the keeper ends an engine that stops saying it.
+    watchdog: Option<Duration>,
+    /// The task saying it runs (`watch`).
+    watching: AtomicBool,
 }
 
 impl Sockets {
@@ -244,7 +280,9 @@ impl Sockets {
     #[cfg(windows)]
     fn from_env() -> Self {
         match crate::launcher::current() {
-            Some(l) => Self::new(Some(Keeper::Launcher(l)), l.sockets(), !l.takeover()),
+            // A launcher older than the watchdog skips the word.
+            Some(l) => Self::new(Some(Keeper::Launcher(l)), l.sockets(), !l.takeover())
+                .watched(Some(ductus_service::protocol::WATCHDOG / 3)),
             None => Self::new(None, Vec::new(), true),
         }
     }
@@ -280,6 +318,21 @@ impl Sockets {
             main: AtomicBool::new(main),
             wanted: Mutex::new(None),
             fresh: Mutex::new(None),
+            watchdog: None,
+            watching: AtomicBool::new(false),
+        }
+    }
+
+    /// Say `WATCHDOG=1` this often (None: the keeper doesn't watch, or there's none).
+    fn watched(mut self, every: Option<Duration>) -> Self {
+        self.watchdog = every.filter(|_| self.keeper.is_some());
+        self
+    }
+
+    /// The engine still works (when the keeper watches and this process is the service's).
+    fn feed(&self) {
+        if self.watchdog.is_some() {
+            self.notify_main("WATCHDOG=1");
         }
     }
 
@@ -395,6 +448,8 @@ impl Sockets {
 
     fn promote(&self) {
         self.main.store(true, Ordering::SeqCst);
+        // At once: the engine taken over from last said it up to a period ago.
+        self.feed();
         *self.fresh.lock().unwrap() = None;
         self.stopping.store(false, Ordering::SeqCst);
         // In this process, the engine taken over from had copies of its own: those this engine
@@ -636,7 +691,19 @@ mod linux {
                 (name, fd)
             })
             .collect();
-        Sockets::with_fds(notify.as_deref(), kept, !takeover)
+        let every =
+            watchdog(var("WATCHDOG_USEC").as_deref(), var("WATCHDOG_PID").as_deref(), std::process::id(), takeover);
+        Sockets::with_fds(notify.as_deref(), kept, !takeover).watched(every)
+    }
+
+    /// How often to feed systemd's watchdog: twice in its `WATCHDOG_USEC` (as `sd_watchdog_enabled`
+    /// advises), when it watches this process: `WATCHDOG_PID` is this one (a child that inherited
+    /// the variables isn't meant), or this one takes over from the process it was set for (the
+    /// handover passes `WATCHDOG_USEC` on, without the pid).
+    pub(super) fn watchdog(usec: Option<&str>, pid: Option<&str>, me: u32, takeover: bool) -> Option<Duration> {
+        let usec = usec?.parse::<u64>().ok().filter(|u| *u > 0)?;
+        let ours = takeover || pid.is_none_or(|p| p.parse::<u32>().ok() == Some(me));
+        ours.then(|| Duration::from_micros(usec / 2))
     }
 
     impl Sockets {
@@ -958,6 +1025,40 @@ mod linux {
             old.notify_main("STOPPING=1");
             old.abandon();
             assert!(fake.nothing_more(), "the service is the new process's now");
+        }
+
+        #[test]
+        fn the_watchdog_is_fed_twice_in_its_time_when_it_watches_this_process() {
+            let me = std::process::id();
+            let mine = me.to_string();
+            assert_eq!(watchdog(Some("30000000"), Some(&mine), me, false), Some(Duration::from_secs(15)));
+            assert_eq!(watchdog(Some("30000000"), None, me, false), Some(Duration::from_secs(15)));
+            assert_eq!(watchdog(Some("30000000"), Some("1"), me, false), None, "another process's");
+            assert_eq!(watchdog(Some("30000000"), Some("1"), me, true), Some(Duration::from_secs(15)), "a takeover's");
+            assert_eq!(watchdog(None, Some(&mine), me, false), None, "no WatchdogSec");
+            assert_eq!(watchdog(Some("0"), None, me, false), None);
+            assert_eq!(watchdog(Some("soon"), None, me, false), None);
+        }
+
+        #[test]
+        fn the_service_s_engine_feeds_the_watchdog_and_a_takeover_once_it_took_over() {
+            let fake = FakeSystemd::new();
+            let every = Some(Duration::from_secs(15));
+            fake.systemd(Vec::new()).feed();
+            assert!(fake.nothing_more(), "no WatchdogSec: nothing");
+            fake.systemd(Vec::new()).watched(every).feed();
+            assert_eq!(fake.receive().0, "WATCHDOG=1");
+
+            let new = fake.taking_over(Vec::new()).watched(every);
+            new.feed();
+            assert!(fake.nothing_more(), "systemd hears only the old engine until it hands over");
+            new.promote();
+            assert_eq!(fake.receive().0, "WATCHDOG=1", "at once, once it's the service's");
+            new.hand_to(4242);
+            assert_eq!(fake.receive().0, "MAINPID=4242");
+            new.feed();
+            assert!(fake.nothing_more(), "the one it handed over to feeds it now");
+            assert!(Sockets::new(None, Vec::new(), true).watched(every).watchdog.is_none(), "no keeper, no watchdog");
         }
 
         #[test]

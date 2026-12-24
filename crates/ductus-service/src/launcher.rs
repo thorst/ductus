@@ -9,8 +9,14 @@
 //! does, and the service's recovery settings (the installer's: again after a minute, twice) take
 //! it from there. An engine that ends by itself with an error on the service's own start isn't
 //! started again: the cause needs a person, as before there was a launcher.
+//!
+//! **An engine that hangs is ended here (1.1.0)**, and so started again as one that crashed: one
+//! that said `WATCHDOG=1` (once it runs, every 10 s) and then is silent for `protocol::WATCHDOG`
+//! (30 s). Hung, it would keep its database sessions, and with them its interfaces, a cluster's
+//! lanes and a standby's turn, however long it hangs. Not while the service stops (a stop may take
+//! its time), and not an engine that never said it (one older than the watchdog).
 
-use crate::protocol::{self, PIPES, ToEngine, ToLauncher};
+use crate::protocol::{self, PIPES, ToEngine, ToLauncher, WATCHDOG};
 use crate::{eventlog, pipe, sockets};
 use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsString;
@@ -104,6 +110,10 @@ struct Engine {
     ending: bool,
     /// Started by a handover or after a crash, not by the service's own start.
     again: bool,
+    /// When it last said it still works (`WATCHDOG=1`); None: it never did.
+    fed: Option<Instant>,
+    /// Ended here for being silent that long.
+    hung: bool,
 }
 
 impl Engine {
@@ -179,7 +189,7 @@ impl Launcher<'_> {
             Err(e) => return self.give_up(&e),
         }
         loop {
-            let event = match self.restart_at {
+            let event = match [self.restart_at, self.silent_at()].into_iter().flatten().min() {
                 None => arrivals.recv().map_err(|_| RecvTimeoutError::Disconnected),
                 Some(at) => arrivals.recv_timeout(at.saturating_duration_since(Instant::now())),
             };
@@ -197,7 +207,7 @@ impl Launcher<'_> {
                     None
                 }
                 Ok(Event::Ended(id, code)) => self.ended(id, code),
-                Err(RecvTimeoutError::Timeout) => {
+                Err(RecvTimeoutError::Timeout) if self.restart_at.is_some_and(|at| at <= Instant::now()) => {
                     self.restart_at = None;
                     match self.start(true) {
                         Ok(id) => {
@@ -207,6 +217,10 @@ impl Launcher<'_> {
                         Err(e) => Some(self.give_up(&e)),
                     }
                 }
+                Err(RecvTimeoutError::Timeout) => {
+                    self.end_if_silent();
+                    None
+                }
                 // Never: `self.events` is one of its senders.
                 Err(RecvTimeoutError::Disconnected) => Some(End::GaveUp),
             };
@@ -214,6 +228,27 @@ impl Launcher<'_> {
                 return end;
             }
         }
+    }
+
+    /// When the service's engine will have been silent for `WATCHDOG`.
+    fn silent_at(&self) -> Option<Instant> {
+        let engine = self.main.and_then(|id| self.engines.get(&id)).filter(|_| !self.stopping)?;
+        Some(engine.fed? + WATCHDOG)
+    }
+
+    /// It's hung: end it (its `Ended` follows, and it's started again as one that crashed).
+    fn end_if_silent(&mut self) {
+        if self.silent_at().is_none_or(|at| at > Instant::now()) {
+            return;
+        }
+        let Some(engine) = self.main.and_then(|id| self.engines.get_mut(&id)) else { return };
+        (engine.fed, engine.hung) = (None, true);
+        engine.kill();
+        let pid = engine.pid;
+        self.say(&format!(
+            "the engine with pid {pid} hasn't said it works for {} s: it's hung, ending it",
+            WATCHDOG.as_secs()
+        ));
     }
 
     fn give_up(&self, why: &str) -> End {
@@ -298,7 +333,7 @@ impl Launcher<'_> {
             let _ = all_heard.recv_timeout(Duration::from_secs(2));
             let _ = events.send(Event::Ended(id, code));
         });
-        let engine = Engine { pid, to, process, ready: false, ending: false, again };
+        let engine = Engine { pid, to, process, ready: false, ending: false, again, fed: None, hung: false };
         engine.tell(ToEngine::Hello {
             pid: std::process::id(),
             version: env!("CARGO_PKG_VERSION").into(),
@@ -388,6 +423,10 @@ impl Launcher<'_> {
             // Its own doing too (`ductus drain --stop`): however it ends now, the service stopped.
             self.stopping = true;
             (self.report)(State::Stopping);
+        } else if word == "WATCHDOG=1" {
+            if let Some(engine) = self.engines.get_mut(&from) {
+                engine.fed = Some(Instant::now());
+            }
         } else if word.starts_with("EXIT_STATUS=") {
             if let Some(engine) = self.engines.get_mut(&from) {
                 engine.ending = true;
@@ -409,7 +448,10 @@ impl Launcher<'_> {
 
     fn ended(&mut self, id: u64, code: i32) -> Option<End> {
         let engine = self.engines.remove(&id)?;
-        let how = exit(code);
+        let how = match engine.hung {
+            true => format!("hung: silent for {} s, ended by the service", WATCHDOG.as_secs()),
+            false => exit(code),
+        };
         self.say(&format!("the engine with pid {} ended: {how}", engine.pid));
         if let Some((a, b)) = self.pair
             && (a == id || b == id)

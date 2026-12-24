@@ -19,7 +19,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 
 - [Messages and delivery](delivery.md) (7)
 - [The store (Postgres)](store.md) (9)
-- [Several engines on one database](engines.md) (15)
+- [Several engines on one database](engines.md) (16)
 - [Retention](retention.md) (7)
 - [Several destinations](destinations.md) (13)
 - [Order, retries and durability](ordering.md) (13)
@@ -285,7 +285,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [What goes to the Event Log, and what only to the files](windows.md#what-goes-to-the-event-log-and-what-only-to-the-files-level-2) (Windows)
 - [The Windows service can only touch what you give it](windows.md#the-windows-service-can-only-touch-what-you-give-it-level-2) (Windows)
 
-## Level 3: Professional (147)
+## Level 3: Professional (148)
 
 - [A message can be delivered twice](delivery.md#a-message-can-be-delivered-twice-level-3) (Messages and delivery)
 - [Your transform can run more than once for the same message](delivery.md#your-transform-can-run-more-than-once-for-the-same-message-level-3) (Messages and delivery)
@@ -297,6 +297,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [A URL with `&` in the settings file can't be read by a shell's `source`](store.md#a-url-with--in-the-settings-file-cant-be-read-by-a-shells-source-level-3) (The store (Postgres))
 - [`started` comes before the audit row, retention and alerts are in place](engines.md#started-comes-before-the-audit-row-retention-and-alerts-are-in-place-level-3) (Several engines on one database)
 - [A dead engine's interfaces are free at once; a vanished host's within ~25 s](engines.md#a-dead-engines-interfaces-are-free-at-once-a-vanished-hosts-within-25-s-level-3) (Several engines on one database)
+- [A hung engine is ended after 30 s and started again](engines.md#a-hung-engine-is-ended-after-30-s-and-started-again-level-3) (Several engines on one database)
 - [Losing the database connection pauses sending, not receiving](engines.md#losing-the-database-connection-pauses-sending-not-receiving-level-3) (Several engines on one database)
 - [PgBouncer in transaction mode can't hold the engine's lock](engines.md#pgbouncer-in-transaction-mode-cant-hold-the-engines-lock-level-3) (Several engines on one database)
 - [A standby reads its project when it takes over, not when it starts](engines.md#a-standby-reads-its-project-when-it-takes-over-not-when-it-starts-level-3) (Several engines on one database)

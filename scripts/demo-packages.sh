@@ -6,6 +6,8 @@
 #      kill -9 (none refused: systemd keeps the listening sockets)
 #   -> systemctl reload under traffic (the handover: none refused, nothing lost, twice or out of
 #      order), and a reload with a broken project (refused: the running engine goes on)
+#   -> the watchdog: a handover's engine feeds it, a hung engine (SIGSTOP) is ended and started
+#      again (none refused, nothing lost)
 #   -> upgrade to a newer package under traffic (a handover: none refused, nothing lost or twice)
 #   -> systemctl stop (clean, exit 0) -> remove (stopped; settings and project kept).
 # Also installs on plain images of the distributions we claim (no systemd: just the scripts and
@@ -179,6 +181,31 @@ lifecycle() {
   check "$ext-handover-in-order" 'grep "out of order 0 |" <<<"$received" >/dev/null'
   check "$ext-handover-followed" '[ "$(mainpid)" != "$before" ] && [ "$(on "systemctl is-active ductus")" = active ]'
   echo "   handover: $(on "journalctl -u ductus --no-pager -o cat | grep -o 'handed over to .*' | tail -1")"
+
+  # The watchdog (1.2.10): the unit has systemd end an engine that stops saying it works
+  # (WatchdogSec=30), and start it again as after a crash. Shortened here so the demo doesn't
+  # wait 40 s; a start reads it (the engine feeds it every half of WATCHDOG_USEC).
+  check "$ext-watchdog-in-unit" '[ "$(on "systemctl show -p WatchdogUSec --value ductus")" = 30s ]'
+  on "mkdir -p /etc/systemd/system/ductus.service.d
+      printf '[Service]\nWatchdogSec=6\nTimeoutAbortSec=3\n' >/etc/systemd/system/ductus.service.d/watchdog.conf
+      systemctl daemon-reload && systemctl restart ductus"
+  wait_healthy || true
+  # A handover's new engine feeds it too, once it's the service's (it inherits WATCHDOG_USEC).
+  on "ductus handover -m 'watchdog test' >/dev/null"
+  restarts=$(on "systemctl show -p NRestarts --value ductus")
+  sleep 15
+  check "$ext-watchdog-fed" '[ "$(on "systemctl show -p NRestarts --value ductus")" = "$restarts" ] && [ "$(on "systemctl is-active ductus")" = active ]'
+  # A hang: the engine's process stopped where it is (SIGSTOP). Its kernel still answers its
+  # database sessions; only the watchdog ends it (SIGABRT waits on a stopped process: SIGKILL
+  # after TimeoutAbortSec).
+  before=$(mainpid)
+  gap "hang" 460000 'kill -STOP "$(systemctl show -p MainPID --value ductus)"'
+  check "$ext-hang-ended" 'on "journalctl -u ductus --no-pager | grep \"Watchdog timeout\" >/dev/null"'
+  check "$ext-hang-restarted" '[ "$(on "systemctl show -p NRestarts --value ductus")" -gt "$restarts" ] && [ "$(mainpid)" != "$before" ]'
+  check "$ext-hang-none-refused" '[ "$(refused "$sent")" = 0 ]'
+  check "$ext-hang-nothing-lost" 'grep "unique 1000 |" <<<"$received" >/dev/null'
+  on "rm -r /etc/systemd/system/ductus.service.d && systemctl daemon-reload && systemctl restart ductus"
+  wait_healthy || true
 
   # A project change that can't start: the reload fails and says why; the running engine goes on.
   local yaml=/var/lib/ductus/project/interfaces/adt-in/interface.yaml

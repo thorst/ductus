@@ -303,7 +303,9 @@ under a sender at 200 messages/s: 0 refused, longest wait for an ACK 0.2–0.3 s
 - **From 0.9, and only then, there's a gap**: 0.9's service can't hand over to another program,
   so the MSI stops it, replaces it and starts 1.0 (12 connection attempts refused, longest wait 4.6 s, nothing lost). Choose a quiet
   moment for that one. A later release that has to do it again (a new `ductus-service.exe`)
-  says so in its notes.
+  says so in its notes. **1.2 is one:** its `ductus-service.exe` (1.1.0) ends a hung engine and
+  starts it again ([the watchdog](nuances/engines.md#a-hung-engine-is-ended-after-30-s-and-started-again-level-3)),
+  so the upgrade to 1.2 stops the service for a few seconds, once.
 - **A start longer than 10 minutes** (a large database change): add `HANDOVERTIMEOUT=60m`.
 - **For a few seconds two engines run**, so the server needs memory for both.
 

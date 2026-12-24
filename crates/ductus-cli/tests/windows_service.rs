@@ -115,6 +115,40 @@ impl Site {
     }
 }
 
+/// Stop every thread of process `pid` where it is: a hung engine, as far as anything outside it
+/// can tell (it never runs again: the launcher ends it).
+fn suspend(pid: u32) {
+    use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
+    };
+    use windows_sys::Win32::System::Threading::{OpenThread, SuspendThread, THREAD_SUSPEND_RESUME};
+    let mut suspended = 0;
+    // SAFETY: a snapshot of the system's threads, walked with an entry of the size it says; each
+    // handle opened is checked and closed.
+    unsafe {
+        let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+        assert_ne!(snapshot, INVALID_HANDLE_VALUE, "{}", std::io::Error::last_os_error());
+        let mut entry: THREADENTRY32 = std::mem::zeroed();
+        entry.dwSize = size_of::<THREADENTRY32>() as u32;
+        let mut more = Thread32First(snapshot, &mut entry) != 0;
+        while more {
+            if entry.th32OwnerProcessID == pid {
+                let thread = OpenThread(THREAD_SUSPEND_RESUME, 0, entry.th32ThreadID);
+                if !thread.is_null() {
+                    if SuspendThread(thread) != u32::MAX {
+                        suspended += 1;
+                    }
+                    CloseHandle(thread);
+                }
+            }
+            more = Thread32Next(snapshot, &mut entry) != 0;
+        }
+        CloseHandle(snapshot);
+    }
+    assert!(suspended > 0, "no thread of pid {pid} could be suspended");
+}
+
 /// The pid in `(pid N)` after `after` in what a command said.
 fn pid_in(said: &str, after: &str) -> u32 {
     let rest = &said[said.find(after).unwrap_or_else(|| panic!("no `{after}` in: {said}"))..];
@@ -123,7 +157,7 @@ fn pid_in(said: &str, after: &str) -> u32 {
 }
 
 #[test]
-fn the_service_goes_on_through_an_upgrade_a_bad_version_and_a_crash() {
+fn the_service_goes_on_through_an_upgrade_a_bad_version_a_crash_and_a_hang() {
     let Ok(db) = std::env::var("DUCTUS_TEST_DATABASE_URL") else { return };
     let launcher = Path::new(DUCTUS).with_file_name("ductus-service.exe");
     assert!(launcher.exists(), "{} isn't built: `cargo build -p ductus-service`", launcher.display());
@@ -204,6 +238,21 @@ fn the_service_goes_on_through_an_upgrade_a_bad_version_and_a_crash() {
     let log = site.read("logs/service.log");
     assert!(log.contains("starting it again in 1 s; senders wait"), "{log}");
     wait_until("the engine started again answers", 10, || site.engine() != 0);
+
+    // A hang: every thread of the engine stopped where it is. The launcher hears nothing more
+    // from it (`WATCHDOG=1`), ends it after 30 s, and starts it again as after a crash.
+    let hung = site.engine();
+    suspend(hung);
+    let ended = format!("the engine with pid {hung} hasn't said it works for 30 s: it's hung, ending it");
+    wait_until(&format!("the launcher ends the hung engine: {}", site.read("logs/service.log")), 50, || {
+        site.read("logs/service.log").contains(&ended)
+    });
+    wait_until("the engine started again answers", 20, || ![0, hung].contains(&site.engine()));
+    let log = site.read("logs/service.log");
+    assert!(log.contains(&format!("the engine with pid {hung} ended: hung: silent for 30 s")), "{log}");
+    let mut sender = site.send(100, 2000, "gen-hang.log");
+    sender.ends_within(60);
+    received(1500);
 
     // The service manager's stop: clean, said to be on purpose, and the ports close.
     let marker = site.path("logs").join("stopped");

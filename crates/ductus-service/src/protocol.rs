@@ -6,9 +6,15 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::time::Duration;
 
 /// The variable that names the pipes' handles in the engine: `<read from>,<write to>`.
 pub const PIPES: &str = "DUCTUS_LAUNCHER";
+
+/// An engine that said `WATCHDOG=1` once and then stops saying it for this long is hung: the
+/// launcher (1.1.0 on) ends it and starts it again, as after a crash (systemd's `WatchdogSec=30`
+/// in the Linux package's unit). The engine says it every third of this.
+pub const WATCHDOG: Duration = Duration::from_secs(30);
 
 /// The engine → the launcher.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -20,7 +26,8 @@ pub enum ToLauncher {
     Remove { name: String },
     /// systemd's words (`sd_notify`): `READY=1` (it runs), `STOPPING=1`, `MAINPID=<pid>` (the
     /// engine started beside this one is the service's from now on), `EXIT_STATUS=<code>` (it ends
-    /// by itself with this code: an end without it is a crash).
+    /// by itself with this code: an end without it is a crash), `WATCHDOG=1` (it still works:
+    /// `WATCHDOG`; a launcher before 1.1.0 skips it).
     Notify(String),
     /// Start the engine now installed beside this one, on copies of the sockets kept.
     StartSuccessor,
@@ -83,6 +90,8 @@ mod tests {
             (ToLauncher::StartSuccessor, r#""start_successor""#),
             (ToLauncher::StopSuccessor, r#""stop_successor""#),
             (ToLauncher::Peer(serde_json::json!({ "ready": 1 })), r#"{"peer":{"ready":1}}"#),
+            // 1.1.0
+            (ToLauncher::Notify("WATCHDOG=1".into()), r#"{"notify":"WATCHDOG=1"}"#),
         ];
         for (value, text) in engine {
             assert_eq!(line(&value), format!("{text}\n"));

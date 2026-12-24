@@ -55,7 +55,7 @@ pub const MESSAGES: &[(u32, &str)] = &[
     (CRITICAL_ALERT, "A critical alert fired.%n%n%1"),
     (
         CRASH_RESTARTED,
-        "The Ductus engine crashed and is started again. The service kept its listening ports open: senders wait, none is refused. The messages it had in hand are processed again.%n%n%1",
+        "The Ductus engine crashed, or hung and was ended, and is started again. The service kept its listening ports open: senders wait, none is refused. The messages it had in hand are processed again.%n%n%1",
     ),
     (
         CRASHING,
@@ -125,7 +125,7 @@ pub const ABOUT: &[(u32, &str, &str)] = &[
     (
         CRASH_RESTARTED,
         "Warning",
-        "The engine's process crashed and the service started it again, on the ports it kept open, so senders waited instead of being refused. What it printed as it crashed is in `service.log`; if it recurs, report it with that file.",
+        "The engine's process crashed, or hung (it said nothing for 30 s, and the service ended it), and the service started it again, on the ports it kept open, so senders waited instead of being refused. The text below says which (`ended: hung` for a hang). What it printed before it ended is in `service.log`; if it recurs, report it with that file.",
     ),
     (
         CRASHING,

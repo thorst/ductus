@@ -37,6 +37,13 @@ RuntimeDirectoryMode=0700
 KillSignal=SIGTERM
 KillMode=mixed
 TimeoutStopSec=45
+# A hung engine (deadlocked, its process stopped) would keep its database sessions, and with them
+# its interfaces, a cluster's lanes and a standby's turn, however long it hangs. Once it runs, it
+# says it still works every 15 s; one silent for 30 s is ended (SIGABRT: a core dump where the
+# system keeps them; SIGKILL if it hasn't ended 10 s later) and started again, as after a crash.
+# `WatchdogSec=0` in a drop-in turns this off (to hold the engine in a debugger, say).
+WatchdogSec=30
+TimeoutAbortSec=10
 Restart=on-failure
 # After a crash senders wait this long plus the start (their connections queue; none refused).
 RestartSec=5
