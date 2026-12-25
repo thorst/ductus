@@ -270,9 +270,13 @@ impl Found {
         root.join(".ductus").join("dev-engine.json")
     }
 
+    /// Whole or not at all: written beside it, then renamed over it, so an editor (or `ductus
+    /// reload`) reading it as it appears never finds it empty (a test did, in CI).
     fn write(&self, path: &Path) -> Result<()> {
         let text = serde_json::to_string_pretty(&json!({ "api": self.api, "pid": self.pid }))?;
-        std::fs::write(path, text + "\n").with_context(|| format!("writing {}", path.display()))
+        let partial = path.with_extension("json.partial");
+        std::fs::write(&partial, text + "\n").with_context(|| format!("writing {}", partial.display()))?;
+        std::fs::rename(&partial, path).with_context(|| format!("writing {}", path.display()))
     }
 
     /// The running dev engine of the project at `root`, as it said when it started.

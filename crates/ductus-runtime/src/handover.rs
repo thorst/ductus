@@ -1531,8 +1531,8 @@ mod linux {
         use super::*;
 
         /// What `spawn` relies on when a new engine fails at once: it said why and closed before
-        /// the old engine's first line, so that line meets a closed pair, and the reason can still
-        /// be read after it.
+        /// the old engine's first line, and the reason can still be read after it. That line may
+        /// meet a closed pair or go through first (CI saw both: `spawn` takes either).
         #[tokio::test]
         async fn a_new_engine_that_failed_at_once_is_still_heard() {
             let (old, new) = UnixStream::pair().unwrap();
@@ -1548,7 +1548,8 @@ mod linux {
                 standby: false,
             };
             let sent = old.send(&ToNew::From(me)).await;
-            assert!(sent.as_ref().is_err_and(|e| e.kind() == io::ErrorKind::BrokenPipe), "{sent:?}");
+            let closed = |e: &io::Error| matches!(e.kind(), io::ErrorKind::BrokenPipe | io::ErrorKind::ConnectionReset);
+            assert!(sent.as_ref().err().is_none_or(closed), "{sent:?}");
             let said = old.receive::<ToOld>().await.unwrap();
             assert!(matches!(said, Some(ToOld::Failed(why)) if why.contains("bogus")));
         }
