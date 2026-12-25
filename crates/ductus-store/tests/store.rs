@@ -3224,6 +3224,25 @@ async fn everything_at_once_without_lock_errors() {
             held
         })
     };
+    // The archive (1.3.1): segments written from the interface's finished messages while they're
+    // still arriving, draining, resent, moved to another tier and to the held area; the pending
+    // ones are passed and fetched once they finish.
+    store.set_archiving(&[(t.name.clone(), true)]).await.unwrap();
+    let archiver = {
+        let (store, t, stop) = (store.clone(), t.clone(), stop.clone());
+        tokio::spawn(async move {
+            let (mut archived, mut skipped) = (0, 0);
+            while !stop.load(Relaxed) {
+                // A second back: the cutoff's age is how long an inserting transaction may stay
+                // open (5 minutes in the engine; a second is far longer than an insert takes here).
+                let cutoff = chrono::Utc::now() - chrono::TimeDelta::seconds(1);
+                let step = store.archive_step(&t.name, cutoff, chrono::TimeDelta::zero()).await.unwrap();
+                (archived, skipped) = (archived + step.archived, skipped + step.skipped);
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+            (archived, skipped)
+        })
+    };
     // Engines starting and stopping on the same database (0.6.2): each takes its lock, claims the
     // interfaces (a second one at the same moment is refused), checks lanes and what's waiting
     // against the busy tables, then stops; the next takes over.
@@ -3356,6 +3375,7 @@ async fn everything_at_once_without_lock_errors() {
     let days = maintenance.await;
     let moved = mover.await;
     let held = holder.await;
+    let archived = archiver.await;
     let resent = resender.await;
     let resumed = pauser.await;
     let engines = engines.await;
@@ -3390,6 +3410,21 @@ async fn everything_at_once_without_lock_errors() {
     .await
     .unwrap();
     assert_eq!(misplaced, 0);
+    // Everything is finished now: the rest is archived, and each message is in it exactly once.
+    let (archived, skipped) = archived.expect("archiving failed");
+    assert!(archived > 0 && skipped > 0, "archived {archived} and passed {skipped} meanwhile");
+    while !store.archive_step(&t.name, chrono::Utc::now(), chrono::TimeDelta::zero()).await.unwrap().caught_up {}
+    let (stored, indexed, distinct): (i64, i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM messages WHERE interface = $1),
+                (SELECT count(*) FROM archive_index WHERE interface = $1),
+                (SELECT count(DISTINCT message_id) FROM archive_index WHERE interface = $1)",
+    )
+    .bind(&t.name)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!((indexed, distinct), (stored, stored), "every message archived once");
+    store.set_archiving(&[(t.name.clone(), false)]).await.unwrap();
 
     let queued = queued.load(Relaxed);
     assert!(queued > 1000, "too little traffic to mean anything: {queued}");
@@ -3415,7 +3450,7 @@ async fn everything_at_once_without_lock_errors() {
     assert!(store.payloads(&routed.name, Status::Pending).await.unwrap().is_empty(), "routed: nothing left pending");
     assert_eq!(store.payloads(&routed.name, Status::Sent).await.unwrap().len(), queued, "each routed exactly once");
     println!(
-        "stress: {} messages stored ({queued} queued, {duplicates} duplicates), 3 destinations (one routing {queued} to another interface), {resent} resent, {resumed} held by a key pause, {moved} moved to another tier and {held} to the held area meanwhile, {claims} engine starts racing for the interfaces, {days} maintenance rounds, {seconds}s",
+        "stress: {} messages stored ({queued} queued, {duplicates} duplicates), 3 destinations (one routing {queued} to another interface), {resent} resent, {resumed} held by a key pause, {moved} moved to another tier and {held} to the held area, {archived} archived ({skipped} passed while pending) meanwhile, {claims} engine starts racing for the interfaces, {days} maintenance rounds, {seconds}s",
         queued + duplicates
     );
 }
@@ -6136,4 +6171,162 @@ async fn a_scheduled_deployment_is_claimed_once_and_ends_once() {
     // Nobody to run it as: no account.
     assert!(store.principal_again(None, None).await.unwrap().is_none());
     assert!(store.principal_again(Some(-1), None).await.unwrap().is_none());
+}
+
+/// The archive (1.3.1). An interface's archive, steps run until it's caught up (`cutoff`: now).
+async fn archive_all(store: &Store, interface: &str) -> (u64, u64) {
+    let (mut archived, mut skipped) = (0, 0);
+    loop {
+        let step = store.archive_step(interface, chrono::Utc::now(), ductus_store::ARCHIVE_FILL_FOR).await.unwrap();
+        archived += step.archived;
+        skipped += step.skipped;
+        if step.caught_up {
+            return (archived, skipped);
+        }
+    }
+}
+
+async fn received_at(pool: &sqlx::PgPool, id: i64) -> chrono::DateTime<chrono::Utc> {
+    sqlx::query_scalar("SELECT received_at FROM messages WHERE id = $1").bind(id).fetch_one(pool).await.unwrap()
+}
+
+/// Finished messages are archived and read back as received, with what they're found by; a
+/// pending one is passed, then archived once it's finished; nothing is archived twice.
+#[tokio::test]
+async fn the_archive_keeps_finished_messages_and_fetches_pending_ones_once_they_finish() {
+    let Some(store) = store().await else { return };
+    let pool = sqlx::PgPool::connect(&std::env::var("DUCTUS_TEST_DATABASE_URL").unwrap()).await.unwrap();
+    let a = Iface::single(&store, "archive-keeps").await;
+    store.set_archiving(&[(a.name.clone(), true)]).await.unwrap();
+    let adt = "MSH|^~\\&|EPIC|EAST|DUCTUS|EAST|20261222||ADT^A08^ADT_A01|C1|P|2.5.1\rPID|1||1000001^^^EAST^MR\r";
+    let sent = insert_at(&pool, &a, 3, TIER, Status::Sent, adt).await;
+    let filtered = insert_at(&pool, &a, 3, TIER, Status::Filtered, "{\"not\":\"hl7\"}").await;
+    let pending = insert_at(&pool, &a, 3, TIER, Status::Pending, "MSH|^~\\&|A|B|C|D|1||ORU^R01|C3|P|2.5\r").await;
+    let quarantined = insert_at(&pool, &a, 2, TIER, Status::Quarantined, "quarantined").await;
+
+    assert_eq!(archive_all(&store, &a.name).await, (3, 1), "three finished, the pending one passed");
+    for (id, payload) in [(sent, adt), (filtered, "{\"not\":\"hl7\"}"), (quarantined, "quarantined")] {
+        let back = store.read_archived(&a.name, id, received_at(&pool, id).await).await.unwrap();
+        assert_eq!(back.as_deref(), Some(payload.as_bytes()), "message {id} as received");
+    }
+    assert_eq!(store.read_archived(&a.name, pending, received_at(&pool, pending).await).await.unwrap(), None);
+    let (kind, status): (Option<String>, i16) =
+        sqlx::query_as("SELECT message_type, status FROM archive_index WHERE interface = $1 AND message_id = $2")
+            .bind(&a.name)
+            .bind(sent)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!((kind.as_deref(), status), (Some("ADT^A08"), Status::Sent as i16));
+    let p = store.archive_progress().await.unwrap().into_iter().find(|p| p.interface == a.name).unwrap();
+    assert_eq!((p.messages, p.segments, p.skipped), (3, 1, 1));
+    assert!(p.stored_bytes > 0 && p.raw_bytes > 0 && p.through.is_some(), "{p:?}");
+    assert_eq!(archive_all(&store, &a.name).await, (0, 0), "nothing twice");
+
+    // Delivered: archived on the next pass, from wherever it is.
+    sqlx::query("UPDATE messages SET status = 1 WHERE id = $1").bind(pending).execute(&pool).await.unwrap();
+    assert_eq!(archive_all(&store, &a.name).await, (1, 0));
+    let back = store.read_archived(&a.name, pending, received_at(&pool, pending).await).await.unwrap();
+    assert!(back.is_some_and(|b| b.starts_with(b"MSH|")));
+    let p = store.archive_progress().await.unwrap().into_iter().find(|p| p.interface == a.name).unwrap();
+    assert_eq!((p.messages, p.segments, p.skipped), (4, 2, 0));
+    store.set_archiving(&[(a.name.clone(), false)]).await.unwrap();
+}
+
+/// An expired partition waits for the archive: kept (and said why) until its messages are
+/// archived, then dropped. A shorter retention deletes only what's archived.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn nothing_leaves_the_hot_store_before_it_is_archived() {
+    let Some(store) = store().await else { return };
+    let _serial = LONG_LOCKS.lock().await;
+    let pool = sqlx::PgPool::connect(&std::env::var("DUCTUS_TEST_DATABASE_URL").unwrap()).await.unwrap();
+    let a = Iface::single(&store, "archive-waits").await;
+    store.set_archiving(&[(a.name.clone(), true)]).await.unwrap();
+    insert_at(&pool, &a, 31, 7, Status::Sent, "expired, not archived").await;
+    let partition = seven_day_partition(&pool, 31).await;
+    let expired = store.drop_expired().await.unwrap();
+    let kept = expired.kept.iter().find(|k| k.partition == partition).expect("kept for the archive");
+    assert_eq!(kept.archiving, [a.name.as_str()]);
+    assert!(!kept.to_hold() && exists(&pool, &partition).await);
+
+    archive_all(&store, &a.name).await;
+    let expired = store.drop_expired().await.unwrap();
+    assert!(expired.dropped.contains(&partition), "{expired:?}");
+    assert!(!exists(&pool, &partition).await);
+
+    // A shorter retention: what isn't archived stays (its partition goes later, once it is).
+    let b = Iface::single(&store, "archive-shorter").await;
+    store.set_archiving(&[(b.name.clone(), true)]).await.unwrap();
+    insert_at(&pool, &b, 10, 21, Status::Sent, "past a week, not archived").await;
+    assert_eq!(store.retention_step(&b.name, 7, 100).await.unwrap().deleted, 0);
+    archive_all(&store, &b.name).await;
+    assert_eq!(store.retention_step(&b.name, 7, 100).await.unwrap().deleted, 1);
+    store.set_archiving(&[(a.name.clone(), false), (b.name.clone(), false)]).await.unwrap();
+}
+
+/// Ids and receipt times aren't in the same order (`received_at` is when its transaction began):
+/// the walk stops at the first message too new for the cutoff, rather than passing it for a later
+/// id received earlier, which would leave it behind for good.
+#[tokio::test]
+async fn the_archive_never_passes_a_message_too_new_for_it() {
+    let Some(store) = store().await else { return };
+    let pool = sqlx::PgPool::connect(&std::env::var("DUCTUS_TEST_DATABASE_URL").unwrap()).await.unwrap();
+    let a = Iface::single(&store, "archive-order").await;
+    store.set_archiving(&[(a.name.clone(), true)]).await.unwrap();
+    let newer = insert_at(&pool, &a, 1, TIER, Status::Sent, "lower id, received later").await;
+    let older = insert_at(&pool, &a, 3, TIER, Status::Sent, "higher id, received earlier").await;
+    assert!(newer < older);
+    let two_days_ago = chrono::Utc::now() - chrono::TimeDelta::days(2);
+    let step = store.archive_step(&a.name, two_days_ago, chrono::TimeDelta::zero()).await.unwrap();
+    assert_eq!((step.archived, step.caught_up), (0, true), "waits for the lower id: {step:?}");
+    assert_eq!(archive_all(&store, &a.name).await, (2, 0), "both, once both are old enough");
+    store.set_archiving(&[(a.name.clone(), false)]).await.unwrap();
+}
+
+/// Two engines never archive the same interface at once (a cluster's members, a handover's two
+/// engines): one holding its progress makes the other's step a no-op. Turned off, nothing waits
+/// for it; turned on again, it carries on from where it was.
+#[tokio::test]
+async fn one_engine_at_a_time_archives_an_interface_and_off_means_off() {
+    let Some(store) = store().await else { return };
+    let pool = sqlx::PgPool::connect(&std::env::var("DUCTUS_TEST_DATABASE_URL").unwrap()).await.unwrap();
+    let a = Iface::single(&store, "archive-one").await;
+    store.set_archiving(&[(a.name.clone(), true)]).await.unwrap();
+    insert_at(&pool, &a, 2, TIER, Status::Sent, "one").await;
+    let mut other = pool.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM archive_progress WHERE interface = $1 FOR UPDATE")
+        .bind(&a.name)
+        .execute(&mut *other)
+        .await
+        .unwrap();
+    let step = store.archive_step(&a.name, chrono::Utc::now(), ductus_store::ARCHIVE_FILL_FOR).await.unwrap();
+    assert_eq!((step.archived, step.caught_up), (0, true), "another engine has it");
+    other.rollback().await.unwrap();
+    assert_eq!(archive_all(&store, &a.name).await, (1, 0));
+
+    store.set_archiving(&[(a.name.clone(), false)]).await.unwrap();
+    insert_at(&pool, &a, 2, TIER, Status::Sent, "while off").await;
+    assert_eq!(archive_all(&store, &a.name).await, (0, 0), "off");
+    store.set_archiving(&[(a.name.clone(), true)]).await.unwrap();
+    assert_eq!(archive_all(&store, &a.name).await, (1, 0), "on again: what came meanwhile, nothing twice");
+    store.set_archiving(&[(a.name.clone(), false)]).await.unwrap();
+}
+
+/// A segment holds one month: messages either side of a month's start go in two.
+#[tokio::test]
+async fn an_archive_segment_holds_one_month() {
+    let Some(store) = store().await else { return };
+    let pool = sqlx::PgPool::connect(&std::env::var("DUCTUS_TEST_DATABASE_URL").unwrap()).await.unwrap();
+    let day: i32 = sqlx::query_scalar("SELECT extract(day FROM current_date)::int").fetch_one(&pool).await.unwrap();
+    if day < 2 {
+        return; // the 1st: "the 1st of this month" is today, which may be too new to archive
+    }
+    let a = Iface::single(&store, "archive-month").await;
+    store.set_archiving(&[(a.name.clone(), true)]).await.unwrap();
+    insert_at(&pool, &a, day, 49, Status::Sent, "last month's last day").await;
+    insert_at(&pool, &a, day - 1, 49, Status::Sent, "this month's first").await;
+    assert_eq!(archive_all(&store, &a.name).await, (2, 0));
+    let p = store.archive_progress().await.unwrap().into_iter().find(|p| p.interface == a.name).unwrap();
+    assert_eq!((p.messages, p.segments), (2, 2));
+    store.set_archiving(&[(a.name.clone(), false)]).await.unwrap();
 }

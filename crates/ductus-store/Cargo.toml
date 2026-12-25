@@ -23,6 +23,10 @@ sqlx-core = { version = "0.9.1", default-features = false, features = ["rustls-n
 rustls = { version = "0.23.48", default-features = false }
 tokio = { version = "1.54.1", features = ["rt", "time"] }
 tracing = "0.1.44"
+# The archive's segments (1.3.1): zstd level 3 with its content checksum. Measured against a
+# dictionary and other levels on real-shaped HL7 (planning, v1.3-design.md): a segment of ~1 MB
+# compresses 4-7x at 150-350 MB/s a core; a site reads its archive with the plain `zstd` tool.
+zstd = { version = "0.13.3", default-features = false }
 url = "2.5.9"
 
 [features]

@@ -121,6 +121,46 @@ pub struct InterfaceRetention {
     needs_confirmation: bool,
     /// How many messages the waiting value would delete now, when it needs a confirmation.
     would_delete: Option<i64>,
+    /// Its archive (1.3.1), when it archives or did (`archive: true`).
+    archive: Option<Archive>,
+}
+
+/// An interface's archive: its messages kept past their retention, compressed (1.3.1). Counted as
+/// they're written, so reading this costs nothing.
+#[derive(Serialize, ToSchema)]
+pub struct Archive {
+    /// `archive: true` now. Off: what it archived stays; its partitions no longer wait for it.
+    enabled: bool,
+    /// Every message received before this is archived, or waiting for a destination and
+    /// archived once it's finished (`waiting`). Absent until its first pass.
+    through: Option<DateTime<Utc>>,
+    /// How far `through` is behind now, in seconds: about 5 minutes when it keeps up (a message
+    /// is archived 5 minutes after it's received, and a quiet interface's segment waits up to an
+    /// hour to fill). Hours mean it's catching up, or no engine runs its archive.
+    behind_s: Option<i64>,
+    /// Messages archived, what they took as received, what they take in the archive (the
+    /// compressed segments; the index rows add about 164 bytes each), and in how many segments.
+    messages: i64,
+    raw_bytes: i64,
+    stored_bytes: i64,
+    segments: i64,
+    /// Passed while waiting for a destination: archived once they're finished.
+    waiting: i64,
+}
+
+impl From<ductus_store::ArchiveProgress> for Archive {
+    fn from(p: ductus_store::ArchiveProgress) -> Self {
+        Archive {
+            enabled: p.enabled,
+            behind_s: p.through.map(|t| (Utc::now() - t).num_seconds().max(0)),
+            through: p.through,
+            messages: p.messages,
+            raw_bytes: p.raw_bytes,
+            stored_bytes: p.stored_bytes,
+            segments: p.segments,
+            waiting: p.skipped,
+        }
+    }
 }
 
 #[derive(Serialize, ToSchema)]
@@ -141,9 +181,15 @@ pub struct KeptPartition {
     quarantined: i64,
     /// Interfaces that now keep their messages longer, with messages still in it.
     kept_for: Vec<String>,
+    /// Interfaces that archive, with messages in it not archived yet (1.3.1): it waits for them.
+    archiving: Vec<String>,
 }
 
-async fn describe(retention: &Retention, state: RetentionState) -> anyhow::Result<InterfaceRetention> {
+async fn describe(
+    retention: &Retention,
+    state: RetentionState,
+    archive: Option<ductus_store::ArchiveProgress>,
+) -> anyhow::Result<InterfaceRetention> {
     let would_delete = if state.needs_confirmation() { retention.would_delete(&state).await? } else { None };
     let configured = retention.get(&state.interface).map(|m| m.configured).unwrap_or(state.days);
     Ok(InterfaceRetention {
@@ -158,6 +204,7 @@ async fn describe(retention: &Retention, state: RetentionState) -> anyhow::Resul
         waiting: state.waiting,
         needs_confirmation: state.needs_confirmation(),
         would_delete,
+        archive: archive.map(Archive::from),
         name: state.interface,
     })
 }
@@ -195,9 +242,12 @@ async fn retention(
     states.sort_by_cached_key(key);
     // Described after paging: a value waiting for a confirmation counts what it would delete.
     let (page, next_before, matched) = search.page(states, key, |s| vec![s.interface.as_str()]);
+    let mut archives: std::collections::HashMap<String, ductus_store::ArchiveProgress> =
+        r.archive().await?.into_iter().map(|a| (a.interface.clone(), a)).collect();
     let mut interfaces = Vec::new();
     for state in page {
-        interfaces.push(describe(r, state).await?);
+        let archive = archives.remove(&state.interface);
+        interfaces.push(describe(r, state, archive).await?);
     }
     let last = r.last_drop();
     Ok(Json(RetentionReport {
@@ -219,6 +269,7 @@ async fn retention(
                 pending: k.pending,
                 quarantined: k.quarantined,
                 kept_for: k.kept_for,
+                archiving: k.archiving,
             })
             .collect(),
         held: last.map(|l| l.held.into()).unwrap_or_default(),
@@ -241,7 +292,9 @@ async fn confirm(engine: Eng, caller: Caller, Path(name): Path<String>) -> ApiRe
     // Confirming a shorter retention approves deleting messages: recorded before it is done.
     super::record_first(&engine, caller.audit("retention.confirm").interface(&name)).await?;
     match r.confirm(&name, caller.name()).await? {
-        Some(state) => Ok(Json(describe(r, state).await?)),
+        Some(state) => {
+            Ok(Json(describe(r, state, r.archive().await?.into_iter().find(|a| a.interface == name)).await?))
+        }
         None => Err(ApiError::new(
             axum::http::StatusCode::CONFLICT,
             format!("`{name}` has no shorter retention waiting for a confirmation"),

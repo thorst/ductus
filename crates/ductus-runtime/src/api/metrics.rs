@@ -222,6 +222,24 @@ pub const METRICS: &[Metric] = &[
         help: "Disk used by the held area (as of the hourly retention run).",
     },
     Metric {
+        name: "ductus_archive_messages",
+        kind: "gauge",
+        labels: "interface",
+        help: "Messages in the archive (1.3.1), per interface that archives (`archive: true`). Only where the archive's task runs.",
+    },
+    Metric {
+        name: "ductus_archive_bytes",
+        kind: "gauge",
+        labels: "interface, as",
+        help: "What the archived messages took as received (`as=\"received\"`) and take compressed in the archive (`as=\"stored\"`; the index rows add about 164 bytes a message).",
+    },
+    Metric {
+        name: "ductus_archive_behind_seconds",
+        kind: "gauge",
+        labels: "interface",
+        help: "How far behind the archive is: everything received before now minus this is archived. About 300 (5 minutes) when it keeps up, up to an hour on a quiet interface; more means it's catching up, or no engine runs it. Partitions wait for it, so nothing is lost, but the hot store grows meanwhile.",
+    },
+    Metric {
         name: "ductus_http_request_seconds",
         kind: "histogram",
         labels: "interface",
@@ -517,6 +535,25 @@ pub(crate) async fn collect(engine: &Shared, out: &mut (impl Sink + Send)) -> an
         }
         family(out, "ductus_held_bytes");
         out.sample(&[], last.held.months.iter().map(|m| m.bytes).sum::<i64>().into());
+    }
+
+    // The archive's own table, small (a row per interface that archives): read at each scrape,
+    // only where the archive's task runs.
+    if engine.retention.archiving() {
+        let archives: Vec<_> = engine.retention.archive().await?.into_iter().filter(|a| a.enabled).collect();
+        family(out, "ductus_archive_messages");
+        for a in &archives {
+            out.sample(&[("interface", &a.interface)], a.messages.into());
+        }
+        family(out, "ductus_archive_bytes");
+        for a in &archives {
+            out.sample(&[("interface", &a.interface), ("as", "received")], a.raw_bytes.into());
+            out.sample(&[("interface", &a.interface), ("as", "stored")], a.stored_bytes.into());
+        }
+        family(out, "ductus_archive_behind_seconds");
+        for a in archives.iter().filter_map(|a| a.through.map(|t| (a, t))) {
+            out.sample(&[("interface", &a.0.interface)], (chrono::Utc::now() - a.1).num_seconds().max(0).into());
+        }
     }
 
     let responding = || interfaces.iter().filter(|i| i.config.responds());

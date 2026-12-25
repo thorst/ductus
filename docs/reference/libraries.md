@@ -8,7 +8,7 @@ that only run while the binary is compiled (macros, build scripts), since they s
 Nothing on this page is downloaded when Ductus runs, except Postgres for `ductus dev` (below). The binary
 needs only the operating system's C library on Linux (glibc 2.34 or later).
 
-- Rust crates: **742** (715 in the Linux build, 726 in the Windows build)
+- Rust crates: **745** (718 in the Linux build, 729 in the Windows build)
 - npm packages in the web UI: **102**
 - TypeScript **7.0.2** (Microsoft, Apache-2.0): its compiler, `tsc` (a native program), ships beside the binary in every package, and `ductus validate` type-checks interface code with it
 
@@ -71,7 +71,7 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | Apache-2.0 | 46 | 1 |
 | MIT/Apache-2.0 | 28 |  |
 | Unicode-3.0 | 25 |  |
-| BSD-3-Clause | 11 |  |
+| BSD-3-Clause | 13 |  |
 | Unlicense OR MIT | 9 |  |
 | ISC | 4 | 1 |
 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | 4 |  |
@@ -94,6 +94,7 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | Apache-2.0 OR BSL-1.0 OR MIT | 1 |  |
 | Apache-2.0 WITH LLVM-exception | 1 |  |
 | BSD-2-Clause OR Apache-2.0 OR MIT | 1 |  |
+| BSD-3-Clause AND BSD-2-Clause | 1 |  |
 | bzip2-1.0.6 | 1 |  |
 | CDLA-Permissive-2.0 | 1 |  |
 | ISC AND (Apache-2.0 OR ISC) | 1 |  |
@@ -849,6 +850,9 @@ How many libraries use each license expression (`A OR B`: the library may be use
 | `zmij` | 1.0.23 | MIT | ✓ | ✓ |
 | `zoneinfo64` | 0.3.0 | Unicode-3.0 | ✓ | ✓ |
 | `zopfli` | 0.8.4 | Apache-2.0 | ✓ | ✓ |
+| `zstd` | 0.13.6 | BSD-3-Clause | ✓ | ✓ |
+| `zstd-safe` | 7.4.2 | BSD-3-Clause | ✓ | ✓ |
+| `zstd-sys` | 2.2.1+zstd.1.6.0 | BSD-3-Clause AND BSD-2-Clause | ✓ | ✓ |
 
 ## Every npm package in the web UI
 
@@ -964,6 +968,6 @@ The packages its production build bundles (the build tools and test tools aren't
 Made by `scripts/dev/dependencies.sh` from these files (a test fails when either changes and this page
 isn't made again):
 
-<!-- made from: Cargo.lock 7930dfa9904a4586a64a331bd778d84bec6576b0877368ef22ce106e32b7cc56 ui/package-lock.json 84f2fa115ce842a48e2d22d8e96c16d7d7b6607ed6b243e8da6f9fd9d33dd483 -->
-- `Cargo.lock`, SHA-256 `7930dfa9904a4586a64a331bd778d84bec6576b0877368ef22ce106e32b7cc56`
+<!-- made from: Cargo.lock e63397c772dc24324c0f33d57a9c75a91db756142491dd6952961e595c83b248 ui/package-lock.json 84f2fa115ce842a48e2d22d8e96c16d7d7b6607ed6b243e8da6f9fd9d33dd483 -->
+- `Cargo.lock`, SHA-256 `e63397c772dc24324c0f33d57a9c75a91db756142491dd6952961e595c83b248`
 - `ui/package-lock.json`, SHA-256 `84f2fa115ce842a48e2d22d8e96c16d7d7b6607ed6b243e8da6f9fd9d33dd483`

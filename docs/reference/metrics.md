@@ -37,6 +37,9 @@ Counters and histograms count from when the engine started (`rate()` and `increa
 | `ductus_destination_paused` | gauge | `interface`, `destination` | 1 while a destination is paused on purpose (`ductus pause`). |
 | `ductus_held_messages` | gauge | `interface`, `status` | Unfinished messages past their retention, in the held area (as of the hourly retention run). |
 | `ductus_held_bytes` | gauge |  | Disk used by the held area (as of the hourly retention run). |
+| `ductus_archive_messages` | gauge | `interface` | Messages in the archive (1.3.1), per interface that archives (`archive: true`). Only where the archive's task runs. |
+| `ductus_archive_bytes` | gauge | `interface`, `as` | What the archived messages took as received (`as="received"`) and take compressed in the archive (`as="stored"`; the index rows add about 164 bytes a message). |
+| `ductus_archive_behind_seconds` | gauge | `interface` | How far behind the archive is: everything received before now minus this is archived. About 300 (5 minutes) when it keeps up, up to an hour on a quiet interface; more means it's catching up, or no engine runs it. Partitions wait for it, so nothing is lost, but the hot store grows meanwhile. |
 | `ductus_http_request_seconds` | histogram | `interface` | Respond-mode HTTP requests: time in the engine. |
 | `ductus_http_request_errors_total` | counter | `interface` | Respond-mode HTTP requests that failed. |
 | `ductus_http_calls_total` | counter | `interface`, `caller`, `answer` | Requests to HTTP sources with `auth`, `limit` or `schema`, by caller (its name in `auth`; empty when unknown) and answer: `accepted`, `unauthorized` (401), `limited` (429), `invalid` (400: the schema) or `unavailable` (503: the identity provider's keys couldn't be read). |

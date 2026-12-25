@@ -1,0 +1,5 @@
+# archive is true or false (windows for it come in 1.3.2).
+name: adt-in
+source: { mllp: { port: 6661 } }
+destinations: { files: { file: { dir: out } } }
+archive: forever

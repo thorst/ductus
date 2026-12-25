@@ -11,3 +11,4 @@ Everything Ductus takes and gives, listed: every command, API operation, setting
 - [Prometheus metrics](metrics.md): what `GET /api/v1/metrics` serves.
 - [Audit actions](audit.md): what the audit log records.
 - [Libraries and versions](libraries.md): what each build contains.
+- [The archive's format](archive.md): how the archive keeps messages, to read it without Ductus.

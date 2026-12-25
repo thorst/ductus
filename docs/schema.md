@@ -810,6 +810,74 @@ License files installed with `ductus license install` or the console's License p
 
 Index: primary key `seq`.
 
+## `archive_progress`
+
+Where each interface's archive stands (migration 0053, 1.3.1; [the archive](reference/archive.md)). A row from the first time an interface says `archive: true`; turned off, it stays, `enabled` false, so the archive carries on from the same place if it's turned on again.
+
+| column | type | |
+|---|---|---|
+| `interface` | text | The interface's name. |
+| `enabled` | boolean | `archive: true` in its configuration as last applied. Off: nothing waits for the archive (its partitions drop on time). |
+| `after_id` | bigint | The walk's place: every message of the interface with an `id` up to this is archived, or noted in `archive_skipped`. The hot store keeps a partition holding any of its messages after it. |
+| `through` | timestamptz | Every message received before this is archived (or noted in `archive_skipped`): what `behind` is measured from. Moved at most hourly while there's nothing to archive. NULL until the walk first reaches the cutoff. |
+| `messages` | bigint | Messages archived. |
+| `raw_bytes` | bigint | What they took as received. |
+| `stored_bytes` | bigint | What they take in the archive, compressed. |
+| `segments` | bigint | Segments written. |
+| `enabled_at` | timestamptz | When the archive was last turned on. |
+| `updated_at` | timestamptz | Last change. |
+
+Index: primary key `interface`.
+
+## `archive_skipped`
+
+Messages the archive's walk reached while they were still pending (migration 0053): each is archived once it's finished, wherever it is then (its partition or the held area), and its row deleted. As many rows as there are pending messages behind the walk: few, unless a destination is down.
+
+| column | type | |
+|---|---|---|
+| `interface` | text | The message's interface. |
+| `received_at` | timestamptz | The message's `received_at` (with `message_id`, how it's found in `messages`). |
+| `message_id` | bigint | The message's `id`. |
+
+Index: primary key `(interface, received_at, message_id)`.
+
+## `archive_segments`
+
+The archive's messages, compressed (migration 0053): one interface's messages of one month, about 1 MB of them as received, in one zstd frame. Partitioned by month of `received_from` (`archive_segments_202612`, made when the archive first writes into it). The format is [the archive's reference](reference/archive.md): with this table and the plain `zstd` tool, a segment can be read without Ductus.
+
+| column | type | |
+|---|---|---|
+| `id` | bigint | From `archive_segments_id_seq`. |
+| `interface` | text | Whose messages. |
+| `received_from` | timestamptz | The `received_at` of its first message (the partition key). |
+| `received_to` | timestamptz | Of its last. |
+| `messages` | integer | How many it holds. |
+| `raw_bytes` | integer | Their size uncompressed, with each one's 4-byte length. |
+| `format` | smallint | `1`: one zstd frame (with its content checksum) of each message as a `u32` little-endian length then its bytes, in `id` order. |
+| `data` | bytea | The frame. Stored as it is (`STORAGE EXTERNAL`): Postgres compressing it again would only cost CPU. |
+| `written_at` | timestamptz | When the archive wrote it. |
+
+Index: primary key `(id, received_from)`.
+
+## `archive_index`
+
+A row per archived message: what it's found by, and where its bytes are (migration 0053). Partitioned by month of `received_at` (`archive_index_202612`). About 164 bytes a row with its indexes (measured): half of what a typical ADT message takes compressed (330 bytes), a tenth of a long note (1.7 KB).
+
+| column | type | |
+|---|---|---|
+| `received_at` | timestamptz | The message's `received_at` (the partition key). |
+| `interface` | text | Its interface. |
+| `message_id` | bigint | Its `id` in `messages` (gone from there once its partition drops). |
+| `ordering_key` | text | As in `messages` (the MRN, for HL7 by default). |
+| `control_id` | text | As in `messages` (MSH-10). |
+| `status` | smallint | Its status when it was archived (see the statuses above). A message archived while quarantined keeps `3` if it's resolved later. |
+| `message_type` | text | MSH-9's message code and trigger event (`ADT^A08` for `ADT^A08^ADT_A01`; at most 40 characters); NULL when it isn't HL7. |
+| `segment_id` | bigint | The `archive_segments.id` holding it. |
+| `seg_offset` | integer | Where its bytes start in the uncompressed segment (past its length). |
+| `length` | integer | How many bytes. |
+
+Indexes: `archive_index_by_key (ordering_key, received_at)`, `archive_index_by_control_id (control_id)`.
+
 ## Functions
 
 - `ductus_fence(destination, engine)`: true, or the error SQLSTATE `DU001` when an engine other than `engine` owns the destination's interface in `interface_owners` (migration 0048; since 0049 a member of the owner's cluster passes too). Every delivery status an engine saves passes it, in the same statement: an engine another took over from while it was cut off stops sending. NULL `engine` (tools) and an unowned interface pass.
@@ -817,4 +885,5 @@ Index: primary key `seq`.
 - `ductus_tiers()`: the tiers in days, `{7,21,49}`. `ductus_tier_unit(tier)`: the period one partition of a tier covers (`day` for 7, else `week`).
 - `ductus_create_tier_partition(table, tier, day)`: the partition of `messages` or `deliveries` holding that tier's rows of that day, created if missing.
 - `ductus_create_held_partition(table, day)`: the held area's partition of `messages` or `deliveries` for that day's month (and the held table itself), created if missing.
+- `ductus_create_archive_partition(table, day)`: the month's partition of `archive_segments` or `archive_index` holding that day, created if missing (migration 0053). The archive makes one, one table per transaction, before writing its first segment of a month.
 - `ductus_ensure_tier_partitions(table, tier, days_ahead)`, `ductus_ensure_delivery_partitions(tier)`: one tier's missing partitions; the engine runs them hourly, one table and tier per transaction, with a short lock timeout (see architecture.md, Storage).

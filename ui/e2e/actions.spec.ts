@@ -231,6 +231,10 @@ test("confirming a shorter retention: the interface's name is typed first", asyn
   await expect(billing).toContainText("1w (7 days)");
   await expect(billing).toContainText("Changing from 49 to 7 days");
   await expect(rows.getByRole("button", { name: /Confirm/ })).toHaveCount(0);
+  // orders archives (1.3.1): the Archive column says how much, and the others have none.
+  await expect(rows.getByRole("columnheader", { name: "Archive" })).toBeVisible();
+  await expect(rows.getByRole("row", { name: /orders/ })).toContainText(/\d+ messages, /);
+  await expect(billing.getByRole("cell").nth(4)).toHaveText("–"); // Interface, Keeps, Configured, Change, Archive
 });
 
 test("running the connection checks and saving the report", async ({ page }) => {

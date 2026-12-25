@@ -1908,6 +1908,44 @@ export interface components {
             /** @description `system`, `light`, `dark`, `contrast` or `custom`. */
             theme: string;
         };
+        /**
+         * @description An interface's archive: its messages kept past their retention, compressed (1.3.1). Counted as
+         *     they're written, so reading this costs nothing.
+         */
+        Archive: {
+            /**
+             * Format: int64
+             * @description How far `through` is behind now, in seconds: about 5 minutes when it keeps up (a message
+             *     is archived 5 minutes after it's received, and a quiet interface's segment waits up to an
+             *     hour to fill). Hours mean it's catching up, or no engine runs its archive.
+             */
+            behind_s?: number | null;
+            /** @description `archive: true` now. Off: what it archived stays; its partitions no longer wait for it. */
+            enabled: boolean;
+            /**
+             * Format: int64
+             * @description Messages archived, what they took as received, what they take in the archive (the
+             *     compressed segments; the index rows add about 164 bytes each), and in how many segments.
+             */
+            messages: number;
+            /** Format: int64 */
+            raw_bytes: number;
+            /** Format: int64 */
+            segments: number;
+            /** Format: int64 */
+            stored_bytes: number;
+            /**
+             * Format: date-time
+             * @description Every message received before this is archived, or waiting for a destination and
+             *     archived once it's finished (`waiting`). Absent until its first pass.
+             */
+            through?: string | null;
+            /**
+             * Format: int64
+             * @description Passed while waiting for a destination: archived once they're finished.
+             */
+            waiting: number;
+        };
         AuditEntry: {
             /** @description `message.payload.read`, `message.dismiss`, `user.create`, ... */
             action: string;
@@ -3460,6 +3498,7 @@ export interface components {
             totals: components["schemas"]["InterfaceTotals"];
         };
         InterfaceRetention: {
+            archive?: components["schemas"]["Archive"] | null;
             change?: components["schemas"]["Change"] | null;
             /**
              * Format: int32
@@ -3590,6 +3629,8 @@ export interface components {
             thread: string;
         };
         KeptPartition: {
+            /** @description Interfaces that archive, with messages in it not archived yet (1.3.1): it waits for them. */
+            archiving: string[];
             /** @description Interfaces that now keep their messages longer, with messages still in it. */
             kept_for: string[];
             partition: string;

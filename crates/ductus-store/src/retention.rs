@@ -106,6 +106,9 @@ pub struct Kept {
     /// Interfaces that keep their messages longer now, with rows still here (their change is
     /// moving them). The partition waits for the change.
     pub kept_for: Vec<String>,
+    /// Interfaces that archive (1.3.1) with messages here not archived yet: the partition waits
+    /// for the archive (minutes behind, unless its engine is stopped or it's catching up).
+    pub archiving: Vec<String>,
 }
 
 impl Kept {
@@ -410,6 +413,12 @@ impl Store {
             "WITH victims AS (
                  SELECT id, received_at, tier FROM messages
                  WHERE interface = $1 AND tier <> $2 AND received_at < current_date - $2::integer AND status IN (1, 2, 4)
+                   -- Not before the archive has it (1.3.1): what isn't archived yet goes with its
+                   -- partition later, which waits for the archive.
+                   AND NOT EXISTS (SELECT 1 FROM archive_progress a WHERE a.interface = $1 AND a.enabled
+                                   AND (messages.id > a.after_id OR EXISTS (
+                                       SELECT 1 FROM archive_skipped s WHERE s.interface = $1
+                                       AND s.message_id = messages.id AND s.received_at = messages.received_at)))
                  LIMIT $3
              ), deliveries_gone AS (
                  DELETE FROM deliveries d USING victims v
@@ -646,6 +655,13 @@ impl Store {
             if busy {
                 continue;
             }
+            // Messages passed by the archive while pending, archived once finished (1.3.1).
+            if self.is_partition(&messages).await? {
+                let (from, until) = self.period_of(&messages).await?;
+                if self.archive_waits_in(from, until).await? {
+                    continue;
+                }
+            }
             if self.is_partition(&deliveries).await? && !self.detach_and_drop(&deliveries).await? {
                 continue;
             }
@@ -772,10 +788,12 @@ impl Store {
         // deliveries' counts only when the messages say nothing is left (rows from an older
         // engine that reconcile hasn't matched yet).
         let (pending, quarantined) = if pending + quarantined > 0 { (pending, quarantined) } else { (dp, dq) };
-        if pending == 0 && quarantined == 0 && kept_for.is_empty() {
+        let (from, until) = self.period_of(messages).await?;
+        let archiving = self.archive_behind(leaf(messages)?, from, until).await?;
+        if pending == 0 && quarantined == 0 && kept_for.is_empty() && archiving.is_empty() {
             return Ok(None);
         }
-        Ok(Some(Kept { partition: messages.to_string(), tier, pending, quarantined, kept_for }))
+        Ok(Some(Kept { partition: messages.to_string(), tier, pending, quarantined, kept_for, archiving }))
     }
 
     /// Unfinished rows in a partition (`messages` or `deliveries`): pending, and quarantined of

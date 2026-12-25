@@ -1077,7 +1077,8 @@ enum Command {
         api: ApiArgs,
     },
     /// How long each interface keeps its messages (`retention:` in interface.yaml), changes in
-    /// progress, shorter values waiting for a confirmation, and expired partitions that had to
+    /// progress, shorter values waiting for a confirmation, each archiving interface's archive
+    /// (`archive: true`: how much, how small, how far behind), and expired partitions that had to
     /// stay. Through the running engine's REST API.
     Retention {
         #[command(subcommand)]
@@ -1211,7 +1212,7 @@ enum Command {
         /// a time (rows and statements per message), and the binary's size, each against the
         /// limit set for it in this version. Exits with an error when one is over, naming it and
         /// the statements counted. About 80 s.
-        #[arg(long, conflicts_with_all = ["quick", "seconds"])]
+        #[arg(long, conflicts_with_all = ["quick", "duration"])]
         budget: bool,
         /// The database to bench, as a PostgreSQL URL: `postgres://ductus@db1/ductus?sslmode=verify-full`.
         #[arg(long, env = "DUCTUS_DATABASE_URL")]

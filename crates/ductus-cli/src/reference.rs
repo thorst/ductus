@@ -63,6 +63,7 @@ pub fn write(docs: &Path) -> Result<()> {
             let _ = writeln!(contents, "{}- [{}](reference/{})", "  ".repeat(page.depth), page.title, page.path);
         }
         let _ = writeln!(contents, "  - [Libraries and versions](reference/libraries.md)");
+        let _ = writeln!(contents, "  - [The archive's format](reference/archive.md)");
         let updated = format!("{}{BEGIN}\n{contents}{}", &text[..start], &text[end..]);
         std::fs::write(&summary, updated).with_context(|| format!("writing {}", summary.display()))?;
     }
@@ -171,6 +172,7 @@ and returns.
 - [Prometheus metrics](metrics.md): what `GET /api/v1/metrics` serves.
 - [Audit actions](audit.md): what the audit log records.
 - [Libraries and versions](libraries.md): what each build contains.
+- [The archive's format](archive.md): how the archive keeps messages, to read it without Ductus.
 "
     .into()
 }

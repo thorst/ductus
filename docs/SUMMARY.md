@@ -200,4 +200,5 @@
   - [Prometheus metrics](reference/metrics.md)
   - [Audit actions](reference/audit.md)
   - [Libraries and versions](reference/libraries.md)
+  - [The archive's format](reference/archive.md)
 <!-- end of reference -->

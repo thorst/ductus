@@ -851,7 +851,37 @@ fn retention_line(i: &Value) -> String {
             line += &format!("  configured {waiting}: waits for the running change");
         }
     }
+    if let Some(a) = i["archive"].as_object().filter(|a| a.get("enabled").and_then(Value::as_bool) == Some(true)) {
+        line += &format!("  {}", archive_words(a));
+    }
     line
+}
+
+/// An interface's archive, as `GET /retention` describes it: `archived: 1,204 messages, 1.7 MB as
+/// received in 410 KB (4.2x), through 5 min ago`.
+fn archive_words(a: &serde_json::Map<String, Value>) -> String {
+    let n = |k: &str| a.get(k).and_then(Value::as_i64).unwrap_or(0);
+    let ratio = if n("stored_bytes") > 0 {
+        format!(" ({:.1}x)", n("raw_bytes") as f64 / n("stored_bytes") as f64)
+    } else {
+        String::new()
+    };
+    let through = match a.get("behind_s").and_then(Value::as_i64) {
+        Some(s) if s < 120 => ", through now".to_string(),
+        Some(s) if s < 7200 => format!(", through {} min ago", s / 60),
+        Some(s) => format!(", through {} h ago (catching up, or no engine archives it)", s / 3600),
+        None => ", not started yet".to_string(),
+    };
+    let waiting = match n("waiting") {
+        0 => String::new(),
+        w => format!("; {w} waiting for a destination"),
+    };
+    format!(
+        "archived: {} messages, {} as received in {}{ratio}{through}{waiting}",
+        n("messages"),
+        size(n("raw_bytes")),
+        size(n("stored_bytes"))
+    )
 }
 
 /// `ductus retention`: each interface's retention and what's in progress.
@@ -877,6 +907,10 @@ expired partitions kept:"
         let kept: Vec<&str> = h["kept_for"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
         if !kept.is_empty() {
             why.push(format!("kept longer by {}", kept.join(", ")));
+        }
+        let archiving: Vec<&str> = h["archiving"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+        if !archiving.is_empty() {
+            why.push(format!("not archived yet for {}", archiving.join(", ")));
         }
         println!("  {}: {}", h["partition"].as_str().unwrap_or("?"), why.join("; "));
     }

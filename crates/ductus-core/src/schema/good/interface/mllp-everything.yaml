@@ -75,6 +75,7 @@ about:
   to: { application: Sunquest Lab, vendor: Sunquest }
 retention: 3w
 quarantined: keep
+archive: true
 monitor:
   active_within: 30m
   between: "06:00-22:00"

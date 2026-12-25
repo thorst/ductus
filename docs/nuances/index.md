@@ -20,7 +20,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [Messages and delivery](delivery.md) (7)
 - [The store (Postgres)](store.md) (9)
 - [Several engines on one database](engines.md) (17)
-- [Retention](retention.md) (7)
+- [Retention](retention.md) (12)
 - [Several destinations](destinations.md) (13)
 - [Order, retries and durability](ordering.md) (13)
 - [Resending and correcting messages](resend.md) (5)
@@ -57,9 +57,10 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [Releases](releases.md) (44)
 - [Windows](windows.md) (11)
 
-## Level 1: Foundations (53)
+## Level 1: Foundations (54)
 
 - [Retention is 1, 3 or 7 weeks, not any number of days](retention.md#retention-is-1-3-or-7-weeks-not-any-number-of-days-level-1) (Retention)
+- [The archive keeps everything until 1.3.2, so size the disk for it](retention.md#the-archive-keeps-everything-until-132-so-size-the-disk-for-it-level-1) (Retention)
 - [Missing fields read as "" and never throw](transforms.md#missing-fields-read-as--and-never-throw-level-1) (Writing transforms)
 - [`return null` filters; throwing quarantines](transforms.md#return-null-filters-throwing-quarantines-level-1) (Writing transforms)
 - [Fixtures can be read only inside a test](transforms.md#fixtures-can-be-read-only-inside-a-test-level-1) (Writing transforms)
@@ -113,7 +114,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [The Windows files aren't signed: SmartScreen says "unknown publisher"](windows.md#the-windows-files-arent-signed-smartscreen-says-unknown-publisher-level-1) (Windows)
 - [Certificate files: write the drive](windows.md#certificate-files-write-the-drive-level-1) (Windows)
 
-## Level 2: Practitioner (169)
+## Level 2: Practitioner (171)
 
 - [Stopping the engine: what finishes and what waits](delivery.md#stopping-the-engine-what-finishes-and-what-waits-level-2) (Messages and delivery)
 - [A start waits 30 s for a database that refuses, then says why](store.md#a-start-waits-30-s-for-a-database-that-refuses-then-says-why-level-2) (The store (Postgres))
@@ -124,6 +125,8 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [Pending messages are never purged; past the window they're held](retention.md#pending-messages-are-never-purged-past-the-window-theyre-held-level-2) (Retention)
 - [Quarantined messages are kept until resolved, unless you say `purge`](retention.md#quarantined-messages-are-kept-until-resolved-unless-you-say-purge-level-2) (Retention)
 - [Shortening retention deletes messages, so it needs a confirmation](retention.md#shortening-retention-deletes-messages-so-it-needs-a-confirmation-level-2) (Retention)
+- [Expired partitions wait for the archive](retention.md#expired-partitions-wait-for-the-archive-level-2) (Retention)
+- [Turning the archive on archives the history too](retention.md#turning-the-archive-on-archives-the-history-too-level-2) (Retention)
 - [Each destination runs its own function on the original message](destinations.md#each-destination-runs-its-own-function-on-the-original-message-level-2) (Several destinations)
 - [`when` reads the message as received, and filters with a reason](destinations.md#when-reads-the-message-as-received-and-filters-with-a-reason-level-2) (Several destinations)
 - [One destination down holds up only itself](destinations.md#one-destination-down-holds-up-only-itself-level-2) (Several destinations)
@@ -285,7 +288,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [What goes to the Event Log, and what only to the files](windows.md#what-goes-to-the-event-log-and-what-only-to-the-files-level-2) (Windows)
 - [The Windows service can only touch what you give it](windows.md#the-windows-service-can-only-touch-what-you-give-it-level-2) (Windows)
 
-## Level 3: Professional (149)
+## Level 3: Professional (151)
 
 - [A message can be delivered twice](delivery.md#a-message-can-be-delivered-twice-level-3) (Messages and delivery)
 - [Your transform can run more than once for the same message](delivery.md#your-transform-can-run-more-than-once-for-the-same-message-level-3) (Messages and delivery)
@@ -308,6 +311,8 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [In a cluster, lanes move while messages flow](engines.md#in-a-cluster-lanes-move-while-messages-flow-level-3) (Several engines on one database)
 - [A pool or role with no live member leaves its interfaces waiting](engines.md#a-pool-or-role-with-no-live-member-leaves-its-interfaces-waiting-level-3) (Several engines on one database)
 - [One retention change at a time per interface](retention.md#one-retention-change-at-a-time-per-interface-level-3) (Retention)
+- [An archived message keeps the status it had then](retention.md#an-archived-message-keeps-the-status-it-had-then-level-3) (Retention)
+- [An interface removed with the archive on is still archived](retention.md#an-interface-removed-with-the-archive-on-is-still-archived-level-3) (Retention)
 - [A destination's own file has its own module-level values](destinations.md#a-destinations-own-file-has-its-own-module-level-values-level-3) (Several destinations)
 - [Pausing one key: that patient waits, in order, and everyone else goes on](destinations.md#pausing-one-key-that-patient-waits-in-order-and-everyone-else-goes-on-level-3) (Several destinations)
 - [Each engine decides by itself when its receiver is down](destinations.md#each-engine-decides-by-itself-when-its-receiver-is-down-level-3) (Several destinations)

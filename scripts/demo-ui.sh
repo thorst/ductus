@@ -150,6 +150,7 @@ script: transform.ts
 about: { description: Orders checked against the order system, owner: Orders team }
 custom: { data_classification: Internal }
 destinations: { archive: { file: { dir: out/orders } } }
+archive: true    # the Retention page's Archive column (1.3.1)
 EOF
 cat >"$P/interfaces/orders/transform.ts" <<'EOF'
 import { quarantine, type Message } from "@ductus/sdk";
@@ -179,6 +180,7 @@ destinations: { archive: { file: { dir: out/site-a } } }
 EOF
 # As if billing had kept 7 weeks until now: its shorter 1w waits for someone to confirm it.
 psql -q "$DB" -c "DELETE FROM retention WHERE interface IN ('adt', 'orders', 'billing')" \
+  -c "DELETE FROM archive_progress WHERE interface = 'orders'" \
   -c "INSERT INTO retention (interface, days) VALUES ('billing', 49)"
 
 cd "$P"
@@ -221,7 +223,8 @@ forget_run_tokens() {
 # refused for it).
 forget_waiting() {
   psql -q "$DB" -c "UPDATE deliveries SET status = 2, last_error = 'demo-ui ended' WHERE status = 0 AND destination_id IN (SELECT id FROM destinations WHERE interface IN ('adt', 'orders', 'billing', 'ui-neighbour'))" \
-    -c "UPDATE messages SET status = 2, last_error = 'demo-ui ended' WHERE status = 0 AND interface IN ('adt', 'orders', 'billing', 'ui-neighbour')"
+    -c "UPDATE messages SET status = 2, last_error = 'demo-ui ended' WHERE status = 0 AND interface IN ('adt', 'orders', 'billing', 'ui-neighbour')" \
+    -c "DELETE FROM archive_progress WHERE interface = 'orders'"  # other demos' orders mustn't wait for its archive
 }
 # The engine is stopped before its alerts are deleted, so it can't write more.
 trap 'kill -INT $ENGINE $HOOK 2>/dev/null || true; kill $TLS 2>/dev/null || true; wait $ENGINE 2>/dev/null || true; forget_waiting || true; bash "$SLAPD_SCRIPT" stop "$L" || true; rm -rf "$L" || true; forget_people || true; forget_alerts || true; forget_run_tokens || true' EXIT

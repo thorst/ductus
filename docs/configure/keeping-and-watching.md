@@ -25,7 +25,30 @@ for this interface's quarantined messages past the window: `keep` them in the he
 someone resends, corrects or dismisses them, or `purge` them with the rest
 ([nuance](../nuances/retention.md#quarantined-messages-are-kept-until-resolved-unless-you-say-purge-level-2)).
 
-Neither applies to an HTTP source in `respond` mode: it keeps nothing.
+## Longer: `archive`
+
+[`archive: true`](../reference/config/interface.md#archive) (1.3.1) keeps this interface's messages
+past its `retention`, compressed (4 to 7 times smaller for HL7, measured), in the same database:
+written a few minutes after each message is finished, beside the hot store, never in a message's
+path.
+
+```yaml
+# interfaces/quest-results/interface.yaml, in part
+retention: 3w          # the hot store: the console, resends, the queue
+archive: true          # and kept past it, compressed
+```
+
+Use it for the feeds someone has to look back on for years (results, orders, billing); skip it for
+ADT the source systems keep anyway. Nothing deletes the archive yet (1.3.2 adds windows), so size the
+disk for it first
+([nuance](../nuances/retention.md#the-archive-keeps-everything-until-132-so-size-the-disk-for-it-level-1)),
+and a partition past its retention waits until the archive has its messages
+([nuance](../nuances/retention.md#expired-partitions-wait-for-the-archive-level-2)). Turned on for an
+interface with history, it archives that too
+([nuance](../nuances/retention.md#turning-the-archive-on-archives-the-history-too-level-2)). How it
+works and what to watch: [the archive](../operate/retention.md#the-archive).
+
+None of these apply to an HTTP source in `respond` mode: it keeps nothing.
 
 ## What's expected: `monitor`
 

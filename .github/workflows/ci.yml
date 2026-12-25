@@ -277,6 +277,11 @@ jobs:
       - name: Held area demo (a receiver cut off for weeks, its backlog held past retention, then delivered)
         run: BIN=target/release/ductus bash scripts/demo-held.sh
 
+      - name: Archive demo (an expired partition waits for the archive, a message read back with plain zstd)
+        run: |
+          command -v zstd >/dev/null || sudo apt-get install -y -qq zstd >/dev/null
+          BIN=target/release/ductus bash scripts/demo-archive.sh
+
       - name: Hotspots demo (one patient's message blocks its worker, a receiver down, a hot patient)
         run: BIN=target/release/ductus bash scripts/demo-hotspots.sh
 

@@ -66,6 +66,7 @@ function Interfaces({ query }: { query: UseInfiniteQueryResult<InfiniteData<Sche
   const first = query.data?.pages[0];
   const waiting = first?.needs_confirmation ?? 0;
   const one = interfaces.find((i) => i.needs_confirmation);
+  const archives = interfaces.some((i) => i.archive?.enabled);
   return (
     <>
       {waiting > 0 && (
@@ -87,6 +88,7 @@ function Interfaces({ query }: { query: UseInfiniteQueryResult<InfiniteData<Sche
                 <Th>Keeps</Th>
                 <Th>Configured</Th>
                 <Th>Change</Th>
+                {archives && <Th>Archive</Th>}
                 {canOperate && <Th className="w-0" />}
               </tr>
             </thead>
@@ -103,6 +105,11 @@ function Interfaces({ query }: { query: UseInfiniteQueryResult<InfiniteData<Sche
                   <Td className="text-sm">
                     <ChangeText i={i} />
                   </Td>
+                  {archives && (
+                    <Td className="text-sm">
+                      <ArchiveText archive={i.archive} />
+                    </Td>
+                  )}
                   {canOperate && (
                     <Td>
                       {i.needs_confirmation && (
@@ -142,6 +149,28 @@ function ChangeText({ i }: { i: Schemas["InterfaceRetention"] }) {
     );
   if (i.waiting != null) return <>{i.waiting} days next</>;
   return <span className="text-muted">–</span>;
+}
+
+/** `archive: true` (1.3.1): how much it holds, how well it compresses, and how far behind it is. */
+function ArchiveText({ archive: a }: { archive?: Schemas["InterfaceRetention"]["archive"] }) {
+  if (!a?.enabled) return <span className="text-muted">–</span>;
+  const behind = a.behind_s;
+  return (
+    <>
+      {count(a.messages)} messages, {bytes(a.raw_bytes)} in {bytes(a.stored_bytes)}
+      {a.stored_bytes > 0 && <> ({(a.raw_bytes / a.stored_bytes).toFixed(1)}x)</>}
+      {behind == null ? (
+        <> · not started yet</>
+      ) : behind < 120 ? (
+        <> · through now</>
+      ) : behind < 7200 ? (
+        <> · through {Math.floor(behind / 60)} min ago</>
+      ) : (
+        <span className="font-medium text-warn"> · {Math.floor(behind / 3600)} h behind</span>
+      )}
+      {a.waiting > 0 && <> · {count(a.waiting)} waiting for a destination</>}
+    </>
+  );
 }
 
 /** Deleting messages can't be undone: the interface's name is typed, not just clicked. */
@@ -253,7 +282,9 @@ function Kept({ kept }: { kept: Schemas["KeptPartition"][] }) {
     <Card aria-label="Kept partitions">
       <CardHeader>
         <CardTitle>Expired, but kept</CardTitle>
-        <span className="text-xs text-muted">waiting for a longer retention's change to move their messages</span>
+        <span className="text-xs text-muted">
+          waiting for a longer retention's change to move their messages, or for the archive
+        </span>
       </CardHeader>
       <Table>
         <thead>
@@ -272,7 +303,12 @@ function Kept({ kept }: { kept: Schemas["KeptPartition"][] }) {
               <Td className="text-right tabular-nums">{k.tier} days</Td>
               <Td className="text-right tabular-nums">{count(k.pending)}</Td>
               <Td className="text-right tabular-nums">{count(k.quarantined)}</Td>
-              <Td>{k.kept_for.join(", ")}</Td>
+              <Td>
+                {[
+                  ...k.kept_for,
+                  ...(k.archiving.length > 0 ? [`not archived yet for ${k.archiving.join(", ")}`] : []),
+                ].join(", ")}
+              </Td>
             </tr>
           ))}
         </tbody>

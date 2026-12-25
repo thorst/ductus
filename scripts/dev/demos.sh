@@ -28,6 +28,7 @@ echo "##### destinations";    bash scripts/demo-destinations.sh | tail -1
 echo "##### routing";         bash scripts/demo-routing.sh | tail -1
 echo "##### retention";       bash scripts/demo-retention.sh | tail -1
 echo "##### held area";       bash scripts/demo-held.sh | tail -1
+echo "##### archive";         bash scripts/demo-archive.sh | tail -1
 echo "##### hotspots";        bash scripts/demo-hotspots.sh | tail -1
 echo "##### fallback";        bash scripts/demo-fallback.sh | tail -1
 echo "##### link-failover";   bash scripts/demo-link-failover.sh | tail -1

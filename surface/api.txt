@@ -56,6 +56,14 @@ AllowedName.name: text
 Appearance.colors: object
 Appearance.saved: boolean
 Appearance.theme: text
+Archive.behind_s: integer
+Archive.enabled: boolean
+Archive.messages: integer
+Archive.raw_bytes: integer
+Archive.segments: integer
+Archive.stored_bytes: integer
+Archive.through: text
+Archive.waiting: integer
 AuditEntry.action: text
 AuditEntry.actor: text
 AuditEntry.actor_kind: text
@@ -613,6 +621,7 @@ InterfacePage.interfaces: list of InterfaceStatus
 InterfacePage.matched: integer
 InterfacePage.next_before: text
 InterfacePage.totals: InterfaceTotals
+InterfaceRetention.archive: Archive
 InterfaceRetention.change: Change
 InterfaceRetention.configured: integer
 InterfaceRetention.days: integer
@@ -654,6 +663,7 @@ IsolateInfo.interface: text
 IsolateInfo.rising: HeapRise
 IsolateInfo.runs: list of text
 IsolateInfo.thread: text
+KeptPartition.archiving: list of text
 KeptPartition.kept_for: list of text
 KeptPartition.partition: text
 KeptPartition.pending: integer

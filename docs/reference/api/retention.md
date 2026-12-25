@@ -43,6 +43,21 @@ Confirm an interface's shorter retention, which deletes its messages past it. It
 
 The JSON bodies the operations above take and return.
 
+### `Archive`
+
+An interface's archive: its messages kept past their retention, compressed (1.3.1). Counted as they're written, so reading this costs nothing.
+
+| Field | Type | |
+|---|---|---|
+| `behind_s` (optional) | number or null | How far `through` is behind now, in seconds: about 5 minutes when it keeps up (a message is archived 5 minutes after it's received, and a quiet interface's segment waits up to an hour to fill). Hours mean it's catching up, or no engine runs its archive. |
+| `enabled` | true or false | `archive: true` now. Off: what it archived stays; its partitions no longer wait for it. |
+| `messages` | number | Messages archived, what they took as received, what they take in the archive (the compressed segments; the index rows add about 164 bytes each), and in how many segments. |
+| `raw_bytes` | number |  |
+| `segments` | number |  |
+| `stored_bytes` | number |  |
+| `through` (optional) | time (RFC 3339) or null | Every message received before this is archived, or waiting for a destination and archived once it's finished (`waiting`). Absent until its first pass. |
+| `waiting` | number | Passed while waiting for a destination: archived once they're finished. |
+
 ### `Change`
 
 | Field | Type | |
@@ -92,6 +107,7 @@ The JSON bodies the operations above take and return.
 
 | Field | Type | |
 |---|---|---|
+| `archive` (optional) | [`Archive`](#archive) or null |  |
 | `change` (optional) | [`Change`](#change) or null |  |
 | `configured` | number | What interface.yaml (or ductus.yaml) says, in days. |
 | `days` | number | The retention in force: its new messages are kept this many days. |
@@ -104,6 +120,7 @@ The JSON bodies the operations above take and return.
 
 | Field | Type | |
 |---|---|---|
+| `archiving` | list of text | Interfaces that archive, with messages in it not archived yet (1.3.1): it waits for them. |
 | `kept_for` | list of text | Interfaces that now keep their messages longer, with messages still in it. |
 | `partition` | text |  |
 | `pending` | number |  |

@@ -1,0 +1,78 @@
+# The archive's format
+
+How the archive keeps an interface's messages (1.3.1), written down so that a site can read its own archive without Ductus: with `psql`, `base64` and the plain [`zstd`](https://github.com/facebook/zstd) tool, or a few lines in any language with a zstd library. What the archive is for and how to turn it on: [Retention and storage](../operate/retention.md#the-archive).
+
+**This page is a promise; the tables aren't.** As [the schema](../schema.md) says of every table, the archive's tables can change in a release (a migration would carry the data over). The segment format can't change without a new `format` number, and a Ductus that writes a new format still reads every older one. Read through the REST API where it serves what you need (1.3 adds search there); read the tables this way when you need the archive without a running engine (an audit, a migration off Ductus, a restore of a database backup on its own).
+
+## What's where
+
+Three tables, partitioned by month (`archive_segments_202612`, `archive_index_202612`), described in [the schema](../schema.md#archive_segments):
+
+- **`archive_segments`**: the messages, compressed. One row holds one interface's messages of one month, in `id` order, about 1 MB of them as received (fewer at the end of a quiet hour; one when a message is over 1 MB on its own).
+- **`archive_index`**: a row per archived message: its `interface`, `message_id`, `received_at`, `ordering_key` (the MRN, for HL7 by default), `control_id` (MSH-10), `message_type` (MSH-9's message code and trigger event, `ADT^A08`), `status` when it was archived, and where it is: `segment_id`, `seg_offset`, `length`.
+- **`archive_progress`**: a row per archiving interface: where it stands and how big it is.
+
+## A segment, format 1
+
+`archive_segments.data` with `format` = `1` is **one zstd frame**, written at level 3 with zstd's content checksum on (so `zstd -d` refuses a damaged segment instead of returning wrong bytes). Uncompressed, it's each message in turn:
+
+| bytes | what |
+|---|---|
+| 4 | The message's length in bytes, `n`: an unsigned 32-bit integer, little-endian. |
+| `n` | The message as received: the same bytes as `messages.payload` (an HL7 message keeps its `\r` segment separators). |
+
+repeated for every message in the segment, nothing before the first and nothing after the last. `archive_segments.messages` says how many there are and `raw_bytes` how many bytes the whole thing is uncompressed (lengths included). An index row's `seg_offset` is where its message's bytes start in the uncompressed segment, past its length (so the length is the 4 bytes before it), and `length` is `n`.
+
+Every segment was decompressed and compared with what went in before it was written, in the same transaction as its index rows: an index row always points at a segment that holds its message.
+
+## Reading one message
+
+The segment and the place from the index (here by control id; by `ordering_key` and `received_at` for a patient's messages, which is what the index is for):
+
+```bash
+# One message, by its MSH-10, read with psql, base64 and zstd.
+read -r SEG OFF LEN < <(psql -tA -c "SELECT segment_id, seg_offset, length FROM archive_index
+                                     WHERE interface = 'arch' AND control_id = 'H1234'" | tr '|' ' ')
+psql -tA -c "SELECT encode(data, 'base64') FROM archive_segments WHERE id = $SEG" | base64 -d | zstd -dc >segment
+tail -c +$((OFF + 1)) segment | head -c "$LEN" | tr '\r' '\n' | head -3
+```
+
+```text
+MSH|^~\&|EPIC|EAST|DUCTUS|EAST|202611250800||ADT^A08^ADT_A01|H1234|P|2.5.1
+EVN|A08|202611250800
+PID|1||1000034^^^EAST^MR||4E09957^AB4B3A^Q||19740214|F|||1334 0EAF1DE8 ST^^EAST^PA^19234||555-1234
+```
+
+(`scripts/demo-archive.sh` runs these lines and compares what they read with the message in the hot store.)
+
+## Reading a whole segment
+
+Every message in it, in order, in Python with the [`zstandard`](https://pypi.org/project/zstandard/) package:
+
+```python
+import struct, zstandard
+
+def messages(data: bytes):
+    """The messages of one format-1 segment (archive_segments.data), as received."""
+    raw = zstandard.ZstdDecompressor().decompress(data)  # checks the frame's checksum
+    at = 0
+    while at < len(raw):
+        (n,) = struct.unpack_from("<I", raw, at)
+        yield raw[at + 4 : at + 4 + n]
+        at += 4 + n
+```
+
+The `n`th message read this way is the one whose index row has the `n`th smallest `seg_offset` in that segment, and messages are in `id` order, so `message_id` pairs them up as well.
+
+## What it costs
+
+Measured on 40,000 messages of each kind (planning, 2026-12-25), as received and in a segment, with the index row's 164 bytes (with its two indexes) on top:
+
+| messages | as received | in a segment | ratio |
+|---|---|---|---|
+| ADT | 1,443 B | 330 B | 4.4x |
+| Lab results | 1,676 B | 235 B | 7.1x |
+| Clinical notes | 7,074 B | 1,706 B | 4.1x |
+| Random bytes (the worst case) | 2,531 B | 1,544 B | 1.6x |
+
+Compressing runs at 150 to 350 MB/s, decompressing at 800 to 1,700 MB/s, on one core. Reading one message back decompresses its whole segment: 2.4 ms for a segment of 2,000 ADT messages, 15 ms for clinical notes. Why segments and not each message compressed alone: zstd finds repetition only within what it compresses together, and a feed's messages repeat each other (the same MSH, the same segment names, the same facility codes). An ADT message alone took 904 bytes (1.6x); in a segment, 330. A dictionary trained on the feed brought one message alone to 358 bytes, close to a segment, but it would have to be trained for each feed, kept as long as anything compressed with it, and handed to anyone reading the archive; a segment needs nothing but zstd.

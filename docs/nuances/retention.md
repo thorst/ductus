@@ -33,3 +33,27 @@ What could surprise you here, why it is so, and what to do. Each entry has a lev
 ## Shortening frees disk when partitions go, not at once (level 4)
 - **What:** deleted messages leave space that Postgres reuses only within the same partition, and old partitions get no new messages. The disk space comes back when their partitions are dropped, at most the old window later.
 - **What to do:** to free space now, shorten and then, off-hours, `VACUUM FULL` the affected old partitions yourself (it locks each while it runs). A built-in compaction is planned.
+
+## The archive keeps everything until 1.3.2, so size the disk for it (level 1)
+- **What:** an interface with `archive: true` (1.3.1) keeps every message in the archive, compressed, past its `retention`, and nothing deletes them yet: windows for the archive come in 1.3.2. Each archived message takes its compressed size plus about 164 bytes for its index row (measured): about 500 bytes for a typical ADT message (330 compressed), 400 for a lab result, 1.9 KB for a long clinical note.
+- **Why:** an archive that deleted on a default nobody chose would lose what someone may be obliged to keep; the windows have to be said on purpose.
+- **What to do:** before turning it on, multiply: 1M ADT messages a day is about 0.5 GB a day, 180 GB a year. Watch `ductus_archive_bytes{as="stored"}` and the database's disk. Archive the feeds someone has to look back on for years (results, orders, billing), not ADT the source systems keep anyway.
+
+## Expired partitions wait for the archive (level 2)
+- **What:** a message is archived once it's at least 5 minutes old and isn't pending; until then it stays in the hot store even past its retention. An expired partition with a message the archive doesn't have yet is kept (the log says `expired partition kept`, and `ductus retention` says `not archived yet for <interface>`); it drops at the next hourly run after the archive has it. A pending message goes to the held area as usual and is archived once it's delivered, wherever it is then. Shortening retention deletes only messages already archived.
+- **Why:** the archive is the copy that outlives the hot store; dropping a partition first would lose messages for good.
+- **What to do:** nothing while it keeps up. `ductus_archive_behind_seconds` growing past an hour means it doesn't (no engine runs it, or writing fails: the engine log says why); the hot store grows with it, a day of messages a day.
+
+## Turning the archive on archives the history too (level 2)
+- **What:** `archive: true` on an interface with messages already in the hot store archives them all, oldest first, in the background, busy at most half the time, then keeps up with new ones. Turned off, nothing waits for it (expired partitions drop on time); turned on again, it carries on from where it stopped, with everything still in the hot store from meanwhile.
+- **What to do:** turn it on when the database has room to spare for a while: archiving weeks of a busy feed reads all of it once.
+
+## An archived message keeps the status it had then (level 3)
+- **What:** the archive's index records each message's status when it was archived. Finished messages don't change, so it's their final status, except a quarantined message resolved later (resent or dismissed, which happen after it was archived): the archive still says quarantined. What was received is the same either way; the resend itself is a new message, archived with its own status.
+- **Why:** an archived row is written once and never updated: no writes to the archive for every resolution, and nothing for an audit to wonder about.
+- **What to do:** for what happened to a message after it was archived, read the audit log (`ductus audit`), kept six years by default.
+
+## An interface removed with the archive on is still archived (level 3)
+- **What:** the archive runs in one task per engine for every interface the database archives, its own and any other engine's. An interface removed from the project with `archive: true` keeps being archived until what's left of it in the hot store is, and its archive stays.
+- **Why:** its expired partitions can only go once it's archived; an archive that stopped with the interface would hold them forever.
+- **What to do:** nothing; to stop archiving an interface, deploy it with `archive: false` (or no `archive`) first.

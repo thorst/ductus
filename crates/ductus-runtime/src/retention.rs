@@ -42,6 +42,10 @@ pub struct Retention {
     ended: tokio_util::sync::CancellationToken,
     /// ductus.yaml's, for an interface a deploy adds (`configured`).
     defaults: Defaults,
+    /// The archive's task (1.3.1): started once an interface archives.
+    archiver: Arc<crate::archive::Archiver>,
+    /// `archive:` per interface, set by `apply`.
+    archive: Vec<(String, bool)>,
 }
 
 /// What the last hourly run found.
@@ -60,6 +64,8 @@ pub struct Configured {
     pub days: Tier,
     /// `quarantined: purge`.
     pub purge_quarantined: bool,
+    /// `archive: true` (1.3.1).
+    pub archive: bool,
 }
 
 /// What ductus.yaml says for interfaces that don't say (`retention:`, `quarantined:`).
@@ -76,6 +82,7 @@ impl Configured {
             name: config.name.clone(),
             days: config.retention.unwrap_or(defaults.retention).days() as Tier,
             purge_quarantined: config.quarantined.unwrap_or(defaults.quarantined) == ductus_core::Quarantined::Purge,
+            archive: config.archive,
         }
     }
 }
@@ -101,6 +108,8 @@ impl Retention {
             })
             .collect();
         Ok(Arc::new(Self {
+            archiver: crate::archive::Archiver::new(store.clone(), ended.clone()),
+            archive: configured.iter().map(|c| (c.name.clone(), c.archive)).collect(),
             store,
             interfaces: RwLock::new(interfaces),
             purge: configured.into_iter().map(|c| (c.name, c.purge_quarantined)).collect(),
@@ -122,6 +131,21 @@ impl Retention {
             self.applied(m, &state).await;
         }
         self.store.set_quarantined(&self.purge).await?;
+        self.store.set_archiving(&self.archive).await?;
+        if self.archive.iter().any(|(_, on)| *on) {
+            self.archiver.start();
+        } else {
+            // Another engine's interfaces may archive (or one removed from every project, with
+            // messages left): looked at beside the start, not in its path.
+            let (store, archiver) = (self.store.clone(), self.archiver.clone());
+            tokio::spawn(async move {
+                match store.archive_progress().await {
+                    Ok(all) if all.iter().any(|p| p.enabled) => archiver.start(),
+                    Ok(_) => {}
+                    Err(e) => tracing::warn!(error = %format!("{e:#}"), "archive: reading its progress failed"),
+                }
+            });
+        }
         tokio::spawn(self.ended.clone().run_until_cancelled_owned(run_changes(Arc::downgrade(self))));
         tokio::spawn(self.ended.clone().run_until_cancelled_owned(drop_expired(Arc::downgrade(self))));
         Ok(())
@@ -157,6 +181,10 @@ impl Retention {
     pub async fn add(&self, c: Configured) -> Result<Arc<AtomicI16>> {
         let state = self.store.apply_retention(&c.name, c.days).await?;
         self.store.set_quarantined(&[(c.name.clone(), c.purge_quarantined)]).await?;
+        self.store.set_archiving(&[(c.name.clone(), c.archive)]).await?;
+        if c.archive {
+            self.archiver.start();
+        }
         let m = {
             let mut interfaces = self.interfaces.write().unwrap_or_else(|e| e.into_inner());
             match interfaces.iter_mut().find(|m| m.name == c.name) {
@@ -226,6 +254,16 @@ impl Retention {
         m.tier.store(state.days, Relaxed);
         self.kick.notify_one();
         Ok(Some(state))
+    }
+
+    /// Every interface's archive (the database's: any engine's interfaces), as written.
+    pub async fn archive(&self) -> Result<Vec<ductus_store::ArchiveProgress>> {
+        self.store.archive_progress().await
+    }
+
+    /// The archive's task runs in this engine.
+    pub fn archiving(&self) -> bool {
+        self.archiver.running()
     }
 
     /// When expired partitions were last dropped, those that had to stay, and the held area.
@@ -390,7 +428,8 @@ async fn drop_expired(retention: std::sync::Weak<Retention>) {
                         pending = kept.pending,
                         quarantined = kept.quarantined,
                         kept_for = %kept.kept_for.join(", "),
-                        "expired partition kept: it still holds messages someone needs"
+                        archiving = %kept.archiving.join(", "),
+                        "expired partition kept: it still holds messages someone needs, or the archive doesn't have yet"
                     );
                 }
                 let quarantined: i64 = run.held.interfaces.iter().map(|i| i.quarantined).sum();

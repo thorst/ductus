@@ -123,7 +123,9 @@ fn the_reference_pages_are_current() {
     let (mut made, mut committed) = (Vec::new(), Vec::new());
     files(&dir.path().join("reference"), &dir.path().join("reference"), &mut made);
     files(&docs.join("reference"), &docs.join("reference"), &mut committed);
-    committed.retain(|p| p != Path::new("libraries.md")); // scripts/dev/dependencies.sh's
+    // Not made by `ductus reference`: scripts/dev/dependencies.sh's, and the archive's format (written
+    // by hand: it's a promise to readers outside Ductus, docs/reference/archive.md).
+    committed.retain(|p| p != Path::new("libraries.md") && p != Path::new("archive.md"));
     made.sort();
     committed.sort();
     if made != committed {

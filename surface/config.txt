@@ -781,6 +781,7 @@ interfaces/**/interface.yaml about: About
 interfaces/**/interface.yaml alert.mute: yes/no
 interfaces/**/interface.yaml alert.to: list of text
 interfaces/**/interface.yaml alert: AlertOptions
+interfaces/**/interface.yaml archive: yes/no
 interfaces/**/interface.yaml custom: object
 interfaces/**/interface.yaml dedicated_pools: map of number
 interfaces/**/interface.yaml dedupe.keys: list of path, { regex } or { script }

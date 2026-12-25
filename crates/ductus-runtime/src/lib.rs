@@ -6,6 +6,7 @@ pub mod alerts;
 pub mod allow;
 pub mod api;
 pub mod api_doc;
+pub mod archive;
 pub mod audit;
 pub mod callers;
 pub mod cert_show;

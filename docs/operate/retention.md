@@ -65,8 +65,69 @@ Change `retention:` in interface.yaml (or ductus.yaml) and deploy.
 
 **Choose the window** your team looks back over when a problem surfaces: `1w` for busy feeds
 nobody looks back on, `7w` where problems show up weeks later (billing, a monthly
-reconciliation). Longer history belongs in the source system or an archive; the engine isn't a
-data warehouse, and a long-term store with search is planned (v1.3).
+reconciliation). Longer than that: [the archive](#the-archive), compressed, for the feeds that need
+it, rather than a longer window for everything.
+
+## The archive
+
+An interface with [`archive: true`](../configure/keeping-and-watching.md#longer-archive) (1.3.1)
+keeps its messages past its window too, compressed, in the same database: the hot store keeps the
+last weeks for the console, resends and the queues; the archive keeps the rest.
+
+- **Written beside the hot store, never in a message's path**: one task per engine archives each
+  message once it's 5 minutes old and finished (pending ones once they're delivered), a segment of
+  about 1 MB of one interface's messages at a time, busy at most half the time. Nothing is written
+  to the messages themselves, and an engine that archives nothing starts no task.
+- **4 to 7 times smaller for HL7** (measured: ADT 4.4x, lab results 7.1x, clinical notes 4.1x),
+  plus about 164 bytes per message for what it's found by (MRN, control id, type, status, when).
+- **Nothing leaves the hot store before the archive has it**: an expired partition waits
+  ([nuance](../nuances/retention.md#expired-partitions-wait-for-the-archive-level-2)), so an archive
+  that falls behind keeps messages longer, never loses them.
+- **One engine per interface's archive**, whichever engine gets to it; any engine on the database
+  archives every interface that says so, including one no project runs any more
+  ([nuance](../nuances/retention.md#an-interface-removed-with-the-archive-on-is-still-archived-level-3)).
+- **Kept until 1.3.2** adds windows for it: size the disk for all of it
+  ([nuance](../nuances/retention.md#the-archive-keeps-everything-until-132-so-size-the-disk-for-it-level-1)).
+- **Written once**: what a message was received as, and its status then; a quarantined message
+  resolved after it was archived still says quarantined there
+  ([nuance](../nuances/retention.md#an-archived-message-keeps-the-status-it-had-then-level-3)).
+- **Readable without Ductus**: [the format](../reference/archive.md) is written down, and a segment
+  is a plain zstd frame.
+
+`ductus retention` adds each archiving interface's archive. From `scripts/demo-archive.sh` (which
+archives 2 seconds after receipt instead of 5 minutes), once 2,000 messages of history and 500 new
+ones were archived:
+
+```text
+$ ductus retention
+arch                         1w  archived: 2500 messages, 694.8 KB as received in 111.7 KB (6.2x), through now
+```
+
+and before, while the archive couldn't run yet (the demo held its cutoff decades back, hence the hours), with the expired partition kept for it:
+
+```text
+$ ductus retention
+arch                         1w  archived: 0 messages, 0 bytes as received in 0 bytes, through 277777 h ago (catching up, or no engine archives it)
+
+expired partitions kept:
+  messages_t7_20261125: not archived yet for arch
+```
+
+`through` is how far it has got: about 5 minutes ago while it keeps up, up to an hour more on a
+quiet interface (a short segment waits to fill). The console's Retention page shows the same in
+its Archive column. In Prometheus:
+
+```text
+ductus_archive_messages{interface="arch"} 2500
+ductus_archive_bytes{interface="arch",as="received"} 711486
+ductus_archive_bytes{interface="arch",as="stored"} 114350
+ductus_archive_behind_seconds{interface="arch"} 2
+```
+
+**When to act:** `ductus_archive_behind_seconds` over 2 hours (7200) means it isn't keeping up:
+the engine log says why (`archive: writing failed`), or no engine runs (the archive runs in the
+engines, not on its own). Its expired partitions are kept meanwhile, a day's messages more each
+day. `ductus_archive_bytes{as="stored"}` is what to watch for the disk.
 
 ## How much space
 
@@ -76,6 +137,10 @@ deliveries, measured), and whatever is held. A 7w window keeps up to 56 days, so
 An engine that receives over a [Ductus link](../configure/link.md) also keeps about 200 bytes per
 message received that way, for as long as the longest retention of its link interfaces (16 GB
 for 50 messages a second kept 3 weeks; [the details](../nuances/link.md#the-receiving-engine-keeps-each-messages-link-id-as-long-as-the-messages-level-4)).
+
+An interface with [the archive](#the-archive) adds, for every message from when it was turned on,
+its compressed size plus about 164 bytes (about 500 bytes for a typical ADT message, 1.9 KB for a
+long clinical note), kept until 1.3.2's windows; `ductus_archive_bytes` counts it as it's written.
 
 Measure it on your own traffic after a week rather than estimating for long:
 
@@ -109,8 +174,8 @@ the speed, and keeping long queries off the message tables.
 
 ## What's not there
 
-- **No archive or export** of old messages yet: past the window they're gone (planned, with
-  long-term storage, v1.3).
+- **No search of the archive yet**, and no windows for it (1.3.3 and 1.3.2): until then, read it
+  as [its format](../reference/archive.md) says, and size the disk for all of it.
 - **No per-day windows** (30 days, 90 days): only the three, for the reason above.
 - **No legal hold** on a single patient's messages: if one is needed, copy them out (the
   [schema](../schema.md) describes the tables) before their partition goes.
