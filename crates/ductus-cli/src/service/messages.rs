@@ -16,6 +16,10 @@ pub const ACCOUNT_CHANGED: u32 = 1007;
 /// A standby (`--standby`, the official build) waits to take over: `%1` the details.
 pub const STANDING_BY: u32 = 1008;
 pub const INTERFACE_STOPPED: u32 = 1010;
+/// The stall detector's report (1.2.10): `%1` it.
+pub const STALLED: u32 = 1011;
+/// The last run hung and the service ended it (1.2.10): `%1` the details.
+pub const PREVIOUS_RUN_HUNG: u32 = 1012;
 pub const CRITICAL_ALERT: u32 = 1020;
 /// Written by ductus-service.exe (`ductus_service::eventlog`, the same numbers).
 pub const CRASH_RESTARTED: u32 = 1030;
@@ -51,6 +55,14 @@ pub const MESSAGES: &[(u32, &str)] = &[
     (
         INTERFACE_STOPPED,
         "An interface was stopped: its code ran away. Its messages wait until the code is fixed and the engine is restarted.%n%n%1",
+    ),
+    (
+        STALLED,
+        "The Ductus engine's scheduler stopped running for 10 s: what it was doing follows. Unless it runs again, the service ends it 20 s later and starts it again.%n%n%1",
+    ),
+    (
+        PREVIOUS_RUN_HUNG,
+        "The last run of Ductus hung, and the service ended it and started it again. The messages it had in hand are processed again. A hang is a defect: run ductus report hang and send us the file it makes.%n%n%1",
     ),
     (CRITICAL_ALERT, "A critical alert fired.%n%n%1"),
     (
@@ -116,6 +128,16 @@ pub const ABOUT: &[(u32, &str, &str)] = &[
         INTERFACE_STOPPED,
         "Error",
         "An interface's code was stopped: it ran past its `timeout` three times in a row, or out of memory. Its messages wait; fix the code, deploy it and restart the service.",
+    ),
+    (
+        STALLED,
+        "Error",
+        "The stall detector found the engine's scheduler stopped for 10 s (a deadlock, a thread blocked on a share or disk that stopped answering): the text is what each destination's worker had in hand and the database pool. The service ends the engine 20 s later unless it runs again (1030 follows; a stall that ends says so in the log and counts in `ductus_stalls_total`). Run `ductus report hang` and send us its file.",
+    ),
+    (
+        PREVIOUS_RUN_HUNG,
+        "Warning",
+        "Written by the start after a hang: the previous run hung and the service ended it (the time, how many hangs within 10 minutes, where its stall report and dump are). The `hung` alert fires too. A third hang within 10 minutes leaves the service stopped (1003, exit code 4). Run `ductus report hang` and send us its file.",
     ),
     (
         CRITICAL_ALERT,

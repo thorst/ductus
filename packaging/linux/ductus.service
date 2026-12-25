@@ -36,6 +36,11 @@ RuntimeDirectoryMode=0700
 # within DUCTUS_STOP_TIMEOUT (30 s). Give it longer than that before systemd kills it.
 KillSignal=SIGTERM
 KillMode=mixed
+# A stop asks the engine to stop (SIGTERM) and waits for it: after a handover the service's
+# process is the new engine, which the old one started, and systemd neither waits for a main
+# process it didn't start nor gives it time ("not our child"): without this, its SIGTERM is
+# followed at once by SIGKILL, ending it mid-drain. Ends at once if there's no process (a crash).
+ExecStop=/bin/sh -c '[ -n "$$MAINPID" ] || exit 0; kill -TERM "$$MAINPID" 2>/dev/null || exit 0; while kill -0 "$$MAINPID" 2>/dev/null; do sleep 0.1; done'
 TimeoutStopSec=45
 # A hung engine (deadlocked, its process stopped) would keep its database sessions, and with them
 # its interfaces, a cluster's lanes and a standby's turn, however long it hangs. Once it runs, it
@@ -44,6 +49,13 @@ TimeoutStopSec=45
 # `WatchdogSec=0` in a drop-in turns this off (to hold the engine in a debugger, say).
 WatchdogSec=30
 TimeoutAbortSec=10
+# What a hang leaves: the engine's stall reports (what it was doing, written 10 s into a stall)
+# and, written here when systemd ended it for hanging, a line the next start takes to say it,
+# alert (`hung`) and count it. A start after the 3rd hang within 10 minutes doesn't run (exit 4,
+# below): an engine that hangs each time it starts waits for a person. `ductus report hang` puts
+# it all in one file to send us.
+Environment=DUCTUS_HANGS=/var/lib/ductus/hangs
+ExecStopPost=/bin/sh -c 'if [ "$$SERVICE_RESULT" = watchdog ]; then mkdir -p "$$DUCTUS_HANGS" && echo "$$(date +%%s) watchdog" >> "$$DUCTUS_HANGS/new"; fi'
 Restart=on-failure
 # After a crash senders wait this long plus the start (their connections queue; none refused).
 RestartSec=5
@@ -51,8 +63,8 @@ RestartSec=5
 SuccessExitStatus=0
 # A refused start exits 3: another engine runs these interfaces on the database. Trying again
 # every 5 s doesn't change that; a person has to act (`journalctl -u ductus` says what), then
-# `systemctl start ductus`.
-RestartPreventExitStatus=3
+# `systemctl start ductus`. 4: it was ended for hanging 3 times within 10 minutes (above).
+RestartPreventExitStatus=3 4
 # Many connections: one per sender and receiver, and the database pool.
 LimitNOFILE=65536
 

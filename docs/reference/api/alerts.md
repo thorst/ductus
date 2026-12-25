@@ -164,8 +164,8 @@ The JSON bodies the operations above take and return.
 | `acknowledged_by` (optional) | text or null |  |
 | `destination` (optional) | text or null | The destination; for a certificate, `host:port`. |
 | `id` | number |  |
-| `interface` | text | The interface; for a certificate, its resource. |
-| `key` | text | `iface:<interface>`, `dest:<interface>/<destination>` or `cert:<resource>:<host>:<port>`. |
+| `interface` | text | The interface; for a certificate, its resource; for the engine's own, its server. |
+| `key` | text | `iface:<interface>`, `dest:<interface>/<destination>`, `cert:<resource>:<host>:<port>` or `engine:<server>` (the engine's own, 1.2.10). |
 | `last_notified_at` (optional) | time (RFC 3339) or null | When people were last told (or will be, once quiet hours end). |
 | `muted` | true or false | Its interface says `alert: { mute: true }`: nothing is ever sent about it. |
 | `notifications` | number | Notifications sent since it fired. |
@@ -175,7 +175,7 @@ The JSON bodies the operations above take and return.
 | `silenced_by` (optional) | text or null |  |
 | `silenced_until` (optional) | time (RFC 3339) or null | Set while silenced: nothing is sent until then. |
 | `since` (optional) | time (RFC 3339) or null | Bad since. |
-| `state` | text | `ok`, or what is wrong: `error`, `stalled`, `behind` (a destination), `stopped`, `silent`, `missed`, `keyless` (an interface), `certificate` (expiring or expired). |
+| `state` | text | `ok`, or what is wrong: `error`, `stalled`, `behind` (a destination), `stopped`, `silent`, `missed`, `keyless`, `hotspot` (an interface), `fallback` (a destination), `certificate` (expiring or expired), `hung` (the engine on its server hung and the service ended it). |
 | `summary` (optional) | text or null | The health view's words, as of the last check. |
 
 ### `AlertsOverview`

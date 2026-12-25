@@ -10,4 +10,4 @@ alerts:
   channels:
     phones: { sms: "+15551234567" }
   rules:
-    - { when: [error, stalled, stopped], severity: critical, to: [phones] }
+    - { when: [error, stalled, stopped, hung], severity: critical, to: [phones] }

@@ -357,7 +357,12 @@ pub async fn start(engine: &Arc<Engine>) {
     // Its rounds end with the engine's run (Engine::ended).
     let ended = engine.ended.clone();
     let Some(a) = engine.alerts.clone() else { return };
-    let keys = alert_keys(&engine.interfaces(), &engine.certificates());
+    let mut keys = alert_keys(&engine.interfaces(), &engine.certificates());
+    if crate::hangs::dir().is_some() {
+        // Its own, when a service watches it (`hung`): one per server.
+        let host = crate::audit::host_name();
+        keys.push((alerts::engine_key(&host), host, None));
+    }
     if let Err(e) = engine.store.ensure_alerts(&keys).await {
         tracing::error!(error = %format!("{e:#}"), "could not set up alerts: none will be sent");
         return;
@@ -563,6 +568,9 @@ pub async fn evaluate(engine: &Engine) -> Result<()> {
         }
     }
     judged.extend(judge_certificates(engine, a, now).await?);
+    if crate::hangs::dir().is_some() {
+        judged.push(judge_hangs(crate::hangs::found(), now, judge));
+    }
     let rows: HashMap<String, AlertRow> =
         engine.store.alerts().await?.into_iter().map(|r| (r.key.clone(), r)).collect();
     let mut accounts = None;
@@ -605,6 +613,40 @@ pub async fn evaluate(engine: &Engine) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// The engine's own alert (`hung`): open while its last hang is under `hangs::ALERT_FOR` old.
+fn judge_hangs(
+    found: Option<&crate::hangs::Found>,
+    now: DateTime<Utc>,
+    judge: impl Fn(Option<Condition>) -> Now,
+) -> Judged {
+    let host = crate::audit::host_name();
+    let last = found.and_then(crate::hangs::Found::last);
+    let open = chrono::Duration::from_std(crate::hangs::ALERT_FOR).unwrap_or_default();
+    let (condition, summary) = match last {
+        Some(at) if now - at < open => {
+            let recent = found.map_or(1, |f| f.recent);
+            let report = match found.and_then(|f| f.report.as_ref()) {
+                Some(p) => format!("what it was doing is in {}", p.display()),
+                None => "no stall report was written (the whole process stopped, or the detector couldn't run)".into(),
+            };
+            let summary = format!(
+                "The engine on {host} hung and the service ended it and started it again at {} ({recent} within 10 minutes); {report}. A hang is a defect: send us the report (`ductus report hang`).",
+                at.format("%Y-%m-%d %H:%M:%S UTC")
+            );
+            (Some(Condition::Hung), summary)
+        }
+        Some(at) => (None, format!("The engine on {host} last hung at {}.", at.format("%Y-%m-%d %H:%M:%S UTC"))),
+        None => (None, format!("The engine on {host} hasn't hung since it started.")),
+    };
+    Judged {
+        key: alerts::engine_key(&host),
+        now: Judgement::Health(judge(condition)),
+        summary,
+        owner: String::new(),
+        options: AlertOptions::default(),
+    }
 }
 
 /// Each certificate the engine connects to, from its last check, and each it presents, from what
@@ -853,6 +895,31 @@ fn backoff(attempts: i32) -> chrono::Duration {
 mod tests {
     use super::*;
     use ductus_core::alerts::WebhookFormat;
+
+    #[test]
+    fn the_engine_s_hung_alert_is_open_for_an_hour_after_its_last_hang() {
+        let judge = |c: Option<Condition>| match c {
+            Some(c) => Now::Bad(c, Severity::Critical),
+            None => Now::Fine,
+        };
+        let hung = DateTime::from_timestamp(1_766_600_000, 0).unwrap();
+        let found = crate::hangs::Found {
+            new: vec![hung],
+            recent: 2,
+            total: 5,
+            report: Some("/var/lib/ductus/hangs/stall-x.txt".into()),
+        };
+        let soon = judge_hangs(Some(&found), hung + chrono::Duration::minutes(59), judge);
+        assert!(soon.key.starts_with("engine:"), "{}", soon.key);
+        assert!(matches!(soon.now, Judgement::Health(Now::Bad(Condition::Hung, Severity::Critical))));
+        assert!(soon.summary.contains("(2 within 10 minutes)"), "{}", soon.summary);
+        assert!(soon.summary.contains("/var/lib/ductus/hangs/stall-x.txt"), "{}", soon.summary);
+        assert!(soon.summary.contains("ductus report hang"), "{}", soon.summary);
+        let later = judge_hangs(Some(&found), hung + chrono::Duration::minutes(61), judge);
+        assert!(matches!(later.now, Judgement::Health(Now::Fine)), "recovers after the hour");
+        let never = judge_hangs(None, hung, judge);
+        assert!(matches!(never.now, Judgement::Health(Now::Fine)) && never.summary.contains("hasn't hung"));
+    }
 
     #[test]
     fn retries_back_off_to_an_hour() {

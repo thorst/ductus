@@ -1442,14 +1442,21 @@ mod linux {
             command.env_clear().envs(environment.iter().cloned());
         }
         // systemd's: these were for this process (MAINPID, the sockets it passed, the watchdog's
-        // pid), and its notify socket and watchdog are the service's (the unit's, not whatever
-        // `ductus reload --with-environment` read).
-        for name in
-            ["MAINPID", "LISTEN_PID", "LISTEN_FDS", "LISTEN_FDNAMES", "NOTIFY_SOCKET", "WATCHDOG_PID", "WATCHDOG_USEC"]
-        {
+        // pid), and its notify socket, watchdog and hangs folder are the service's (the unit's, not
+        // whatever `ductus reload --with-environment` read).
+        for name in [
+            "MAINPID",
+            "LISTEN_PID",
+            "LISTEN_FDS",
+            "LISTEN_FDNAMES",
+            "NOTIFY_SOCKET",
+            "WATCHDOG_PID",
+            "WATCHDOG_USEC",
+            crate::hangs::DIR_VAR,
+        ] {
             command.env_remove(name);
         }
-        for name in ["NOTIFY_SOCKET", "WATCHDOG_USEC"] {
+        for name in ["NOTIFY_SOCKET", "WATCHDOG_USEC", crate::hangs::DIR_VAR] {
             if let Some(value) = std::env::var_os(name) {
                 command.env(name, value);
             }

@@ -29,6 +29,7 @@ mod files;
 pub mod gate;
 pub mod git;
 pub mod handover;
+pub mod hangs;
 pub mod health;
 pub mod heap_trend;
 pub mod history;
@@ -67,6 +68,7 @@ mod serve;
 mod services;
 mod sftp;
 pub mod sources;
+pub mod stall;
 pub mod standby;
 pub mod stats;
 pub mod systemd;
@@ -283,6 +285,9 @@ impl Default for EngineOptions {
 pub async fn run(root: &Path, database_url: &str, options: EngineOptions) -> Result<()> {
     handover::remember_executable();
     systemd::init();
+    // What a hang the service ended before this start left (said, alerted; the cap refuses the
+    // start), and the stall detector from now on.
+    hangs::start()?;
     let (rebuild, stop) = (options.rebuild.clone(), options.stop_request.clone());
     let mut ended = on_a_worker(run_one(root.to_path_buf(), database_url.to_string(), options)).await;
     loop {
@@ -568,6 +573,11 @@ async fn run_engine(root: &Path, database_url: &str, mut options: EngineOptions)
         None => Store::connect(database_url, options.db_connections).await?,
     };
     phases.mark("database connected and migrated");
+    {
+        // The stall detector's report says how the pool stood (the first engine of the process).
+        let store = store.clone();
+        stall::watch_pool(move || store.connections());
+    }
     log_database_security(&store, database_url).await;
     // Before anything is changed for an interface (its lanes, deliveries reconciled, retention
     // applied, workers started): it must be this engine's. A takeover only checks that now, and

@@ -10,6 +10,8 @@ Counters and histograms count from when the engine started (`rate()` and `increa
 | `ductus_draining` | gauge |  | 1 while draining or drained (not taking new messages). |
 | `ductus_alerts_open` | gauge | `severity` | Open alerts, by severity. Only with `alerts:` in ductus.yaml. |
 | `ductus_alert_send_failures_total` | counter | `channel` | Alert notifications that couldn't be sent (each try counts), by channel (`owner`: owners' addresses). A failing channel can't alert about itself: watch this. |
+| `ductus_watchdog_ends_total` | counter |  | Times the service ended this server's engine for hanging (the watchdog, 1.2.10), as its hangs folder records them: it doesn't reset when the engine restarts. Only when a service runs the engine (systemd, the Windows service). Anything above 0 is a defect: send us the report (`ductus report hang`). |
+| `ductus_stalls_total` | counter |  | Times the engine's scheduler stopped for 10 s or more and then ran again, since the engine started (the stall detector, 1.2.10). One that doesn't run again is ended by the watchdog instead. Anything above 0 is worth a report (`ductus report hang`). |
 | `ductus_certificate_expiry_seconds` | gauge | `side`, `resource`, `host`, `port` | Seconds until the earliest expiry in a certificate chain (negative once expired): a server's as of its last check (side remote), or one the engine presents (side ours: host is this server, port 0). |
 | `ductus_interface_stopped` | gauge | `interface` | 1 if the interface was stopped because its code ran away. |
 | `ductus_messages_received_total` | counter | `interface` | Messages stored and queued. |

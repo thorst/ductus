@@ -18,7 +18,7 @@
 //!     pager:  { pagerduty: { routing_key: "${secret:PAGERDUTY_KEY}" } }       # opens and resolves incidents
 //!     phones: { sms: ["+15551234567"] }                                       # needs `sms:` below
 //!   rules:                                   # first match wins
-//!     - { when: [error, stalled, stopped], severity: critical, to: [oncall, chat] }
+//!     - { when: [error, stalled, stopped, hung], severity: critical, to: [oncall, chat] }
 //!     - { when: [behind, fallback, silent, missed, keyless, hotspot], severity: warning, to: [chat] }
 //!     # `owner` in `to:` also mails whoever owns the interface (optional; teams usually suffice)
 //!   repeat: 4h          # remind while still bad and not acknowledged (0 = never)
@@ -71,7 +71,7 @@ pub struct AlertSettings {
     pub channels: BTreeMap<String, Channel>,
     /// Which health states alert, how badly, and to whom. Each state is matched by the first
     /// rule that names it; a state no rule names doesn't alert (`ductus validate` says which).
-    /// Default: none (nothing alerts). Example: `rules: [{ when: [error, stalled, stopped],
+    /// Default: none (nothing alerts). Example: `rules: [{ when: [error, stalled, stopped, hung],
     /// severity: critical, to: [oncall, chat] }, { when: [behind, fallback, silent, missed, keyless, hotspot, certificate],
     /// severity: warning, to: [chat] }]`.
     #[serde(default)]
@@ -521,8 +521,9 @@ pub struct Rule {
 }
 
 /// A bad health state an alert is about: a destination's (`error`, `stalled`, `behind`, `fallback`), an
-/// interface's (`stopped`, `silent`, `missed`, `keyless`, `hotspot`), or a certificate's that is close to expiring or
-/// has expired (`certificate`). A pause is on purpose, so it never alerts.
+/// interface's (`stopped`, `silent`, `missed`, `keyless`, `hotspot`), a certificate's that is close to expiring or
+/// has expired (`certificate`), or the engine's: it hung and the service ended it (`hung`, 1.2.10; open for an hour
+/// after the last hang). A pause is on purpose, so it never alerts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
@@ -537,10 +538,11 @@ pub enum Condition {
     Keyless,
     Hotspot,
     Fallback,
+    Hung,
 }
 
 impl Condition {
-    pub const ALL: [Condition; 10] = [
+    pub const ALL: [Condition; 11] = [
         Condition::Error,
         Condition::Stalled,
         Condition::Behind,
@@ -551,6 +553,7 @@ impl Condition {
         Condition::Keyless,
         Condition::Hotspot,
         Condition::Fallback,
+        Condition::Hung,
     ];
 
     pub fn label(self) -> &'static str {
@@ -565,6 +568,7 @@ impl Condition {
             Condition::Keyless => "keyless",
             Condition::Hotspot => "hotspot",
             Condition::Fallback => "fallback",
+            Condition::Hung => "hung",
         }
     }
 
@@ -598,7 +602,7 @@ impl Condition {
     /// date), rather than after watching for a while: these alert even right after the engine
     /// starts.
     pub fn is_immediate(self) -> bool {
-        matches!(self, Condition::Error | Condition::Stopped | Condition::Certificate)
+        matches!(self, Condition::Error | Condition::Stopped | Condition::Certificate | Condition::Hung)
     }
 }
 
@@ -968,6 +972,12 @@ pub fn interface_key(interface: &str) -> String {
 /// The key of a destination's alert.
 pub fn destination_key(interface: &str, destination: &str) -> String {
     format!("dest:{interface}/{destination}")
+}
+
+/// The engine's own alert on a server (`hung`, 1.2.10): one per host, as each engine reads the hangs
+/// its own service ended.
+pub fn engine_key(host: &str) -> String {
+    format!("engine:{host}")
 }
 
 /// The key of a certificate's alert: the resource it belongs to (`empi`, `alerts.smtp`,
@@ -1371,7 +1381,7 @@ channels:
   oncall: { email: [oncall@example.org] }
   chat: { webhook: { url: 'https://hooks.example.org/T0/B0/secret', format: slack } }
 rules:
-  - { when: [error, stalled, stopped], severity: critical, to: [oncall, chat, owner] }
+  - { when: [error, stalled, stopped, hung], severity: critical, to: [oncall, chat, owner] }
   - { when: [behind, fallback, silent, missed, keyless, hotspot], severity: warning, to: [chat, owner] }
   - { when: [certificate], severity: warning, to: [oncall] }
 ";
@@ -1397,7 +1407,7 @@ rules:
         assert_eq!(
             s.warnings(),
             [
-                "alerts: no rule names stalled, behind, stopped, silent, missed, certificate, keyless, hotspot, fallback: those states won't alert"
+                "alerts: no rule names stalled, behind, stopped, silent, missed, certificate, keyless, hotspot, fallback, hung: those states won't alert"
             ]
         );
         assert_eq!(s.certificates.warn_days(), [30, 14, 7]);

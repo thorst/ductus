@@ -342,6 +342,11 @@ ductus replay --root <ROOT>
 ductus replay --root from DUCTUS_PROJECT
 ductus replay --since <SINCE>
 ductus replay --until <UNTIL>
+ductus report
+ductus report hang
+ductus report hang --from <FROM>
+ductus report hang --lines <LINES>
+ductus report hang --out <OUT>
 ductus resend
 ductus resend --all
 ductus resend --api <API>

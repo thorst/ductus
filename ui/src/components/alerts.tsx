@@ -23,7 +23,7 @@ export function useOpenAlerts() {
   };
 }
 
-/** What an alert's key names (`iface:<interface>`, `dest:<interface>/<destination>`, `cert:<resource>:<host>:<port>`), for one known only by an event. */
+/** What an alert's key names (`iface:<interface>`, `dest:<interface>/<destination>`, `cert:<resource>:<host>:<port>`, `engine:<server>`), for one known only by an event. */
 export function aboutKey(key: string): { key: string; interface: string; destination?: string } {
   const [kind, ...rest] = key.split(":");
   const body = rest.join(":");
@@ -48,10 +48,16 @@ export function isCertificate(a: { key: string }) {
   return a.key.startsWith("cert:");
 }
 
-/** `adt-relay → lab`, `adt-relay` (its own alert, or its only destination), `certificate of host:443 (empi)` or `our certificate ductus-mllp (on engine-1)`. */
+/** The engine's own alert on a server (`engine:<server>`, `hung`): `interface` is the server. */
+export function isEngine(a: { key: string }) {
+  return a.key.startsWith("engine:");
+}
+
+/** `adt-relay → lab`, `adt-relay` (its own alert, or its only destination), `certificate of host:443 (empi)`, `our certificate ductus-mllp (on engine-1)` or `the engine on engine-1`. */
 export function alertName(a: { key: string; interface: string; destination?: string | null }) {
   if (isCertificate(a) && a.key.endsWith(":0")) return `our certificate ${a.interface} (on ${a.destination ?? "?"})`;
   if (isCertificate(a)) return `certificate of ${a.destination ?? "?"} (${a.interface})`;
+  if (isEngine(a)) return `the engine on ${a.interface}`;
   return a.destination ? `${a.interface} → ${a.destination}` : a.interface;
 }
 
@@ -63,6 +69,12 @@ export function AlertLink({
   alert: { key: string; interface: string; destination?: string | null };
   className?: string;
 }) {
+  if (isEngine(alert))
+    return (
+      <Link to="/audit" className={className}>
+        {alertName(alert)}
+      </Link>
+    );
   return isCertificate(alert) ? (
     <Link to="/connections" className={className}>
       {alertName(alert)}

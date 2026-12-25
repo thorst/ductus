@@ -163,6 +163,7 @@
     - [ductus retention](reference/cli/retention.md)
     - [ductus hotspots](reference/cli/hotspots.md)
     - [ductus alerts](reference/cli/alerts.md)
+    - [ductus report](reference/cli/report.md)
     - [ductus secret](reference/cli/secret.md)
     - [ductus cert](reference/cli/cert.md)
     - [ductus service](reference/cli/service.md)

@@ -400,6 +400,11 @@ impl Store {
         Ok(Self { pool: PgPoolOptions::new().max_connections(1).connect_lazy(url)?, engine: None, clustered: false })
     }
 
+    /// The pool's connections: `(open, idle)` (the stall detector's report, `ductus_runtime::stall`).
+    pub fn connections(&self) -> (u32, usize) {
+        (self.pool.size(), self.pool.num_idle())
+    }
+
     /// The TLS version of a connection to this database as the server reports it (`TLSv1.3`),
     /// None when plain. Every pool connection is made the same way, so one tells for all.
     pub async fn tls_version(&self) -> Result<Option<String>> {

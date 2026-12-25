@@ -1446,12 +1446,12 @@
           "markdownDescription": "Where alerts can go, by a name rules use in `to:`: each an email list, a chat webhook, a PagerDuty service, phone numbers to text, or several of them. Send to teams (a mailing list, a chat channel) rather than to one person: people change and sleep; a team's list doesn't. `ductus alerts test <channel>` sends a test from the command line, no engine needed. Default: none. Example: `channels: { oncall: { email: interfaces-oncall@hospital.org }, chat: { webhook: { url: \"${secret:CHAT_WEBHOOK}\", format: teams } } }`."
         },
         "rules": {
-          "description": "Which health states alert, how badly, and to whom. Each state is matched by the first rule that names it; a state no rule names doesn't alert (`ductus validate` says which). Default: none (nothing alerts). Example: `rules: [{ when: [error, stalled, stopped], severity: critical, to: [oncall, chat] }, { when: [behind, fallback, silent, missed, keyless, hotspot, certificate], severity: warning, to: [chat] }]`.",
+          "description": "Which health states alert, how badly, and to whom. Each state is matched by the first rule that names it; a state no rule names doesn't alert (`ductus validate` says which). Default: none (nothing alerts). Example: `rules: [{ when: [error, stalled, stopped, hung], severity: critical, to: [oncall, chat] }, { when: [behind, fallback, silent, missed, keyless, hotspot, certificate], severity: warning, to: [chat] }]`.",
           "type": "array",
           "items": {
             "$ref": "#/definitions/Rule"
           },
-          "markdownDescription": "Which health states alert, how badly, and to whom. Each state is matched by the first rule that names it; a state no rule names doesn't alert (`ductus validate` says which). Default: none (nothing alerts). Example: `rules: [{ when: [error, stalled, stopped], severity: critical, to: [oncall, chat] }, { when: [behind, fallback, silent, missed, keyless, hotspot, certificate], severity: warning, to: [chat] }]`."
+          "markdownDescription": "Which health states alert, how badly, and to whom. Each state is matched by the first rule that names it; a state no rule names doesn't alert (`ductus validate` says which). Default: none (nothing alerts). Example: `rules: [{ when: [error, stalled, stopped, hung], severity: critical, to: [oncall, chat] }, { when: [behind, fallback, silent, missed, keyless, hotspot, certificate], severity: warning, to: [chat] }]`."
         },
         "repeat": {
           "description": "While an alert stays open and nobody has acknowledged it, remind its recipients this often; `0` never reminds. Acknowledging (on the Alerts page) stops reminders until it gets worse or recovers. Keep it long where a channel pages someone. Default: `4h`. Example: `repeat: 1h`.",
@@ -1981,7 +1981,7 @@
       ]
     },
     "Condition": {
-      "description": "A bad health state an alert is about: a destination's (`error`, `stalled`, `behind`, `fallback`), an interface's (`stopped`, `silent`, `missed`, `keyless`, `hotspot`), or a certificate's that is close to expiring or has expired (`certificate`). A pause is on purpose, so it never alerts.",
+      "description": "A bad health state an alert is about: a destination's (`error`, `stalled`, `behind`, `fallback`), an interface's (`stopped`, `silent`, `missed`, `keyless`, `hotspot`), a certificate's that is close to expiring or has expired (`certificate`), or the engine's: it hung and the service ended it (`hung`, 1.2.10; open for an hour after the last hang). A pause is on purpose, so it never alerts.",
       "anyOf": [
         {
           "enum": [
@@ -1994,7 +1994,8 @@
             "certificate",
             "keyless",
             "hotspot",
-            "fallback"
+            "fallback",
+            "hung"
           ],
           "type": "string"
         },
@@ -2003,7 +2004,7 @@
           "pattern": "^\\$\\{[^}]+\\}$"
         }
       ],
-      "markdownDescription": "A bad health state an alert is about: a destination's (`error`, `stalled`, `behind`, `fallback`), an interface's (`stopped`, `silent`, `missed`, `keyless`, `hotspot`), or a certificate's that is close to expiring or has expired (`certificate`). A pause is on purpose, so it never alerts."
+      "markdownDescription": "A bad health state an alert is about: a destination's (`error`, `stalled`, `behind`, `fallback`), an interface's (`stopped`, `silent`, `missed`, `keyless`, `hotspot`), a certificate's that is close to expiring or has expired (`certificate`), or the engine's: it hung and the service ended it (`hung`, 1.2.10; open for an hour after the last hang). A pause is on purpose, so it never alerts."
     },
     "Severity": {
       "anyOf": [

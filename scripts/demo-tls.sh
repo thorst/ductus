@@ -82,7 +82,7 @@ alerts:
   channels:
     oncall: { email: [interfaces-oncall@hospital.example] }
   rules:
-    - { when: [error, stalled, stopped], severity: critical, to: [oncall] }
+    - { when: [error, stalled, stopped, hung], severity: critical, to: [oncall] }
     - { when: [certificate], severity: warning, to: [oncall, owner] }
   settle: 0s
 doctor: { schedule: 1h }

@@ -44,7 +44,10 @@ pub async fn start(
         Ok(PreviousRun::First) => ("first", None),
         Ok(PreviousRun::Stopped(at)) => ("stopped", Some(at)),
         Ok(PreviousRun::Unclean(at)) => {
-            tracing::warn!(%host, started = %at, "{}", crate::events::PREVIOUS_RUN_UNCLEAN);
+            // A hang the service ended is said as such (`hangs::start`).
+            if crate::hangs::found().is_none_or(|f| f.new.is_empty()) {
+                tracing::warn!(%host, started = %at, "{}", crate::events::PREVIOUS_RUN_UNCLEAN);
+            }
             ("unclean", Some(at))
         }
         Err(e) => {
@@ -52,10 +55,18 @@ pub async fn start(
             ("unknown", None)
         }
     };
-    let detail = json!({
+    // Ended by the service for hanging (`hangs.rs`): said already, and more than unclean.
+    let hung = crate::hangs::found().and_then(|f| Some((f.last()?, f)));
+    let previous = if hung.is_some() { "hung" } else { previous };
+    let mut detail = json!({
         "version": env!("CARGO_PKG_VERSION"), "host": host, "instance": engine.instance,
         "environment": engine.environment, "previous": previous, "previous_start": previous_start,
     });
+    if let Some((at, found)) = hung {
+        detail["hung_at"] = json!(at);
+        detail["hung_recently"] = json!(found.recent);
+        detail["stall_report"] = json!(found.report.as_ref().map(|p| p.display().to_string()));
+    }
     record(engine, Audit::new(By::engine(), "engine.start").detail(detail)).await;
 
     let (store, ended) = (engine.store.clone(), engine.ended.clone());

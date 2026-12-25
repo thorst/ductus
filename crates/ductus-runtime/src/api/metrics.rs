@@ -60,6 +60,18 @@ pub const METRICS: &[Metric] = &[
         help: "Alert notifications that couldn't be sent (each try counts), by channel (`owner`: owners' addresses). A failing channel can't alert about itself: watch this.",
     },
     Metric {
+        name: "ductus_watchdog_ends_total",
+        kind: "counter",
+        labels: "",
+        help: "Times the service ended this server's engine for hanging (the watchdog, 1.2.10), as its hangs folder records them: it doesn't reset when the engine restarts. Only when a service runs the engine (systemd, the Windows service). Anything above 0 is a defect: send us the report (`ductus report hang`).",
+    },
+    Metric {
+        name: "ductus_stalls_total",
+        kind: "counter",
+        labels: "",
+        help: "Times the engine's scheduler stopped for 10 s or more and then ran again, since the engine started (the stall detector, 1.2.10). One that doesn't run again is ended by the watchdog instead. Anything above 0 is worth a report (`ductus report hang`).",
+    },
+    Metric {
         name: "ductus_certificate_expiry_seconds",
         kind: "gauge",
         labels: "side, resource, host, port",
@@ -334,6 +346,12 @@ pub(crate) async fn collect(engine: &Shared, out: &mut (impl Sink + Send)) -> an
             out.sample(&[("channel", &channel)], failed.into());
         }
     }
+    if crate::hangs::dir().is_some() {
+        family(out, "ductus_watchdog_ends_total");
+        out.sample(&[], crate::hangs::found().map_or(0, |f| f.total).into());
+    }
+    family(out, "ductus_stalls_total");
+    out.sample(&[], crate::stall::stalls().into());
     let certificates = engine.certificates();
     if !certificates.is_empty() {
         use crate::certificates::Side;

@@ -131,6 +131,9 @@ pub fn map(level: &Level, line: &Line) -> Mapped {
         _ if m == events::STANDING_BY && *level == Level::INFO => Mapped::Event(Kind::Information, id::STANDING_BY),
         _ if m == events::PREVIOUS_RUN_UNCLEAN => Mapped::Event(Kind::Warning, id::PREVIOUS_RUN_UNCLEAN),
         _ if m == events::INTERFACE_STOPPED => Mapped::Event(Kind::Error, id::INTERFACE_STOPPED),
+        // The report follows the message on the next lines.
+        _ if m.starts_with(events::STALLED) => Mapped::Event(Kind::Error, id::STALLED),
+        _ if m == events::PREVIOUS_RUN_HUNG => Mapped::Event(Kind::Warning, id::PREVIOUS_RUN_HUNG),
         _ if m == events::ALERT => {
             let raised = matches!(field("kind"), Some("fired" | "escalated"));
             if raised && field("severity") == Some("critical") {
@@ -287,6 +290,15 @@ mod tests {
         assert_eq!(
             event(Level::ERROR, line(events::INTERFACE_STOPPED, &[("interface", "adt")])),
             Mapped::Event(Kind::Error, id::INTERFACE_STOPPED)
+        );
+        let stalled = format!("{}\nThe engine's scheduler hasn't run anything for 10 s", events::STALLED);
+        assert_eq!(
+            event(Level::ERROR, line(&stalled, &[("stalled_s", "10")])),
+            Mapped::Event(Kind::Error, id::STALLED)
+        );
+        assert_eq!(
+            event(Level::WARN, line(events::PREVIOUS_RUN_HUNG, &[("recent", "1")])),
+            Mapped::Event(Kind::Warning, id::PREVIOUS_RUN_HUNG)
         );
         let critical = line(events::ALERT, &[("kind", "fired"), ("severity", "critical")]);
         assert_eq!(event(Level::INFO, critical), Mapped::Event(Kind::Error, id::CRITICAL_ALERT));

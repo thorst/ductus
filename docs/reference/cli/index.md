@@ -39,6 +39,7 @@ Options can also come from the environment (the variable each one names), or fro
 | [`ductus retention`](retention.md) | How long each interface keeps its messages (`retention:` in interface.yaml), changes in progress, shorter values waiting for a confirmation, and expired partitions that had to stay. |
 | [`ductus hotspots`](hotspots.md) | Where each destination's backlog sits: the lanes messages wait in (the ordering key's hash), the first message of each (key, age, attempts, last error), and which worker a failing message holds up. |
 | [`ductus alerts`](alerts.md) | Alerts (`alerts:` in ductus.yaml): what is open, from the running engine's REST API (viewer token); or `ductus alerts test <channel>`, which sends a test notification straight from ductus.yaml (no engine needed: check the mail server or webhook before going live). |
+| [`ductus report`](report.md) | Put what the engine left about a problem in one file to read and send us: `ductus report hang` (1.2.10), after the service ended a hung engine or the log said its scheduler stalled. |
 | [`ductus secret`](secret.md) | Manage encrypted secrets (secrets/<env>.json; key in DUCTUS_SECRET_KEY). |
 | [`ductus cert`](cert.md) | Certificates for `tls:` on listeners (`certificates:` in resources.yaml). |
 | [`ductus service`](service.md) | The Windows service (as an administrator). |

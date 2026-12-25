@@ -2,6 +2,8 @@
 
 What Ductus keeps in PostgreSQL, for transparency (and for DBAs tuning the server). **This is not an API.** Tables and columns can change in any release; read and change data through the REST API (`/api/v1`) and the `ductus` commands, which keep working across versions. Queries written against these tables may break on upgrade.
 
+**Don't add indexes to these tables, change them, or query them directly.** Their partitions, indexes and the statements against them are tuned together: a query from outside can hold locks a partition drop or a retention change waits for, and an index we didn't plan for slows every insert of the busiest table and can conflict with a later migration. Once the tables are changed, we can't vouch for the engine's speed. If something is missing (a report, a search, a field the API doesn't give you), [open an issue](https://github.com/thorst/ductus/issues): what you need is likely needed by others, and an API for it keeps working across versions. What's yours: the server's settings, backups and the disks ([sizing](operate/sizing.md)).
+
 Changes only ever add (migrations in `crates/ductus-store/migrations`, see [architecture.md](architecture.md) invariant 4), so an older engine still runs on a newer schema: that's what makes rollback safe. A test checks that every table and column is described here.
 
 Statuses (`status` columns): `0` pending, `1` sent, `2` filtered, `3` quarantined, `4` duplicate (messages only), `5` paused (deliveries only, 1.1: held by a pause of its message's key, `key_pauses`; its message stays pending).
@@ -262,7 +264,7 @@ Who did what, to what, from where, and how it ended. Written in the transaction 
 | `interface` | text | The interface it concerns. |
 | `message_id` | bigint | The message, when the request was about exactly one. |
 | `outcome` | text | `ok`, `denied` or `failed`. |
-| `detail` | jsonb | More, by action: the reason, the messages and destinations of a bulk request, the version and previous run for `engine.start`. Never a password, token or payload. |
+| `detail` | jsonb | More, by action: the reason, the messages and destinations of a bulk request, the version and previous run for `engine.start` (`previous`: `first`, `stopped`, `unclean`, or `hung` with `hung_at`, `hung_recently` and `stall_report`, 1.2.10). Never a password, token or payload. |
 
 Indexes: primary key `id`; `audit_log_at (at)`; `audit_log_actor (actor_kind, actor_id, at)`; `audit_log_user (user_id, at)`; `audit_log_action (action, at)`; `audit_log_interface (interface, at)`; `audit_log_interface_changes (interface, at)` where the row names an interface, isn't a payload read and was allowed (migration 0028: what `ductus history` reads, without reading through an interface's payload reads); `audit_log_message (message_id)`.
 

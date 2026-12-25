@@ -89,7 +89,7 @@ mod windows {
             Some(file) => std::fs::read_to_string(file).map_or_else(|_| engine.clone(), |p| p.trim().into()),
             None => engine.clone(),
         };
-        let config = Config { engine: Box::new(installed), args, log };
+        let config = Config { engine: Box::new(installed), args, log, hangs: log_folder().join("hangs") };
         let end = run(&config, events, &arrivals, &|state| println!("{state:?}"));
         println!("{end:?}");
         std::process::exit(match end {
@@ -188,7 +188,12 @@ mod windows {
             Ok(file) => Log::new(file),
             Err(_) => std::process::exit(GAVE_UP),
         };
-        let config = Config { engine: Box::new(installed_engine), args: std::env::args_os().skip(1).collect(), log };
+        let config = Config {
+            engine: Box::new(installed_engine),
+            args: std::env::args_os().skip(1).collect(),
+            log,
+            hangs: log_folder().join("hangs"),
+        };
         let end = run(&config, events, &arrivals, &|state| {
             status.becomes(match state {
                 State::Running => RUNNING,
@@ -240,12 +245,17 @@ mod windows {
         Some(OsString::from_wide(&text[..length]).into())
     }
 
-    /// `service.log` in the engine's log folder, added to; a long one set aside first.
-    fn log_file() -> std::io::Result<std::fs::File> {
-        let folder = std::env::var_os("DUCTUS_LOG_DIR").map(PathBuf::from).unwrap_or_else(|| {
+    /// The engine's log folder: `DUCTUS_LOG_DIR`, default `%ProgramData%\Ductus\logs`.
+    fn log_folder() -> PathBuf {
+        std::env::var_os("DUCTUS_LOG_DIR").map(PathBuf::from).unwrap_or_else(|| {
             let data = std::env::var_os("ProgramData").unwrap_or_else(|| r"C:\ProgramData".into());
             PathBuf::from(data).join("Ductus").join("logs")
-        });
+        })
+    }
+
+    /// `service.log` in the engine's log folder, added to; a long one set aside first.
+    fn log_file() -> std::io::Result<std::fs::File> {
+        let folder = log_folder();
         std::fs::create_dir_all(&folder)?;
         let path = folder.join("service.log");
         if std::fs::metadata(&path).is_ok_and(|m| m.len() > LOG_LIMIT) {

@@ -62,6 +62,18 @@ An interface's code was stopped: it ran past its `timeout` three times in a row,
 
 > An interface was stopped: its code ran away. Its messages wait until the code is fixed and the engine is restarted.
 
+## 1011 · Error
+
+The stall detector found the engine's scheduler stopped for 10 s (a deadlock, a thread blocked on a share or disk that stopped answering): the text is what each destination's worker had in hand and the database pool. The service ends the engine 20 s later unless it runs again (1030 follows; a stall that ends says so in the log and counts in `ductus_stalls_total`). Run `ductus report hang` and send us its file.
+
+> The Ductus engine's scheduler stopped running for 10 s: what it was doing follows. Unless it runs again, the service ends it 20 s later and starts it again.
+
+## 1012 · Warning
+
+Written by the start after a hang: the previous run hung and the service ended it (the time, how many hangs within 10 minutes, where its stall report and dump are). The `hung` alert fires too. A third hang within 10 minutes leaves the service stopped (1003, exit code 4). Run `ductus report hang` and send us its file.
+
+> The last run of Ductus hung, and the service ended it and started it again. The messages it had in hand are processed again. A hang is a defect: run ductus report hang and send us the file it makes.
+
 ## 1020 · Error
 
 A critical alert fired or escalated (the alert channels are told too), for tools that watch the Event Log.

@@ -109,7 +109,7 @@ alerts:
     chat: { webhook: { url: "http://127.0.0.1:8098/chat" } }
     pager: { webhook: { url: "http://127.0.0.1:9/page", format: teams } }
   rules:
-    - { when: [error, stalled, stopped], severity: critical, to: [chat, pager] }
+    - { when: [error, stalled, stopped, hung], severity: critical, to: [chat, pager] }
     - { when: [behind, silent, missed], severity: warning, to: [chat] }
 auth:
   ldap:

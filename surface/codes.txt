@@ -89,6 +89,8 @@ event log 1006: Error
 event log 1007: Information
 event log 1008: Information
 event log 1010: Error
+event log 1011: Error
+event log 1012: Warning
 event log 1020: Error
 event log 1030: Warning
 event log 1031: Error
@@ -197,6 +199,7 @@ metric ductus_resource_call_seconds: histogram
 metric ductus_send_seconds label destination
 metric ductus_send_seconds label interface
 metric ductus_send_seconds: histogram
+metric ductus_stalls_total: counter
 metric ductus_start_time_seconds: gauge
 metric ductus_trace_spans_total label outcome
 metric ductus_trace_spans_total: counter
@@ -206,6 +209,7 @@ metric ductus_transform_seconds: histogram
 metric ductus_wait_seconds label destination
 metric ductus_wait_seconds label interface
 metric ductus_wait_seconds: histogram
+metric ductus_watchdog_ends_total: counter
 validate DUC100
 validate DUC102
 validate DUC104

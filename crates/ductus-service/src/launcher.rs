@@ -15,6 +15,13 @@
 //! (30 s). Hung, it would keep its database sessions, and with them its interfaces, a cluster's
 //! lanes and a standby's turn, however long it hangs. Not while the service stops (a stop may take
 //! its time), and not an engine that never said it (one older than the watchdog).
+//!
+//! **What a hang leaves (1.1.0)**, in the hangs folder (`Config::hangs`, given to the engine as
+//! `DUCTUS_HANGS`): a dump of the hung process (`hang-<time>-<pid>.dmp`: its threads' stacks and
+//! modules, not its memory, so small and without the messages it held; the newest `DUMPS_KEPT`),
+//! written before it's ended, and a line in `new` (`<unix time> watchdog`), which the next engine
+//! takes at its start to say, alert and cap (`ductus_runtime::hangs`): the same line systemd's
+//! unit writes on Linux.
 
 use crate::protocol::{self, PIPES, ToEngine, ToLauncher, WATCHDOG};
 use crate::{eventlog, pipe, sockets};
@@ -45,6 +52,10 @@ const WITHIN: Duration = Duration::from_secs(600);
 /// How long an engine that was replaced may go on answering what it has in hand once the one that
 /// replaced it ended.
 const ENDING: Duration = Duration::from_secs(35);
+/// Dumps of hung engines kept in the hangs folder (the newest; each a few MB).
+const DUMPS_KEPT: usize = 3;
+/// Where the engine finds the hangs folder (`ductus_runtime::hangs::DIR_VAR`).
+const HANGS_VAR: &str = "DUCTUS_HANGS";
 
 pub struct Config {
     /// The engine to run: asked at every start, so an upgrade is what runs next.
@@ -52,6 +63,8 @@ pub struct Config {
     /// Given to it after `run --service`.
     pub args: Vec<OsString>,
     pub log: Log,
+    /// The hangs folder: what a hang leaves (`hang-*.dmp`, `new`), and the engine's stall reports.
+    pub hangs: PathBuf,
 }
 
 /// What the service manager is told.
@@ -243,12 +256,25 @@ impl Launcher<'_> {
         }
         let Some(engine) = self.main.and_then(|id| self.engines.get_mut(&id)) else { return };
         (engine.fed, engine.hung) = (None, true);
-        engine.kill();
         let pid = engine.pid;
+        let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+        // Before it's ended: where each thread was is what says why it hung.
+        let dumped = dump(engine.process.as_raw_handle(), pid, &self.config.hangs, at);
+        engine.kill();
         self.say(&format!(
             "the engine with pid {pid} hasn't said it works for {} s: it's hung, ending it",
             WATCHDOG.as_secs()
         ));
+        match dumped {
+            Ok(path) => self.say(&format!("a dump of it is in {}", path.display())),
+            Err(e) => self.say(&format!("couldn't write a dump of it: {e}")),
+        }
+        if let Err(e) = record(&self.config.hangs, at) {
+            self.say(&format!(
+                "couldn't record the hang in {} (the next engine won't report it): {e}",
+                self.config.hangs.display()
+            ));
+        }
     }
 
     fn give_up(&self, why: &str) -> End {
@@ -267,7 +293,12 @@ impl Launcher<'_> {
         pipe::inherit(&theirs_read, true).map_err(failed)?;
         pipe::inherit(&theirs_write, true).map_err(failed)?;
         let output = || self.config.log.0.try_clone().map_or_else(|_| Stdio::null(), Stdio::from);
-        let mut child = Command::new(&path)
+        let mut command = Command::new(&path);
+        // Where what a hang leaves is, unless the service's environment says.
+        if std::env::var_os(HANGS_VAR).is_none() {
+            command.env(HANGS_VAR, &self.config.hangs);
+        }
+        let mut child = command
             .args(["run", "--service"])
             .args(&self.config.args)
             .env(PIPES, pipe::name(&theirs_read, &theirs_write))
@@ -506,6 +537,55 @@ impl Launcher<'_> {
         self.restart_at = Some(now + wait);
         None
     }
+}
+
+/// Write a dump of the process (its threads' stacks and modules) to the hangs folder, keeping the
+/// newest `DUMPS_KEPT`.
+fn dump(process: std::os::windows::io::RawHandle, pid: u32, dir: &std::path::Path, at: u64) -> io::Result<PathBuf> {
+    use windows_sys::Win32::System::Diagnostics::Debug::{
+        MiniDumpNormal, MiniDumpWithThreadInfo, MiniDumpWithUnloadedModules, MiniDumpWriteDump,
+    };
+    std::fs::create_dir_all(dir)?;
+    let path = dir.join(format!("hang-{at}-{pid}.dmp"));
+    let file = File::create(&path)?;
+    // SAFETY: handles to the process this launcher started and to the file just made.
+    let ok = unsafe {
+        MiniDumpWriteDump(
+            process,
+            pid,
+            file.as_raw_handle(),
+            MiniDumpNormal | MiniDumpWithThreadInfo | MiniDumpWithUnloadedModules,
+            std::ptr::null(),
+            std::ptr::null(),
+            std::ptr::null(),
+        )
+    };
+    if ok == 0 {
+        let e = io::Error::last_os_error();
+        drop(file);
+        let _ = std::fs::remove_file(&path);
+        return Err(e);
+    }
+    let mut dumps: Vec<PathBuf> = std::fs::read_dir(dir)?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("hang-") && n.ends_with(".dmp"))
+        })
+        .collect();
+    // `hang-<unix time>-<pid>`: by time (the same number of digits until the year 2286).
+    dumps.sort();
+    for old in dumps.iter().take(dumps.len().saturating_sub(DUMPS_KEPT)) {
+        let _ = std::fs::remove_file(old);
+    }
+    Ok(path)
+}
+
+/// The line the next engine takes (`ductus_runtime::hangs`), as systemd's unit writes it on Linux.
+fn record(dir: &std::path::Path, at: u64) -> io::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    let mut new = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("new"))?;
+    new.write_all(format!("{at} watchdog\n").as_bytes())
 }
 
 /// "exit code 1"; Windows' own codes (0xC0000005: an access violation) as they're looked up.

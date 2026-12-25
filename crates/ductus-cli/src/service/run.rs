@@ -106,6 +106,11 @@ pub fn run(args: RunArgs) -> Result<i32> {
             tracing::error!(error = %e, "{failed}");
             ductus_runtime::ownership::REFUSED_EXIT
         }
+        // Ended for hanging too often: the service stays stopped, for a person (1.2.10).
+        Err(e) if e.is::<ductus_runtime::hangs::HungTooOften>() => {
+            tracing::error!(error = %e, "{failed}");
+            ductus_runtime::hangs::HUNG_EXIT
+        }
         // It never was the service's engine: the one that runs goes on, and says why this one
         // couldn't take over.
         Err(e) if takeover && !started => {

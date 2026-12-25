@@ -855,6 +855,8 @@ struct Worker {
     stop: CancellationToken,
     /// How much of a failure the log says (`Fault::logged`).
     consoles: Arc<Consoles>,
+    /// What it's doing, for a stall's report (`stall.rs`): atomics, set as it goes.
+    doing: Arc<crate::stall::Doing>,
 }
 
 /// A message handed to a Ductus link, waiting for the receiver's answer.
@@ -984,6 +986,7 @@ impl Worker {
         let config = job.config.clone();
         let (name, destination) = config.destinations().nth(index).expect("one outlet per destination");
         Self {
+            doing: crate::stall::Doing::new(&config.name, name),
             destination: name.into(),
             destination_id: outlet.id,
             lanes: job.lanes.clone(),
@@ -1283,7 +1286,9 @@ impl Worker {
                 };
             }
         }
+        self.doing.at(crate::stall::Step::Handling, message.id);
         self.handle(message).await;
+        self.doing.at(crate::stall::Step::Idle, 0);
         true
     }
 
@@ -1361,7 +1366,9 @@ impl Worker {
     /// Run the destination's function, timing it.
     async fn transformed(&self, script: &Script, input: &str, meta: &str) -> Result<Option<String>> {
         let started = std::time::Instant::now();
+        let before = self.doing.step(crate::stall::Step::Code);
         let result = script.transform(input, Some(meta)).await;
+        self.doing.step(before);
         self.stats.transform.observe(started.elapsed());
         result
     }
@@ -1465,7 +1472,9 @@ impl Worker {
                 _ => self.sender.as_mut().expect("not a route"),
             };
             let started = std::time::Instant::now();
+            let before = self.doing.step(crate::stall::Step::Sending);
             let result = sender.send(reference.id, &payload).await;
+            self.doing.step(before);
             // A failure there is the fallback's: said so wherever it's shown.
             let result = match result {
                 Err(SendError::Permanent(e)) if to_fallback => Err(SendError::Permanent(e.after("fallback: "))),
@@ -1628,7 +1637,10 @@ impl Worker {
         T: Send + 'static,
         F: Future<Output = Result<T>> + Send + 'static,
     {
-        self.io.spawn(call(self.store.clone())).await.context("database task failed")?
+        let before = self.doing.step(crate::stall::Step::Database);
+        let result = self.io.spawn(call(self.store.clone())).await;
+        self.doing.step(before);
+        result.context("database task failed")?
     }
 
     /// A failure as the engine's log says it.

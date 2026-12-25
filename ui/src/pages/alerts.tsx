@@ -64,7 +64,7 @@ function NotConfigured() {
   channels:
     oncall: { email: [interfaces-oncall@hospital.org] }
   rules:
-    - { when: [error, stalled, stopped], severity: critical, to: [oncall, owner] }
+    - { when: [error, stalled, stopped, hung], severity: critical, to: [oncall, owner] }
     - { when: [behind, fallback, silent, missed, keyless, hotspot], severity: warning, to: [owner] }`}</pre>
     </div>
   );

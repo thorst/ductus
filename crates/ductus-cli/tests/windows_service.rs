@@ -253,6 +253,20 @@ fn the_service_goes_on_through_an_upgrade_a_bad_version_a_crash_and_a_hang() {
     let mut sender = site.send(100, 2000, "gen-hang.log");
     sender.ends_within(60);
     received(1500);
+    // What it left (1.2.10): a dump of the hung process (its threads' stacks), and the record of
+    // the hang, which the engine started again took at its start (`ductus_runtime::hangs`).
+    assert!(log.contains("a dump of it is in"), "{log}");
+    let hangs = site.path("logs").join("hangs");
+    let dumps: Vec<_> = std::fs::read_dir(&hangs)
+        .unwrap()
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().starts_with("hang-"))
+        .collect();
+    assert_eq!(dumps.len(), 1, "{dumps:?}");
+    assert!(dumps[0].metadata().unwrap().len() > 10_000, "a dump with the threads' stacks");
+    let history = std::fs::read_to_string(hangs.join("history")).unwrap_or_default();
+    assert_eq!(history.lines().filter(|l| l.ends_with(" watchdog")).count(), 1, "{history}");
+    assert!(!hangs.join("new").exists(), "taken by the engine's start");
 
     // The service manager's stop: clean, said to be on purpose, and the ports close.
     let marker = site.path("logs").join("stopped");

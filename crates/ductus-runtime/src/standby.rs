@@ -46,6 +46,9 @@ pub const NOT_IN_THIS_BUILD: &str = "`--standby` (automatic failover) is in the 
 /// is read then); only the first may carry a takeover (a handover started this process).
 pub async fn standby(make: impl Fn() -> Result<(PathBuf, String, EngineOptions)>) -> Result<()> {
     let (root, database_url, mut options) = make()?;
+    // A waiting standby is watched too (it says it works once it waits): a hang before this start
+    // is said, and capped, before it waits (`run` finds it taken already).
+    crate::hangs::start()?;
     // Started by a handover: who it replaces decides what this is.
     let mut replacing = None;
     if let Some(takeover) = options.takeover.clone() {

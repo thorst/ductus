@@ -39,7 +39,7 @@ alerts:
     phones: { sms: ["+15551234567", "+15557654321"] }
   sms: { twilio: { account: AC0demo, token: "${secret:TWILIO_TOKEN}", from: "+15550100", url: "http://127.0.0.1:8096" } }
   rules:
-    - { when: [error, stalled, stopped], severity: critical, to: [oncall, chat, owner, pager, phones] }
+    - { when: [error, stalled, stopped, hung], severity: critical, to: [oncall, chat, owner, pager, phones] }
     - { when: [behind, silent, missed], severity: warning, to: [chat] }
   settle: 5s
   heartbeat: { url: "http://127.0.0.1:8096/heartbeat", every: 30s }

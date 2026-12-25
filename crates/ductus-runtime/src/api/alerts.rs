@@ -30,14 +30,16 @@ const MAX_SILENCE: std::time::Duration = std::time::Duration::from_secs(30 * 86_
 #[derive(Serialize, ToSchema)]
 pub struct AlertInfo {
     pub id: i32,
-    /// `iface:<interface>`, `dest:<interface>/<destination>` or `cert:<resource>:<host>:<port>`.
+    /// `iface:<interface>`, `dest:<interface>/<destination>`, `cert:<resource>:<host>:<port>` or
+    /// `engine:<server>` (the engine's own, 1.2.10).
     pub key: String,
-    /// The interface; for a certificate, its resource.
+    /// The interface; for a certificate, its resource; for the engine's own, its server.
     pub interface: String,
     /// The destination; for a certificate, `host:port`.
     pub destination: Option<String>,
     /// `ok`, or what is wrong: `error`, `stalled`, `behind` (a destination), `stopped`, `silent`,
-    /// `missed`, `keyless` (an interface), `certificate` (expiring or expired).
+    /// `missed`, `keyless`, `hotspot` (an interface), `fallback` (a destination), `certificate`
+    /// (expiring or expired), `hung` (the engine on its server hung and the service ended it).
     pub state: String,
     /// `warning` or `critical` while open.
     pub severity: Option<String>,
@@ -175,6 +177,10 @@ fn alert_key(a: &AlertInfo) -> String {
 pub(super) fn ours(engine: &Shared, row: &AlertRow) -> bool {
     if row.key.starts_with("cert:") {
         return engine.certificates().iter().any(|t| t.key == row.key);
+    }
+    // The engine's own (`hung`): this server's.
+    if row.key.starts_with("engine:") {
+        return row.key == ductus_core::alerts::engine_key(&crate::audit::host_name());
     }
     engine.interface(&row.interface).is_some_and(|i| match &row.destination {
         Some(d) => i.destinations.iter().any(|t| t.name == *d),

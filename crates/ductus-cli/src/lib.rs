@@ -17,6 +17,7 @@ mod reference;
 mod release;
 mod reload;
 mod replay;
+mod report;
 mod service;
 mod sinks;
 mod spread;
@@ -1114,6 +1115,12 @@ enum Command {
         #[command(flatten)]
         api: ApiArgs,
     },
+    /// Put what the engine left about a problem in one file to read and send us: `ductus report
+    /// hang` (1.2.10), after the service ended a hung engine or the log said its scheduler stalled.
+    Report {
+        #[command(subcommand)]
+        what: ReportWhat,
+    },
     /// Manage encrypted secrets (secrets/<env>.json; key in DUCTUS_SECRET_KEY).
     Secret {
         #[command(subcommand)]
@@ -1424,6 +1431,28 @@ enum CertAction {
         /// How long it is valid, in whole days.
         #[arg(long, value_name = "DURATION", default_value = "365d", value_parser = parse_duration)]
         valid_for: std::time::Duration,
+    },
+}
+
+#[derive(Subcommand)]
+enum ReportWhat {
+    /// The hangs this server's engine had: when (the hangs folder's history), what it was doing
+    /// (the stall detector's newest reports), the version and system, and the engine's last log
+    /// lines (`journalctl -u ductus`; on Windows `service.log` and the engine's log). Written to a
+    /// plain text file in this folder for you to read first: no message's content is in it (the
+    /// engine's log never holds any), but it names interfaces, destinations and hosts. Dumps of
+    /// hung processes (Windows) are listed, not included: send one only if we ask.
+    Hang {
+        /// The hangs folder. Default: `DUCTUS_HANGS`, else `/var/lib/ductus/hangs` (Linux) or
+        /// `%ProgramData%\Ductus\logs\hangs` (Windows), where the service keeps it.
+        #[arg(long)]
+        from: Option<PathBuf>,
+        /// The file to write. Default: `ductus-hang-report-<time>.txt` in this folder.
+        #[arg(long)]
+        out: Option<PathBuf>,
+        /// Log lines to include, the newest (default 400).
+        #[arg(long, default_value_t = 400)]
+        lines: usize,
     },
 }
 
@@ -1872,14 +1901,22 @@ fn exit_on_failure(result: Result<bool>) -> Result<()> {
     Ok(())
 }
 
-/// A start the engine refused (another engine runs its interfaces):
-/// the reason, then exit 3, which the systemd unit doesn't restart (a person has to act).
+/// A start the engine refused (another engine runs its interfaces, or it hung too often):
+/// the reason, then exit 3 (or 4), which the systemd unit doesn't restart (a person has to act).
 fn exit_if_refused(result: Result<()>) -> Result<()> {
     if let Err(e) = &result
         && let Some(refused) = e.downcast_ref::<ductus_runtime::ownership::Refused>()
     {
         eprintln!("error: {refused}");
         std::process::exit(ductus_runtime::ownership::REFUSED_EXIT);
+    }
+    // Ended for hanging too often (1.2.10): exit 4, which the unit doesn't restart either.
+    if let Err(e) = &result
+        && let Some(hung) = e.downcast_ref::<ductus_runtime::hangs::HungTooOften>()
+    {
+        tracing::error!("{hung}");
+        eprintln!("error: {hung}");
+        std::process::exit(ductus_runtime::hangs::HUNG_EXIT);
     }
     result
 }
@@ -2372,6 +2409,7 @@ async fn run(cli: Cli) -> Result<()> {
         Command::Alerts { action: Some(AlertsAction::Test { channel, root, env }), .. } => {
             project::test_alert(&root, &env, &channel).await
         }
+        Command::Report { what: ReportWhat::Hang { from, out, lines } } => report::hang(from, out, lines),
         Command::Secret { action } => project::secret(action_args(action)),
         Command::Cert { action: CertAction::SelfSigned { out, names, valid_for } } => {
             cert::self_signed(&out, &names, valid_for)

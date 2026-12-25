@@ -133,6 +133,7 @@ fn watch() {
         return;
     }
     let Ok(runtime) = tokio::runtime::Handle::try_current() else { return };
+    crate::hangs::stall_for_a_test();
     runtime.spawn(async move {
         let mut ticks = tokio::time::interval(every);
         ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);

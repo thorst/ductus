@@ -628,11 +628,11 @@ Phone numbers that get a text message (the alert's one-line title), in internati
 
 **Type:** list of settings, below
 
-Which health states alert, how badly, and to whom. Each state is matched by the first rule that names it; a state no rule names doesn't alert (`ductus validate` says which). Default: none (nothing alerts). Example: `rules: [{ when: [error, stalled, stopped], severity: critical, to: [oncall, chat] }, { when: [behind, fallback, silent, missed, keyless, hotspot, certificate], severity: warning, to: [chat] }]`.
+Which health states alert, how badly, and to whom. Each state is matched by the first rule that names it; a state no rule names doesn't alert (`ductus validate` says which). Default: none (nothing alerts). Example: `rules: [{ when: [error, stalled, stopped, hung], severity: critical, to: [oncall, chat] }, { when: [behind, fallback, silent, missed, keyless, hotspot, certificate], severity: warning, to: [chat] }]`.
 
 ### `alerts.rules.when`
 
-**Type:** list of `error`, `stalled`, `behind`, `stopped`, `silent`, `missed`, `certificate`, `keyless`, `hotspot`, `fallback` · **Required**
+**Type:** list of `error`, `stalled`, `behind`, `stopped`, `silent`, `missed`, `certificate`, `keyless`, `hotspot`, `fallback`, `hung` · **Required**
 
 The health states this rule covers:
 

@@ -7,7 +7,9 @@
 #   -> systemctl reload under traffic (the handover: none refused, nothing lost, twice or out of
 #      order), and a reload with a broken project (refused: the running engine goes on)
 #   -> the watchdog: a handover's engine feeds it, a hung engine (SIGSTOP) is ended and started
-#      again (none refused, nothing lost)
+#      again (none refused, nothing lost); what a hang leaves: a stalled scheduler
+#      (DUCTUS_TEST_STALL) is reported, ended, said by the next start, and the third hang within
+#      10 minutes leaves the service stopped (exit 4) until a person starts it
 #   -> upgrade to a newer package under traffic (a handover: none refused, nothing lost or twice)
 #   -> systemctl stop (clean, exit 0) -> remove (stopped; settings and project kept).
 # Also installs on plain images of the distributions we claim (no systemd: just the scripts and
@@ -204,8 +206,38 @@ lifecycle() {
   check "$ext-hang-restarted" '[ "$(on "systemctl show -p NRestarts --value ductus")" -gt "$restarts" ] && [ "$(mainpid)" != "$before" ]'
   check "$ext-hang-none-refused" '[ "$(refused "$sent")" = 0 ]'
   check "$ext-hang-nothing-lost" 'grep "unique 1000 |" <<<"$received" >/dev/null'
-  on "rm -r /etc/systemd/system/ductus.service.d && systemctl daemon-reload && systemctl restart ductus"
+  # What it left (1.2.10): the unit's ExecStopPost recorded it, and the next start took the record
+  # and said so. No stall report: a stopped process stops the detector too.
+  check "$ext-hang-recorded" 'on "test ! -e /var/lib/ductus/hangs/new && grep -c watchdog /var/lib/ductus/hangs/history" | grep -qx 1'
+  check "$ext-hang-said" 'on "journalctl -u ductus --no-pager -o cat | grep \"the last run of the engine hung\" >/dev/null"'
+
+  # A stall: the engine's scheduler held while its process runs (DUCTUS_TEST_STALL, the demos'
+  # own switch: every runtime thread blocked 3 s after the start). The detector says what it was
+  # doing 10 s in; the watchdog (the shipped 30 s) ends it 15-30 s in. It stalls again at every
+  # start, so with the SIGSTOP above, the second stall is the third hang within 10 minutes: the
+  # start after it doesn't run (exit 4, not restarted).
+  on "printf '[Service]\nTimeoutAbortSec=3\nEnvironment=DUCTUS_TEST_STALL=3\n' >/etc/systemd/system/ductus.service.d/watchdog.conf
+      systemctl daemon-reload && systemctl restart ductus"
+  local waited=0
+  until [ "$(on "systemctl show -p ExecMainStatus --value ductus")" = 4 ] && on "systemctl is-failed ductus >/dev/null"; do
+    waited=$((waited + 5))
+    [ "$waited" -le 240 ] || break
+    sleep 5
+  done
+  echo "   stalled twice and stopped after ${waited} s"
+  check "$ext-stall-reported" 'on "journalctl -u ductus --no-pager -o cat | grep \"Destinations. workers:\" >/dev/null"'
+  check "$ext-stall-report-kept" 'on "grep -l \"Database pool:\" /var/lib/ductus/hangs/stall-*.txt >/dev/null"'
+  check "$ext-stall-found-next-start" 'on "journalctl -u ductus --no-pager -o cat | grep \"stall_report=/var/lib/ductus/hangs/stall-\" >/dev/null"'
+  check "$ext-capped-stays-stopped" '[ "$(on "systemctl show -p ExecMainStatus --value ductus")" = 4 ] && on "systemctl is-failed ductus >/dev/null"'
+  check "$ext-capped-said" 'on "journalctl -u ductus --no-pager -o cat | grep \"ended for hanging too often (3 times within 10 minutes)\" >/dev/null"'
+  restarts=$(on "systemctl show -p NRestarts --value ductus")
+  sleep 10
+  check "$ext-capped-not-restarted" '[ "$(on "systemctl show -p NRestarts --value ductus")" = "$restarts" ]'
+  check "$ext-report-hang" 'on "cd /tmp && ductus report hang --out /tmp/hang.txt >/dev/null && grep -c watchdog /tmp/hang.txt && grep \"^capped\" /tmp/hang.txt && grep \"Destinations. workers:\" /tmp/hang.txt" >/dev/null'
+  # A person's start counts afresh.
+  on "rm -r /etc/systemd/system/ductus.service.d && systemctl daemon-reload && systemctl start ductus"
   wait_healthy || true
+  check "$ext-capped-person-starts" '[ "$(on "systemctl is-active ductus")" = active ]'
 
   # A project change that can't start: the reload fails and says why; the running engine goes on.
   local yaml=/var/lib/ductus/project/interfaces/adt-in/interface.yaml
@@ -258,11 +290,19 @@ lifecycle() {
   check "$ext-check-migrations" 'grep "✓ migrations: nothing to apply" <<<"$verdict" >/dev/null'
   check "$ext-check-ready" 'grep "^exit 0$" <<<"$verdict" >/dev/null'
 
+  # After a handover the service's process isn't systemd's child (the old engine started it);
+  # on Debian nothing reloads systemd after the upgrade, so it stays so: the unit's ExecStop
+  # waits for it, where systemd alone would SIGKILL it at once (1.2.10).
+  echo "   before the stop: $(on "systemd-analyze dump ductus.service 2>/dev/null | grep -m1 'Main PID Alien'" | xargs)"
   on "systemctl stop ductus"
   local result
   result=$(on "systemctl show -p Result --value ductus")
   echo "   systemctl stop: result $result, $(on "journalctl -u ductus --no-pager -o cat | grep -o 'stopped took=[^ ]*' | tail -1")"
   check "$ext-clean-stop" '[ "$result" = success ]'
+  if [ "$result" != success ]; then
+    echo "   how it ended: $(on "systemctl show -p ExecMainCode -p ExecMainStatus -p ExecMainPID --value ductus | tr '\n' ' '")"
+    on "journalctl -u ductus --no-pager -n 25 -o short-precise" | sed 's/^/     /'
+  fi
   local verify
   verify=$(on "systemd-analyze verify /usr/lib/systemd/system/ductus.service 2>&1" || true)
   check "$ext-unit-verifies" '[ -z "$verify" ]'
