@@ -574,7 +574,7 @@ async fn run_engine(root: &Path, database_url: &str, mut options: EngineOptions)
     };
     phases.mark("database connected and migrated");
     {
-        // The stall detector's report says how the pool stood (the first engine of the process).
+        // The stall detector's report says how this engine's pool stood (it lets the last one go).
         let store = store.clone();
         stall::watch_pool(move || store.connections());
     }

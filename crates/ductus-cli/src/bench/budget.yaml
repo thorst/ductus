@@ -31,15 +31,15 @@ idle_rows_written:
   on: 2026-11-28
   why: "an idle engine writes nothing"
 tasks:
-  limit: 1017
-  measured: "1,017 on CI's runner and on WSL, 2026-11-28 (the engine's tokio tasks, beside the bench's own before it started)"
-  on: 2026-11-28
-  why: "exact"
+  limit: 1018
+  measured: "1,018 on CI's runner and on WSL, 2026-12-25 (the engine's tokio tasks, beside the bench's own before it started); 1,017 2026-11-28"
+  on: 2026-12-25
+  why: "exact; +1 the stall detector's mark (1.2.10: one wake a second, so a hang says what it was doing; idle CPU unchanged at 0.17%)"
 threads:
-  limit: 9
-  measured: "9 on CI's runner and on WSL, 2026-11-28: the pool's 4, the dedicated interface's 4 workers, the runaway guard's watchdog; V8's platform workers (3 or 4, started as V8 needs them) listed, not counted"
-  on: 2026-11-28
-  why: "exact; the pool is set to 4 threads, so it's the same on every machine"
+  limit: 10
+  measured: "10 on CI's runner and on WSL, 2026-12-25: the pool's 4, the dedicated interface's 4 workers, the runaway guard's watchdog, the stall detector (1.2.10); V8's platform workers (3 or 4, started as V8 needs them) listed, not counted"
+  on: 2026-12-25
+  why: "exact; the pool is set to 4 threads, so it's the same on every machine; +1 the stall detector, a thread of its own because it must run while the scheduler doesn't"
 memory_mb:
   limit: 420
   measured: "185 MB on CI's runner, 197–208 MB on WSL, 2026-11-28 (the bench's process and the engine in it)"

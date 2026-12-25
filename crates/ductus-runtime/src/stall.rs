@@ -45,7 +45,10 @@ static STARTED: AtomicBool = AtomicBool::new(false);
 /// Stalls that ended since this process started (`ductus_stalls_total`).
 static STALLS: AtomicU64 = AtomicU64::new(0);
 static WORKERS: Mutex<Vec<Weak<Doing>>> = Mutex::new(Vec::new());
-static POOL: OnceLock<Box<dyn Fn() -> (u32, usize) + Send + Sync>> = OnceLock::new();
+/// The newest engine's pool: replaced at each start, so an engine that stopped (an in-process
+/// handover, the bench's second engine) doesn't keep its pool, its connections and its task.
+static POOL: Mutex<Option<PoolSize>> = Mutex::new(None);
+type PoolSize = Box<dyn Fn() -> (u32, usize) + Send + Sync>;
 
 fn epoch() -> Instant {
     static EPOCH: OnceLock<Instant> = OnceLock::new();
@@ -140,9 +143,10 @@ impl Doing {
     }
 }
 
-/// Let the detector say how the engine's database pool stands: `(open, idle)`.
+/// Let the detector say how the engine's database pool stands: `(open, idle)`. Each engine's start
+/// calls it; the one before is let go.
 pub fn watch_pool(pool: impl Fn() -> (u32, usize) + Send + Sync + 'static) {
-    let _ = POOL.set(Box::new(pool));
+    *POOL.lock().unwrap_or_else(|e| e.into_inner()) = Some(Box::new(pool));
 }
 
 /// Start watching (once per process; later calls do nothing). `dir`: where a stall's report is
@@ -234,7 +238,7 @@ pub fn report(age: Duration) -> String {
     for (_, line) in &busy {
         let _ = writeln!(out, "{line}");
     }
-    if let Some(pool) = POOL.get() {
+    if let Some(pool) = POOL.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
         let (open, idle) = pool();
         let _ = writeln!(
             out,
