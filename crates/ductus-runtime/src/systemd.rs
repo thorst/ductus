@@ -1000,11 +1000,13 @@ mod linux {
             assert!(fake.nothing_more(), "systemd hears only the old engine until it hands over");
 
             // The old engine handed it the service: c is stored, b (no longer configured) goes.
+            // In either order: the two come from a set (arm64's CI saw the removal first).
             new.promote();
-            let (stored, fd) = fake.receive();
-            assert_eq!(stored, format!("FDSTORE=1\nFDNAME=tcp-127.0.0.1-{c}"));
-            assert!(fd.is_some());
-            assert_eq!(fake.receive().0, format!("FDSTOREREMOVE=1\nFDNAME=tcp-127.0.0.1-{b}"));
+            let (one, two) = (fake.receive(), fake.receive());
+            let (stored, removed) = if one.0.starts_with("FDSTORE=") { (one, two) } else { (two, one) };
+            assert_eq!(stored.0, format!("FDSTORE=1\nFDNAME=tcp-127.0.0.1-{c}"));
+            assert!(stored.1.is_some());
+            assert_eq!(removed.0, format!("FDSTOREREMOVE=1\nFDNAME=tcp-127.0.0.1-{b}"));
             assert!(fake.nothing_more(), "a was stored by the old engine");
             new.notify_main("READY=1");
             assert_eq!(fake.receive().0, "READY=1");
