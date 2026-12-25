@@ -3524,8 +3524,11 @@ async fn the_api_shows_the_engine_and_drains_it() {
     let (mllp, receiver, api) = (free_port(), free_port(), free_port());
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
     let name = format!("api-test-{nanos}");
+    // `max_backoff: 1s`: the receiver stays down through most of the test, and the retry wait
+    // doubles meanwhile (1s, 2s, 4s...); on a slow runner it passed the 2.5 s the delivery is
+    // waited for at the end (Windows CI, twice in December 2026).
     let config = format!(
-        "name: {name}\nsource: {{ mllp: {{ host: 127.0.0.1, port: {mllp} }} }}\nabout: {{ owner: Lab team }}\nordering: {{ key: PID-3.1 }}\nmonitor: {{ behind: 2 }}\ndestinations:\n  lab: {{ mllp: {{ host: 127.0.0.1, port: {receiver}, timeout: 500ms }} }}\n"
+        "name: {name}\nsource: {{ mllp: {{ host: 127.0.0.1, port: {mllp} }} }}\nabout: {{ owner: Lab team }}\nordering: {{ key: PID-3.1 }}\nmonitor: {{ behind: 2 }}\nretry: {{ max_backoff: 1s }}\ndestinations:\n  lab: {{ mllp: {{ host: 127.0.0.1, port: {receiver}, timeout: 500ms }} }}\n"
     );
     let dir = project(&[(format!("interfaces/{name}/interface.yaml").as_str(), config.as_str())]);
     let run = |args: &[&str]| {
