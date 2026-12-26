@@ -242,18 +242,25 @@
       "markdownDescription": "What happens to quarantined messages once the retention window has passed: `keep` them in the held area until someone resends, corrects or dismisses them, or `purge` them with the rest. A quarantined message is a question nobody has answered yet, so `keep` is the safe choice; `purge` suits a feed whose sender resends anyway. Not for HTTP `respond` mode. Default: `quarantined` in ductus.yaml (`keep`). Example: `quarantined: purge`."
     },
     "archive": {
-      "description": "Keep this interface's messages in the archive too (1.3), past `retention`: compressed (about a quarter of their size; lab results a seventh), with a small row each to find them by, in the same database.\n\nA message is archived a few minutes after it's received, once it isn't waiting for a destination; then it's in both places until its retention ends (the archive adds about a fifth of its size meanwhile). Its partition isn't dropped until everything in it is archived, so an archive that falls behind keeps messages longer, never loses any. Turned on for an interface with history, it archives that too, oldest first. Use it where messages must be kept for years (records, audits, a partner's disputes); leave it off for feeds the source systems keep anyway. The archive isn't deleted until its windows come (a later 1.3 release). Not for HTTP `respond` mode (it keeps nothing). Default: `false`. Example: `archive: true`.",
-      "default": false,
+      "description": "Keep this interface's messages in the archive too (1.3), past `retention`: compressed (about a quarter of their size; lab results a seventh), with a small row each to find them by, in the same database. `true` keeps them as ductus.yaml's `archive` says (forever, unless it says otherwise); the windows instead turn it on with their own: how long the payloads stay (`payloads`), how long their index rows do (`index`, at least as long), and `rules` by message type and status.\n\nA message is archived a few minutes after it's received, once it isn't waiting for a destination; then it's in both places until its retention ends (the archive adds about a fifth of its size meanwhile). Its partition isn't dropped until everything in it is archived, so an archive that falls behind keeps messages longer, never loses any. Turned on for an interface with history, it archives that too, oldest first. What passed its window goes once a day; a window that would delete sooner than the one applied waits for `ductus retention confirm <interface>`, a longer one applies at once. Use it where messages must be kept for years (records, audits, a partner's disputes); leave it off for feeds the source systems keep anyway. Not for HTTP `respond` mode (it keeps nothing). Default: `false`. Example: `archive: { payloads: 1y, index: 7y, rules: [{ status: filtered, payloads: 0 }] }`.",
       "anyOf": [
         {
-          "type": "boolean"
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string",
+              "pattern": "^\\$\\{[^}]+\\}$"
+            }
+          ]
         },
         {
-          "type": "string",
-          "pattern": "^\\$\\{[^}]+\\}$"
+          "$ref": "#/definitions/ArchivePolicy"
         }
       ],
-      "markdownDescription": "Keep this interface's messages in the archive too (1.3), past `retention`: compressed (about a quarter of their size; lab results a seventh), with a small row each to find them by, in the same database.\n\nA message is archived a few minutes after it's received, once it isn't waiting for a destination; then it's in both places until its retention ends (the archive adds about a fifth of its size meanwhile). Its partition isn't dropped until everything in it is archived, so an archive that falls behind keeps messages longer, never loses any. Turned on for an interface with history, it archives that too, oldest first. Use it where messages must be kept for years (records, audits, a partner's disputes); leave it off for feeds the source systems keep anyway. The archive isn't deleted until its windows come (a later 1.3 release). Not for HTTP `respond` mode (it keeps nothing). Default: `false`. Example: `archive: true`."
+      "x-type": "yes/no, or { payloads, index, rules }",
+      "markdownDescription": "Keep this interface's messages in the archive too (1.3), past `retention`: compressed (about a quarter of their size; lab results a seventh), with a small row each to find them by, in the same database. `true` keeps them as ductus.yaml's `archive` says (forever, unless it says otherwise); the windows instead turn it on with their own: how long the payloads stay (`payloads`), how long their index rows do (`index`, at least as long), and `rules` by message type and status.\n\nA message is archived a few minutes after it's received, once it isn't waiting for a destination; then it's in both places until its retention ends (the archive adds about a fifth of its size meanwhile). Its partition isn't dropped until everything in it is archived, so an archive that falls behind keeps messages longer, never loses any. Turned on for an interface with history, it archives that too, oldest first. What passed its window goes once a day; a window that would delete sooner than the one applied waits for `ductus retention confirm <interface>`, a longer one applies at once. Use it where messages must be kept for years (records, audits, a partner's disputes); leave it off for feeds the source systems keep anyway. Not for HTTP `respond` mode (it keeps nothing). Default: `false`. Example: `archive: { payloads: 1y, index: 7y, rules: [{ status: filtered, payloads: 0 }] }`."
     },
     "monitor": {
       "description": "What operations expects of this interface, in the terms its teams use: something received within a time (`active_within`) or by a deadline (`active_by`), and queues not too far behind (`behind`). Breaking one shows as a health state (silent, missed, behind) in the web UI, `ductus status` and Prometheus, and alerts when a rule names it.\n\nNothing is expected by default: the engine can't know that a quiet feed is a problem, so these are operations' decisions. The exception is `empty_keys` (keys that read empty make the interface *keyless*), a config mistake rather than a decision. Example: `monitor: { active_within: 30m, between: \"06:00-22:00\", behind: 10m }`.",
@@ -3944,6 +3951,224 @@
         }
       ],
       "markdownDescription": "What happens to quarantined messages when their retention window has passed.\n\n`keep` (the default): they move to the held area with anything still pending, and stay until someone resolves them: a quarantined message is a question nobody has answered yet. `purge`: they go with the regular messages when their partition expires (no second limit)."
+    },
+    "ArchivePolicy": {
+      "description": "The archive's windows: `archive:` as an object in interface.yaml, and its defaults in ductus.yaml.",
+      "type": "object",
+      "properties": {
+        "payloads": {
+          "description": "How long messages' payloads (as received) stay in the archive. Default: `forever` (or ductus.yaml's `archive.payloads`). Example: `payloads: 1y`.",
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^\\s*([0-9]+\\s*(d|w|mo|y)?|[Ff][Oo][Rr][Ee][Vv][Ee][Rr])\\s*$"
+                    },
+                    {
+                      "type": "string",
+                      "pattern": "^\\$\\{[^}]+\\}$"
+                    }
+                  ]
+                },
+                {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    {
+                      "type": "string",
+                      "pattern": "^\\$\\{[^}]+\\}$"
+                    }
+                  ]
+                }
+              ],
+              "x-type": "90d, 12w, 18mo, 7y, forever, or 0"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "markdownDescription": "How long messages' payloads (as received) stay in the archive. Default: `forever` (or ductus.yaml's `archive.payloads`). Example: `payloads: 1y`."
+        },
+        "index": {
+          "description": "How long their index rows stay (when, MRN, control id, status, type: about 160 bytes each), at least as long as the payloads. Default: `forever` (or ductus.yaml's `archive.index`). Example: `index: 7y`.",
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^\\s*([0-9]+\\s*(d|w|mo|y)?|[Ff][Oo][Rr][Ee][Vv][Ee][Rr])\\s*$"
+                    },
+                    {
+                      "type": "string",
+                      "pattern": "^\\$\\{[^}]+\\}$"
+                    }
+                  ]
+                },
+                {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    {
+                      "type": "string",
+                      "pattern": "^\\$\\{[^}]+\\}$"
+                    }
+                  ]
+                }
+              ],
+              "x-type": "90d, 12w, 18mo, 7y, forever, or 0"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "markdownDescription": "How long their index rows stay (when, MRN, control id, status, type: about 160 bytes each), at least as long as the payloads. Default: `forever` (or ductus.yaml's `archive.index`). Example: `index: 7y`."
+        },
+        "rules": {
+          "description": "Other windows by message type and status, the first match deciding. Given here, they replace ductus.yaml's `archive.rules`. Default: none. Example: `rules: [{ status: filtered, payloads: 0 }]`.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/definitions/ArchiveRule"
+          },
+          "markdownDescription": "Other windows by message type and status, the first match deciding. Given here, they replace ductus.yaml's `archive.rules`. Default: none. Example: `rules: [{ status: filtered, payloads: 0 }]`."
+        }
+      },
+      "additionalProperties": false,
+      "markdownDescription": "The archive's windows: `archive:` as an object in interface.yaml, and its defaults in ductus.yaml."
+    },
+    "ArchiveRule": {
+      "description": "Other windows for some of an interface's messages: those of a message type, a status, or both. The first rule a message matches decides; what a rule doesn't say comes from the interface's windows. Example: `{ type: ADT^A08, payloads: 90d }`.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "description": "The message type it's for, as MSH-9 has it (message code and trigger event): `ADT^A08`, or with `*` for any part: `ADT^*`, `*^A08`. A message that isn't HL7 v2 has no type, so only a rule without `type` matches it. Example: `type: ORU^R01`.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "markdownDescription": "The message type it's for, as MSH-9 has it (message code and trigger event): `ADT^A08`, or with `*` for any part: `ADT^*`, `*^A08`. A message that isn't HL7 v2 has no type, so only a rule without `type` matches it. Example: `type: ORU^R01`."
+        },
+        "status": {
+          "description": "The status it's for: `sent`, `filtered`, `quarantined` or `duplicate`, as it was when the message was archived (a quarantined message resolved later keeps it). Example: `status: filtered`.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ArchiveStatus"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "markdownDescription": "The status it's for: `sent`, `filtered`, `quarantined` or `duplicate`, as it was when the message was archived (a quarantined message resolved later keeps it). Example: `status: filtered`."
+        },
+        "payloads": {
+          "description": "How long these messages' payloads are kept; `0` keeps none (only their index rows). Default: the interface's `payloads`. Example: `payloads: 90d`.",
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^\\s*([0-9]+\\s*(d|w|mo|y)?|[Ff][Oo][Rr][Ee][Vv][Ee][Rr])\\s*$"
+                    },
+                    {
+                      "type": "string",
+                      "pattern": "^\\$\\{[^}]+\\}$"
+                    }
+                  ]
+                },
+                {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    {
+                      "type": "string",
+                      "pattern": "^\\$\\{[^}]+\\}$"
+                    }
+                  ]
+                }
+              ],
+              "x-type": "90d, 12w, 18mo, 7y, forever, or 0"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "markdownDescription": "How long these messages' payloads are kept; `0` keeps none (only their index rows). Default: the interface's `payloads`. Example: `payloads: 90d`."
+        },
+        "index": {
+          "description": "How long these messages' index rows are kept: at least as long as their payloads. Default: the interface's `index`. Example: `index: 1y`.",
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^\\s*([0-9]+\\s*(d|w|mo|y)?|[Ff][Oo][Rr][Ee][Vv][Ee][Rr])\\s*$"
+                    },
+                    {
+                      "type": "string",
+                      "pattern": "^\\$\\{[^}]+\\}$"
+                    }
+                  ]
+                },
+                {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    {
+                      "type": "string",
+                      "pattern": "^\\$\\{[^}]+\\}$"
+                    }
+                  ]
+                }
+              ],
+              "x-type": "90d, 12w, 18mo, 7y, forever, or 0"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "markdownDescription": "How long these messages' index rows are kept: at least as long as their payloads. Default: the interface's `index`. Example: `index: 1y`."
+        }
+      },
+      "additionalProperties": false,
+      "markdownDescription": "Other windows for some of an interface's messages: those of a message type, a status, or both. The first rule a message matches decides; what a rule doesn't say comes from the interface's windows. Example: `{ type: ADT^A08, payloads: 90d }`."
+    },
+    "ArchiveStatus": {
+      "description": "A finished message's status, as the archive's rules name it (a pending message isn't archived until it finishes).",
+      "anyOf": [
+        {
+          "enum": [
+            "sent",
+            "filtered",
+            "quarantined",
+            "duplicate"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "string",
+          "pattern": "^\\$\\{[^}]+\\}$"
+        }
+      ],
+      "markdownDescription": "A finished message's status, as the archive's rules name it (a pending message isn't archived until it finishes)."
     },
     "Monitor": {
       "type": "object",

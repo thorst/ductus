@@ -86,8 +86,10 @@ last weeks for the console, resends and the queues; the archive keeps the rest.
 - **One engine per interface's archive**, whichever engine gets to it; any engine on the database
   archives every interface that says so, including one no project runs any more
   ([nuance](../nuances/retention.md#an-interface-removed-with-the-archive-on-is-still-archived-level-3)).
-- **Kept until a later 1.3 release** adds windows for it: size the disk for all of it
-  ([nuance](../nuances/retention.md#the-archive-keeps-everything-for-now-so-size-the-disk-for-it-level-1)).
+- **Kept as long as you say** (1.3.3): forever with `archive: true`, or for [windows](#the-archives-windows)
+  of your choosing, by message type and status; what passed them is deleted once a day. Size the
+  disk for what the windows keep
+  ([nuance](../nuances/retention.md#the-archive-keeps-what-its-windows-say-forever-by-default-level-1)).
 - **Written once**: what a message was received as, and its status then; a quarantined message
   resolved after it was archived still says quarantined there
   ([nuance](../nuances/retention.md#an-archived-message-keeps-the-status-it-had-then-level-3)).
@@ -128,6 +130,92 @@ ductus_archive_behind_seconds{interface="arch"} 2
 the engine log says why (`archive: writing failed`), or no engine runs (the archive runs in the
 engines, not on its own). Its expired partitions are kept meanwhile, a day's messages more each
 day. `ductus_archive_bytes{as="stored"}` is what to watch for the disk.
+
+### The archive's windows
+
+`archive:` takes windows instead of `true` (1.3.3): how long the archive keeps each message's
+**payload** (what was received) and its **index** row (that it came: who, what type, when, its
+status, found by MRN or control id). The index window is at least the payload window: an index row
+is how a payload is found. A **rule** gives the messages it matches other windows, by message type
+(MSH-9, `ADT^A08`, or `ORU^*` for every ORU) and status (`sent`, `filtered`, `quarantined`,
+`duplicate`); the first rule a message matches decides, the rest take the interface's own.
+
+```yaml
+# interfaces/adt-in/interface.yaml, in part
+retention: 3w
+archive:
+  payloads: 90d            # what was received, for a quarter
+  index: 7y                # that it came, for seven years
+  rules:
+    - { status: filtered, payloads: 0, index: 1y }   # no payload kept, the row for a year
+    - { type: "ADT^A08", payloads: 2w }              # updates: two weeks (index: the 7y above)
+```
+
+A window is `Nd`, `Nw`, `Nmo` (31 days each), `Ny` (365.25 days each, rounded up: `7y` is 2,557
+days), `forever`, or `0` for payloads only (archived without its payload, so the index row still
+says it came). Not given: forever. [`ductus.yaml`'s `archive`](../configure/ductus-yaml.md#the-archives-windows)
+gives the defaults: an interface with `archive: true` keeps for them, and an interface's own
+`rules` replace the defaults' rules (they don't add to them).
+
+**Choose the windows** your obligations name, per kind of message: results and orders for the
+years a regulator or a contract says, ADT updates for the weeks someone looks back on them,
+filtered messages only as long as someone might ask why they were filtered. `forever` is the
+default because a window nobody chose could delete what someone is obliged to keep.
+
+- **Deleted once a day**, in the hourly retention run, under the same lock as
+  [database maintenance](database.md) (so only one engine does it), a day of index rows per
+  statement, each followed by a pause as long as it took. A segment goes when its newest message
+  is past the longest payload window among its messages (each payload window gets its own segments,
+  so that's rarely longer than its own); an index row when it's past its own index window; a whole
+  month's tables, at once and without a delete, when every interface in it is past its longest
+  index window ([nuance](../nuances/retention.md#archived-messages-go-within-a-day-of-their-window-a-month-whole-later-level-3)).
+- **Shorter windows wait for a confirmation**, like a shorter retention: they'd delete what's
+  archived sooner, so the engine applies them only after `ductus retention confirm <interface>`
+  (or the console's Confirm), and deletes nothing from that interface's archive meanwhile. Longer
+  windows apply at once, and so does anything on an archive that holds nothing yet
+  ([nuance](../nuances/retention.md#shorter-archive-windows-need-a-confirmation-level-2)).
+- **Written to their windows**: a message already past its index window when the archive reaches
+  it (turned on for an interface with weeks of history) isn't archived; one past its payload window
+  is archived without its payload
+  ([nuance](../nuances/retention.md#a-message-already-past-its-window-isnt-archived-level-3)).
+- **Each change is in the audit log** as `retention.change`, with `detail.archive`: the windows
+  `from` and `to`, and `waiting` when they wait.
+
+From `scripts/demo-archive.sh`: the interface had archived 2,000 messages 30 days old and 500 new
+ones, kept forever, and its interface.yaml was changed to `archive: { payloads: 10d, index: 20d }`.
+Before the deploy, `ductus validate` against the database (and so `ductus release check`) said they
+would wait (DUC312):
+
+```text
+$ ductus validate --database-url "$DUCTUS_DATABASE_URL"
+⚠ arch: archive windows payloads 10d, index 20d would delete sooner than the payloads forever, index forever applied: they wait for `ductus retention confirm arch` (nothing is deleted from its archive meanwhile)
+```
+
+Deployed, the engine log said:
+
+```text
+WARN archive: shorter windows not applied: they delete archived messages sooner, so they need a confirmation (`ductus retention confirm arch`); nothing is deleted from its archive meanwhile interface=arch applied=forever configured=payloads 10d, index 20d
+```
+
+```text
+$ ductus retention
+arch                         1w  archived: 2500 messages, 694.8 KB as received in 111.5 KB (6.2x), through now; configured payloads 10d, index 20d: needs `ductus retention confirm`
+$ ductus retention confirm arch
+confirmed: arch                         1w  archived: 2500 messages, 694.8 KB as received in 111.5 KB (6.2x), through now; kept: payloads 10d, index 20d
+```
+
+The purge ran at once. The history's month was over and 20 days past, so its tables were dropped
+whole:
+
+```text
+INFO archive: what passed its windows deleted interface=arch months=archive_index_202611 index_rows=0 segments=0 stored_bytes=0 took=38.530018ms
+$ ductus retention
+arch                         1w  archived: 500 messages, 75.7 KB as received in 2.3 KB (32.5x), through now; kept: payloads 10d, index 20d
+```
+
+(`gen`'s 500 messages are near copies of each other, hence 32.5x; real feeds compress 4 to 7
+times.) `months` names each month dropped whole by its index table (its segments' table went with
+it); `index_rows`, `segments` and `stored_bytes` count what was deleted row by row.
 
 ## How much space
 

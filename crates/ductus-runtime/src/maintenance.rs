@@ -63,7 +63,7 @@ pub const CODES: &[Code] = &[
         "DOC017",
         "note",
         "A partition is mostly empty space",
-        "A partition whose period is over holds half or more empty space, at least 64 MB (estimated from its row count and its columns' widths): usually a shorter retention deleted most of its rows. Postgres reuses that space only for new rows, and none come to a partition whose period is over, so the disk stays used until it expires. With `maintenance: auto` the engine compacts it (`VACUUM FULL`) in `database.window`: it holds the partition for as long as the rewrite takes, so only there, and gives up if it can't get the partition within 2 s. With `report`, run that statement in a quiet hour. A partition expiring within two days is left to expire.",
+        "A partition whose period is over holds half or more empty space, at least 64 MB (estimated from its row count and its columns' widths): usually a shorter retention deleted most of its rows. Postgres reuses that space only for new rows, and none come to a partition whose period is over, so the disk stays used until it expires. With `maintenance: auto` the engine compacts it (`VACUUM FULL`) in `database.window`: it holds the partition for as long as the rewrite takes, so only there, and gives up if it can't get the partition within 2 s. With `report`, run that statement in a quiet hour. A partition expiring within two days is left to expire. An archive month (`archive_index_YYYYMM`, `archive_segments_YYYYMM`) has no expiry: its rows go by the archive's windows, so one they mostly emptied is compacted once its month is over.",
     ),
     code(
         "DOC018",
@@ -454,25 +454,39 @@ fn vacuum_or_analyze(t: &TableHealth, now: DateTime<Utc>) -> Option<Planned> {
     None
 }
 
+/// An archive month's table (`archive_index_202611`, `archive_segments_202611`): its rows go by the
+/// archive's windows (1.3.3), not by the partition, so it has no expiry to wait for.
+fn archive_month(name: &str) -> bool {
+    let month = name.strip_prefix("archive_index_").or_else(|| name.strip_prefix("archive_segments_"));
+    month.is_some_and(|m| m.len() == 6 && m.bytes().all(|b| b.is_ascii_digit()))
+}
+
 fn compaction(t: &TableHealth, now: DateTime<Utc>) -> Option<Planned> {
     let ends = t.ends?;
-    let days = tier_days(&t.name)?;
+    // A tier partition expires `days` after its period; one expiring soon is left to expire.
+    let expires = match tier_days(&t.name) {
+        Some(days) => Some(ends + TimeDelta::days(days)),
+        None if archive_month(&t.name) => None,
+        None => return None,
+    };
     let share = t.free_share?;
     let free = share * t.bytes as f64;
-    let expires = ends + TimeDelta::days(days);
-    if ends > now || expires - now < EXPIRES_SOON || share < COMPACT_SHARE || free < COMPACT_BYTES {
+    if ends > now || expires.is_some_and(|e| e - now < EXPIRES_SOON) || share < COMPACT_SHARE || free < COMPACT_BYTES {
         return None;
     }
+    let until = match expires {
+        Some(e) => format!("it expires {}", e.format("%Y-%m-%d")),
+        None => "the archive's windows delete its rows".to_string(),
+    };
     Some(Planned {
         needed: Needed {
             action: "compact",
             target: t.name.clone(),
             why: format!(
-                "about {:.0}% of its {} is free ({}), its period is over, it expires {}",
+                "about {:.0}% of its {} is free ({}), its period is over, {until}",
                 share * 100.0,
                 mb(t.bytes as f64),
                 mb(free),
-                expires.format("%Y-%m-%d")
             ),
         },
         code: "DOC017",
@@ -690,10 +704,19 @@ mod tests {
         let mut little = t.clone();
         little.bytes = 50 << 20; // 80% of it is 40 MB
         assert!(plan(&survey(vec![little], vec![]), now).is_empty());
-        // Not a tier partition (the held area drops by month once finished; the archive deletes nothing yet).
-        let mut held = t;
+        // Not a tier partition: the held area drops by month once finished.
+        let mut held = t.clone();
         held.name = "messages_held_202611".into();
         assert!(plan(&survey(vec![held], vec![]), now).is_empty());
+        // An archive month its windows emptied: compacted, with no expiry to wait for.
+        let mut archived = t;
+        archived.name = "archive_segments_202611".into();
+        archived.ends = Some("2026-12-01T00:00:00Z".parse().unwrap());
+        let p = plan(&survey(vec![archived.clone()], vec![]), now);
+        assert_eq!(actions(&p), ["compact archive_segments_202611"]);
+        assert!(p[0].needed.why.ends_with("the archive's windows delete its rows"), "{}", p[0].needed.why);
+        archived.ends = Some("2027-01-01T00:00:00Z".parse().unwrap()); // this month: rows still come
+        assert!(plan(&survey(vec![archived], vec![]), now).is_empty());
     }
 
     #[test]

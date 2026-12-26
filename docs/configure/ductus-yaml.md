@@ -69,6 +69,35 @@ dismisses them; `purge` lets them go with the rest. Keep is the safe choice: a q
 message is a question nobody has answered yet. `purge` suits a feed whose sender resends anyway.
 Watch what's held with `ductus retention` and the `ductus_held_messages` metric.
 
+## The archive's windows
+
+[`archive`](../reference/config/ductus.md#archive) (1.3.3) gives the windows of every interface
+with `archive: true`, and of the parts an interface's own windows don't give: how long the archive
+keeps each message's payload and its index row, with rules by message type and status. Not set:
+forever, which is what an archive turned on with no windows anywhere keeps.
+
+```yaml
+# ductus.yaml, in part
+archive:
+  payloads: 1y               # what was received
+  index: 7y                  # that it came: who, what type, when, its status
+  rules:
+    - { status: filtered, payloads: 0, index: 1y }
+```
+
+- **An interface's own win**: its `payloads` and `index` where it gives them, and its `rules`
+  instead of these (not added to them), so an interface reads whole on its own page.
+- **Changing them is a deploy of every interface that uses them**: windows that would delete
+  sooner wait for `ductus retention confirm <interface>`, each interface on its own
+  ([nuance](../nuances/retention.md#shorter-archive-windows-need-a-confirmation-level-2)).
+- **Choose** what your obligations name: a regulator's or a contract's years for the index (that
+  a message came, and what it was), less for payloads of the kinds nobody looks back on.
+- **The index window is at least the payload window**; `ductus validate` refuses a file where it
+  isn't. When an interface's payload window and these index windows clash, the engine raises the
+  index window to the payload window and says so in its log.
+
+How the windows work and what to watch: [the archive's windows](../operate/retention.md#the-archives-windows).
+
 ## The web UI and the API
 
 [`api`](../reference/config/ductus.md#api) is where the REST API and the web UI listen (one port

@@ -7,6 +7,8 @@
 //! removal and a change of type both take a line away; `the_public_surface_only_grows` fails then.
 //! Lines added are written into the list and pass: 1.x adds, only 2.0 removes. A value of a
 //! choice has a line of its own (`... = strict`), so a new value is an addition too.
+//! A type that takes more values than before (`yes/no` → `yes/no, or { payloads, index, rules }`)
+//! keeps its line: every value it took still works.
 
 #![cfg(test)]
 
@@ -315,6 +317,23 @@ const HEADER: &str = "# The public surface frozen at 1.0: one name per line (see
 # Written by the test `the_public_surface_only_grows`; a line may be added, never removed in 1.x.
 ";
 
+/// `name: T` is still there as `name: T, or …` (or `name: T or …`): its type took more values,
+/// and every value it took still works (`archive: yes/no` became `yes/no, or { payloads, index,
+/// rules }` in 1.3.3).
+fn widened(line: &str, current: &BTreeSet<String>) -> bool {
+    current
+        .iter()
+        .any(|now| now.strip_prefix(line).is_some_and(|rest| rest.starts_with(", or ") || rest.starts_with(" or ")))
+}
+
+#[test]
+fn widened_types_still_count_as_there() {
+    let current: BTreeSet<String> = ["a: yes/no, or { payloads }".to_string(), "b: text".to_string()].into();
+    assert!(widened("a: yes/no", &current));
+    assert!(!widened("b: number", &current));
+    assert!(!widened("a: yes", &current), "a prefix of the type isn't the type");
+}
+
 #[test]
 fn the_public_surface_only_grows() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../surface");
@@ -328,7 +347,7 @@ fn the_public_surface_only_grows() {
             .filter(|l| !l.is_empty() && !l.starts_with('#'))
             .map(str::to_string)
             .collect();
-        let gone: Vec<&String> = frozen.difference(&current).collect();
+        let gone: Vec<&String> = frozen.difference(&current).filter(|line| !widened(line, &current)).collect();
         if !gone.is_empty() && !accept {
             broken.push(format!(
                 "surface/{file}: {} gone or changed:\n  {}",

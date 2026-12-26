@@ -44,8 +44,8 @@ pub struct Retention {
     defaults: Defaults,
     /// The archive's task (1.3.1): started once an interface archives.
     archiver: Arc<crate::archive::Archiver>,
-    /// `archive:` per interface, set by `apply`.
-    archive: Vec<(String, bool)>,
+    /// `archive:` per interface, set by `apply`: its windows when it archives.
+    archive: Vec<(String, Option<ductus_store::ArchiveWindows>)>,
     /// Database health (1.3.2): run at the end of each hourly run.
     pub maintenance: Arc<crate::maintenance::Maintenance>,
 }
@@ -66,26 +66,93 @@ pub struct Configured {
     pub days: Tier,
     /// `quarantined: purge`.
     pub purge_quarantined: bool,
-    /// `archive: true` (1.3.1).
-    pub archive: bool,
+    /// `archive:` (1.3.1), with its windows (1.3.3) when on.
+    pub archive: Option<ductus_store::ArchiveWindows>,
 }
 
 /// What ductus.yaml says for interfaces that don't say (`retention:`, `quarantined:`).
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct Defaults {
     pub retention: ductus_core::Retention,
     pub quarantined: ductus_core::Quarantined,
+    /// `archive:` in ductus.yaml: the windows of interfaces that don't say theirs.
+    pub archive: Arc<ductus_core::archive::ArchivePolicy>,
 }
 
 impl Configured {
     /// `config`'s, with ductus.yaml's `defaults` where it doesn't say.
-    pub fn of(config: &ductus_core::InterfaceConfig, defaults: Defaults) -> Self {
+    pub fn of(config: &ductus_core::InterfaceConfig, defaults: &Defaults) -> Self {
         Self {
             name: config.name.clone(),
             days: config.retention.unwrap_or(defaults.retention).days() as Tier,
             purge_quarantined: config.quarantined.unwrap_or(defaults.quarantined) == ductus_core::Quarantined::Purge,
-            archive: config.archive,
+            archive: config
+                .archive
+                .enabled()
+                .then(|| store_windows(&config.name, config.archive.policy(), &defaults.archive)),
         }
+    }
+}
+
+/// Archive windows in a line, as ductus.yaml would write them: `payloads 1y, index 7y; ADT^A08:
+/// payloads 90d; filtered: payloads 0`.
+pub fn describe_windows(w: &ductus_store::ArchiveWindows) -> String {
+    use ductus_core::archive::{ArchiveStatus, KeepFor, Rule, Windows};
+    let keep = |d: Option<i32>| KeepFor::from_days(d.map(|d| d as u32));
+    let status = |s: i16| {
+        [ArchiveStatus::Sent, ArchiveStatus::Filtered, ArchiveStatus::Quarantined, ArchiveStatus::Duplicate]
+            .into_iter()
+            .find(|a| a.code() == s)
+    };
+    Windows {
+        payloads: keep(w.payloads),
+        index: keep(w.index),
+        rules: w
+            .rules
+            .iter()
+            .map(|r| Rule {
+                message_type: r.message_type.clone(),
+                status: r.status.and_then(status),
+                payloads: keep(r.payloads),
+                index: keep(r.index),
+            })
+            .collect(),
+    }
+    .describe()
+}
+
+/// An interface's archive windows as the store keeps them, ductus.yaml's filled in. An index
+/// window shorter than its payloads' (one from ductus.yaml, the other from interface.yaml) is
+/// raised to it, and said: an index row is how its payload is found.
+pub fn store_windows(
+    interface: &str,
+    own: Option<&ductus_core::archive::ArchivePolicy>,
+    defaults: &ductus_core::archive::ArchivePolicy,
+) -> ductus_store::ArchiveWindows {
+    use ductus_core::archive::{KeepFor, Windows};
+    let w = Windows::resolve(own, defaults);
+    let days = |k: KeepFor| k.days().map(|d| d as i32);
+    let index = |payloads: KeepFor, index: KeepFor| {
+        if index.at_least(payloads) {
+            index
+        } else {
+            tracing::warn!(%interface, %payloads, %index, "archive: an index window shorter than its payloads' is raised to it (an index row is how its payload is found)");
+            payloads
+        }
+    };
+    ductus_store::ArchiveWindows {
+        payloads: days(w.payloads),
+        index: days(index(w.payloads, w.index)),
+        rules: w
+            .rules
+            .iter()
+            .map(|r| ductus_store::ArchiveRule {
+                message_type: r.message_type.clone(),
+                status: r.status.map(|s| s.code()),
+                payloads: days(r.payloads),
+                index: days(index(r.payloads, r.index)),
+            })
+            .collect(),
     }
 }
 
@@ -112,7 +179,7 @@ impl Retention {
             .collect();
         Ok(Arc::new(Self {
             archiver: crate::archive::Archiver::new(store.clone(), ended.clone()),
-            archive: configured.iter().map(|c| (c.name.clone(), c.archive)).collect(),
+            archive: configured.iter().map(|c| (c.name.clone(), c.archive.clone())).collect(),
             store,
             interfaces: RwLock::new(interfaces),
             purge: configured.into_iter().map(|c| (c.name, c.purge_quarantined)).collect(),
@@ -135,8 +202,14 @@ impl Retention {
             self.applied(m, &state).await;
         }
         self.store.set_quarantined(&self.purge).await?;
-        self.store.set_archiving(&self.archive).await?;
-        if self.archive.iter().any(|(_, on)| *on) {
+        let on: Vec<(String, bool)> = self.archive.iter().map(|(n, w)| (n.clone(), w.is_some())).collect();
+        self.store.set_archiving(&on).await?;
+        for (name, windows) in &self.archive {
+            if let Some(w) = windows {
+                self.archive_windows(name, w).await;
+            }
+        }
+        if self.archive.iter().any(|(_, w)| w.is_some()) {
             self.archiver.start();
         } else {
             // Another engine's interfaces may archive (or one removed from every project, with
@@ -172,9 +245,39 @@ impl Retention {
         m.tier.store(state.days, Relaxed);
     }
 
+    /// `interface`'s configured archive windows applied, or waiting for a confirmation when they'd
+    /// delete sooner: said, and a change recorded in the audit log.
+    async fn archive_windows(&self, interface: &str, windows: &ductus_store::ArchiveWindows) {
+        let applied = match self.store.set_archive_windows(interface, windows).await {
+            Ok(a) => a,
+            Err(e) => {
+                tracing::warn!(%interface, error = %format!("{e:#}"), "archive: applying its windows failed (the ones applied before stay)");
+                return;
+            }
+        };
+        let to = describe_windows(windows);
+        let detail = match &applied {
+            ductus_store::WindowsApplied::Same => return,
+            ductus_store::WindowsApplied::Applied { from } => {
+                tracing::info!(%interface, from = %describe_windows(from), to = %to, "archive: windows applied");
+                serde_json::json!({ "archive": { "from": describe_windows(from), "to": to } })
+            }
+            ductus_store::WindowsApplied::Waiting { applied } => {
+                tracing::warn!(%interface, applied = %describe_windows(applied), configured = %to, "archive: shorter windows not applied: they delete archived messages sooner, so they need a confirmation (`ductus retention confirm {interface}`); nothing is deleted from its archive meanwhile");
+                serde_json::json!({ "archive": { "from": describe_windows(applied), "to": to, "waiting": true } })
+            }
+        };
+        let audit = ductus_store::Audit::new(ductus_store::By::engine(), "retention.change")
+            .interface(interface)
+            .detail(detail);
+        if let Err(e) = self.store.record(&audit).await {
+            tracing::error!(error = %format!("{e:#}"), %interface, "could not write the audit log (archive windows)");
+        }
+    }
+
     /// `config`'s retention as configured (ductus.yaml's defaults where it doesn't say).
     pub fn configured(&self, config: &ductus_core::InterfaceConfig) -> Configured {
-        Configured::of(config, self.defaults)
+        Configured::of(config, &self.defaults)
     }
 
     /// Manage `c`'s interface from now on (a deploy in place added it, and it is this engine's
@@ -185,8 +288,9 @@ impl Retention {
     pub async fn add(&self, c: Configured) -> Result<Arc<AtomicI16>> {
         let state = self.store.apply_retention(&c.name, c.days).await?;
         self.store.set_quarantined(&[(c.name.clone(), c.purge_quarantined)]).await?;
-        self.store.set_archiving(&[(c.name.clone(), c.archive)]).await?;
-        if c.archive {
+        self.store.set_archiving(&[(c.name.clone(), c.archive.is_some())]).await?;
+        if let Some(w) = &c.archive {
+            self.archive_windows(&c.name, w).await;
             self.archiver.start();
         }
         let m = {
@@ -248,11 +352,22 @@ impl Retention {
         }
     }
 
-    /// Confirm an interface's waiting, shorter retention: it's applied now, or once the running
-    /// change finishes. `None` if nothing waits for a confirmation.
+    /// Confirm an interface's waiting, shorter retention (and its archive's shorter windows): it's
+    /// applied now, or once the running change finishes. `None` if nothing waits for a confirmation.
     pub async fn confirm(&self, interface: &str, by: &str) -> Result<Option<RetentionState>> {
         let Some(m) = self.get(interface) else { return Ok(None) };
-        let Some(confirmed) = self.store.confirm_retention(interface).await? else { return Ok(None) };
+        // The archive's shorter windows too (1.3.3): its purge runs now, not at the next hour.
+        let archive = self.store.confirm_archive_windows(interface).await?;
+        if let Some(replaced) = &archive {
+            tracing::warn!(%interface, replaced = %describe_windows(replaced), by, "shorter archive windows confirmed: archived messages past them will be deleted");
+            self.drop_now.notify_one();
+        }
+        let Some(confirmed) = self.store.confirm_retention(interface).await? else {
+            if archive.is_none() {
+                return Ok(None);
+            }
+            return Ok(self.store.retention().await?.into_iter().find(|s| s.interface == interface));
+        };
         tracing::warn!(%interface, retention = confirmed.confirmed.unwrap_or_default(), by, "shorter retention confirmed: messages past it will be deleted");
         let state = self.store.apply_retention(interface, m.configured).await?;
         m.tier.store(state.days, Relaxed);
@@ -311,6 +426,39 @@ impl Retention {
         }
         let held = self.store.held_area().await?;
         Ok(LastDrop { at: Utc::now(), kept: expired.kept, held })
+    }
+
+    /// Delete what passed its archive window, for each interface due its daily purge, and drop
+    /// archive months past every window in them: one engine at a time (the database maintenance
+    /// lock: another engine holding it does it instead).
+    async fn purge_archive(&self) -> Result<()> {
+        let due = self.store.archive_purge_due().await?;
+        if due.is_empty() {
+            return Ok(());
+        }
+        let Some(lock) = self.store.maintenance_lock().await? else { return Ok(()) };
+        for interface in due {
+            let started = Instant::now();
+            let purged = self.store.archive_purge(&interface, Utc::now()).await;
+            match purged {
+                Ok(p) if p.months.is_empty() && p.index_rows == 0 && p.segments == 0 => {}
+                Ok(p) => tracing::info!(
+                    %interface,
+                    months = %p.months.join(", "),
+                    index_rows = p.index_rows,
+                    segments = p.segments,
+                    stored_bytes = p.stored_bytes,
+                    took = ?started.elapsed(),
+                    "archive: what passed its windows deleted"
+                ),
+                Err(e) => {
+                    lock.release().await;
+                    return Err(e.context(format!("purging {interface}'s archive")));
+                }
+            }
+        }
+        lock.release().await;
+        Ok(())
     }
 
     /// Move an expired partition's unfinished messages to the held area, in batches, busy at
@@ -449,6 +597,10 @@ async fn drop_expired(retention: std::sync::Weak<Retention>) {
             Err(e) => {
                 tracing::warn!(error = %format!("{e:#}"), "dropping expired partitions failed; trying again in an hour")
             }
+        }
+        // The archive's daily purge (1.3.3), before the health look counts what it freed.
+        if let Err(e) = r.purge_archive().await {
+            tracing::warn!(error = %format!("{e:#}"), "archive: the purge failed; trying again in an hour (nothing is deleted before its window)");
         }
         // Database health after the drops (1.3.2): what they freed isn't counted as needing work.
         match r.maintenance.run().await {

@@ -123,6 +123,15 @@ pub struct Settings {
     /// `keep`. Example: `quarantined: purge`.
     #[serde(default)]
     pub quarantined: crate::Quarantined,
+    /// The archive's windows for interfaces with `archive: true` (1.3.3), and what an
+    /// interface's own `archive: { … }` doesn't say: how long payloads stay (`payloads`), how
+    /// long their index rows do (`index`, at least as long), and `rules` by message type and
+    /// status (an interface's own `rules` replace these). Nothing is archived until an interface
+    /// says `archive`. Set it once for the site's record-keeping rule; an interface states its own
+    /// only where it differs. Default: everything kept forever. Example: `archive: { payloads: 1y,
+    /// index: 7y, rules: [{ status: filtered, payloads: 0 }] }`.
+    #[serde(default)]
+    pub archive: crate::archive::ArchivePolicy,
     /// How people sign in to the web UI and the API: sessions, passwords, lockout, API tokens,
     /// and a directory (Active Directory, OpenLDAP). Local accounts are made with `ductus user`
     /// on the server. Default: local accounts and tokens, with the session and password rules
@@ -891,6 +900,10 @@ impl Settings {
         }
         if settings.doctor.schedule.is_some_and(|s| s < std::time::Duration::from_secs(60)) {
             return refuse(&["doctor", "schedule"], "doctor.schedule must be at least 1m (or `off`)");
+        }
+        let archive = crate::archive::Windows::resolve(None, &settings.archive);
+        if let Some(problem) = archive.problems().into_iter().next() {
+            return refuse(&["archive"], &problem);
         }
         Ok(settings)
     }

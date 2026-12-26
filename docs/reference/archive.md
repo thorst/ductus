@@ -6,11 +6,16 @@ How the archive keeps an interface's messages (1.3.1), written down so that a si
 
 ## What's where
 
-Three tables, partitioned by month (`archive_segments_202612`, `archive_index_202612`), described in [the schema](../schema.md#archive_segments):
+Four tables, the first two partitioned by month (`archive_segments_202612`, `archive_index_202612`), described in [the schema](../schema.md#archive_segments):
 
 - **`archive_segments`**: the messages, compressed. One row holds one interface's messages of one month, in `id` order, about 1 MB of them as received (fewer at the end of a quiet hour; one when a message is over 1 MB on its own).
 - **`archive_index`**: a row per archived message: its `interface`, `message_id`, `received_at`, `ordering_key` (the MRN, for HL7 by default), `control_id` (MSH-10), `message_type` (MSH-9's message code and trigger event, `ADT^A08`), `status` when it was archived, and where it is: `segment_id`, `seg_offset`, `length`.
 - **`archive_progress`**: a row per archiving interface: where it stands and how big it is.
+- **`archive_months`** (1.3.3): each interface's part of each month, counted: what lets a month be dropped whole and the counts be read without a scan.
+
+**An index row without a segment** (1.3.3): `segment_id` NULL means the message was archived without its payload, because its [payload window](../operate/retention.md#the-archives-windows) is `0` or had already passed when the archive reached it. The row still says the message came (who, what type, when, its status); there's nothing more to read.
+
+**What the windows delete** (1.3.3) is gone from these tables: a segment once its newest message is past the longest payload window of the kinds it holds (`archive_segments.kinds`, `ADT^A08|1`: type and status), an index row once it's past its index window, and a whole month's two tables once every interface in it is past its longest index window. An index row whose segment was deleted keeps its `segment_id`, which no longer finds a row: its payload is gone, the same as NULL.
 
 ## A segment, format 1
 

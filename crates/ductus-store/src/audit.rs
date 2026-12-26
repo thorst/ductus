@@ -108,8 +108,14 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ("interface.console_end", "Someone ended an interface's own `console` level before its time."),
     ("engine.drain", "Someone started a drain: the engine stopped taking messages to deliver what it has."),
     ("engine.resume", "Someone ended a drain: the engine takes messages again."),
-    ("retention.change", "The engine started applying a new retention to an interface's stored messages."),
-    ("retention.confirm", "Someone confirmed a shorter retention, which deletes messages past the new window."),
+    (
+        "retention.change",
+        "The engine started applying a new retention to an interface's stored messages, or new windows to its archive (`detail.archive`: `from`, `to`, and `waiting` when they wait for a confirmation).",
+    ),
+    (
+        "retention.confirm",
+        "Someone confirmed a shorter retention or shorter archive windows, which delete messages past the new window.",
+    ),
     (
         "database.maintenance",
         "The engine maintained its own tables (`database: { maintenance: auto }`): a vacuum, an analyze, a compaction or a reindex, with the table, how long it took and its size before and after, or why it failed.",

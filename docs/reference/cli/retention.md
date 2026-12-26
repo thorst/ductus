@@ -1,6 +1,6 @@
 # `ductus retention`
 
-How long each interface keeps its messages (`retention:` in interface.yaml), changes in progress, shorter values waiting for a confirmation, each archiving interface's archive (`archive: true`: how much, how small, how far behind), and expired partitions that had to stay. Through the running engine's REST API.
+How long each interface keeps its messages (`retention:` in interface.yaml), changes in progress, shorter values waiting for a confirmation, each archiving interface's archive (`archive:`: how much, how small, how far behind, its windows and any waiting for a confirmation), and expired partitions that had to stay. Through the running engine's REST API.
 
 ```text
 ductus retention [OPTIONS] [COMMAND]
@@ -15,7 +15,7 @@ ductus retention [OPTIONS] [COMMAND]
 
 ## `ductus retention confirm`
 
-Apply an interface's shorter retention: it deletes the messages past it (operator token).
+Apply an interface's shorter retention, and its archive's shorter windows (1.3.3): they delete the messages past them (operator token).
 
 ```text
 ductus retention confirm [OPTIONS] <INTERFACE>
@@ -25,5 +25,5 @@ ductus retention confirm [OPTIONS] <INTERFACE>
 
 | | What it does | Default | Environment |
 |---|---|---|---|
-| `<INTERFACE>` | The interface whose shorter retention to apply. |  |  |
+| `<INTERFACE>` | The interface whose shorter retention or archive windows to apply. |  |  |
 

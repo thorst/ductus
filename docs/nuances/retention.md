@@ -32,12 +32,36 @@ What could surprise you here, why it is so, and what to do. Each entry has a lev
 
 ## Shortening frees disk when partitions go, not at once (level 4)
 - **What:** deleted messages leave space that Postgres reuses only within the same partition, and old partitions get no new messages. The disk space comes back when their partitions are dropped, at most the old window later.
-- **What to do:** to free space now, shorten and then, off-hours, `VACUUM FULL` the affected old partitions yourself (it locks each while it runs). A built-in compaction is planned.
+- **What to do:** nothing, usually: with `database: { maintenance: auto }` (1.3.2) the engine compacts a partition whose period is over and that's half or more empty space (at least 64 MB) in `database.window`, unless it expires within two days (DOC017, [database health](../operate/database.md)); with `report`, it says which and the statement to run off-hours (`VACUUM FULL`, which holds the partition while it runs).
 
-## The archive keeps everything for now, so size the disk for it (level 1)
-- **What:** an interface with `archive: true` (1.3.1) keeps every message in the archive, compressed, past its `retention`, and nothing deletes them yet: windows for the archive come in a later 1.3 release (after database health, 1.3.2). Each archived message takes its compressed size plus about 164 bytes for its index row (measured): about 500 bytes for a typical ADT message (330 compressed), 400 for a lab result, 1.9 KB for a long clinical note.
+## The archive keeps what its windows say, forever by default (level 1)
+- **What:** an interface with `archive: true` (1.3.1) keeps every message in the archive, compressed, past its `retention`, for as long as `ductus.yaml`'s `archive` windows say, and with none, forever. Windows of its own (`archive: { payloads: 90d, index: 7y }`, 1.3.3) say how long its payloads and its index rows are kept, by message type and status. Each archived message takes its compressed size plus about 164 bytes for its index row (measured): about 500 bytes for a typical ADT message (330 compressed), 400 for a lab result, 1.9 KB for a long clinical note; past its payload window, only the index row.
 - **Why:** an archive that deleted on a default nobody chose would lose what someone may be obliged to keep; the windows have to be said on purpose.
-- **What to do:** before turning it on, multiply: 1M ADT messages a day is about 0.5 GB a day, 180 GB a year. Watch `ductus_archive_bytes{as="stored"}` and the database's disk. Archive the feeds someone has to look back on for years (results, orders, billing), not ADT the source systems keep anyway.
+- **What to do:** before turning it on, multiply by the windows: 1M ADT messages a day kept a year is about 180 GB; kept 90 days with the index for 7 years, about 45 GB plus 60 GB a year of index rows. Watch `ductus_archive_bytes{as="stored"}` and the database's disk. Archive the feeds someone has to look back on for years (results, orders, billing), not ADT the source systems keep anyway, or keep ADT's payloads for weeks with a rule.
+
+## Window lengths round up: a month is 31 days, a year 365.25 (level 2)
+- **What:** archive windows are kept in whole days: `Nd` and `Nw` as written, `Nmo` as 31 days each (`6mo` is 186 days), `Ny` as 365.25 days each, rounded up (`1y` is 366 days, `7y` 2,557). `ductus retention` and the audit log write them back in the largest unit that's exact (`186d` shows as `6mo`, `2557d` as `7y`), else in days.
+- **Why:** a window is a promise to keep at least that long; calendar months and leap years vary, so each is counted at its longest.
+- **What to do:** nothing; for an exact number of days, write days (`2555d`).
+
+## Shorter archive windows need a confirmation (level 2)
+- **What:** windows that would delete any archived message sooner than the applied ones (a shorter payload or index window, a rule that shortens a kind, a rule removed from in front of a longer one) aren't applied when deployed: the engine log and `ductus retention` say they wait, the console's Retention page shows Confirm, and nothing is deleted from that interface's archive until someone runs `ductus retention confirm <interface>`. Longer windows apply at once, and so does anything on an archive that holds nothing yet. Each is audited as `retention.change` with `detail.archive`.
+- **Why:** deleting archived messages can't be undone; a typo in a window shouldn't do it.
+- **What to do:** confirm on purpose, after checking the windows with `ductus retention`. Deploying the old windows again withdraws the waiting ones.
+
+## Archived messages go within a day of their window, a month whole later (level 3)
+- **What:** the purge runs once a day per interface (within the hour after a confirmation), so a message stays up to a day past its window. A payload goes with its segment, when the segment's newest message is past the longest payload window among the segment's messages: each payload window gets its own segments, so that's its own window plus at most the hour a segment fills; a segment written before 1.3.3 is kept as long as its interface's longest payload window. An index row goes on its own day. A whole month's tables are dropped, freeing their disk at once, when every interface in that month is past its longest index window there; until then deleted rows leave space Postgres reuses for new ones in that month only, and a month mostly emptied is compacted by [database maintenance](../operate/database.md) (DOC017) in `database.window`.
+- **Why:** deleting a day at a time, with pauses as long as each statement took, keeps the purge from competing with the engine's work; dropping a month is how the disk comes back without a rewrite.
+- **What to do:** count a window as "at least, plus a day". For disk to come back sooner, use `maintenance: auto`.
+
+## A message already past its window isn't archived (level 3)
+- **What:** the archive writes each message to its windows: one already past its index window when the archive reaches it (the archive turned on for an interface with weeks of history, or behind for longer than a window) isn't archived at all, and one past its payload window is archived as an index row only. Its partition still drops on time.
+- **Why:** writing what the next purge deletes would be work for nothing, and a segment with a long-gone message would keep a newer one's neighbours past their windows.
+- **What to do:** nothing; to keep the history, give the windows first and turn the archive on after, or make them longer for a while.
+
+## Turning the archive off keeps its windows (level 3)
+- **What:** `archive: false` (or removing the interface) stops archiving new messages; what's archived stays, and the windows last applied keep being purged by, by any engine on the database. With none (`archive: true` before), it's kept forever.
+- **What to do:** to delete an interface's archive sooner, deploy shorter windows (and confirm them) before turning it off.
 
 ## Expired partitions wait for the archive (level 2)
 - **What:** a message is archived once it's at least 5 minutes old and isn't pending; until then it stays in the hot store even past its retention. An expired partition with a message the archive doesn't have yet is kept (the log says `expired partition kept`, and `ductus retention` says `not archived yet for <interface>`); it drops at the next hourly run after the archive has it. A pending message goes to the held area as usual and is archived once it's delivered, wherever it is then. Shortening retention deletes only messages already archived.
@@ -51,7 +75,7 @@ What could surprise you here, why it is so, and what to do. Each entry has a lev
 ## An archived message keeps the status it had then (level 3)
 - **What:** the archive's index records each message's status when it was archived. Finished messages don't change, so it's their final status, except a quarantined message resolved later (resent or dismissed, which happen after it was archived): the archive still says quarantined. What was received is the same either way; the resend itself is a new message, archived with its own status.
 - **Why:** an archived row is written once and never updated: no writes to the archive for every resolution, and nothing for an audit to wonder about.
-- **What to do:** for what happened to a message after it was archived, read the audit log (`ductus audit`), kept six years by default.
+- **What to do:** for what happened to a message after it was archived, read the audit log (`ductus audit`), kept six years by default. A rule by `status` (1.3.3) matches the status it was archived with: a message archived as quarantined keeps the quarantined rule's windows after it's resolved.
 
 ## An interface removed with the archive on is still archived (level 3)
 - **What:** the archive runs in one task per engine for every interface the database archives, its own and any other engine's. An interface removed from the project with `archive: true` keeps being archived until what's left of it in the hot store is, and its archive stays.

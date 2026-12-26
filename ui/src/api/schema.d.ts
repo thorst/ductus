@@ -1947,10 +1947,17 @@ export interface components {
             enabled: boolean;
             /**
              * Format: int64
-             * @description Messages archived, what they took as received, what they take in the archive (the
-             *     compressed segments; the index rows add about 164 bytes each), and in how many segments.
+             * @description Messages in the archive now (their index rows), what the payloads kept took as received,
+             *     what they take in the archive (the compressed segments; the index rows add about 164 bytes
+             *     each), and in how many segments. Counted as written and as purged.
              */
             messages: number;
+            /**
+             * Format: date-time
+             * @description When what passed its windows was last deleted (daily). Absent before the first purge, and
+             *     after the windows change (the next purge looks at all of it).
+             */
+            purged_at?: string | null;
             /** Format: int64 */
             raw_bytes: number;
             /** Format: int64 */
@@ -1968,6 +1975,16 @@ export interface components {
              * @description Passed while waiting for a destination: archived once they're finished.
              */
             waiting: number;
+            /**
+             * @description Its windows as applied (1.3.3), in a line: `payloads 1y, index 7y; filtered: payloads 0`
+             *     (`forever` for both: nothing is ever deleted).
+             */
+            windows: string;
+            /**
+             * @description Windows configured since that would delete sooner: they wait for a confirmation (`POST
+             *     /retention/{name}/confirm`), and nothing is deleted from this archive meanwhile.
+             */
+            windows_waiting?: string | null;
         };
         AuditEntry: {
             /** @description `message.payload.read`, `message.dismiss`, `user.create`, ... */
@@ -4916,7 +4933,10 @@ export interface components {
             last_drop_at?: string | null;
             /** @description How many match the filters, on every page. */
             matched: number;
-            /** @description Over all of them: shorter values waiting for a confirmation, and changes in progress. */
+            /**
+             * @description Over all of them: shorter values (or archive windows) waiting for a confirmation, and
+             *     changes in progress.
+             */
             needs_confirmation: number;
             /** @description Pass as `before` for the next page; absent on the last page. */
             next_before?: string | null;

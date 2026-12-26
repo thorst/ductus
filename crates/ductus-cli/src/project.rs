@@ -1957,8 +1957,9 @@ fn lane_change_line(c: &ductus_runtime::lanes::Change, waiting: i64) -> String {
 }
 
 /// `validate` against a database, reading only (it may run with a newer binary than the engines
-/// there, before deploying it): what the next start would do with each interface's lanes, and
-/// retention changes running, waiting for a confirmation, or that the next start would begin.
+/// there, before deploying it): what the next start would do with each interface's lanes,
+/// retention changes running, waiting for a confirmation, or that the next start would begin, and
+/// archive windows that would wait for one.
 async fn check_database(
     report: &mut Report,
     places: &Places<'_>,
@@ -2087,6 +2088,39 @@ async fn check_database(
                     );
                     report.add(about(report, finding, &c.name, &["retention"]));
                 }
+            }
+        }
+    }
+    // The archive's windows (1.3.3): shorter ones on an archive that holds messages wait. Skipped
+    // on a database no 1.3.3 engine has run on (every archive there keeps everything; the first
+    // start says what waits).
+    if !store.has_table("archive_months").await.unwrap_or(false) {
+        return;
+    }
+    let defaults = settings.as_ref().map(|s| s.archive.clone()).unwrap_or_default();
+    match store.archive_progress().await {
+        Err(e) => report.add(Finding::warning("DUC309", format!("database: reading the archive's windows: {e:#}"))),
+        Ok(progress) => {
+            for c in configs.iter().filter(|c| c.archive.enabled()) {
+                let Some(p) = progress.iter().find(|p| p.interface == c.name) else { continue };
+                let wanted = ductus_runtime::retention::store_windows(&c.name, c.archive.policy(), &defaults);
+                let applied = p.windows();
+                if p.messages == 0 || wanted == applied || wanted.keeps_at_least(&applied) {
+                    continue;
+                }
+                let describe = ductus_runtime::retention::describe_windows;
+                let finding = Finding::warning(
+                    "DUC312",
+                    format!(
+                        "{}: archive windows {} would delete sooner than the {} applied: they wait for `ductus retention confirm {}` (nothing is deleted from its archive meanwhile)",
+                        c.name,
+                        describe(&wanted),
+                        describe(&applied),
+                        c.name
+                    ),
+                )
+                .hint(format!("ductus retention confirm {}", c.name));
+                report.add(about(report, finding, &c.name, &["archive"]));
             }
         }
     }

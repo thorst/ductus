@@ -658,9 +658,13 @@ async fn run_engine(root: &Path, database_url: &str, mut options: EngineOptions)
     let to_settle = queued.clone();
     let charge = Charge { destinations, ids: all_ids.clone(), queued };
     // Each interface's retention, before anything is stored: intake needs the tier.
-    let defaults = retention::Defaults { retention: settings.retention, quarantined: settings.quarantined };
+    let defaults = retention::Defaults {
+        retention: settings.retention,
+        quarantined: settings.quarantined,
+        archive: Arc::new(settings.archive.clone()),
+    };
     let configured: Vec<retention::Configured> =
-        configs.iter().filter(|c| !c.responds()).map(|c| retention::Configured::of(c, defaults)).collect();
+        configs.iter().filter(|c| !c.responds()).map(|c| retention::Configured::of(c, &defaults)).collect();
     // What the audit log's hourly job needs: how long each interface keeps its messages.
     let retention_days: Vec<(String, i32)> = configured.iter().map(|c| (c.name.clone(), i32::from(c.days))).collect();
     let maintenance = maintenance::Maintenance::new(store.clone(), settings.database, settings.timezone);

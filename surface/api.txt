@@ -59,11 +59,14 @@ Appearance.theme: text
 Archive.behind_s: integer
 Archive.enabled: boolean
 Archive.messages: integer
+Archive.purged_at: text
 Archive.raw_bytes: integer
 Archive.segments: integer
 Archive.stored_bytes: integer
 Archive.through: text
 Archive.waiting: integer
+Archive.windows: text
+Archive.windows_waiting: text
 AuditEntry.action: text
 AuditEntry.actor: text
 AuditEntry.actor_kind: text

@@ -39,14 +39,41 @@ archive: true          # and kept past it, compressed
 ```
 
 Use it for the feeds someone has to look back on for years (results, orders, billing); skip it for
-ADT the source systems keep anyway. Nothing deletes the archive yet (a later 1.3 release adds windows), so size the
-disk for it first
-([nuance](../nuances/retention.md#the-archive-keeps-everything-for-now-so-size-the-disk-for-it-level-1)),
-and a partition past its retention waits until the archive has its messages
+ADT the source systems keep anyway. `true` keeps everything for [`ductus.yaml`'s
+windows](ductus-yaml.md#the-archives-windows), forever if it gives none, so size the disk for it first
+([nuance](../nuances/retention.md#the-archive-keeps-what-its-windows-say-forever-by-default-level-1)).
+
+**Windows** (1.3.3) say how long instead: the payloads (what was received) and the index rows (that
+it came, found by MRN or control id), with rules by message type and status:
+
+```yaml
+# interfaces/quest-results/interface.yaml, in part
+retention: 3w
+archive:
+  payloads: 1y
+  index: 7y
+  rules:
+    - { type: "ORU^R01", status: sent, payloads: 7y }    # final results: all of it, seven years
+    - { status: filtered, payloads: 0, index: 90d }      # filtered: that it came, for a quarter
+```
+
+`Nd`, `Nw`, `Nmo`, `Ny`, `forever`, or `0` for payloads (rounded up to whole days, a month as 31
+and a year as 365.25: [nuance](../nuances/retention.md#window-lengths-round-up-a-month-is-31-days-a-year-36525-level-2));
+the index window is at least the payload window, which `ductus validate` checks; the first rule a
+message matches decides, and rules given here replace `ductus.yaml`'s. Windows that would delete
+sooner than the ones applied wait for `ductus retention confirm`
+([nuance](../nuances/retention.md#shorter-archive-windows-need-a-confirmation-level-2)), and what
+passed its windows is deleted once a day. Turned off, the archive keeps being purged by its last
+windows ([nuance](../nuances/retention.md#turning-the-archive-off-keeps-its-windows-level-3)).
+
+A partition past its retention waits until the archive has its messages
 ([nuance](../nuances/retention.md#expired-partitions-wait-for-the-archive-level-2)). Turned on for an
 interface with history, it archives that too
-([nuance](../nuances/retention.md#turning-the-archive-on-archives-the-history-too-level-2)). How it
-works and what to watch: [the archive](../operate/retention.md#the-archive).
+([nuance](../nuances/retention.md#turning-the-archive-on-archives-the-history-too-level-2)), except
+what's already past its windows
+([nuance](../nuances/retention.md#a-message-already-past-its-window-isnt-archived-level-3)). How it
+works and what to watch: [the archive](../operate/retention.md#the-archive) and [its
+windows](../operate/retention.md#the-archives-windows).
 
 None of these apply to an HTTP source in `respond` mode: it keeps nothing.
 

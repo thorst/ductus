@@ -858,7 +858,7 @@ fn retention_line(i: &Value) -> String {
 }
 
 /// An interface's archive, as `GET /retention` describes it: `archived: 1,204 messages, 1.7 MB as
-/// received in 410 KB (4.2x), through 5 min ago`.
+/// received in 410 KB (4.2x), through 5 min ago; kept: payloads 1y, index 7y`.
 fn archive_words(a: &serde_json::Map<String, Value>) -> String {
     let n = |k: &str| a.get(k).and_then(Value::as_i64).unwrap_or(0);
     let ratio = if n("stored_bytes") > 0 {
@@ -876,8 +876,17 @@ fn archive_words(a: &serde_json::Map<String, Value>) -> String {
         0 => String::new(),
         w => format!("; {w} waiting for a destination"),
     };
+    let text = |k: &str| a.get(k).and_then(Value::as_str);
+    let windows = match text("windows") {
+        Some("payloads forever, index forever") | None => String::new(),
+        Some(w) => format!("; kept: {w}"),
+    };
+    let confirm = match text("windows_waiting") {
+        Some(w) => format!("; configured {w}: needs `ductus retention confirm`"),
+        None => String::new(),
+    };
     format!(
-        "archived: {} messages, {} as received in {}{ratio}{through}{waiting}",
+        "archived: {} messages, {} as received in {}{ratio}{through}{waiting}{windows}{confirm}",
         n("messages"),
         size(n("raw_bytes")),
         size(n("stored_bytes"))
@@ -1164,7 +1173,8 @@ pub(crate) fn size(bytes: i64) -> String {
     format!("{value:.1} TB")
 }
 
-/// `ductus retention confirm <interface>`: apply a shorter retention, which deletes messages.
+/// `ductus retention confirm <interface>`: apply a shorter retention or shorter archive windows,
+/// which delete messages.
 pub async fn confirm_retention(remote: Remote, interface: &str) -> Result<()> {
     let path = format!("/retention/{}/confirm", urlencoding(interface));
     let state = remote.call(reqwest::Method::POST, &path, None).await?;

@@ -732,6 +732,12 @@ pub const CODES: &[Code] = &[
         "An interface's `ordering` (its lane count or key) differs from what it runs with, or its old lanes still hold messages: the next start stores new messages in new lanes, sends what waits in the old ones first, and holds a key's new messages behind its older ones. Nothing to do: it's told so you know why some new messages wait.",
     ),
     code(
+        "DUC312",
+        "warning",
+        "Shorter archive windows wait for a confirmation",
+        "They'd delete archived messages sooner than the windows applied, so they wait for `ductus retention confirm <interface>` (1.3.3); nothing is deleted from that archive meanwhile.",
+    ),
+    code(
         "DUC390",
         "note",
         "Not checked against a database",

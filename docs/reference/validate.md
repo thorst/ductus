@@ -80,5 +80,6 @@ Codes are stable: a check keeps its code, a new check gets a new one, and a reti
 | `DUC309` | warning | **Retention couldn't be read.** Reading the database's retention state failed; the rest went on. |
 | `DUC310` | warning | **The accounts couldn't be read.** Owners weren't matched to accounts. |
 | `DUC311` | note | **Lanes change.** An interface's `ordering` (its lane count or key) differs from what it runs with, or its old lanes still hold messages: the next start stores new messages in new lanes, sends what waits in the old ones first, and holds a key's new messages behind its older ones. Nothing to do: it's told so you know why some new messages wait. |
+| `DUC312` | warning | **Shorter archive windows wait for a confirmation.** They'd delete archived messages sooner than the windows applied, so they wait for `ductus retention confirm <interface>` (1.3.3); nothing is deleted from that archive meanwhile. |
 | `DUC390` | note | **Not checked against a database.** Without `--database-url` (or DUCTUS_DATABASE_URL), lane changes and retention changes aren't checked. |
 | `DUC391` | note | **This version hasn't run on the database yet.** The lanes interfaces run with aren't recorded in this version's form yet: a change of an interface's lanes is told at its first start (and never refused). |

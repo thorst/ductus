@@ -1341,11 +1341,53 @@ What happens to quarantined messages once the retention window has passed: `keep
 
 ### `archive`
 
-**Type:** `true` or `false`
+**Type:** yes/no, or { payloads, index, rules }
 
-Keep this interface's messages in the archive too (1.3), past `retention`: compressed (about a quarter of their size; lab results a seventh), with a small row each to find them by, in the same database.
+Keep this interface's messages in the archive too (1.3), past `retention`: compressed (about a quarter of their size; lab results a seventh), with a small row each to find them by, in the same database. `true` keeps them as ductus.yaml's `archive` says (forever, unless it says otherwise); the windows instead turn it on with their own: how long the payloads stay (`payloads`), how long their index rows do (`index`, at least as long), and `rules` by message type and status.
 
-A message is archived a few minutes after it's received, once it isn't waiting for a destination; then it's in both places until its retention ends (the archive adds about a fifth of its size meanwhile). Its partition isn't dropped until everything in it is archived, so an archive that falls behind keeps messages longer, never loses any. Turned on for an interface with history, it archives that too, oldest first. Use it where messages must be kept for years (records, audits, a partner's disputes); leave it off for feeds the source systems keep anyway. The archive isn't deleted until its windows come (a later 1.3 release). Not for HTTP `respond` mode (it keeps nothing). Default: `false`. Example: `archive: true`.
+A message is archived a few minutes after it's received, once it isn't waiting for a destination; then it's in both places until its retention ends (the archive adds about a fifth of its size meanwhile). Its partition isn't dropped until everything in it is archived, so an archive that falls behind keeps messages longer, never loses any. Turned on for an interface with history, it archives that too, oldest first. What passed its window goes once a day; a window that would delete sooner than the one applied waits for `ductus retention confirm <interface>`, a longer one applies at once. Use it where messages must be kept for years (records, audits, a partner's disputes); leave it off for feeds the source systems keep anyway. Not for HTTP `respond` mode (it keeps nothing). Default: `false`. Example: `archive: { payloads: 1y, index: 7y, rules: [{ status: filtered, payloads: 0 }] }`.
+
+### `archive.payloads`
+
+**Type:** 90d, 12w, 18mo, 7y, forever, or 0
+
+How long messages' payloads (as received) stay in the archive. Default: `forever` (or ductus.yaml's `archive.payloads`). Example: `payloads: 1y`.
+
+### `archive.index`
+
+**Type:** 90d, 12w, 18mo, 7y, forever, or 0
+
+How long their index rows stay (when, MRN, control id, status, type: about 160 bytes each), at least as long as the payloads. Default: `forever` (or ductus.yaml's `archive.index`). Example: `index: 7y`.
+
+### `archive.rules`
+
+**Type:** list of settings, below
+
+Other windows by message type and status, the first match deciding. Given here, they replace ductus.yaml's `archive.rules`. Default: none. Example: `rules: [{ status: filtered, payloads: 0 }]`.
+
+### `archive.rules.type`
+
+**Type:** text
+
+The message type it's for, as MSH-9 has it (message code and trigger event): `ADT^A08`, or with `*` for any part: `ADT^*`, `*^A08`. A message that isn't HL7 v2 has no type, so only a rule without `type` matches it. Example: `type: ORU^R01`.
+
+### `archive.rules.status`
+
+**Type:** `sent`, `filtered`, `quarantined`, `duplicate`
+
+The status it's for: `sent`, `filtered`, `quarantined` or `duplicate`, as it was when the message was archived (a quarantined message resolved later keeps it). Example: `status: filtered`.
+
+### `archive.rules.payloads`
+
+**Type:** 90d, 12w, 18mo, 7y, forever, or 0
+
+How long these messages' payloads are kept; `0` keeps none (only their index rows). Default: the interface's `payloads`. Example: `payloads: 90d`.
+
+### `archive.rules.index`
+
+**Type:** 90d, 12w, 18mo, 7y, forever, or 0
+
+How long these messages' index rows are kept: at least as long as their payloads. Default: the interface's `index`. Example: `index: 1y`.
 
 ### `monitor`
 

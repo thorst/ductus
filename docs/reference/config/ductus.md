@@ -176,6 +176,54 @@ What happens to quarantined messages once the retention window has passed, for e
 
 In most engines unresolved quarantines pile up for years; here they're kept until a person decides, with no second time limit. Watch them with `ductus retention` and the `ductus_held_messages` metric. `purge` suits feeds whose senders resend anyway. Default: `keep`. Example: `quarantined: purge`.
 
+### `archive`
+
+**Type:** settings, below
+
+The archive's windows for interfaces with `archive: true` (1.3.3), and what an interface's own `archive: { … }` doesn't say: how long payloads stay (`payloads`), how long their index rows do (`index`, at least as long), and `rules` by message type and status (an interface's own `rules` replace these). Nothing is archived until an interface says `archive`. Set it once for the site's record-keeping rule; an interface states its own only where it differs. Default: everything kept forever. Example: `archive: { payloads: 1y, index: 7y, rules: [{ status: filtered, payloads: 0 }] }`.
+
+### `archive.payloads`
+
+**Type:** 90d, 12w, 18mo, 7y, forever, or 0
+
+How long messages' payloads (as received) stay in the archive. Default: `forever` (or ductus.yaml's `archive.payloads`). Example: `payloads: 1y`.
+
+### `archive.index`
+
+**Type:** 90d, 12w, 18mo, 7y, forever, or 0
+
+How long their index rows stay (when, MRN, control id, status, type: about 160 bytes each), at least as long as the payloads. Default: `forever` (or ductus.yaml's `archive.index`). Example: `index: 7y`.
+
+### `archive.rules`
+
+**Type:** list of settings, below
+
+Other windows by message type and status, the first match deciding. Given here, they replace ductus.yaml's `archive.rules`. Default: none. Example: `rules: [{ status: filtered, payloads: 0 }]`.
+
+### `archive.rules.type`
+
+**Type:** text
+
+The message type it's for, as MSH-9 has it (message code and trigger event): `ADT^A08`, or with `*` for any part: `ADT^*`, `*^A08`. A message that isn't HL7 v2 has no type, so only a rule without `type` matches it. Example: `type: ORU^R01`.
+
+### `archive.rules.status`
+
+**Type:** `sent`, `filtered`, `quarantined`, `duplicate`
+
+The status it's for: `sent`, `filtered`, `quarantined` or `duplicate`, as it was when the message was archived (a quarantined message resolved later keeps it). Example: `status: filtered`.
+
+### `archive.rules.payloads`
+
+**Type:** 90d, 12w, 18mo, 7y, forever, or 0
+
+How long these messages' payloads are kept; `0` keeps none (only their index rows). Default: the interface's `payloads`. Example: `payloads: 90d`.
+
+### `archive.rules.index`
+
+**Type:** 90d, 12w, 18mo, 7y, forever, or 0
+
+How long these messages' index rows are kept: at least as long as their payloads. Default: the interface's `index`. Example: `index: 1y`.
+
 ### `auth`
 
 **Type:** settings, below

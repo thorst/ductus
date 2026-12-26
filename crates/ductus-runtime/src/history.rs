@@ -623,8 +623,15 @@ fn audit_entry(entry: AuditEntry) -> Entry {
         "message.edit" => format!("corrected {message} and sent the copy"),
         "message.dismiss" => format!("dismissed {message}'s quarantine"),
         "message.payload.read" => format!("read {message}'s payload"),
+        "retention.change" if detail.as_ref().is_some_and(|d| d["archive"].is_object()) => {
+            let to = detail.as_ref().and_then(|d| d["archive"]["to"].as_str()).unwrap_or("");
+            match detail.as_ref().is_some_and(|d| d["archive"]["waiting"] == true) {
+                true => format!("configured archive windows {to} (waiting for a confirmation)"),
+                false => format!("applied archive windows {to}"),
+            }
+        }
         "retention.change" => "began applying a new retention".into(),
-        "retention.confirm" => "confirmed a shorter retention".into(),
+        "retention.confirm" => "confirmed a shorter retention or archive windows".into(),
         "alert.ack" => format!("acknowledged an alert ({subject})"),
         "alert.silence" => format!("silenced an alert ({subject})"),
         "alert.unsilence" => format!("ended an alert's silence ({subject})"),

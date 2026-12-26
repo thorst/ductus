@@ -12,6 +12,10 @@
 #    are archived. `ductus retention` and /metrics show it, and a message is read back from the
 #    database with nothing but psql, base64 and the plain zstd tool (docs/reference/archive.md).
 # 3. Next retention run: the partition, archived now, drops; the archive still has its messages.
+# 4. (1.3.3) Windows deployed: `archive: { payloads: 10d, index: 20d }`. They'd delete archived
+#    messages, so they wait for `ductus retention confirm arch` and nothing is deleted meanwhile;
+#    confirmed, the purge runs at once: the history (30 days old) leaves the archive, the live
+#    messages stay.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/dev/db.sh"
 
@@ -23,7 +27,7 @@ P=$(mktemp -d)
 export DUCTUS_DATABASE_URL=$DB DUCTUS_API_URL=http://127.0.0.1:7793 PGTZ=UTC
 command -v zstd >/dev/null || { echo "FAIL: the zstd tool isn't installed (apt install zstd)"; exit 1; }
 q() { psql -tA "$DB" -c "$1"; }
-q "TRUNCATE messages, deliveries, dedupe_keys, archive_skipped, archive_index, archive_segments" >/dev/null
+q "TRUNCATE messages, deliveries, dedupe_keys, archive_skipped, archive_index, archive_segments, archive_months" >/dev/null
 q "DELETE FROM archive_progress" >/dev/null
 q "DELETE FROM retention WHERE interface = 'arch'" >/dev/null
 
@@ -135,6 +139,36 @@ grep -o 'expired partitions dropped.*' run.log | tail -1 | sed 's/^/   log: /' |
 old_archived=$(q "SELECT count(*) FROM archive_index WHERE interface = 'arch' AND received_at < current_date - 29")
 echo "   $LEAF dropped; the archive still has $old_archived of its messages"
 stop_engine
+
+echo "== 4. windows deployed (1.3.3): shorter than forever, so they wait for a confirmation"
+sed -i 's/^archive: true$/archive: { payloads: 10d, index: 20d }/' "$P/interfaces/arch/interface.yaml"
+grep '^archive' "$P/interfaces/arch/interface.yaml" | sed 's/^/   interface.yaml: /'
+echo "   \$ ductus validate --database-url ...   (before the deploy: it says they'll wait)"
+"$BIN" validate --database-url "$DB" 2>&1 | grep "archive windows" | sed 's/^/     /' || true
+told=$("$BIN" validate --database-url "$DB" 2>&1 | grep -c "archive windows payloads 10d, index 20d would delete sooner" || true)
+start_engine 5 2
+wait_for 30 'grep -q "shorter windows not applied" run.log'
+wait_for 30 '[ "$(grep -c "\"last_drop_at\"" <<<"$(api retention)")" -ge 1 ]'
+grep -o 'archive: shorter windows not applied.*' run.log | head -1 | cut -c1-160 | sed 's/^/   log: /'
+echo "   \$ ductus retention"
+"$BIN" retention | sed 's/^/     /'
+waited=$(archived)
+shown_waiting=$("$BIN" retention | grep -c "needs \`ductus retention confirm\`" || true)
+echo "   \$ ductus retention confirm arch"
+"$BIN" retention confirm arch | sed 's/^/     /'
+wait_for 60 '[ "$(archived)" -eq $LIVE ]'
+grep -o 'archive: what passed its windows deleted.*' run.log | tail -1 | cut -c1-200 | sed 's/^/   log: /'
+echo "   \$ ductus retention"
+"$BIN" retention | sed 's/^/     /'
+purged_old=$(q "SELECT count(*) FROM archive_index WHERE interface = 'arch' AND received_at < now() - interval '20 days'")
+live_read=$(q "SELECT count(*) FROM archive_index WHERE interface = 'arch' AND received_at > now() - interval '1 day' AND segment_id IS NOT NULL")
+# The history's month drops whole once it's 20 days (its longest index window) past its end.
+OLD_MONTH=$(q "SELECT to_char(current_date - 30, 'YYYYMM')")
+month_due=$(q "SELECT date_trunc('month', current_date - 30) + interval '1 month 20 days' <= now()")
+month_gone=yes; exists "archive_index_$OLD_MONTH" && month_gone=no
+echo "   archive_index_$OLD_MONTH: dropped whole $month_gone (due: $month_due)"
+audited=$(q "SELECT count(*) FROM audit_log WHERE action = 'retention.change' AND interface = 'arch' AND detail ? 'archive' AND at > now() - interval '10 minutes'")
+stop_engine
 "$BIN" token revoke "demo-$$" >/dev/null
 
 fail=""
@@ -144,4 +178,11 @@ fail=""
 [ "$typed" -ge "$HISTORY" ] || fail+=" types-or-status($typed)"
 [ "$same" = yes ] || fail+=" read-back-differs"
 [ "$old_archived" = "$HISTORY" ] || fail+=" old-archived($old_archived)"
+[ "$waited" = "$((HISTORY + LIVE))" ] || fail+=" deleted-while-waiting($waited)"
+[ "$shown_waiting" -ge 1 ] || fail+=" waiting-not-shown"
+[ "$told" -ge 1 ] || fail+=" validate-didnt-tell"
+[ "$purged_old" = 0 ] || fail+=" history-not-purged($purged_old)"
+[ "$live_read" = "$LIVE" ] || fail+=" live-payloads($live_read)"
+{ [ "$month_due" = f ] || [ "$month_gone" = yes ]; } || fail+=" month-not-dropped"
+[ "$audited" -ge 1 ] || fail+=" not-audited($audited)"
 if [ -z "$fail" ]; then echo PASS; else echo "FAIL:$fail"; tail -30 "$P/run.log"; exit 1; fi

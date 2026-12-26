@@ -16,6 +16,10 @@ listeners: { max_connections: 5000 }
 fetch: { allow: [lab.example.org, "*.hie.org", 10.20.0.0/16] }
 retention: 3w
 quarantined: purge
+archive:
+  payloads: 1y
+  index: 7y
+  rules: [{ status: filtered, payloads: 0, index: 1y }, { type: "ADT^*", payloads: 30d }]
 auth:
   session: { idle: 30m, max: 1d }
   password: { min_length: 16, words: [stmarys, smh] }

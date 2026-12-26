@@ -5918,7 +5918,8 @@
           "raw_bytes",
           "stored_bytes",
           "segments",
-          "waiting"
+          "waiting",
+          "windows"
         ],
         "properties": {
           "behind_s": {
@@ -5936,7 +5937,15 @@
           "messages": {
             "type": "integer",
             "format": "int64",
-            "description": "Messages archived, what they took as received, what they take in the archive (the\ncompressed segments; the index rows add about 164 bytes each), and in how many segments."
+            "description": "Messages in the archive now (their index rows), what the payloads kept took as received,\nwhat they take in the archive (the compressed segments; the index rows add about 164 bytes\neach), and in how many segments. Counted as written and as purged."
+          },
+          "purged_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When what passed its windows was last deleted (daily). Absent before the first purge, and\nafter the windows change (the next purge looks at all of it)."
           },
           "raw_bytes": {
             "type": "integer",
@@ -5962,6 +5971,17 @@
             "type": "integer",
             "format": "int64",
             "description": "Passed while waiting for a destination: archived once they're finished."
+          },
+          "windows": {
+            "type": "string",
+            "description": "Its windows as applied (1.3.3), in a line: `payloads 1y, index 7y; filtered: payloads 0`\n(`forever` for both: nothing is ever deleted)."
+          },
+          "windows_waiting": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Windows configured since that would delete sooner: they wait for a confirmation (`POST\n/retention/{name}/confirm`), and nothing is deleted from this archive meanwhile."
           }
         }
       },
@@ -13154,7 +13174,7 @@
           },
           "needs_confirmation": {
             "type": "integer",
-            "description": "Over all of them: shorter values waiting for a confirmation, and changes in progress.",
+            "description": "Over all of them: shorter values (or archive windows) waiting for a confirmation, and\nchanges in progress.",
             "minimum": 0
           },
           "next_before": {

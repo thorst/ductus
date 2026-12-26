@@ -65,7 +65,7 @@ function Interfaces({ query }: { query: UseInfiniteQueryResult<InfiniteData<Sche
   const interfaces = loaded(query.data, (p) => p.interfaces);
   const first = query.data?.pages[0];
   const waiting = first?.needs_confirmation ?? 0;
-  const one = interfaces.find((i) => i.needs_confirmation);
+  const one = interfaces.find(needsConfirmation);
   const archives = interfaces.some((i) => i.archive?.enabled);
   return (
     <>
@@ -73,8 +73,8 @@ function Interfaces({ query }: { query: UseInfiniteQueryResult<InfiniteData<Sche
         <p role="status" className="flex gap-2 rounded-md border border-warn/40 bg-warn/10 p-3 text-sm">
           <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0 text-warn" />
           {waiting === 1 && one
-            ? `${one.name} has a shorter retention waiting for a confirmation.`
-            : `${count(waiting)} interfaces have a shorter retention waiting for a confirmation.`}
+            ? `${one.name} has a shorter retention or archive windows waiting for a confirmation.`
+            : `${count(waiting)} interfaces have a shorter retention or archive windows waiting for a confirmation.`}
         </p>
       )}
       {interfaces.length === 0 ? (
@@ -112,9 +112,13 @@ function Interfaces({ query }: { query: UseInfiniteQueryResult<InfiniteData<Sche
                   )}
                   {canOperate && (
                     <Td>
-                      {i.needs_confirmation && (
+                      {needsConfirmation(i) && (
                         <Button size="sm" onClick={() => setConfirming(i)}>
-                          Confirm<span className="sr-only"> {i.name}'s shorter retention</span>
+                          Confirm
+                          <span className="sr-only">
+                            {" "}
+                            {i.name}'s {i.needs_confirmation ? "shorter retention" : "shorter archive windows"}
+                          </span>
                         </Button>
                       )}
                     </Td>
@@ -151,7 +155,12 @@ function ChangeText({ i }: { i: Schemas["InterfaceRetention"] }) {
   return <span className="text-muted">–</span>;
 }
 
-/** `archive: true` (1.3.1): how much it holds, how well it compresses, and how far behind it is. */
+/** A shorter retention, or shorter archive windows (1.3.3), waits for someone to confirm it. */
+function needsConfirmation(i: Schemas["InterfaceRetention"]) {
+  return i.needs_confirmation || i.archive?.windows_waiting != null;
+}
+
+/** `archive:` (1.3.1): how much it holds, how well it compresses, how far behind it is, and its windows. */
 function ArchiveText({ archive: a }: { archive?: Schemas["InterfaceRetention"]["archive"] }) {
   if (!a?.enabled) return <span className="text-muted">–</span>;
   const behind = a.behind_s;
@@ -169,6 +178,10 @@ function ArchiveText({ archive: a }: { archive?: Schemas["InterfaceRetention"]["
         <span className="font-medium text-warn"> · {Math.floor(behind / 3600)} h behind</span>
       )}
       {a.waiting > 0 && <> · {count(a.waiting)} waiting for a destination</>}
+      {a.windows !== "payloads forever, index forever" && <> · kept: {a.windows}</>}
+      {a.windows_waiting != null && (
+        <span className="font-medium text-warn"> · {a.windows_waiting} waits for a confirmation</span>
+      )}
     </>
   );
 }
@@ -178,16 +191,28 @@ function ConfirmShorter({ i, onClose }: { i: Schemas["InterfaceRetention"]; onCl
   const [typed, setTyped] = useState("");
   const refresh = useRefresh();
   const deletes = i.would_delete != null ? `${count(i.would_delete)} messages` : "its messages";
+  const hot = i.needs_confirmation && i.waiting != null;
+  const archive = i.archive?.windows_waiting;
   return (
     <ActionDialog
       open
       onOpenChange={(open) => !open && onClose()}
       reason={false}
-      title={`Shorten ${i.name}'s retention to ${i.waiting} days`}
+      title={hot ? `Shorten ${i.name}'s retention to ${i.waiting} days` : `Shorten ${i.name}'s archive windows`}
       description={
         <>
-          This deletes {deletes} older than {i.waiting} days, with their deliveries, and can't be undone. Messages still
-          waiting are kept until delivered; quarantined ones are never deleted by it.
+          {hot && (
+            <>
+              This deletes {deletes} older than {i.waiting} days, with their deliveries, and can't be undone. Messages
+              still waiting are kept until delivered; quarantined ones are never deleted by it.{" "}
+            </>
+          )}
+          {archive != null && (
+            <>
+              Its archive then keeps {archive} (now {i.archive?.windows}): what's past that is deleted within the hour,
+              and can't be undone.
+            </>
+          )}
         </>
       }
       confirm="Delete and shorten"

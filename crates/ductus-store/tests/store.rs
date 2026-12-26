@@ -3249,6 +3249,39 @@ async fn everything_at_once_without_lock_errors() {
             (archived, skipped)
         })
     };
+    // The archive's windows (1.3.3): payloads kept a day (filtered ones not at all), purged as if
+    // days had passed, while the archiver writes the same interface's segments; the index rows are
+    // kept forever, so every message's row is still counted at the end.
+    let windows = ductus_store::ArchiveWindows {
+        payloads: Some(1),
+        index: None,
+        rules: vec![ductus_store::ArchiveRule {
+            message_type: None,
+            status: Some(Status::Filtered as i16),
+            payloads: Some(0),
+            index: None,
+        }],
+    };
+    store.set_archive_windows(&t.name, &windows).await.unwrap();
+    let purger = {
+        let (store, t, stop, pool) = (store.clone(), t.clone(), stop.clone(), pool.clone());
+        tokio::spawn(async move {
+            let mut segments = 0;
+            while !stop.load(Relaxed) {
+                // As if days had passed; each time looking at all of it (a purge looks only at
+                // what passed its window since the last one, and these clocks run ahead).
+                sqlx::query("UPDATE archive_progress SET purged_at = NULL WHERE interface = $1")
+                    .bind(&t.name)
+                    .execute(&pool)
+                    .await
+                    .unwrap();
+                let later = chrono::Utc::now() + chrono::TimeDelta::days(3);
+                segments += store.archive_purge(&t.name, later).await.unwrap().segments;
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            }
+            segments
+        })
+    };
     // Database health (1.3.2): the hourly look (catalogs and statistics only) and the statements
     // that block no read or write, on the busiest partitions while everything above runs: a plain
     // `VACUUM (ANALYZE)` and an `ANALYZE` of today's messages and deliveries. (A compaction holds
@@ -3414,6 +3447,7 @@ async fn everything_at_once_without_lock_errors() {
     let archived = archiver.await;
     let maintained = maintainer.await.unwrap();
     assert!(maintained > 0, "database health ran beside it all");
+    let purged = purger.await.unwrap();
     let resent = resender.await;
     let resumed = pauser.await;
     let engines = engines.await;
@@ -3462,6 +3496,17 @@ async fn everything_at_once_without_lock_errors() {
     .await
     .unwrap();
     assert_eq!((indexed, distinct), (stored, stored), "every message archived once");
+    // Counted as written and purged, the counts are what's there.
+    let (messages, segments, held_segments): (i64, i64, i64) = sqlx::query_as(
+        "SELECT a.messages, a.segments, (SELECT count(*) FROM archive_segments s WHERE s.interface = a.interface)
+         FROM archive_progress a WHERE a.interface = $1",
+    )
+    .bind(&t.name)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!((messages, segments), (stored, held_segments), "the archive's counts ({purged} segments purged)");
+    assert!(purged > 0, "the purge deleted segments while the archive wrote them");
     store.set_archiving(&[(t.name.clone(), false)]).await.unwrap();
 
     let queued = queued.load(Relaxed);
@@ -6272,6 +6317,145 @@ async fn the_archive_keeps_finished_messages_and_fetches_pending_ones_once_they_
     store.set_archiving(&[(a.name.clone(), false)]).await.unwrap();
 }
 
+/// The archive's windows (1.3.3): windows on an archive that kept everything wait for a
+/// confirmation; then each message's payload and index row go when its class's window passes (the
+/// first rule it matches, else its interface's), a segment when its longest message's does, and a
+/// month whose every row is past its windows is dropped whole. Written after: what's already past
+/// its index window isn't archived, a payload past its window is left out (only the index row),
+/// and each payload window gets its own segments. Shorter windows wait; longer ones apply at once.
+#[tokio::test]
+async fn archive_windows_delete_what_passed_them_and_shorter_ones_wait_for_a_confirmation() {
+    use ductus_store::{ArchiveRule, ArchiveWindows, WindowsApplied};
+    let Some(store) = store().await else { return };
+    let _serial = LONG_LOCKS.lock().await; // insert_at makes past days' partitions
+    let pool = sqlx::PgPool::connect(&std::env::var("DUCTUS_TEST_DATABASE_URL").unwrap()).await.unwrap();
+    let a = Iface::single(&store, "archive-windows").await;
+    store.set_archiving(&[(a.name.clone(), true)]).await.unwrap();
+    let msg = |t: &str, n: u32| format!("MSH|^~\\&|A|B|C|D|1||{t}|C{n}|P|2.5\rPID|1||{n}\r");
+    // Kept forever while there are no windows: one segment of the three, then one each.
+    let a08 = insert_at(&pool, &a, 30, 49, Status::Sent, &msg("ADT^A08", 1)).await;
+    let a01 = insert_at(&pool, &a, 30, 49, Status::Sent, &msg("ADT^A01", 2)).await;
+    let filtered = insert_at(&pool, &a, 30, 49, Status::Filtered, &msg("ORU^R01", 3)).await;
+    assert_eq!(archive_all(&store, &a.name).await, (3, 0));
+    let recent = insert_at(&pool, &a, 12, 49, Status::Sent, &msg("ADT^A01", 4)).await;
+    assert_eq!(archive_all(&store, &a.name).await, (1, 0));
+    let old = insert_at(&pool, &a, 1100, 49, Status::Sent, &msg("ADT^A01", 5)).await; // a month only it has
+    assert_eq!(archive_all(&store, &a.name).await, (1, 0));
+
+    let index_row = |id: i64| {
+        let (pool, name) = (pool.clone(), a.name.clone());
+        async move {
+            sqlx::query_scalar::<_, Option<i64>>(
+                "SELECT segment_id FROM archive_index WHERE interface = $1 AND message_id = $2",
+            )
+            .bind(name)
+            .bind(id)
+            .fetch_optional(&pool)
+            .await
+            .unwrap()
+        }
+    };
+    let payload = |id: i64| {
+        let (store, pool, name) = (store.clone(), pool.clone(), a.name.clone());
+        async move { store.read_archived(&name, id, received_at(&pool, id).await).await.unwrap() }
+    };
+    let old_month: chrono::NaiveDate = sqlx::query_scalar(
+        "SELECT date_trunc('month', received_at AT TIME ZONE 'UTC')::date FROM archive_index WHERE message_id = $1",
+    )
+    .bind(old)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let old_leaf = format!("archive_index_{}", old_month.format("%Y%m"));
+
+    // Windows on an archive that kept everything delete: they wait, and nothing goes meanwhile.
+    let windows = ArchiveWindows {
+        payloads: Some(20),
+        index: Some(25),
+        rules: vec![
+            ArchiveRule { message_type: Some("ADT^A08".into()), status: None, payloads: Some(10), index: Some(400) },
+            ArchiveRule {
+                message_type: None,
+                status: Some(Status::Filtered as i16),
+                payloads: Some(0),
+                index: Some(400),
+            },
+        ],
+    };
+    let waiting = store.set_archive_windows(&a.name, &windows).await.unwrap();
+    assert_eq!(waiting, WindowsApplied::Waiting { applied: ArchiveWindows::forever() });
+    assert!(!store.archive_purge_due().await.unwrap().contains(&a.name), "waiting: not due");
+    let purged = store.archive_purge(&a.name, chrono::Utc::now()).await.unwrap();
+    assert_eq!((purged.index_rows, purged.segments), (0, 0), "nothing deleted while it waits: {purged:?}");
+    assert!(!purged.months.contains(&old_leaf), "its month waits too");
+    let p = store.archive_progress().await.unwrap().into_iter().find(|p| p.interface == a.name).unwrap();
+    assert_eq!(p.waiting(), Some(windows.clone()));
+    assert_eq!(
+        store.confirm_archive_windows(&a.name).await.unwrap(),
+        Some(ArchiveWindows::forever()),
+        "what it replaced"
+    );
+    assert!(store.archive_purge_due().await.unwrap().contains(&a.name), "confirmed: due now");
+
+    let purged = store.archive_purge(&a.name, chrono::Utc::now()).await.unwrap();
+    assert!(purged.months.contains(&old_leaf), "the old month dropped whole: {purged:?}");
+    let exists: bool =
+        sqlx::query_scalar("SELECT to_regclass($1) IS NOT NULL").bind(&old_leaf).fetch_one(&pool).await.unwrap();
+    assert!(!exists, "{old_leaf} is gone");
+    // The three's segment: its longest window (ADT^A01's 20d) passed at 30 days.
+    assert_eq!(payload(a08).await, None);
+    assert_eq!(index_row(a08).await.map(|s| s.is_some()), Some(true), "ADT^A08's index row stays (400d)");
+    assert_eq!(index_row(a01).await, None, "ADT^A01: index 25d, gone");
+    assert!(index_row(filtered).await.is_some(), "filtered: index 400d");
+    assert!(payload(recent).await.is_some(), "12 days old: within 20d");
+    assert_eq!((purged.segments, purged.index_rows), (1, 1), "{purged:?}");
+    let p = store.archive_progress().await.unwrap().into_iter().find(|p| p.interface == a.name).unwrap();
+    assert_eq!((p.messages, p.segments), (3, 1), "counted as purged: {p:?}");
+    assert!(p.purged_at.is_some());
+    assert_eq!(store.archive_purge(&a.name, chrono::Utc::now()).await.unwrap().index_rows, 0, "nothing twice");
+
+    // Written under the windows.
+    let a08_late = insert_at(&pool, &a, 15, 49, Status::Sent, &msg("ADT^A08", 6)).await; // past 10d payloads
+    let filtered_now = insert_at(&pool, &a, 2, 49, Status::Filtered, &msg("ORU^R01", 7)).await; // payloads 0
+    let too_old = insert_at(&pool, &a, 30, 49, Status::Sent, &msg("ADT^A01", 8)).await; // past 25d index
+    let a08_now = insert_at(&pool, &a, 2, 49, Status::Sent, &msg("ADT^A08", 9)).await;
+    let a01_now = insert_at(&pool, &a, 2, 49, Status::Sent, &msg("ADT^A01", 10)).await;
+    assert_eq!(archive_all(&store, &a.name).await, (4, 0), "the one past its index window isn't archived");
+    assert_eq!(index_row(too_old).await, None);
+    assert_eq!(index_row(a08_late).await, Some(None), "past its payload window: an index row naming no segment");
+    assert_eq!(index_row(filtered_now).await, Some(None), "payloads 0: the same");
+    assert_ne!(index_row(a08_now).await, index_row(a01_now).await, "a segment per payload window");
+    let kinds: Vec<String> = sqlx::query_scalar(
+        "SELECT s.kinds FROM archive_segments s JOIN archive_index i ON i.segment_id = s.id WHERE i.message_id = $1",
+    )
+    .bind(a08_now)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(kinds, ["ADT^A08|1"]);
+
+    // Shorter: waits; confirmed, it deletes.
+    let shorter = ArchiveWindows { payloads: Some(5), index: Some(10), ..windows.clone() };
+    assert_eq!(
+        store.set_archive_windows(&a.name, &shorter).await.unwrap(),
+        WindowsApplied::Waiting { applied: windows.clone() }
+    );
+    store.archive_purge(&a.name, chrono::Utc::now()).await.unwrap();
+    assert!(payload(recent).await.is_some(), "kept while it waits");
+    assert_eq!(store.confirm_archive_windows(&a.name).await.unwrap(), Some(windows.clone()));
+    store.archive_purge(&a.name, chrono::Utc::now()).await.unwrap();
+    assert_eq!(index_row(recent).await, None, "12 days: past 10d");
+    assert!(payload(a01_now).await.is_some(), "2 days: within 5d");
+    assert_eq!(store.confirm_archive_windows(&a.name).await.unwrap(), None, "nothing waits now");
+
+    // Longer applies at once; the same again changes nothing.
+    let longer = ArchiveWindows { payloads: Some(30), index: Some(40), ..shorter.clone() };
+    assert!(matches!(store.set_archive_windows(&a.name, &longer).await.unwrap(), WindowsApplied::Applied { .. }));
+    assert_eq!(store.set_archive_windows(&a.name, &longer).await.unwrap(), WindowsApplied::Same);
+    store.set_archiving(&[(a.name.clone(), false)]).await.unwrap();
+    sqlx::query("DELETE FROM messages WHERE interface = $1").bind(&a.name).execute(&pool).await.unwrap();
+}
+
 /// An expired partition waits for the archive: kept (and said why) until its messages are
 /// archived, then dropped. A shorter retention deletes only what's archived.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -6490,9 +6674,19 @@ async fn compacting_a_partition_gives_its_space_back() {
     let t = survey.tables.iter().find(|t| t.name == partition).expect("the partition");
     assert!(t.free_share.is_some_and(|s| (0.0..=1.0).contains(&s)), "an estimate once analyzed: {t:?}");
     assert!(t.ends.is_some_and(|e| e < chrono::Utc::now()), "its period is over: {t:?}");
-    store.vacuum(&partition, true).await.unwrap();
-    let after = store.table_bytes(&partition).await.unwrap().unwrap();
-    assert!(after * 2 < before, "{before} bytes before, {after} after");
+    // A compaction copies every row some open transaction could still see: another test's (the
+    // stress test's purger, a concurrent detach waiting on old snapshots) keeps the deleted rows
+    // for as long as it's open. Again until they're dead to everyone.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    loop {
+        store.vacuum(&partition, true).await.unwrap();
+        let after = store.table_bytes(&partition).await.unwrap().unwrap();
+        if after * 2 < before {
+            break;
+        }
+        assert!(std::time::Instant::now() < deadline, "{before} bytes before, {after} after");
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+    }
     let index = format!("health_test_reindex_{}", std::process::id());
     sqlx::query(sqlx::AssertSqlSafe(format!("CREATE INDEX {index} ON {partition} (id)"))).execute(&pool).await.unwrap();
     store.reindex(&index).await.unwrap();

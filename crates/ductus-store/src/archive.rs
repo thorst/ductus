@@ -38,13 +38,30 @@ pub struct ArchiveProgress {
     pub enabled: bool,
     /// Everything received before this is archived (or pending, and archived once it's finished).
     pub through: Option<DateTime<Utc>>,
+    /// Index rows held now (counted as written and as purged, never by a scan).
     pub messages: i64,
-    /// What its messages took as received, and in the archive.
+    /// What the payloads held now took as received, and take in the archive.
     pub raw_bytes: i64,
     pub stored_bytes: i64,
     pub segments: i64,
     /// Passed while pending, archived once they're finished.
     pub skipped: i64,
+    /// The windows applied (JSON, `ArchiveWindows`; `None`: everything kept forever).
+    pub policy: Option<serde_json::Value>,
+    /// Shorter windows configured, waiting for a confirmation.
+    pub policy_waiting: Option<serde_json::Value>,
+    /// The last daily purge.
+    pub purged_at: Option<DateTime<Utc>>,
+}
+
+impl ArchiveProgress {
+    pub fn windows(&self) -> crate::ArchiveWindows {
+        crate::ArchiveWindows::from_json(self.policy.as_ref())
+    }
+
+    pub fn waiting(&self) -> Option<crate::ArchiveWindows> {
+        self.policy_waiting.as_ref().map(|w| crate::ArchiveWindows::from_json(Some(w)))
+    }
 }
 
 /// What one step did (`Store::archive_step`).
@@ -56,6 +73,11 @@ pub struct ArchiveStep {
     pub skipped: u64,
     pub raw_bytes: u64,
     pub stored_bytes: u64,
+    /// Segments written (one per payload window among the messages).
+    pub segments: u64,
+    /// Passed without archiving: already past their index window (history archived after the
+    /// windows were set, or a message finished that late).
+    pub too_old: u64,
     /// Nothing more to do now: everything before the cutoff is archived, or waits to fill a
     /// segment (`FILL_FOR`), or another engine holds the interface's archive.
     pub caught_up: bool,
@@ -116,11 +138,12 @@ impl Store {
         Ok(())
     }
 
-    /// Every interface's archive (counted as written: no scan of the archive).
+    /// Every interface's archive (counted as written and purged: no scan of the archive).
     pub async fn archive_progress(&self) -> Result<Vec<ArchiveProgress>> {
         sqlx::query_as(
             "SELECT a.interface, a.enabled, a.through, a.messages, a.raw_bytes, a.stored_bytes, a.segments,
-                    (SELECT count(*) FROM archive_skipped s WHERE s.interface = a.interface) AS skipped
+                    (SELECT count(*) FROM archive_skipped s WHERE s.interface = a.interface) AS skipped,
+                    a.policy, a.policy_waiting, a.purged_at
              FROM archive_progress a ORDER BY a.interface",
         )
         .fetch_all(&self.pool)
@@ -156,16 +179,17 @@ impl Store {
         fill_for: chrono::TimeDelta,
     ) -> Result<Attempt> {
         let mut tx = self.pool.begin().await?;
-        let progress: Option<(i64, Option<DateTime<Utc>>)> = sqlx::query_as(
-            "SELECT after_id, through FROM archive_progress WHERE interface = $1 AND enabled FOR UPDATE SKIP LOCKED",
+        let progress: Option<(i64, Option<DateTime<Utc>>, Option<serde_json::Value>)> = sqlx::query_as(
+            "SELECT after_id, through, policy FROM archive_progress WHERE interface = $1 AND enabled FOR UPDATE SKIP LOCKED",
         )
         .bind(interface)
         .fetch_optional(&mut *tx)
         .await
         .context("reading the archive's progress")?;
-        let Some((after_id, through)) = progress else {
+        let Some((after_id, through, policy)) = progress else {
             return Ok(Attempt::Done(ArchiveStep { caught_up: true, ..ArchiveStep::default() }));
         };
+        let windows = crate::ArchiveWindows::from_json(policy.as_ref());
 
         // Passed while pending, finished since (a message gone altogether, which can't happen to
         // one still pending, is let go).
@@ -230,20 +254,38 @@ impl Store {
         };
         let read = rows.len() as i64;
 
-        // The segment: one month, up to SEGMENT_BYTES; pending ones (only on the walk) passed.
-        let mut segment = Segment::default();
+        // The segments: one month, one per payload window (so each goes whole when its window
+        // passes), up to SEGMENT_BYTES each; messages whose payloads aren't kept (window 0) only get
+        // index rows; pending ones (only on the walk) passed.
+        let mut batch = Batch::default();
+        let now = Utc::now();
+        let mut step = ArchiveStep::default();
+        let mut too_old: Vec<(i64, DateTime<Utc>)> = Vec::new();
         let mut passed: Vec<(i64, DateTime<Utc>)> = Vec::new();
         let mut last: Option<(i64, DateTime<Utc>)> = None;
         let mut cut = false;
         for row in rows {
-            if segment.raw.len() >= SEGMENT_BYTES || segment.month.is_some_and(|m| m != month_of(row.received_at)) {
+            if batch.full() || batch.month.is_some_and(|m| m != month_of(row.received_at)) {
                 cut = true;
                 break;
             }
             if row.status == 0 {
                 passed.push((row.id, row.received_at));
             } else {
-                segment.add(&row);
+                let kind = message_type(row.payload.as_deref().unwrap_or_default());
+                let (payloads, index) = windows.class(kind.as_deref(), row.status);
+                // Already past a window (history archived after the windows were set, a message
+                // finished late): what's past isn't written, so nothing written is past already
+                // and the daily purge only looks at what passed its window since the last one.
+                let past = |days: Option<i32>| {
+                    days.is_some_and(|d| row.received_at + chrono::TimeDelta::days(d.into()) <= now)
+                };
+                if past(index) {
+                    step.too_old += 1;
+                    too_old.push((row.id, row.received_at));
+                } else {
+                    batch.add(&row, kind, if past(payloads) { Some(0) } else { payloads });
+                }
             }
             last = Some((row.id, row.received_at));
         }
@@ -251,70 +293,77 @@ impl Store {
         // Nothing read at all: `through` moves on to the cutoff, but at most hourly (an idle
         // interface's archive writes nothing in between; drops go by `after_id`, not by it).
         let idle = from_walk && read == 0 && through.is_some_and(|t| cutoff - t < chrono::TimeDelta::hours(1));
-        if segment.count() == 0 && passed.is_empty() && !forgot && (!walked_all || idle) {
+        if batch.count() == 0 && step.too_old == 0 && passed.is_empty() && !forgot && (!walked_all || idle) {
             tx.rollback().await?;
             return Ok(Attempt::Done(ArchiveStep { caught_up: true, ..ArchiveStep::default() }));
         }
-        // A short segment at the end of the walk waits to fill (FILL_FOR), unless it's late ones.
+        // Short segments at the end of the walk wait to fill (FILL_FOR), unless it's late ones.
         if from_walk
             && walked_all
-            && segment.raw.len() < SEGMENT_BYTES
-            && segment.first_at.is_some_and(|first| Utc::now() - first < fill_for)
+            && !batch.full()
+            && batch.first_at().is_some_and(|first| Utc::now() - first < fill_for)
         {
             tx.rollback().await?;
             return Ok(Attempt::Done(ArchiveStep { caught_up: true, ..ArchiveStep::default() }));
         }
 
         // Only the walk says it's caught up: after late ones, the walk is next.
-        let mut step = ArchiveStep { caught_up: walked_all, ..Default::default() };
-        if let Some(month) = segment.month {
+        step.caught_up = walked_all;
+        if let Some(month) = batch.month {
             if !self.archive_month_exists(&mut tx, month).await? {
                 tx.rollback().await?;
                 return Ok(Attempt::NeedsMonth(month));
             }
-            let stored = segment.compress().with_context(|| format!("compressing {interface}'s segment"))?;
-            let id: i64 = sqlx::query_scalar(
-                "INSERT INTO archive_segments (interface, received_from, received_to, messages, raw_bytes, format, data)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id",
-            )
-            .bind(interface)
-            .bind(segment.first_at)
-            .bind(segment.last_at)
-            .bind(segment.count() as i32)
-            .bind(segment.raw.len() as i32)
-            .bind(FORMAT)
-            .bind(&stored)
-            .fetch_one(&mut *tx)
-            .await
-            .context("writing an archive segment")?;
-            sqlx::query(
-                "INSERT INTO archive_index (received_at, interface, message_id, ordering_key, control_id, status,
-                                            message_type, segment_id, seg_offset, length)
-                 SELECT r, $1, i, k, c, s, t, $2, o, l
-                 FROM unnest($3::timestamptz[], $4::bigint[], $5::text[], $6::text[], $7::smallint[], $8::text[],
-                             $9::integer[], $10::integer[]) AS u(r, i, k, c, s, t, o, l)",
-            )
-            .bind(interface)
-            .bind(id)
-            .bind(&segment.index.received_at)
-            .bind(&segment.index.id)
-            .bind(&segment.index.ordering_key)
-            .bind(&segment.index.control_id)
-            .bind(&segment.index.status)
-            .bind(&segment.index.message_type)
-            .bind(&segment.index.offset)
-            .bind(&segment.index.length)
-            .execute(&mut *tx)
-            .await
-            .context("writing the archive's index")?;
+            let mut written = 0i64;
+            for segment in batch.segments.iter().filter(|s| s.count() > 0) {
+                let stored = segment.compress().with_context(|| format!("compressing {interface}'s segment"))?;
+                let id: i64 = sqlx::query_scalar(
+                    "INSERT INTO archive_segments (interface, received_from, received_to, messages, raw_bytes, format, data, kinds)
+                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id",
+                )
+                .bind(interface)
+                .bind(segment.first_at)
+                .bind(segment.last_at)
+                .bind(segment.count() as i32)
+                .bind(segment.raw.len() as i32)
+                .bind(FORMAT)
+                .bind(&stored)
+                .bind(segment.kinds())
+                .fetch_one(&mut *tx)
+                .await
+                .context("writing an archive segment")?;
+                insert_index(&mut tx, interface, Some(id), &segment.index).await?;
+                step.raw_bytes += segment.raw.len() as u64;
+                step.stored_bytes += stored.len() as u64;
+                written += 1;
+            }
+            insert_index(&mut tx, interface, None, &batch.bare).await?;
             if !from_walk {
-                let done: Vec<(i64, DateTime<Utc>)> =
-                    segment.index.id.iter().copied().zip(segment.index.received_at.iter().copied()).collect();
+                let done: Vec<(i64, DateTime<Utc>)> = batch.ids();
                 forget_skipped(&mut tx, interface, &done).await?;
             }
-            step.archived = segment.count() as u64;
-            step.raw_bytes = segment.raw.len() as u64;
-            step.stored_bytes = stored.len() as u64;
+            step.archived = batch.count() as u64;
+            sqlx::query(
+                "INSERT INTO archive_months AS a (month, interface, messages, segments, raw_bytes, stored_bytes)
+                 VALUES (make_date($1, $2, 1), $3, $4, $5, $6, $7)
+                 ON CONFLICT (month, interface) DO UPDATE SET messages = a.messages + excluded.messages,
+                     segments = a.segments + excluded.segments, raw_bytes = a.raw_bytes + excluded.raw_bytes,
+                     stored_bytes = a.stored_bytes + excluded.stored_bytes",
+            )
+            .bind(month.0)
+            .bind(month.1 as i32)
+            .bind(interface)
+            .bind(step.archived as i64)
+            .bind(written)
+            .bind(step.raw_bytes as i64)
+            .bind(step.stored_bytes as i64)
+            .execute(&mut *tx)
+            .await
+            .context("counting the archive's month")?;
+            step.segments = written as u64;
+        }
+        if !from_walk {
+            forget_skipped(&mut tx, interface, &too_old).await?;
         }
         if !passed.is_empty() {
             let (ids, ats): (Vec<i64>, Vec<DateTime<Utc>>) = passed.iter().copied().unzip();
@@ -349,7 +398,7 @@ impl Store {
         .bind(step.archived as i64)
         .bind(step.raw_bytes as i64)
         .bind(step.stored_bytes as i64)
-        .bind(i64::from(step.archived > 0))
+        .bind(step.segments as i64)
         .execute(&mut *tx)
         .await
         .context("saving the archive's progress")?;
@@ -478,6 +527,59 @@ fn month_of(at: DateTime<Utc>) -> (i32, u32) {
     (at.year(), at.month())
 }
 
+/// What one step writes: one month's messages, a segment per payload window, and the index rows
+/// of those whose payloads aren't kept.
+#[derive(Default)]
+struct Batch {
+    month: Option<(i32, u32)>,
+    /// Payload window (days; `None` forever) and its segment.
+    windows: Vec<Option<i32>>,
+    segments: Vec<Segment>,
+    /// Index rows without a payload (window 0).
+    bare: Columns,
+    bare_first: Option<DateTime<Utc>>,
+}
+
+impl Batch {
+    fn add(&mut self, row: &Row, kind: Option<String>, payloads: Option<i32>) {
+        self.month.get_or_insert(month_of(row.received_at));
+        if payloads == Some(0) {
+            self.bare_first = Some(self.bare_first.map_or(row.received_at, |f| f.min(row.received_at)));
+            self.bare.push(row, kind, 0, row.payload.as_deref().map_or(0, <[u8]>::len) as i32);
+            return;
+        }
+        let at = match self.windows.iter().position(|w| *w == payloads) {
+            Some(at) => at,
+            None => {
+                self.windows.push(payloads);
+                self.segments.push(Segment::default());
+                self.segments.len() - 1
+            }
+        };
+        self.segments[at].add_kind(row, kind);
+    }
+
+    fn count(&self) -> usize {
+        self.segments.iter().map(Segment::count).sum::<usize>() + self.bare.id.len()
+    }
+
+    fn full(&self) -> bool {
+        self.segments.iter().any(|s| s.raw.len() >= SEGMENT_BYTES)
+    }
+
+    fn first_at(&self) -> Option<DateTime<Utc>> {
+        self.segments.iter().filter_map(|s| s.first_at).chain(self.bare_first).min()
+    }
+
+    fn ids(&self) -> Vec<(i64, DateTime<Utc>)> {
+        let mut all: Vec<(i64, DateTime<Utc>)> = Vec::new();
+        for c in self.segments.iter().map(|s| &s.index).chain([&self.bare]) {
+            all.extend(c.id.iter().copied().zip(c.received_at.iter().copied()));
+        }
+        all
+    }
+}
+
 /// A segment being filled: the uncompressed bytes and its index rows' columns.
 #[derive(Default)]
 struct Segment {
@@ -500,26 +602,53 @@ struct Columns {
     length: Vec<i32>,
 }
 
+impl Columns {
+    fn push(&mut self, row: &Row, kind: Option<String>, offset: i32, length: i32) {
+        self.received_at.push(row.received_at);
+        self.id.push(row.id);
+        self.ordering_key.push(row.ordering_key.clone());
+        self.control_id.push(row.control_id.clone());
+        self.status.push(row.status);
+        self.message_type.push(kind);
+        self.offset.push(offset);
+        self.length.push(length);
+    }
+}
+
 impl Segment {
     fn count(&self) -> usize {
         self.index.id.len()
     }
 
+    #[cfg(test)]
     fn add(&mut self, row: &Row) {
+        let kind = message_type(row.payload.as_deref().unwrap_or_default());
+        self.add_kind(row, kind);
+    }
+
+    fn add_kind(&mut self, row: &Row, kind: Option<String>) {
         let payload = row.payload.as_deref().unwrap_or_default();
         self.month.get_or_insert(month_of(row.received_at));
         self.first_at = Some(self.first_at.map_or(row.received_at, |f| f.min(row.received_at)));
         self.last_at = Some(self.last_at.map_or(row.received_at, |l| l.max(row.received_at)));
         self.raw.extend_from_slice(&(payload.len() as u32).to_le_bytes());
-        self.index.offset.push(self.raw.len() as i32);
-        self.index.length.push(payload.len() as i32);
+        let offset = self.raw.len() as i32;
         self.raw.extend_from_slice(payload);
-        self.index.received_at.push(row.received_at);
-        self.index.id.push(row.id);
-        self.index.ordering_key.push(row.ordering_key.clone());
-        self.index.control_id.push(row.control_id.clone());
-        self.index.status.push(row.status);
-        self.index.message_type.push(message_type(payload));
+        self.index.push(row, kind, offset, payload.len() as i32);
+    }
+
+    /// Each message type and status in it once (`ADT^A08|1`), for `archive_segments.kinds`.
+    fn kinds(&self) -> Vec<String> {
+        let mut kinds: Vec<String> = self
+            .index
+            .message_type
+            .iter()
+            .zip(&self.index.status)
+            .map(|(t, s)| format!("{}|{s}", t.as_deref().unwrap_or("")))
+            .collect();
+        kinds.sort();
+        kinds.dedup();
+        kinds
     }
 
     /// Compressed with its content checksum, and decompressed again to check before it's written.
@@ -533,6 +662,33 @@ impl Segment {
         }
         Ok(stored)
     }
+}
+
+async fn insert_index(tx: &mut sqlx::PgConnection, interface: &str, segment: Option<i64>, c: &Columns) -> Result<()> {
+    if c.id.is_empty() {
+        return Ok(());
+    }
+    sqlx::query(
+        "INSERT INTO archive_index (received_at, interface, message_id, ordering_key, control_id, status,
+                                    message_type, segment_id, seg_offset, length)
+         SELECT r, $1, i, k, c, s, t, $2, o, l
+         FROM unnest($3::timestamptz[], $4::bigint[], $5::text[], $6::text[], $7::smallint[], $8::text[],
+                     $9::integer[], $10::integer[]) AS u(r, i, k, c, s, t, o, l)",
+    )
+    .bind(interface)
+    .bind(segment)
+    .bind(&c.received_at)
+    .bind(&c.id)
+    .bind(&c.ordering_key)
+    .bind(&c.control_id)
+    .bind(&c.status)
+    .bind(&c.message_type)
+    .bind(&c.offset)
+    .bind(&c.length)
+    .execute(tx)
+    .await
+    .context("writing the archive's index")?;
+    Ok(())
 }
 
 /// MSH-9's message code and trigger event (`ADT^A08`) of an HL7 v2 message; `None` for anything

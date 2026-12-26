@@ -26,7 +26,8 @@ pub struct RetentionReport {
     matched: usize,
     /// Every interface that stores messages here.
     total: usize,
-    /// Over all of them: shorter values waiting for a confirmation, and changes in progress.
+    /// Over all of them: shorter values (or archive windows) waiting for a confirmation, and
+    /// changes in progress.
     needs_confirmation: usize,
     changing: usize,
     /// When expired partitions were last dropped (hourly).
@@ -138,14 +139,24 @@ pub struct Archive {
     /// is archived 5 minutes after it's received, and a quiet interface's segment waits up to an
     /// hour to fill). Hours mean it's catching up, or no engine runs its archive.
     behind_s: Option<i64>,
-    /// Messages archived, what they took as received, what they take in the archive (the
-    /// compressed segments; the index rows add about 164 bytes each), and in how many segments.
+    /// Messages in the archive now (their index rows), what the payloads kept took as received,
+    /// what they take in the archive (the compressed segments; the index rows add about 164 bytes
+    /// each), and in how many segments. Counted as written and as purged.
     messages: i64,
     raw_bytes: i64,
     stored_bytes: i64,
     segments: i64,
     /// Passed while waiting for a destination: archived once they're finished.
     waiting: i64,
+    /// Its windows as applied (1.3.3), in a line: `payloads 1y, index 7y; filtered: payloads 0`
+    /// (`forever` for both: nothing is ever deleted).
+    windows: String,
+    /// Windows configured since that would delete sooner: they wait for a confirmation (`POST
+    /// /retention/{name}/confirm`), and nothing is deleted from this archive meanwhile.
+    windows_waiting: Option<String>,
+    /// When what passed its windows was last deleted (daily). Absent before the first purge, and
+    /// after the windows change (the next purge looks at all of it).
+    purged_at: Option<DateTime<Utc>>,
 }
 
 impl From<ductus_store::ArchiveProgress> for Archive {
@@ -159,6 +170,9 @@ impl From<ductus_store::ArchiveProgress> for Archive {
             stored_bytes: p.stored_bytes,
             segments: p.segments,
             waiting: p.skipped,
+            windows: crate::retention::describe_windows(&p.windows()),
+            windows_waiting: p.waiting().map(|w| crate::retention::describe_windows(&w)),
+            purged_at: p.purged_at,
         }
     }
 }
@@ -233,17 +247,24 @@ async fn retention(
     let r = &engine.retention;
     let mut states = r.states().await?;
     let total = states.len();
-    let needs_confirmation = states.iter().filter(|s| s.needs_confirmation()).count();
+    let mut archives: std::collections::HashMap<String, ductus_store::ArchiveProgress> =
+        r.archive().await?.into_iter().map(|a| (a.interface.clone(), a)).collect();
+    let needs_confirmation = states
+        .iter()
+        .filter(|s| s.needs_confirmation() || archives.get(&s.interface).is_some_and(|a| a.policy_waiting.is_some()))
+        .count();
     let changing = states.iter().filter(|s| s.changing_from.is_some()).count();
     if filter.busy.unwrap_or(false) {
-        states.retain(|s| s.changing_from.is_some() || s.waiting.is_some());
+        states.retain(|s| {
+            s.changing_from.is_some()
+                || s.waiting.is_some()
+                || archives.get(&s.interface).is_some_and(|a| a.policy_waiting.is_some())
+        });
     }
     let key = |s: &RetentionState| s.interface.clone();
     states.sort_by_cached_key(key);
     // Described after paging: a value waiting for a confirmation counts what it would delete.
     let (page, next_before, matched) = search.page(states, key, |s| vec![s.interface.as_str()]);
-    let mut archives: std::collections::HashMap<String, ductus_store::ArchiveProgress> =
-        r.archive().await?.into_iter().map(|a| (a.interface.clone(), a)).collect();
     let mut interfaces = Vec::new();
     for state in page {
         let archive = archives.remove(&state.interface);
@@ -297,7 +318,7 @@ async fn confirm(engine: Eng, caller: Caller, Path(name): Path<String>) -> ApiRe
         }
         None => Err(ApiError::new(
             axum::http::StatusCode::CONFLICT,
-            format!("`{name}` has no shorter retention waiting for a confirmation"),
+            format!("`{name}` has no shorter retention or archive windows waiting for a confirmation"),
         )),
     }
 }

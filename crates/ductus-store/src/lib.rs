@@ -11,6 +11,7 @@ mod activity;
 mod alerts;
 mod api;
 mod archive;
+mod archive_windows;
 mod audit;
 mod certificates;
 mod clusters;
@@ -47,6 +48,7 @@ pub use api::{
     TOKEN_PREFIX, Token, allowed_for, clean_permissions,
 };
 pub use archive::{ArchiveProgress, ArchiveStep, FILL_FOR as ARCHIVE_FILL_FOR, message_type};
+pub use archive_windows::{ArchivePurged, ArchiveRule, ArchiveWindows, WindowsApplied};
 pub use audit::{ACTIONS as AUDIT_ACTIONS, Audit, AuditFilter, AuditRow, By, PreviousRun};
 pub use certificates::{CertificateRow, DOCTOR_RUNS_KEPT, DoctorRunRow};
 pub use clusters::{ClusterPlan, ClusterState, DELIVER, INTAKE, Lease, Member, cluster_channel, coordinator_key};

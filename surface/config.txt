@@ -82,6 +82,18 @@ ductus.yaml api.tls.clients.subjects: list of text
 ductus.yaml api.tls.clients: Clients
 ductus.yaml api.tls: ListenTls
 ductus.yaml api: ApiSettings
+ductus.yaml archive.index: 90d, 12w, 18mo, 7y, forever, or 0
+ductus.yaml archive.payloads: 90d, 12w, 18mo, 7y, forever, or 0
+ductus.yaml archive.rules: list of ArchiveRule
+ductus.yaml archive.rules[].index: 90d, 12w, 18mo, 7y, forever, or 0
+ductus.yaml archive.rules[].payloads: 90d, 12w, 18mo, 7y, forever, or 0
+ductus.yaml archive.rules[].status = duplicate
+ductus.yaml archive.rules[].status = filtered
+ductus.yaml archive.rules[].status = quarantined
+ductus.yaml archive.rules[].status = sent
+ductus.yaml archive.rules[].status: choice
+ductus.yaml archive.rules[].type: text
+ductus.yaml archive: ArchivePolicy
 ductus.yaml audit.keep: duration (or years: 6y)
 ductus.yaml audit.payload_read_window: duration
 ductus.yaml audit.payload_reads: yes/no
@@ -786,7 +798,18 @@ interfaces/**/interface.yaml about: About
 interfaces/**/interface.yaml alert.mute: yes/no
 interfaces/**/interface.yaml alert.to: list of text
 interfaces/**/interface.yaml alert: AlertOptions
-interfaces/**/interface.yaml archive: yes/no
+interfaces/**/interface.yaml archive.index: 90d, 12w, 18mo, 7y, forever, or 0
+interfaces/**/interface.yaml archive.payloads: 90d, 12w, 18mo, 7y, forever, or 0
+interfaces/**/interface.yaml archive.rules: list of ArchiveRule
+interfaces/**/interface.yaml archive.rules[].index: 90d, 12w, 18mo, 7y, forever, or 0
+interfaces/**/interface.yaml archive.rules[].payloads: 90d, 12w, 18mo, 7y, forever, or 0
+interfaces/**/interface.yaml archive.rules[].status = duplicate
+interfaces/**/interface.yaml archive.rules[].status = filtered
+interfaces/**/interface.yaml archive.rules[].status = quarantined
+interfaces/**/interface.yaml archive.rules[].status = sent
+interfaces/**/interface.yaml archive.rules[].status: choice
+interfaces/**/interface.yaml archive.rules[].type: text
+interfaces/**/interface.yaml archive: yes/no, or { payloads, index, rules }
 interfaces/**/interface.yaml custom: object
 interfaces/**/interface.yaml dedicated_pools: map of number
 interfaces/**/interface.yaml dedupe.keys: list of path, { regex } or { script }

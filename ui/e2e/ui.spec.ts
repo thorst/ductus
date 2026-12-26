@@ -327,7 +327,12 @@ test("retention, the shorter window waiting, drain and connection checks, as a v
   const billing = page.getByRole("table", { name: "Retention by interface" }).getByRole("row", { name: /billing/ });
   await expect(billing).toContainText("7w (49 days)");
   await expect(billing).toContainText("Shorter (7 days) waits for a confirmation");
-  await expect(page.getByRole("status")).toContainText("billing has a shorter retention waiting");
+  await expect(page.getByRole("status")).toContainText(
+    "2 interfaces have a shorter retention or archive windows waiting for a confirmation",
+  );
+  // orders' archive keeps everything; its windows (1.3.3) would delete sooner, so they wait too.
+  const orders = page.getByRole("table", { name: "Retention by interface" }).getByRole("row", { name: /orders/ });
+  await expect(orders).toContainText("payloads 1y, index 7y waits for a confirmation");
   await expect(page.getByRole("region", { name: "Held area" })).toContainText("Nothing held.");
   await expect(page.getByRole("button", { name: /Confirm/ })).toHaveCount(0); // a viewer
 

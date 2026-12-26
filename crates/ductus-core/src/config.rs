@@ -233,18 +233,25 @@ pub struct InterfaceConfig {
     pub quarantined: Option<crate::Quarantined>,
     /// Keep this interface's messages in the archive too (1.3), past `retention`: compressed
     /// (about a quarter of their size; lab results a seventh), with a small row each to find
-    /// them by, in the same database.
+    /// them by, in the same database. `true` keeps them as ductus.yaml's `archive` says (forever,
+    /// unless it says otherwise); the windows instead turn it on with their own: how long the
+    /// payloads stay (`payloads`), how long their index rows do (`index`, at least as long), and
+    /// `rules` by message type and status.
     ///
     /// A message is archived a few minutes after it's received, once it isn't waiting for a
     /// destination; then it's in both places until its retention ends (the archive adds about a
     /// fifth of its size meanwhile). Its partition isn't dropped until everything in it is
     /// archived, so an archive that falls behind keeps messages longer, never loses any. Turned
-    /// on for an interface with history, it archives that too, oldest first. Use it where
+    /// on for an interface with history, it archives that too, oldest first. What passed its
+    /// window goes once a day; a window that would delete sooner than the one applied waits for
+    /// `ductus retention confirm <interface>`, a longer one applies at once. Use it where
     /// messages must be kept for years (records, audits, a partner's disputes); leave it off for
-    /// feeds the source systems keep anyway. The archive isn't deleted until its windows come (a later 1.3 release).
-    /// Not for HTTP `respond` mode (it keeps nothing). Default: `false`. Example: `archive: true`.
+    /// feeds the source systems keep anyway. Not for HTTP `respond` mode (it keeps nothing).
+    /// Default: `false`. Example: `archive: { payloads: 1y, index: 7y, rules: [{ status:
+    /// filtered, payloads: 0 }] }`.
     #[serde(default)]
-    pub archive: bool,
+    #[cfg_attr(test, schemars(with = "crate::schema::shapes::Archive"))]
+    pub archive: crate::archive::Archive,
     /// What operations expects of this interface, in the terms its teams use: something
     /// received within a time (`active_within`) or by a deadline (`active_by`), and queues not
     /// too far behind (`behind`). Breaking one shows as a health state (silent, missed, behind)
@@ -1979,7 +1986,7 @@ impl InterfaceConfig {
             (true, false) if self.quarantined.is_some() => {
                 refuse!(["quarantined"], "an HTTP source in `respond` mode stores no messages; remove `quarantined`")
             }
-            (true, false) if self.archive => {
+            (true, false) if self.archive.enabled() => {
                 refuse!(
                     ["archive"],
                     "an HTTP source in `respond` mode stores no messages, so there's nothing to archive; remove `archive`"
@@ -1990,6 +1997,14 @@ impl InterfaceConfig {
                 "`destinations` is required: where messages go, each by a name (`destinations: {{ lab: {{ mllp: {{ host: lab.example.org, port: 7001 }} }} }}`)"
             ),
             _ => {}
+        }
+        if let Some(policy) = self.archive.policy() {
+            // Its own windows, what it doesn't say counted as forever (with ductus.yaml's filled in,
+            // an index shorter than its payloads is raised to them, and said, at the start).
+            let own = crate::archive::Windows::resolve(Some(policy), &crate::archive::ArchivePolicy::default());
+            if let Some(problem) = own.problems().into_iter().next() {
+                refuse!(["archive"], "{problem}");
+            }
         }
         for (name, d) in self.destinations() {
             let what = || format!("destination `{name}`");
@@ -2659,7 +2674,7 @@ retry: { max_attempts: 3 }
         respond.quarantined = Some(crate::Quarantined::Keep);
         assert!(respond.validate().unwrap_err().to_string().contains("remove `quarantined`"));
         respond.quarantined = None;
-        respond.archive = true;
+        respond.archive = crate::archive::Archive::On(true);
         assert!(respond.validate().unwrap_err().to_string().contains("remove `archive`"));
     }
 
@@ -2668,9 +2683,9 @@ retry: { max_attempts: 3 }
         let load = |yaml: &str| -> InterfaceConfig {
             serde_yaml_ng::from_str(&format!("name: a\nsource: {{ mllp: {{ port: 2575 }} }}\n{yaml}")).unwrap()
         };
-        assert!(!load("").archive);
-        assert!(load("archive: true").archive);
-        assert!(!load("archive: false").archive);
+        assert!(!load("").archive.enabled());
+        assert!(load("archive: true").archive.enabled());
+        assert!(!load("archive: false").archive.enabled());
     }
 
     #[test]

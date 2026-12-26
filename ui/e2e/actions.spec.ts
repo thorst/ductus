@@ -230,6 +230,15 @@ test("confirming a shorter retention: the interface's name is typed first", asyn
   const billing = rows.getByRole("row", { name: /billing/ });
   await expect(billing).toContainText("1w (7 days)");
   await expect(billing).toContainText("Changing from 49 to 7 days");
+  // orders' archive windows (1.3.3) still wait: their own confirmation, the same way.
+  await rows.getByRole("button", { name: "Confirm orders's shorter archive windows" }).click();
+  const windows = page.getByRole("dialog", { name: "Shorten orders's archive windows" });
+  await expect(windows).toContainText(
+    "Its archive then keeps payloads 1y, index 7y (now payloads forever, index forever)",
+  );
+  await windows.getByLabel(/Type orders to confirm/).fill("orders");
+  await windows.getByRole("button", { name: "Delete and shorten" }).click();
+  await expect(rows.getByRole("row", { name: /orders/ })).toContainText("kept: payloads 1y, index 7y");
   await expect(rows.getByRole("button", { name: /Confirm/ })).toHaveCount(0);
   // orders archives (1.3.1): the Archive column says how much, and the others have none.
   await expect(rows.getByRole("columnheader", { name: "Archive" })).toBeVisible();

@@ -193,6 +193,46 @@ impl JsonSchema for crate::monitor::Behind {
     }
 }
 
+/// An archive window (`archive::KeepFor`): `90d`, `12w`, `18mo`, `7y`, `forever`, or `0`.
+pub(crate) struct KeepFor;
+
+impl JsonSchema for KeepFor {
+    fn inline_schema() -> bool {
+        true
+    }
+    fn schema_name() -> Cow<'static, str> {
+        "KeepFor".into()
+    }
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({
+            "anyOf": [
+                { "type": "string", "pattern": r"^\s*([0-9]+\s*(d|w|mo|y)?|[Ff][Oo][Rr][Ee][Vv][Ee][Rr])\s*$" },
+                { "type": "integer", "minimum": 0 }
+            ],
+            "x-type": "90d, 12w, 18mo, 7y, forever, or 0"
+        })
+    }
+}
+
+/// `archive:` in interface.yaml (`archive::Archive`): `true`, `false`, or the windows.
+pub(crate) struct Archive;
+
+impl JsonSchema for Archive {
+    fn inline_schema() -> bool {
+        true
+    }
+    fn schema_name() -> Cow<'static, str> {
+        "Archive".into()
+    }
+    fn json_schema(generator: &mut SchemaGenerator) -> Schema {
+        let policy = generator.subschema_for::<crate::archive::ArchivePolicy>();
+        json_schema!({
+            "anyOf": [ { "type": "boolean" }, policy ],
+            "x-type": "yes/no, or { payloads, index, rules }"
+        })
+    }
+}
+
 impl JsonSchema for crate::Retention {
     fn inline_schema() -> bool {
         true

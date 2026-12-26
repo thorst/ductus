@@ -75,7 +75,12 @@ about:
   to: { application: Sunquest Lab, vendor: Sunquest }
 retention: 3w
 quarantined: keep
-archive: true
+archive:
+  payloads: 90d
+  index: forever
+  rules:
+    - { type: "ADT^A08", payloads: 2w, index: 7y }
+    - { type: "ORU^*", status: quarantined, payloads: 6mo }
 monitor:
   active_within: 30m
   between: "06:00-22:00"

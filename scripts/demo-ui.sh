@@ -150,7 +150,7 @@ script: transform.ts
 about: { description: Orders checked against the order system, owner: Orders team }
 custom: { data_classification: Internal }
 destinations: { archive: { file: { dir: out/orders } } }
-archive: true    # the Retention page's Archive column (1.3.1)
+archive: { payloads: 1y, index: 7y }    # the Retention page's Archive column (1.3.1); windows waiting (1.3.3)
 EOF
 cat >"$P/interfaces/orders/transform.ts" <<'EOF'
 import { quarantine, type Message } from "@ductus/sdk";
@@ -179,9 +179,11 @@ custom: { data_classification: PHI, baa_signed: n/a }
 destinations: { archive: { file: { dir: out/site-a } } }
 EOF
 # As if billing had kept 7 weeks until now: its shorter 1w waits for someone to confirm it.
+# As if orders had archived 1,200 messages kept forever: its windows would delete sooner, so they wait too.
 psql -q "$DB" -c "DELETE FROM retention WHERE interface IN ('adt', 'orders', 'billing')" \
   -c "DELETE FROM archive_progress WHERE interface = 'orders'" \
-  -c "INSERT INTO retention (interface, days) VALUES ('billing', 49)"
+  -c "INSERT INTO retention (interface, days) VALUES ('billing', 49)" \
+  -c "INSERT INTO archive_progress (interface, enabled, messages, raw_bytes, stored_bytes, segments) VALUES ('orders', true, 1200, 600000, 100000, 2)"
 
 cd "$P"
 # Validation fails on purpose, for one reason only (orders lacks a required documentation field);
