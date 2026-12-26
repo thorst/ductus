@@ -128,7 +128,13 @@ pub struct InterfaceStats {
     pub dedupe_keys_empty: AtomicU64,
     /// Where sampled messages' spans go (`telemetry.otlp.traces`).
     pub traces: Option<std::sync::Arc<crate::traces::Traces>>,
+    /// Messages stored since the activity saver last took them, by MSH-9 type (`""` for one that
+    /// isn't HL7 v2): how many and their bytes as received (1.3.5, `message_days`).
+    pub tally: std::sync::Mutex<Tally>,
 }
+
+/// Messages stored by MSH-9 type (`""`: not HL7 v2): how many, and their bytes as received.
+pub type Tally = std::collections::HashMap<String, (u64, u64)>;
 
 impl InterfaceStats {
     pub fn new(name: &str) -> Self {
@@ -144,6 +150,34 @@ impl InterfaceStats {
             ordering_keys_empty: AtomicU64::new(0),
             dedupe_keys_empty: AtomicU64::new(0),
             traces: None,
+            tally: Default::default(),
+        }
+    }
+
+    /// Count `stored` (each a message just stored, as received) by type for storage analytics.
+    /// The type is MSH-9's, read from the first segment: no more than the bytes up to it.
+    pub fn tally<'a>(&self, stored: impl IntoIterator<Item = &'a [u8]>) {
+        let mut tally = self.tally.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        for payload in stored {
+            let kind = ductus_store::message_type(payload).unwrap_or_default();
+            let entry = tally.entry(kind).or_default();
+            entry.0 += 1;
+            entry.1 += payload.len() as u64;
+        }
+    }
+
+    /// The tally so far, emptied (the saver writes it; a failed write puts it back with `untake`).
+    pub fn take_tally(&self) -> Tally {
+        std::mem::take(&mut *self.tally.lock().unwrap_or_else(std::sync::PoisonError::into_inner))
+    }
+
+    /// Put back a tally the saver couldn't write: added to what was counted meanwhile.
+    pub fn untake_tally(&self, taken: Tally) {
+        let mut tally = self.tally.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        for (kind, (messages, bytes)) in taken {
+            let entry = tally.entry(kind).or_default();
+            entry.0 += messages;
+            entry.1 += bytes;
         }
     }
 
@@ -628,6 +662,21 @@ impl Sink for Prometheus {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_tally_counts_by_type_and_a_failed_save_puts_it_back() {
+        let s = InterfaceStats::new("t");
+        let adt: &[u8] = b"MSH|^~\\&|A|B|C|D|20261226||ADT^A01|1|P|2.5\rPID|1";
+        s.tally([adt, adt, b"{\"resourceType\":\"Patient\"}".as_slice()]);
+        let taken = s.take_tally();
+        assert_eq!(taken.get("ADT^A01"), Some(&(2, 2 * adt.len() as u64)));
+        assert_eq!(taken.get(""), Some(&(1, 26)));
+        assert!(s.take_tally().is_empty());
+        // Counted meanwhile, then the failed save's put back: both.
+        s.tally([adt]);
+        s.untake_tally(taken);
+        assert_eq!(s.take_tally().get("ADT^A01"), Some(&(3, 3 * adt.len() as u64)));
+    }
 
     #[test]
     fn the_lane_window_finds_the_busiest_lane_of_the_latest_messages() {

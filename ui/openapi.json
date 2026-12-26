@@ -4805,6 +4805,38 @@
         }
       }
     },
+    "/retention/upcoming": {
+      "get": {
+        "tags": [
+          "retention"
+        ],
+        "summary": "What goes in the coming days: the hot store's partitions that drop (when, their size, the\nmessages counted in them per interface, and whether an archive still waits for them), and\neach archive's purges (payloads and index rows, by day, from its windows). Read from the\ncatalog and the engine's own counts when asked: nothing is scanned.",
+        "operationId": "retention_upcoming",
+        "parameters": [
+          {
+            "name": "days",
+            "in": "query",
+            "description": "How many days ahead, today included (default 7, at most 60).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Upcoming"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/retention/{name}/confirm": {
       "post": {
         "tags": [
@@ -5094,6 +5126,26 @@
         "security": [
           {}
         ]
+      }
+    },
+    "/storage": {
+      "get": {
+        "tags": [
+          "retention"
+        ],
+        "summary": "What each interface stores, by type: messages and bytes a day over the last 7 and 28 days, the\nhot store on disk and where it settles at that rate, and each archive's size now and in 30,\n90 and 365 days. From the engine's own counts and the catalog: nothing is scanned.",
+        "operationId": "storage_report",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StorageReport"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/tokens": {
@@ -6205,6 +6257,114 @@
           }
         }
       },
+      "ArchiveDayInfo": {
+        "type": "object",
+        "required": [
+          "day",
+          "payloads",
+          "payload_bytes",
+          "index"
+        ],
+        "properties": {
+          "day": {
+            "type": "string",
+            "format": "date"
+          },
+          "index": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "payload_bytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "payloads": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "ArchiveNext": {
+        "type": "object",
+        "required": [
+          "interface",
+          "windows",
+          "days",
+          "status_rules"
+        ],
+        "properties": {
+          "days": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ArchiveDayInfo"
+            },
+            "description": "Per day: payloads that go (messages and bytes as received) and index rows that go. From\nthe counts of what arrived, so about: messages the archive skipped are counted too."
+          },
+          "interface": {
+            "type": "string"
+          },
+          "status_rules": {
+            "type": "boolean",
+            "description": "Its windows have rules by status, which the counts can't tell apart: counted as `sent`."
+          },
+          "windows": {
+            "type": "string",
+            "description": "The windows applied, as ductus.yaml writes them (`payloads 1y, index 7y`)."
+          }
+        }
+      },
+      "ArchiveStorage": {
+        "type": "object",
+        "required": [
+          "interface",
+          "stored_bytes",
+          "raw_bytes",
+          "stored_per_day",
+          "in_30_days",
+          "in_90_days",
+          "in_365_days"
+        ],
+        "properties": {
+          "in_30_days": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Its size in 30, 90 and 365 days at that rate; a payload window holds it at that many days'."
+          },
+          "in_365_days": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "in_90_days": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "interface": {
+            "type": "string"
+          },
+          "payload_days": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Its payload window in days (none: forever)."
+          },
+          "raw_bytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "stored_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Its payloads as stored (compressed), and as received."
+          },
+          "stored_per_day": {
+            "type": "number",
+            "format": "double",
+            "description": "What it adds a day at the last 7 days' rate, compressed as it compresses now."
+          }
+        }
+      },
       "ArchivedMessage": {
         "type": "object",
         "required": [
@@ -7204,6 +7364,22 @@
           },
           "interface": {
             "type": "string"
+          }
+        }
+      },
+      "Counted": {
+        "type": "object",
+        "required": [
+          "interface",
+          "messages"
+        ],
+        "properties": {
+          "interface": {
+            "type": "string"
+          },
+          "messages": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -8467,6 +8643,70 @@
               "type": "string"
             },
             "description": "Interfaces still holding pending deliveries (a destination that's down, or a stopped\ninterface, keeps a drain from finishing)."
+          }
+        }
+      },
+      "DropInfo": {
+        "type": "object",
+        "required": [
+          "partition",
+          "tier",
+          "from",
+          "until",
+          "drops_on",
+          "bytes",
+          "interfaces",
+          "archive_behind"
+        ],
+        "properties": {
+          "archive_behind": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Archiving interfaces whose archive doesn't have all of its messages yet: it waits for them."
+          },
+          "bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "On disk: its messages and deliveries, with their indexes."
+          },
+          "drops_on": {
+            "type": "string",
+            "format": "date",
+            "description": "The day the hourly run drops it, unless something keeps it (`archive_behind`, or messages\nstill needed, which move to the held area)."
+          },
+          "from": {
+            "type": "string",
+            "format": "date",
+            "description": "The days it holds, `from` up to (not including) `until`."
+          },
+          "interfaces": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Counted"
+            },
+            "description": "Per interface of its tier, messages counted arriving those days."
+          },
+          "partition": {
+            "type": "string"
+          },
+          "rows_estimate": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Rows Postgres last counted in it (an estimate); none until it has counted."
+          },
+          "tier": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Its tier: days its messages are kept."
+          },
+          "until": {
+            "type": "string",
+            "format": "date"
           }
         }
       },
@@ -9810,6 +10050,47 @@
           }
         }
       },
+      "HotStore": {
+        "type": "object",
+        "required": [
+          "bytes_on_disk",
+          "received_bytes_held",
+          "steady_bytes"
+        ],
+        "properties": {
+          "bytes_on_disk": {
+            "type": "integer",
+            "format": "int64",
+            "description": "On disk now: every partition of messages and deliveries, indexes and TOAST included."
+          },
+          "ratio": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "`bytes_on_disk` / `received_bytes_held`: what a byte received takes on disk (deliveries,\nindexes, Postgres's own overhead and compression). None until every interface's whole\nretention has been counted: before, the hot store also holds messages stored before the\ncounting began, and the ratio would be too high."
+          },
+          "ratio_from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "When `ratio` is known: counting's first day plus the longest retention counted."
+          },
+          "received_bytes_held": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What the counted messages it holds took as received (each interface's last `retention`\ndays of counts)."
+          },
+          "steady_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The hot store once every tier holds its days at the last 7 days' rate (each interface's\n`hot_steady_bytes`): as received while `ratio` isn't known, so less than it will take."
+          }
+        }
+      },
       "HotspotPage": {
         "type": "object",
         "description": "One page of destinations with a backlog.",
@@ -10436,6 +10717,53 @@
           "worst": {
             "type": "string",
             "description": "Its worst state, its destinations' included (what the list sorts by): `ok`, `paused`,\n`keyless`, `behind`, `silent`, `error`, `missed`, `stalled`, `stopped` (best to worst;\n`keyless` to `silent` rank the same)."
+          }
+        }
+      },
+      "InterfaceStorage": {
+        "type": "object",
+        "required": [
+          "name",
+          "today",
+          "last_7_days",
+          "last_28_days",
+          "types",
+          "hot_steady_bytes"
+        ],
+        "properties": {
+          "hot_steady_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What its messages take in the hot store at the last 7 days' rate once its tier is full: a\nday's bytes × its days × the hot store's on-disk ratio (once known; as received before)."
+          },
+          "last_28_days": {
+            "$ref": "#/components/schemas/PerDay"
+          },
+          "last_7_days": {
+            "$ref": "#/components/schemas/PerDay",
+            "description": "The last 7 whole days' average (fewer when its counting began since: the upgrade, or its\nfirst message), and the last 28's."
+          },
+          "name": {
+            "type": "string"
+          },
+          "retention_days": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Its tier: how many days the hot store keeps its messages (none: not known here)."
+          },
+          "today": {
+            "$ref": "#/components/schemas/PerDay",
+            "description": "So far today (UTC): its messages and their bytes, not an average."
+          },
+          "types": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TypeStorage"
+            },
+            "description": "By MSH-9 type (`\"\"`: not HL7 v2), the most bytes first."
           }
         }
       },
@@ -12312,6 +12640,25 @@
             "type": "integer",
             "format": "int64",
             "description": "Messages waiting for it."
+          }
+        }
+      },
+      "PerDay": {
+        "type": "object",
+        "required": [
+          "messages",
+          "bytes"
+        ],
+        "properties": {
+          "bytes": {
+            "type": "number",
+            "format": "double",
+            "description": "Their bytes as received, a day."
+          },
+          "messages": {
+            "type": "number",
+            "format": "double",
+            "description": "Messages a day, on average."
           }
         }
       },
@@ -14195,6 +14542,41 @@
           }
         }
       },
+      "StorageReport": {
+        "type": "object",
+        "required": [
+          "interfaces",
+          "hot_store",
+          "archives"
+        ],
+        "properties": {
+          "archives": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ArchiveStorage"
+            },
+            "description": "Each archiving interface's archive."
+          },
+          "counted_since": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "The first day counts were kept (the upgrade to 1.3.5); averages use the whole days since."
+          },
+          "hot_store": {
+            "$ref": "#/components/schemas/HotStore"
+          },
+          "interfaces": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InterfaceStorage"
+            },
+            "description": "Each interface that stored something in the last 28 days, by name."
+          }
+        }
+      },
       "Stored": {
         "allOf": [
           {
@@ -14757,6 +15139,66 @@
               "null"
             ],
             "description": "The message as its sender sends it (at most 1 MiB). Or `message`."
+          }
+        }
+      },
+      "TypeStorage": {
+        "type": "object",
+        "required": [
+          "message_type",
+          "today",
+          "last_7_days",
+          "last_28_days"
+        ],
+        "properties": {
+          "last_28_days": {
+            "$ref": "#/components/schemas/PerDay"
+          },
+          "last_7_days": {
+            "$ref": "#/components/schemas/PerDay"
+          },
+          "message_type": {
+            "type": "string"
+          },
+          "today": {
+            "$ref": "#/components/schemas/PerDay"
+          }
+        }
+      },
+      "Upcoming": {
+        "type": "object",
+        "required": [
+          "days",
+          "drops",
+          "archives"
+        ],
+        "properties": {
+          "archives": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ArchiveNext"
+            },
+            "description": "What each archive with windows purges in those days."
+          },
+          "counted_since": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "The first day counts were kept (the upgrade to 1.3.5): days before it count nothing."
+          },
+          "days": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The days looked ahead, today included."
+          },
+          "drops": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DropInfo"
+            },
+            "description": "The hot store's partitions that drop in those days, soonest first."
           }
         }
       },

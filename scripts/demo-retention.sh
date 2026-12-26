@@ -13,6 +13,9 @@
 #    (never quarantined ones) and moves the rest into the 3w tier, in the background.
 # 3. lab is lengthened to 7w: no confirmation, it starts at once and keeps everything; its
 #    quarantined messages are within 7 weeks again, so they move from the held area to the 7w tier.
+# 4. Storage analytics (1.3.5): the live ADT is counted as it's stored, by type; `ductus storage`
+#    shows today's and the averages (with a day 3 days ago written as if counted then), and
+#    `ductus retention` ends with what goes in the next 7 days.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/dev/db.sh"
 
@@ -25,6 +28,7 @@ export DUCTUS_DATABASE_URL=$DB DUCTUS_API_URL=http://127.0.0.1:7791 PGTZ=UTC  # 
 q() { psql -tA "$DB" -c "$1"; }
 q "TRUNCATE messages, deliveries, dedupe_keys" >/dev/null
 q "DELETE FROM retention WHERE interface IN ('adt', 'lab')" >/dev/null
+q "DELETE FROM message_days WHERE interface IN ('adt', 'lab')" >/dev/null
 
 mkdir -p "$P/interfaces/"{adt,lab}
 printf 'retention: 3w\napi: { listen: 127.0.0.1:7791 }\n' >"$P/ductus.yaml"
@@ -125,6 +129,19 @@ wait_for 30 'grep -q "retention change done" run.log'
 grep -o 'retention change done.*' run.log | sed 's/^/   log: /'
 echo "   adt after ${elapsed} ms: $(tier_counts adt)"
 
+echo "== storage: what adt stored today, by type (counted as stored, saved every 5 s)"
+counted() { q "SELECT coalesce(sum(messages), 0) FROM message_days WHERE interface = 'adt' AND day = (now() AT TIME ZONE 'UTC')::date"; }
+wait_for 30 '[ "$(counted)" = $LIVE ]'
+# A day 3 days ago, as if counted then: averages use the whole days since counting began.
+q "INSERT INTO message_days VALUES ((now() AT TIME ZONE 'UTC')::date - 3, 'adt', 'ADT^A08', 6000, 912000)" >/dev/null
+echo "   \$ ductus storage"
+"$BIN" storage | tee "$P/storage.txt" | sed 's/^/     /'
+types=$(q "SELECT count(DISTINCT message_type) FROM message_days WHERE interface = 'adt' AND day = (now() AT TIME ZONE 'UTC')::date AND message_type LIKE 'ADT^%'")
+"$BIN" storage --json >"$P/storage.json"
+"$BIN" retention >"$P/retention.txt"
+sed -n '/^in the next 7 days:/,$p' "$P/retention.txt" | sed 's/^/     /'
+grep -q "^in the next 7 days:" "$P/retention.txt" && upcoming=yes || upcoming=no
+
 echo "== lab lengthened to 7w (no confirmation needed)"
 stop_engine
 echo "retention: 7w" >>interfaces/lab/interface.yaml
@@ -144,5 +161,10 @@ fail=""
 [ "$(q "SELECT count(*) FROM messages WHERE interface = 'adt' AND status = 3")" = 5 ] || fail+=" adt-quarantined"
 [ "$(q "SELECT count(*) FROM deliveries d JOIN messages m ON m.id = d.message_id AND m.received_at = d.received_at WHERE m.interface = 'adt' AND d.tier <> m.tier")" = 0 ] || fail+=" deliveries-split"
 [ "$(tier_counts lab)" = "49d: 3" ] || fail+=" lab-tiers($(tier_counts lab))"
+grep -q "^adt: today $LIVE, " "$P/storage.txt" || fail+=" storage-today"
+grep -q "last 7 days 2000/day" "$P/storage.txt" || fail+=" storage-average"
+[ "$types" -ge 1 ] || fail+=" storage-by-type"
+grep -q '"counted_since"' "$P/storage.json" || fail+=" storage-json"
+[ "$upcoming" = yes ] || fail+=" retention-upcoming"
 exists "$lab28" && fail+=" lab-28-not-dropped"
 if [ -z "$fail" ]; then echo PASS; else echo "FAIL:$fail"; tail -30 "$P/run.log"; exit 1; fi

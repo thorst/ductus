@@ -2,8 +2,10 @@
 //! something and each destination last sent or failed (kept in `stats.rs` as it happens, saved
 //! here every few seconds), and destinations and their keys paused on purpose (saved at once).
 //!
-//! Saving is one task and two statements every `SAVE_EVERY`, whatever the traffic: the cost
-//! doesn't grow with volume, and a crash loses at most those seconds of "last seen".
+//! Saving is one task and at most three statements every `SAVE_EVERY`, whatever the traffic (the
+//! last-seen times, and since 1.3.5 what was stored by type, `message_days`; none while idle): the
+//! cost doesn't grow with volume, and a crash loses at most those seconds of "last seen" and of
+//! counts.
 //!
 //! The same task samples each destination's counts (`Trends`): the last few minutes' rates for
 //! the diagnosis, and, at the end of each hour, what's normal for that hour of the week (saved,
@@ -470,6 +472,7 @@ impl Activity {
             .iter()
             .map(|(id, s)| Seen { destination: *id, last_sent: s.last_sent.get(), last_error: s.last_error() })
             .collect();
+        save_tallies(&self.store, std::iter::once(&removed.stats)).await;
         self.store.save_activity(&received, &seen).await
     }
 
@@ -515,6 +518,34 @@ impl Activity {
         let saver = lock(&self.saver).take();
         if let Some(saver) = saver {
             let _ = saver.await;
+        }
+    }
+}
+
+/// What the interfaces stored since the last save, by type, added to today's `message_days`
+/// (1.3.5): one statement, and none when nothing was stored. A failed write puts the counts
+/// back, to be tried with the next.
+async fn save_tallies<'a>(store: &Store, stats: impl Iterator<Item = &'a Arc<InterfaceStats>>) {
+    let taken: Vec<(&Arc<InterfaceStats>, crate::stats::Tally)> =
+        stats.map(|s| (s, s.take_tally())).filter(|(_, t)| !t.is_empty()).collect();
+    if taken.is_empty() {
+        return;
+    }
+    let rows: Vec<ductus_store::Tallied> = taken
+        .iter()
+        .flat_map(|(s, t)| {
+            t.iter().map(|(kind, (messages, bytes))| ductus_store::Tallied {
+                interface: s.name.clone(),
+                message_type: kind.clone(),
+                messages: *messages as i64,
+                bytes: *bytes as i64,
+            })
+        })
+        .collect();
+    if let Err(e) = store.add_message_days(&rows).await {
+        tracing::warn!(error = %format!("{e:#}"), "saving the day's message counts failed");
+        for (s, t) in taken {
+            s.untake_tally(t);
         }
     }
 }
@@ -571,6 +602,7 @@ async fn save(
                 Err(e) => tracing::warn!(error = %format!("{e:#}"), "saving what's normal for destinations failed"),
             }
         }
+        save_tallies(&store, watched.iter().map(|w| &w.stats)).await;
         let mut changed_received = Vec::new();
         let mut changed_seen = Vec::new();
         for w in &watched {

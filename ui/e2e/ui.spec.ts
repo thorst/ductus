@@ -43,6 +43,7 @@ const AXE_PAGES = [
   "/interfaces/orders",
   "/retention",
   "/database",
+  "/storage",
   "/drain",
   "/connections",
   "/tokens",

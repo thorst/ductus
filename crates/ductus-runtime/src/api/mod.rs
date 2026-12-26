@@ -34,6 +34,7 @@ mod search;
 mod second_factor;
 mod session;
 mod status;
+mod storage;
 mod tokens;
 mod trying;
 mod ui;
@@ -119,6 +120,7 @@ fn parts() -> (axum::Router<Shared>, utoipa::openapi::OpenApi) {
         .merge(upstream::routes())
         .merge(reports::routes())
         .merge(retention::routes())
+        .merge(storage::routes())
         .merge(search::routes())
         .merge(database::routes())
         .merge(license::routes())
@@ -172,6 +174,8 @@ pub const ACCESS: &[(&str, &str, &str)] = &[
     ("POST", "/owners/reassign/preview", "signed"),
     ("GET", "/docs", "signed"),
     ("GET", "/retention", "signed"),
+    ("GET", "/retention/upcoming", "signed"),
+    ("GET", "/storage", "signed"),
     ("GET", "/database", "signed"),
     ("GET", "/license", "signed"),
     ("PUT", "/license", "admin"),

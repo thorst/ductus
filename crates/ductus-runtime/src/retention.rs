@@ -38,6 +38,8 @@ pub struct Retention {
     drop_now: Arc<Notify>,
     /// The last drop run.
     last_drop: Mutex<Option<LastDrop>>,
+    /// The UTC day `message_days` was last trimmed (1.3.5): once a day, not every hour.
+    days_trimmed: Mutex<Option<chrono::NaiveDate>>,
     /// The engine's run ended: the background work ends with it.
     ended: tokio_util::sync::CancellationToken,
     /// ductus.yaml's, for an interface a deploy adds (`configured`).
@@ -186,6 +188,7 @@ impl Retention {
             kick: Arc::new(Notify::new()),
             drop_now: Arc::new(Notify::new()),
             last_drop: Mutex::new(None),
+            days_trimmed: Mutex::new(None),
             ended,
             defaults,
             maintenance,
@@ -425,6 +428,15 @@ impl Retention {
             tracing::info!(partitions = %finished.join(", "), "held area: months with nothing left to deliver dropped");
         }
         let held = self.store.held_area().await?;
+        let today = Utc::now().date_naive();
+        if *self.days_trimmed.lock().unwrap() != Some(today) {
+            match self.store.forget_message_days().await {
+                Ok(_) => *self.days_trimmed.lock().unwrap() = Some(today),
+                Err(e) => {
+                    tracing::warn!(error = %format!("{e:#}"), "forgetting old day counts failed; trying again in an hour")
+                }
+            }
+        }
         Ok(LastDrop { at: Utc::now(), kept: expired.kept, held })
     }
 

@@ -257,6 +257,20 @@ test("the database page: a score, findings with their statements, the engine's o
   await expect(indexes.getByRole("row", { name: /messages_pending/ })).toContainText("ok");
 });
 
+test("the storage page: what each interface stored today, by type, and the hot store", async ({ page }) => {
+  await signIn(page, "/storage");
+  await expect(page.getByRole("heading", { level: 1, name: "Storage" })).toBeVisible();
+  // The demo sent ADT to orders as it started: counted as stored, by type (1.3.5).
+  const table = page.getByRole("table", { name: "Storage by interface" });
+  await expect(table.getByRole("row", { name: /^orders/ })).toBeVisible();
+  await expect(table.getByRole("row", { name: /ADT\^A0/ }).first()).toBeVisible();
+  await expect(page.getByRole("region", { name: "Hot store" })).toContainText("on disk");
+  await page.goto("/retention");
+  await expect(page.getByRole("region", { name: "Upcoming" })).toContainText(
+    /Messages counted since \d{4}-\d{2}-\d{2}/,
+  );
+});
+
 test("running the connection checks and saving the report", async ({ page }) => {
   await signIn(page, "/connections");
   await page.getByLabel("Wait per step").selectOption("2000");

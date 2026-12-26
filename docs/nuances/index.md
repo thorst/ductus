@@ -20,7 +20,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [Messages and delivery](delivery.md) (7)
 - [The store (Postgres)](store.md) (13)
 - [Several engines on one database](engines.md) (17)
-- [Retention](retention.md) (17)
+- [Retention](retention.md) (19)
 - [Several destinations](destinations.md) (13)
 - [Order, retries and durability](ordering.md) (13)
 - [Resending and correcting messages](resend.md) (5)
@@ -114,7 +114,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [The Windows files aren't signed: SmartScreen says "unknown publisher"](windows.md#the-windows-files-arent-signed-smartscreen-says-unknown-publisher-level-1) (Windows)
 - [Certificate files: write the drive](windows.md#certificate-files-write-the-drive-level-1) (Windows)
 
-## Level 2: Practitioner (174)
+## Level 2: Practitioner (175)
 
 - [Stopping the engine: what finishes and what waits](delivery.md#stopping-the-engine-what-finishes-and-what-waits-level-2) (Messages and delivery)
 - [A start waits 30 s for a database that refuses, then says why](store.md#a-start-waits-30-s-for-a-database-that-refuses-then-says-why-level-2) (The store (Postgres))
@@ -129,6 +129,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [Shorter archive windows need a confirmation](retention.md#shorter-archive-windows-need-a-confirmation-level-2) (Retention)
 - [Expired partitions wait for the archive](retention.md#expired-partitions-wait-for-the-archive-level-2) (Retention)
 - [Turning the archive on archives the history too](retention.md#turning-the-archive-on-archives-the-history-too-level-2) (Retention)
+- [Storage counts start at the upgrade to 1.3.5 and are about](retention.md#storage-counts-start-at-the-upgrade-to-135-and-are-about-level-2) (Retention)
 - [Each destination runs its own function on the original message](destinations.md#each-destination-runs-its-own-function-on-the-original-message-level-2) (Several destinations)
 - [`when` reads the message as received, and filters with a reason](destinations.md#when-reads-the-message-as-received-and-filters-with-a-reason-level-2) (Several destinations)
 - [One destination down holds up only itself](destinations.md#one-destination-down-holds-up-only-itself-level-2) (Several destinations)
@@ -291,7 +292,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [What goes to the Event Log, and what only to the files](windows.md#what-goes-to-the-event-log-and-what-only-to-the-files-level-2) (Windows)
 - [The Windows service can only touch what you give it](windows.md#the-windows-service-can-only-touch-what-you-give-it-level-2) (Windows)
 
-## Level 3: Professional (159)
+## Level 3: Professional (160)
 
 - [A message can be delivered twice](delivery.md#a-message-can-be-delivered-twice-level-3) (Messages and delivery)
 - [Your transform can run more than once for the same message](delivery.md#your-transform-can-run-more-than-once-for-the-same-message-level-3) (Messages and delivery)
@@ -322,6 +323,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [Turning the archive off keeps its windows](retention.md#turning-the-archive-off-keeps-its-windows-level-3) (Retention)
 - [An archived message keeps the status it had then](retention.md#an-archived-message-keeps-the-status-it-had-then-level-3) (Retention)
 - [An interface removed with the archive on is still archived](retention.md#an-interface-removed-with-the-archive-on-is-still-archived-level-3) (Retention)
+- [The archive's preview counts every message as sent, and sees 400 days back](retention.md#the-archives-preview-counts-every-message-as-sent-and-sees-400-days-back-level-3) (Retention)
 - [A destination's own file has its own module-level values](destinations.md#a-destinations-own-file-has-its-own-module-level-values-level-3) (Several destinations)
 - [Pausing one key: that patient waits, in order, and everyone else goes on](destinations.md#pausing-one-key-that-patient-waits-in-order-and-everyone-else-goes-on-level-3) (Several destinations)
 - [Each engine decides by itself when its receiver is down](destinations.md#each-engine-decides-by-itself-when-its-receiver-is-down-level-3) (Several destinations)

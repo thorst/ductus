@@ -21,6 +21,22 @@ Every interface's retention, by name, a page at a time; expired partitions that 
 
 - `200` (application/json): [`RetentionReport`](#retentionreport)
 
+## `GET /api/v1/retention/upcoming`
+
+What goes in the coming days: the hot store's partitions that drop (when, their size, the messages counted in them per interface, and whether an archive still waits for them), and each archive's purges (payloads and index rows, by day, from its windows). Read from the catalog and the engine's own counts when asked: nothing is scanned.
+
+**Who may call it:** anyone signed in (a person or a token).
+
+**Parameters**
+
+| | In | Type | |
+|---|---|---|---|
+| `days` | query | number | How many days ahead, today included (default 7, at most 60). |
+
+**Answers**
+
+- `200` (application/json): [`Upcoming`](#upcoming)
+
 ## `POST /api/v1/retention/{name}/confirm`
 
 Confirm an interface's shorter retention, which deletes its messages past it. It's applied at once (or when the running change finishes). Operator.
@@ -38,6 +54,16 @@ Confirm an interface's shorter retention, which deletes its messages past it. It
 - `200` (application/json): [`InterfaceRetention`](#interfaceretention)
 - `404` (application/json): [`ErrorBody`](#errorbody)
 - `409` (application/json): [`ErrorBody`](#errorbody)
+
+## `GET /api/v1/storage`
+
+What each interface stores, by type: messages and bytes a day over the last 7 and 28 days, the hot store on disk and where it settles at that rate, and each archive's size now and in 30, 90 and 365 days. From the engine's own counts and the catalog: nothing is scanned.
+
+**Who may call it:** anyone signed in (a person or a token).
+
+**Answers**
+
+- `200` (application/json): [`StorageReport`](#storagereport)
 
 ## Shapes
 
@@ -61,6 +87,37 @@ An interface's archive: its messages kept past their retention, compressed (1.3.
 | `windows` | text | Its windows as applied (1.3.3), in a line: `payloads 1y, index 7y; filtered: payloads 0` (`forever` for both: nothing is ever deleted). |
 | `windows_waiting` (optional) | text or null | Windows configured since that would delete sooner: they wait for a confirmation (`POST /retention/{name}/confirm`), and nothing is deleted from this archive meanwhile. |
 
+### `ArchiveDayInfo`
+
+| Field | Type | |
+|---|---|---|
+| `day` | text |  |
+| `index` | number |  |
+| `payload_bytes` | number |  |
+| `payloads` | number |  |
+
+### `ArchiveNext`
+
+| Field | Type | |
+|---|---|---|
+| `days` | list of [`ArchiveDayInfo`](#archivedayinfo) | Per day: payloads that go (messages and bytes as received) and index rows that go. From the counts of what arrived, so about: messages the archive skipped are counted too. |
+| `interface` | text |  |
+| `status_rules` | true or false | Its windows have rules by status, which the counts can't tell apart: counted as `sent`. |
+| `windows` | text | The windows applied, as ductus.yaml writes them (`payloads 1y, index 7y`). |
+
+### `ArchiveStorage`
+
+| Field | Type | |
+|---|---|---|
+| `in_30_days` | number | Its size in 30, 90 and 365 days at that rate; a payload window holds it at that many days'. |
+| `in_365_days` | number |  |
+| `in_90_days` | number |  |
+| `interface` | text |  |
+| `payload_days` (optional) | number or null | Its payload window in days (none: forever). |
+| `raw_bytes` | number |  |
+| `stored_bytes` | number | Its payloads as stored (compressed), and as received. |
+| `stored_per_day` | number | What it adds a day at the last 7 days' rate, compressed as it compresses now. |
+
 ### `Change`
 
 | Field | Type | |
@@ -69,6 +126,27 @@ An interface's archive: its messages kept past their retention, compressed (1.3.
 | `rows_left` (optional) | number or null | Messages still to move or delete (an estimate). |
 | `started_at` | time (RFC 3339) |  |
 | `to` | number |  |
+
+### `Counted`
+
+| Field | Type | |
+|---|---|---|
+| `interface` | text |  |
+| `messages` | number |  |
+
+### `DropInfo`
+
+| Field | Type | |
+|---|---|---|
+| `archive_behind` | list of text | Archiving interfaces whose archive doesn't have all of its messages yet: it waits for them. |
+| `bytes` | number | On disk: its messages and deliveries, with their indexes. |
+| `drops_on` | text | The day the hourly run drops it, unless something keeps it (`archive_behind`, or messages still needed, which move to the held area). |
+| `from` | text | The days it holds, `from` up to (not including) `until`. |
+| `interfaces` | list of [`Counted`](#counted) | Per interface of its tier, messages counted arriving those days. |
+| `partition` | text |  |
+| `rows_estimate` (optional) | number or null | Rows Postgres last counted in it (an estimate); none until it has counted. |
+| `tier` | number | Its tier: days its messages are kept. |
+| `until` | text |  |
 
 ### `ErrorBody`
 
@@ -106,6 +184,16 @@ An interface's archive: its messages kept past their retention, compressed (1.3.
 | `pending` | number |  |
 | `quarantined` | number |  |
 
+### `HotStore`
+
+| Field | Type | |
+|---|---|---|
+| `bytes_on_disk` | number | On disk now: every partition of messages and deliveries, indexes and TOAST included. |
+| `ratio` (optional) | number or null | `bytes_on_disk` / `received_bytes_held`: what a byte received takes on disk (deliveries, indexes, Postgres's own overhead and compression). None until every interface's whole retention has been counted: before, the hot store also holds messages stored before the counting began, and the ratio would be too high. |
+| `ratio_from` (optional) | text or null | When `ratio` is known: counting's first day plus the longest retention counted. |
+| `received_bytes_held` | number | What the counted messages it holds took as received (each interface's last `retention` days of counts). |
+| `steady_bytes` | number | The hot store once every tier holds its days at the last 7 days' rate (each interface's `hot_steady_bytes`): as received while `ratio` isn't known, so less than it will take. |
+
 ### `InterfaceRetention`
 
 | Field | Type | |
@@ -119,6 +207,18 @@ An interface's archive: its messages kept past their retention, compressed (1.3.
 | `waiting` (optional) | number or null | A configured value not applied yet: a change is running, or it's shorter and needs a confirmation. |
 | `would_delete` (optional) | number or null | How many messages the waiting value would delete now, when it needs a confirmation. |
 
+### `InterfaceStorage`
+
+| Field | Type | |
+|---|---|---|
+| `hot_steady_bytes` | number | What its messages take in the hot store at the last 7 days' rate once its tier is full: a day's bytes × its days × the hot store's on-disk ratio (once known; as received before). |
+| `last_28_days` | [`PerDay`](#perday) |  |
+| `last_7_days` | [`PerDay`](#perday) | The last 7 whole days' average (fewer when its counting began since: the upgrade, or its first message), and the last 28's. |
+| `name` | text |  |
+| `retention_days` (optional) | number or null | Its tier: how many days the hot store keeps its messages (none: not known here). |
+| `today` | [`PerDay`](#perday) | So far today (UTC): its messages and their bytes, not an average. |
+| `types` | list of [`TypeStorage`](#typestorage) | By MSH-9 type (`""`: not HL7 v2), the most bytes first. |
+
 ### `KeptPartition`
 
 | Field | Type | |
@@ -129,6 +229,13 @@ An interface's archive: its messages kept past their retention, compressed (1.3.
 | `pending` | number |  |
 | `quarantined` | number |  |
 | `tier` | number | Its retention tier, in days. |
+
+### `PerDay`
+
+| Field | Type | |
+|---|---|---|
+| `bytes` | number | Their bytes as received, a day. |
+| `messages` | number | Messages a day, on average. |
 
 ### `RetentionReport`
 
@@ -143,4 +250,31 @@ An interface's archive: its messages kept past their retention, compressed (1.3.
 | `needs_confirmation` | number | Over all of them: shorter values (or archive windows) waiting for a confirmation, and changes in progress. |
 | `next_before` (optional) | text or null | Pass as `before` for the next page; absent on the last page. |
 | `total` | number | Every interface that stores messages here. |
+
+### `StorageReport`
+
+| Field | Type | |
+|---|---|---|
+| `archives` | list of [`ArchiveStorage`](#archivestorage) | Each archiving interface's archive. |
+| `counted_since` (optional) | text or null | The first day counts were kept (the upgrade to 1.3.5); averages use the whole days since. |
+| `hot_store` | [`HotStore`](#hotstore) |  |
+| `interfaces` | list of [`InterfaceStorage`](#interfacestorage) | Each interface that stored something in the last 28 days, by name. |
+
+### `TypeStorage`
+
+| Field | Type | |
+|---|---|---|
+| `last_28_days` | [`PerDay`](#perday) |  |
+| `last_7_days` | [`PerDay`](#perday) |  |
+| `message_type` | text |  |
+| `today` | [`PerDay`](#perday) |  |
+
+### `Upcoming`
+
+| Field | Type | |
+|---|---|---|
+| `archives` | list of [`ArchiveNext`](#archivenext) | What each archive with windows purges in those days. |
+| `counted_since` (optional) | text or null | The first day counts were kept (the upgrade to 1.3.5): days before it count nothing. |
+| `days` | number | The days looked ahead, today included. |
+| `drops` | list of [`DropInfo`](#dropinfo) | The hot store's partitions that drop in those days, soonest first. |
 

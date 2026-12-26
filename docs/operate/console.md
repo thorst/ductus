@@ -121,7 +121,7 @@ page, or a *hotspot* state), it starts with **Traffic**: where its latest 1,000 
 lane and worker, its busiest keys and, in a cluster, which member reads the busy lanes
 ([traffic](monitoring.md#where-messages-arrive-traffic)).
 
-### Reports: Impact, Owners, Documentation
+### Reports: Impact, Owners, Documentation, Storage
 
 - **Impact**: which interfaces a vendor, application or host touches, and who owns them: the
   first question when a vendor reports a breach or a VPN changes.
@@ -129,11 +129,16 @@ lane and worker, its busiest keys and, in a cluster, which member reads the busy
   ownership from one person to another (a patch for the project, not a change in place).
 - **Documentation**: the company's own documentation fields for every interface, destination
   and resource, and which are missing.
+- **Storage** (1.3.5): what each interface stores a day, by message type (today so far, and the
+  last 7 and 28 days' averages), the hot store on disk and the size it settles at at that rate, and
+  each archive's size now and in 30, 90 and 365 days
+  ([how much space](retention.md#how-much-space)).
 
 ### Engine: Retention, Database, Drain, Connections, Releases, Users, Tokens, Audit, License
 
 - **Retention**: each interface's retention, changes in progress, shorter values waiting for a
-  confirmation (type the interface's name to confirm), and what the held area keeps
+  confirmation (type the interface's name to confirm), what the held area keeps, and what goes in
+  the next 7 days (**Upcoming**: partitions that drop, archives' purges)
   ([retention and storage](retention.md)).
 - **Database**: the health of the engine's own tables: a score, each finding with the statement
   that fixes it (which the engine runs itself with `maintenance: auto`), what's waiting and since

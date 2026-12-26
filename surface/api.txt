@@ -67,6 +67,22 @@ Archive.through: text
 Archive.waiting: integer
 Archive.windows: text
 Archive.windows_waiting: text
+ArchiveDayInfo.day: text
+ArchiveDayInfo.index: integer
+ArchiveDayInfo.payload_bytes: integer
+ArchiveDayInfo.payloads: integer
+ArchiveNext.days: list of ArchiveDayInfo
+ArchiveNext.interface: text
+ArchiveNext.status_rules: boolean
+ArchiveNext.windows: text
+ArchiveStorage.in_30_days: integer
+ArchiveStorage.in_365_days: integer
+ArchiveStorage.in_90_days: integer
+ArchiveStorage.interface: text
+ArchiveStorage.payload_days: integer
+ArchiveStorage.raw_bytes: integer
+ArchiveStorage.stored_bytes: integer
+ArchiveStorage.stored_per_day: number
 ArchivedMessage.id: integer
 ArchivedMessage.interface: text
 ArchivedMessage.payload: text
@@ -201,6 +217,8 @@ ConsoleRequest.reason: text
 ConsoleStatus.console: ConsoleInfo
 ConsoleStatus.environment: text
 ConsoleStatus.interface: text
+Counted.interface: text
+Counted.messages: integer
 CreatedToken.secret: text
 CreatedToken.token: TokenInfo
 DELETE /alerts/{id}/silence unsilence_alert
@@ -386,6 +404,15 @@ DrainStatus.since: text
 DrainStatus.state: text
 DrainStatus.stop_when_drained: boolean
 DrainStatus.waiting_for: list of text
+DropInfo.archive_behind: list of text
+DropInfo.bytes: integer
+DropInfo.drops_on: text
+DropInfo.from: text
+DropInfo.interfaces: list of Counted
+DropInfo.partition: text
+DropInfo.rows_estimate: integer
+DropInfo.tier: integer
+DropInfo.until: text
 EditRequest.destinations: list of text
 EditRequest.payload: text
 EditRequest.reason: text
@@ -497,8 +524,10 @@ GET /releases/{id} get_release
 GET /releases/{id}/checks/{check} get_release_check
 GET /releases/{id}/file download_release
 GET /retention get_retention
+GET /retention/upcoming retention_upcoming
 GET /search search_messages
 GET /session get_session
+GET /storage storage_report
 GET /tokens list_tokens
 GET /upstream list_upstream_releases
 GET /users list_users
@@ -619,6 +648,11 @@ HistoryTouches.unsure: boolean
 HistoryVariable.after: text
 HistoryVariable.before: text
 HistoryVariable.name: text
+HotStore.bytes_on_disk: integer
+HotStore.ratio: number
+HotStore.ratio_from: text
+HotStore.received_bytes_held: integer
+HotStore.steady_bytes: integer
 HotspotPage.destinations: list of DestinationHotspots
 HotspotPage.keys_hidden: boolean
 HotspotPage.matched: integer
@@ -700,6 +734,13 @@ InterfaceStatus.state: text
 InterfaceStatus.stopped_reason: text
 InterfaceStatus.workers: integer
 InterfaceStatus.worst: text
+InterfaceStorage.hot_steady_bytes: integer
+InterfaceStorage.last_28_days: PerDay
+InterfaceStorage.last_7_days: PerDay
+InterfaceStorage.name: text
+InterfaceStorage.retention_days: integer
+InterfaceStorage.today: PerDay
+InterfaceStorage.types: list of TypeStorage
 InterfaceTests.checked: CheckedTests
 InterfaceTests.interface: text
 InterfaceTests.mode: text
@@ -982,6 +1023,8 @@ PauseStatus.destination: text
 PauseStatus.interface: text
 PauseStatus.paused: PauseInfo
 PauseStatus.pending: integer
+PerDay.bytes: number
+PerDay.messages: number
 PeriodResendRequest.dry_run: boolean
 PeriodResendRequest.key: text
 PeriodResendRequest.reason: text
@@ -1234,6 +1277,10 @@ Statement.total_ms: number
 Step.detail: text
 Step.name: text
 Step.outcome: Outcome
+StorageReport.archives: list of ArchiveStorage
+StorageReport.counted_since: text
+StorageReport.hot_store: HotStore
+StorageReport.interfaces: list of InterfaceStorage
 Stored.new: boolean
 Stored.new_files: integer
 Stored.new_folders: integer
@@ -1308,6 +1355,14 @@ TryAnswer.without_resources: text
 TryRequest.destination: text
 TryRequest.message: integer
 TryRequest.payload: text
+TypeStorage.last_28_days: PerDay
+TypeStorage.last_7_days: PerDay
+TypeStorage.message_type: text
+TypeStorage.today: PerDay
+Upcoming.archives: list of ArchiveNext
+Upcoming.counted_since: text
+Upcoming.days: integer
+Upcoming.drops: list of DropInfo
 UpstreamCheck.at: text
 UpstreamCheck.environment: text
 UpstreamCheck.ok: boolean
@@ -1759,6 +1814,8 @@ resume_link answers 400 application/json: ErrorBody
 resume_link answers 403 application/json: ErrorBody
 resume_link answers 404 application/json: ErrorBody
 resume_link path name: text
+retention_upcoming answers 200 application/json: Upcoming
+retention_upcoming query days: integer
 revoke_my_token answers 403 application/json: ErrorBody
 revoke_my_token answers 404 application/json: ErrorBody
 revoke_my_token path name: text
@@ -1812,6 +1869,7 @@ start_my_second_factor answers 400 application/json: ErrorBody
 start_my_second_factor answers 403 application/json: ErrorBody
 start_my_second_factor answers 409 application/json: ErrorBody
 start_my_second_factor takes application/json: PasswordCheck
+storage_report answers 200 application/json: StorageReport
 store_release answers 200 application/json: Stored
 store_release answers 201 application/json: Stored
 store_release answers 400 application/json: ErrorBody

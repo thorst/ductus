@@ -39,6 +39,25 @@ what the held area keeps, by month and interface. The console's **Retention** pa
 same. In Prometheus, `ductus_held_messages` (by interface and status) and `ductus_held_bytes`
 are counted at each hourly run.
 
+`ductus retention` ends with **what goes in the next 7 days** (1.3.5): each partition the hourly
+run drops, on the day it drops, with its size, the messages counted in it per interface, and an
+archive still waiting for it; then what each archive's windows purge (payloads and index rows).
+The console shows it as the **Upcoming** card on the Retention page. From a development database
+(`scripts/demo-retention.sh`), in part:
+
+```text
+in the next 7 days:
+  2026-12-27 drops messages_t7_20261219 (7-day tier, 2026-12-19 to 2026-12-20): rows not counted yet, 88.0 KB
+  2026-12-28 drops messages_t21_20261130 (21-day tier, 2026-11-30 to 2026-12-07): rows not counted yet, 88.0 KB
+  2026-12-28 drops messages_t49_20261102 (49-day tier, 2026-11-02 to 2026-11-09): rows not counted yet, 88.0 KB
+  (messages counted since 2026-12-23)
+```
+
+"Rows not counted yet" is Postgres's estimate before its first analyze of the partition; the
+sizes are the catalog's. Nothing is scanned to show it, so it's safe to run any time
+([what the counts can't tell](../nuances/retention.md#the-archives-preview-counts-every-message-as-sent-and-sees-400-days-back-level-3)).
+`GET /api/v1/retention/upcoming?days=14` looks further (up to 60 days).
+
 **When to act:** held *quarantined* messages growing is a question nobody has answered: look at
 them ([resend, correct or dismiss](resend.md)). Held *pending* messages are a destination that's
 been down past the window: they'll go when it's back, but the receiver's team should know.
@@ -228,9 +247,35 @@ for 50 messages a second kept 3 weeks; [the details](../nuances/link.md#the-rece
 
 An interface with [the archive](#the-archive) adds, for every message from when it was turned on,
 its compressed size plus about 164 bytes (about 500 bytes for a typical ADT message, 1.9 KB for a
-long clinical note), kept until its windows come (a later 1.3 release); `ductus_archive_bytes` counts it as it's written.
+long clinical note), kept as long as [its windows](#the-archives-windows) say; `ductus_archive_bytes` counts it as it's written.
 
-Measure it on your own traffic after a week rather than estimating for long:
+Measure it on your own traffic after a week rather than estimating for long. **`ductus storage`**
+(1.3.5; the console's **Storage** page under Reports) gives each interface's messages and bytes a
+day, by message type (today so far, and the last 7 and 28 days' averages), the hot store on disk
+and the size it settles at once each interface holds its retention's days at that rate, and each
+archive's size now and in 30, 90 and 365 days. From the demo, after 2,000 ADT messages today and
+a day of 6,000 three days ago:
+
+```text
+$ ductus storage
+counted since 2026-12-23
+adt: today 2000, 296.8 KB; last 7 days 2000/day, 296.9 KB/day; last 28 days 2000/day, 296.9 KB/day, kept 21 days; hot store at this rate 6.1 MB
+  ADT^A08          today 2000, 296.8 KB; 2000/day, 296.9 KB/day; 2000/day, 296.9 KB/day
+hot store: 8.9 MB on disk (what a message takes on disk is known from 2027-01-13); at the last 7 days' rate it settles at 6.1 MB as received, more on disk
+```
+
+It reads counts the engine keeps as it stores (a few hundred rows a day, `message_days`), so they
+start at the upgrade to 1.3.5, and what a message takes *on disk* (its deliveries, indexes and
+Postgres's overhead, against its size as received) is known once every interface's whole
+retention has been counted: until then the forecast is as received, which is less
+([nuance](../nuances/retention.md#storage-counts-start-at-the-upgrade-to-135-and-are-about-level-2)).
+`--json` gives every field.
+
+**When to act:** a hot store settling near the disk's size is the time to shorten a busy
+interface's retention or add disk, before it's full; an archive growing faster than planned, to
+give it [windows](#the-archives-windows).
+
+Or ask the database:
 
 ```sql
 -- psql: the whole database, then the message tables by window (t7 = 1w, t21 = 3w, t49 = 7w)
@@ -262,8 +307,6 @@ the speed, and keeping long queries off the message tables.
 
 ## What's not there
 
-- **No search of the archive yet**, and no windows for it (both in later 1.3 releases): until then, read it
-  as [its format](../reference/archive.md) says, and size the disk for all of it.
 - **No per-day windows** (30 days, 90 days): only the three, for the reason above.
 - **No legal hold** on a single patient's messages: if one is needed, copy them out (the
   [schema](../schema.md) describes the tables) before their partition goes.

@@ -12,6 +12,7 @@ import {
   Crosshair,
   FileText,
   Flame,
+  HardDrive,
   KeyRound,
   LayoutDashboard,
   LogOut,
@@ -79,6 +80,7 @@ const CORE_NAV: { heading?: string; links: NavLink[] }[] = [
       { to: "/impact", label: "Impact", icon: Crosshair },
       { to: "/owners", label: "Owners", icon: Users },
       { to: "/documentation", label: "Documentation", icon: FileText },
+      { to: "/storage", label: "Storage", icon: HardDrive },
     ],
   },
   {

@@ -898,6 +898,20 @@ A row per archived message: what it's found by, and where its bytes are (migrati
 
 Indexes: `archive_index_by_key (ordering_key, received_at)`, `archive_index_by_control_id (control_id)`, `archive_index_by_time` (BRIN on `received_at`, migration 0055: the daily purge deletes a day of rows at a time by it).
 
+## `message_days`
+
+Storage analytics (migration 0058, 1.3.5): what each interface stored, by day (UTC) and MSH-9 type, counted by the engine as it stores and added every 5 seconds by the activity saver (one statement, adding to the day's row: a cluster's members each add their own). Read by `GET /storage` and `GET /retention/upcoming`; days over 400 days old go at the retention run's first round of a day.
+
+| column | type | |
+|---|---|---|
+| `day` | date | The day (UTC) the messages were stored. |
+| `interface` | text | The interface's name. |
+| `message_type` | text | MSH-9's code and event (`ADT^A01`); `''` for a message that isn't HL7 v2. |
+| `messages` | bigint | Messages stored that day (duplicates not stored aren't counted). |
+| `bytes` | bigint | Their size as received. |
+
+Index: primary key `(day, interface, message_type)`.
+
 ## `database_maintenance`
 
 Maintenance the engine found its own tables need and hasn't finished (migration 0054, 1.3.2): a row per task, deleted once it's done or no longer needed. The engine checks hourly ([database health](operate/database.md)); a task waiting a day opens the `database` alert.

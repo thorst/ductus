@@ -444,6 +444,9 @@ impl Intake {
             (..) => Accepted::Queued(self.store.insert(new).await?),
         };
         settings.watch(&self.stats, std::slice::from_ref(&keys));
+        if !matches!(accepted, Accepted::Duplicate) {
+            self.stats.tally([payload]);
+        }
         if matches!(accepted, Accepted::Queued(_)) {
             targets.wake.lane(keys.partition);
         }
@@ -489,6 +492,7 @@ impl Intake {
                 tier: settings.tier(),
             };
             self.store.insert_batch(&batch).await?;
+            self.stats.tally([payload]);
             Ok(())
         }
         .await;
@@ -528,6 +532,7 @@ impl Intake {
         let new = stored.iter().filter(|(duplicate, _)| !duplicate).map(|(_, m)| (*m, None));
         traces::received_all(self.stats.traces.as_ref(), &self.name, new, began);
         settings.watch(&self.stats, &keys);
+        self.stats.tally(payloads.iter().zip(&stored).filter(|(_, (duplicate, _))| !duplicate).map(|(p, _)| &p[..]));
         let mut woken = vec![false; targets.wake.slots()];
         let mut queued = 0;
         for (k, _) in keys.iter().zip(&stored).filter(|(_, (duplicate, _))| !duplicate) {
@@ -601,6 +606,13 @@ impl Intake {
                     .map(|(k, _)| k)
             };
             settings.watch(&self.stats, fresh());
+            self.stats.tally(
+                payloads
+                    .iter()
+                    .zip(&stored)
+                    .filter(|(_, s)| matches!(s, ductus_store::LinkStored::Stored(_)))
+                    .map(|(p, _)| *p),
+            );
             for k in fresh().filter(|k| k.quarantine.is_none()) {
                 targets.wake.lane(k.partition);
             }
@@ -658,6 +670,7 @@ impl Intake {
         traces::received_all(self.stats.traces.as_ref(), &self.name, new, began);
         let stored = || keys.iter().zip(&queued).filter(|(_, queued)| queued.is_some()).map(|(k, _)| k);
         settings.watch(&self.stats, stored());
+        self.stats.tally(routed.iter().zip(&queued).filter(|(_, q)| q.is_some()).map(|(r, _)| &r.payload[..]));
         for k in stored().filter(|k| k.quarantine.is_none()) {
             targets.wake.lane(k.partition);
         }
@@ -690,6 +703,7 @@ impl Intake {
         self.count(&queued, |&q| (u64::from(q), 0));
         let queued = queued?;
         if queued {
+            self.stats.tally([payload]);
             targets.wake.lane(lane);
         }
         Ok(queued)

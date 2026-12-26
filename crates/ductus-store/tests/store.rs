@@ -6921,3 +6921,81 @@ async fn the_sql_message_type_reads_msh_9_as_the_archive_does() {
         assert_eq!(sql, ductus_store::message_type(p), "{:?}", String::from_utf8_lossy(p));
     }
 }
+
+/// Storage analytics (1.3.5): counts add up per day, interface and type (each save adds, a
+/// cluster's members each their own); the archive's preview puts each counted day's messages on
+/// the day its window ends; days past `MESSAGE_DAYS_KEPT` are forgotten.
+#[tokio::test]
+async fn message_days_add_up_and_preview_the_archive_purge() {
+    use chrono::{TimeDelta, Utc};
+    use ductus_store::{ArchiveRule, ArchiveWindows, MESSAGE_DAYS_KEPT, Tallied};
+    let Some(store) = store().await else { return };
+    let pool = sqlx::PgPool::connect(&std::env::var("DUCTUS_TEST_DATABASE_URL").unwrap()).await.unwrap();
+    let t = Iface::single(&store, "message-days").await;
+    let today = Utc::now().date_naive();
+    let tally = |message_type: &str, messages, bytes| Tallied {
+        interface: t.name.clone(),
+        message_type: message_type.into(),
+        messages,
+        bytes,
+    };
+    store.add_message_days(&[tally("ADT^A01", 2, 200), tally("", 1, 50)]).await.unwrap();
+    store.add_message_days(&[tally("ADT^A01", 3, 300)]).await.unwrap();
+    store.add_message_days(&[]).await.unwrap();
+    let days = store.message_days(today, Some(&t.name)).await.unwrap();
+    let got: Vec<_> = days.iter().map(|d| (d.day, d.message_type.as_str(), d.messages, d.bytes)).collect();
+    assert_eq!(got, [(today, "", 1, 50), (today, "ADT^A01", 5, 500)]);
+    assert!(store.first_counted_day().await.unwrap().is_some_and(|d| d <= today));
+
+    // Earlier days, as if counted then.
+    let day = |n: i64| today - TimeDelta::days(n);
+    for (d, kind, messages, bytes) in [(day(6), "ADT^A01", 3, 300), (day(2), "ORU^R01", 4, 400)] {
+        sqlx::query("INSERT INTO message_days VALUES ($1, $2, $3, $4, $5)")
+            .bind(d)
+            .bind(&t.name)
+            .bind(kind)
+            .bind(messages)
+            .bind(bytes)
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+    store.set_archiving(&[(t.name.clone(), true)]).await.unwrap();
+    let windows = ArchiveWindows {
+        payloads: Some(5),
+        index: Some(10),
+        rules: vec![ArchiveRule {
+            message_type: Some("ORU^*".into()),
+            status: None,
+            payloads: Some(2),
+            index: Some(10),
+        }],
+    };
+    store.set_archive_windows(&t.name, &windows).await.unwrap();
+    let previews = store.archive_previews(7).await.unwrap();
+    let preview = previews.iter().find(|p| p.interface == t.name).expect("its archive is previewed");
+    assert!(!preview.status_rules);
+    let got: Vec<_> = preview.days.iter().map(|d| (d.day, d.payloads, d.payload_bytes, d.index)).collect();
+    // ADT 6 days ago: payloads (5 days) go today, index rows (10) in 5 days; ORU 2 days ago: its
+    // payloads (2) go tomorrow, its index rows past the 7 days; today's 6 lose their payloads in 6.
+    assert_eq!(got, [(today, 3, 300, 0), (day(-1), 4, 400, 0), (day(-5), 0, 0, 3), (day(-6), 6, 550, 0)]);
+
+    // The hot store's partitions that drop soon, and its size: from the catalog.
+    let drops = store.upcoming_drops(7).await.unwrap();
+    assert!(drops.iter().all(|d| d.drops_on >= today && d.drops_on < day(-7)), "{drops:?}");
+    assert!(store.hot_store_bytes().await.unwrap() > 0);
+
+    sqlx::query("INSERT INTO message_days VALUES ($1, $2, 'ADT^A01', 1, 1)")
+        .bind(day(i64::from(MESSAGE_DAYS_KEPT) + 1))
+        .bind(&t.name)
+        .execute(&pool)
+        .await
+        .unwrap();
+    store.forget_message_days().await.unwrap();
+    let left = store.message_days(day(1000), Some(&t.name)).await.unwrap();
+    assert_eq!(left.len(), 4, "{left:?}");
+
+    store.set_archiving(&[(t.name.clone(), false)]).await.unwrap();
+    sqlx::query("DELETE FROM message_days WHERE interface = $1").bind(&t.name).execute(&pool).await.unwrap();
+    sqlx::query("DELETE FROM archive_progress WHERE interface = $1").bind(&t.name).execute(&pool).await.unwrap();
+}

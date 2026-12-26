@@ -1079,10 +1079,23 @@ enum Command {
     /// How long each interface keeps its messages (`retention:` in interface.yaml), changes in
     /// progress, shorter values waiting for a confirmation, each archiving interface's archive
     /// (`archive:`: how much, how small, how far behind, its windows and any waiting for a
-    /// confirmation), and expired partitions that had to stay. Through the running engine's REST API.
+    /// confirmation), expired partitions that had to stay, and what goes in the next 7 days (1.3.5:
+    /// partitions that drop, and what each archive purges). Through the running engine's REST API.
     Retention {
         #[command(subcommand)]
         action: Option<RetentionAction>,
+        #[command(flatten)]
+        api: ApiArgs,
+    },
+    /// What each interface stores (1.3.5): messages and bytes a day over the last 7 and 28 days,
+    /// by message type; the hot store on disk now and the size it settles at at that rate; each
+    /// archive's size now and in 30, 90 and 365 days. From counts the engine keeps as it stores
+    /// (since the upgrade to 1.3.5) and the database's catalog: nothing is scanned. Through the
+    /// running engine's REST API.
+    Storage {
+        /// The report as JSON (`GET /api/v1/storage`), every field.
+        #[arg(long)]
+        json: bool,
         #[command(flatten)]
         api: ApiArgs,
     },
@@ -2442,6 +2455,7 @@ async fn run(cli: Cli) -> Result<()> {
                 Some(RetentionAction::Confirm { interface }) => admin::confirm_retention(remote, &interface).await,
             }
         }
+        Command::Storage { json, api } => admin::storage(admin::Remote::new(&api.api, api.token)?, json).await,
         Command::Hotspots { interface: Some(interface), lanes, traffic: true, last, api } => {
             admin::traffic(admin::Remote::new(&api.api, api.token)?, &interface, lanes, last).await
         }

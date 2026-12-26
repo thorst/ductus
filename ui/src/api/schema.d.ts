@@ -1542,6 +1542,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/retention/upcoming": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What goes in the coming days: the hot store's partitions that drop (when, their size, the
+         *     messages counted in them per interface, and whether an archive still waits for them), and
+         *     each archive's purges (payloads and index rows, by day, from its windows). Read from the
+         *     catalog and the engine's own counts when asked: nothing is scanned.
+         */
+        get: operations["retention_upcoming"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/retention/{name}/confirm": {
         parameters: {
             query?: never;
@@ -1608,6 +1630,27 @@ export interface paths {
          *     what it cached from this engine (`Clear-Site-Data: "cache"`).
          */
         delete: operations["sign_out"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/storage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What each interface stores, by type: messages and bytes a day over the last 7 and 28 days, the
+         *     hot store on disk and where it settles at that rate, and each archive's size now and in 30,
+         *     90 and 365 days. From the engine's own counts and the catalog: nothing is scanned.
+         */
+        get: operations["storage_report"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2031,6 +2074,57 @@ export interface components {
              */
             windows_waiting?: string | null;
         };
+        ArchiveDayInfo: {
+            /** Format: date */
+            day: string;
+            /** Format: int64 */
+            index: number;
+            /** Format: int64 */
+            payload_bytes: number;
+            /** Format: int64 */
+            payloads: number;
+        };
+        ArchiveNext: {
+            /**
+             * @description Per day: payloads that go (messages and bytes as received) and index rows that go. From
+             *     the counts of what arrived, so about: messages the archive skipped are counted too.
+             */
+            days: components["schemas"]["ArchiveDayInfo"][];
+            interface: string;
+            /** @description Its windows have rules by status, which the counts can't tell apart: counted as `sent`. */
+            status_rules: boolean;
+            /** @description The windows applied, as ductus.yaml writes them (`payloads 1y, index 7y`). */
+            windows: string;
+        };
+        ArchiveStorage: {
+            /**
+             * Format: int64
+             * @description Its size in 30, 90 and 365 days at that rate; a payload window holds it at that many days'.
+             */
+            in_30_days: number;
+            /** Format: int64 */
+            in_365_days: number;
+            /** Format: int64 */
+            in_90_days: number;
+            interface: string;
+            /**
+             * Format: int32
+             * @description Its payload window in days (none: forever).
+             */
+            payload_days?: number | null;
+            /** Format: int64 */
+            raw_bytes: number;
+            /**
+             * Format: int64
+             * @description Its payloads as stored (compressed), and as received.
+             */
+            stored_bytes: number;
+            /**
+             * Format: double
+             * @description What it adds a day at the last 7 days' rate, compressed as it compresses now.
+             */
+            stored_per_day: number;
+        };
         ArchivedMessage: {
             /** Format: int64 */
             id: number;
@@ -2430,6 +2524,11 @@ export interface components {
             /** @description The environment's `console:`, which applies without a level of its own. */
             environment: string;
             interface: string;
+        };
+        Counted: {
+            interface: string;
+            /** Format: int64 */
+            messages: number;
         };
         CreatedToken: {
             /** @description The token itself: shown this once, never stored (only its hash is). */
@@ -2975,6 +3074,41 @@ export interface components {
              *     interface, keeps a drain from finishing).
              */
             waiting_for: string[];
+        };
+        DropInfo: {
+            /** @description Archiving interfaces whose archive doesn't have all of its messages yet: it waits for them. */
+            archive_behind: string[];
+            /**
+             * Format: int64
+             * @description On disk: its messages and deliveries, with their indexes.
+             */
+            bytes: number;
+            /**
+             * Format: date
+             * @description The day the hourly run drops it, unless something keeps it (`archive_behind`, or messages
+             *     still needed, which move to the held area).
+             */
+            drops_on: string;
+            /**
+             * Format: date
+             * @description The days it holds, `from` up to (not including) `until`.
+             */
+            from: string;
+            /** @description Per interface of its tier, messages counted arriving those days. */
+            interfaces: components["schemas"]["Counted"][];
+            partition: string;
+            /**
+             * Format: int64
+             * @description Rows Postgres last counted in it (an estimate); none until it has counted.
+             */
+            rows_estimate?: number | null;
+            /**
+             * Format: int32
+             * @description Its tier: days its messages are kept.
+             */
+            tier: number;
+            /** Format: date */
+            until: string;
         };
         EditRequest: {
             /** @description Where the copy goes. Without it: the destinations that quarantined the original. */
@@ -3556,6 +3690,38 @@ export interface components {
             before?: string | null;
             name: string;
         };
+        HotStore: {
+            /**
+             * Format: int64
+             * @description On disk now: every partition of messages and deliveries, indexes and TOAST included.
+             */
+            bytes_on_disk: number;
+            /**
+             * Format: double
+             * @description `bytes_on_disk` / `received_bytes_held`: what a byte received takes on disk (deliveries,
+             *     indexes, Postgres's own overhead and compression). None until every interface's whole
+             *     retention has been counted: before, the hot store also holds messages stored before the
+             *     counting began, and the ratio would be too high.
+             */
+            ratio?: number | null;
+            /**
+             * Format: date
+             * @description When `ratio` is known: counting's first day plus the longest retention counted.
+             */
+            ratio_from?: string | null;
+            /**
+             * Format: int64
+             * @description What the counted messages it holds took as received (each interface's last `retention`
+             *     days of counts).
+             */
+            received_bytes_held: number;
+            /**
+             * Format: int64
+             * @description The hot store once every tier holds its days at the last 7 days' rate (each interface's
+             *     `hot_steady_bytes`): as received while `ratio` isn't known, so less than it will take.
+             */
+            steady_bytes: number;
+        };
         /** @description One page of destinations with a backlog. */
         HotspotPage: {
             /** @description Most waiting first (then by interface and destination). */
@@ -3791,6 +3957,30 @@ export interface components {
              *     `keyless` to `silent` rank the same).
              */
             worst: string;
+        };
+        InterfaceStorage: {
+            /**
+             * Format: int64
+             * @description What its messages take in the hot store at the last 7 days' rate once its tier is full: a
+             *     day's bytes × its days × the hot store's on-disk ratio (once known; as received before).
+             */
+            hot_steady_bytes: number;
+            last_28_days: components["schemas"]["PerDay"];
+            /**
+             * @description The last 7 whole days' average (fewer when its counting began since: the upgrade, or its
+             *     first message), and the last 28's.
+             */
+            last_7_days: components["schemas"]["PerDay"];
+            name: string;
+            /**
+             * Format: int32
+             * @description Its tier: how many days the hot store keeps its messages (none: not known here).
+             */
+            retention_days?: number | null;
+            /** @description So far today (UTC): its messages and their bytes, not an average. */
+            today: components["schemas"]["PerDay"];
+            /** @description By MSH-9 type (`""`: not HL7 v2), the most bytes first. */
+            types: components["schemas"]["TypeStorage"][];
         };
         /** @description An interface's tests as the gate last ran them for the release running here. */
         InterfaceTests: {
@@ -4530,6 +4720,18 @@ export interface components {
              * @description Messages waiting for it.
              */
             pending: number;
+        };
+        PerDay: {
+            /**
+             * Format: double
+             * @description Their bytes as received, a day.
+             */
+            bytes: number;
+            /**
+             * Format: double
+             * @description Messages a day, on average.
+             */
+            messages: number;
         };
         PeriodResendRequest: {
             /** @description Count what would go, change nothing (the Preview). */
@@ -5307,6 +5509,18 @@ export interface components {
             name: string;
             outcome: components["schemas"]["Outcome"];
         };
+        StorageReport: {
+            /** @description Each archiving interface's archive. */
+            archives: components["schemas"]["ArchiveStorage"][];
+            /**
+             * Format: date
+             * @description The first day counts were kept (the upgrade to 1.3.5); averages use the whole days since.
+             */
+            counted_since?: string | null;
+            hot_store: components["schemas"]["HotStore"];
+            /** @description Each interface that stored something in the last 28 days, by name. */
+            interfaces: components["schemas"]["InterfaceStorage"][];
+        };
         Stored: components["schemas"]["ReleaseInfo"] & {
             /** @description False: it was stored before (by `stored_by`, at `stored_at`); nothing changed. */
             new: boolean;
@@ -5539,6 +5753,28 @@ export interface components {
             message?: number | null;
             /** @description The message as its sender sends it (at most 1 MiB). Or `message`. */
             payload?: string | null;
+        };
+        TypeStorage: {
+            last_28_days: components["schemas"]["PerDay"];
+            last_7_days: components["schemas"]["PerDay"];
+            message_type: string;
+            today: components["schemas"]["PerDay"];
+        };
+        Upcoming: {
+            /** @description What each archive with windows purges in those days. */
+            archives: components["schemas"]["ArchiveNext"][];
+            /**
+             * Format: date
+             * @description The first day counts were kept (the upgrade to 1.3.5): days before it count nothing.
+             */
+            counted_since?: string | null;
+            /**
+             * Format: int32
+             * @description The days looked ahead, today included.
+             */
+            days: number;
+            /** @description The hot store's partitions that drop in those days, soonest first. */
+            drops: components["schemas"]["DropInfo"][];
         };
         UpstreamCheck: {
             /** Format: date-time */
@@ -9070,6 +9306,28 @@ export interface operations {
             };
         };
     };
+    retention_upcoming: {
+        parameters: {
+            query?: {
+                /** @description How many days ahead, today included (default 7, at most 60). */
+                days?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Upcoming"];
+                };
+            };
+        };
+    };
     confirm_retention: {
         parameters: {
             query?: never;
@@ -9260,6 +9518,25 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    storage_report: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StorageReport"];
+                };
             };
         };
     };

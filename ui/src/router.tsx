@@ -210,6 +210,12 @@ const doctor = createRoute({
   component: lazyRouteComponent(() => import("@/pages/doctor"), "DoctorPage"),
 });
 const tokens = createRoute({ getParentRoute: () => app, path: "/tokens", component: TokensPage });
+/** Its own chunk: opened when someone plans disk. */
+const storagePage = createRoute({
+  getParentRoute: () => app,
+  path: "/storage",
+  component: lazyRouteComponent(() => import("@/pages/storage"), "StoragePage"),
+});
 /** Its own chunk: opened when someone installs or checks a license. */
 const licensePage = createRoute({
   getParentRoute: () => app,
@@ -306,6 +312,7 @@ const tree = root.addChildren([
     documentation,
     retention,
     databasePage,
+    storagePage,
     drain,
     doctor,
     releasesPage,

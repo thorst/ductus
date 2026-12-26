@@ -1,10 +1,10 @@
-import { useInfiniteQuery, type InfiniteData, type UseInfiniteQueryResult } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, type InfiniteData, type UseInfiniteQueryResult } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import { confirmRetention, useCanOperate, useRefresh } from "@/api/actions";
 import type { Schemas } from "@/api/client";
-import { loaded, retention } from "@/api/queries";
+import { loaded, retention, upcoming } from "@/api/queries";
 import { ActionDialog } from "@/components/action-dialog";
 import { Loaded, PageHeader } from "@/components/page";
 import { ListSearch, LoadMore } from "@/components/paged";
@@ -51,6 +51,7 @@ export function RetentionPage() {
               <Interfaces query={query} />
               <HeldArea held={r.held} lastDrop={r.last_drop_at} />
               {r.kept.length > 0 && <Kept kept={r.kept} />}
+              <Upcoming />
             </div>
           )
         }
@@ -338,6 +339,79 @@ function Kept({ kept }: { kept: Schemas["KeptPartition"][] }) {
           ))}
         </tbody>
       </Table>
+    </Card>
+  );
+}
+
+/**
+ * The next 7 days: partitions the hourly run drops (with the messages counted in them, and an
+ * archive still waiting for them) and what each archive purges by its windows.
+ */
+function Upcoming() {
+  const query = useQuery(upcoming);
+  return (
+    <Card aria-label="Upcoming">
+      <CardHeader>
+        <CardTitle>Upcoming</CardTitle>
+        <span className="text-xs text-muted">what goes in the next 7 days; counted from what arrived, so about</span>
+      </CardHeader>
+      <CardBody className="space-y-3 text-sm">
+        <Loaded query={query}>
+          {(u) => (
+            <>
+              {u.drops.length === 0 && u.archives.length === 0 && <p>Nothing drops or is purged.</p>}
+              {u.drops.length > 0 && (
+                <Table aria-label="Partitions that drop">
+                  <thead>
+                    <tr>
+                      <Th>Drops</Th>
+                      <Th>Partition</Th>
+                      <Th>Holds</Th>
+                      <Th className="text-right">Rows</Th>
+                      <Th className="text-right">Disk</Th>
+                      <Th>Counted</Th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {u.drops.map((d) => (
+                      <tr key={d.partition}>
+                        <Td>{d.drops_on}</Td>
+                        <Td className="font-mono text-xs">{d.partition}</Td>
+                        <Td>
+                          {d.from} to {d.until} ({d.tier}-day tier)
+                        </Td>
+                        <Td className="text-right tabular-nums">
+                          {d.rows_estimate != null ? `about ${count(d.rows_estimate)}` : "not counted yet"}
+                        </Td>
+                        <Td className="text-right tabular-nums">{bytes(d.bytes)}</Td>
+                        <Td>
+                          {d.interfaces.map((i) => `${i.interface} ${count(i.messages)}`).join(", ")}
+                          {d.archive_behind.length > 0 && (
+                            <span className="text-warn"> waits for the archive of {d.archive_behind.join(", ")}</span>
+                          )}
+                        </Td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </Table>
+              )}
+              {u.archives.map((a) => {
+                const payloads = a.days.reduce((n, d) => n + d.payloads, 0);
+                const payloadBytes = a.days.reduce((n, d) => n + d.payload_bytes, 0);
+                const index = a.days.reduce((n, d) => n + d.index, 0);
+                return (
+                  <p key={a.interface}>
+                    Archive of {a.interface} ({a.windows}): about {count(payloads)} payloads ({bytes(payloadBytes)}) and{" "}
+                    {count(index)} index rows go.
+                    {a.status_rules && " Its rules by status are counted as sent."}
+                  </p>
+                );
+              })}
+              {u.counted_since && <p className="text-xs text-muted">Messages counted since {u.counted_since}.</p>}
+            </>
+          )}
+        </Loaded>
+      </CardBody>
     </Card>
   );
 }

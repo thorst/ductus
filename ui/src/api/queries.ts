@@ -325,6 +325,23 @@ export const retention = (filter: { q?: string; busy?: boolean } = {}) =>
     refetchInterval: HEALTH_REFRESH_MS,
   });
 
+/**
+ * What drops and is purged in the next days (1.3.5): read from the catalog and the engine's
+ * counts, so cheap, but it changes only hourly (the drop) and daily (the counts' days).
+ */
+export const upcoming = queryOptions({
+  queryKey: ["retention", "upcoming"],
+  queryFn: async () => unwrap(await api.GET("/retention/upcoming", { params: { query: { days: 7 } } })),
+  staleTime: 5 * 60_000,
+});
+
+/** What each interface stores and where the stores are heading (1.3.5); changes slowly. */
+export const storage = queryOptions({
+  queryKey: ["storage"],
+  queryFn: async () => unwrap(await api.GET("/storage")),
+  staleTime: 5 * 60_000,
+});
+
 /** Draining is followed closely: it's what someone waits on during an upgrade. */
 export const drain = queryOptions({
   queryKey: ["drain"],

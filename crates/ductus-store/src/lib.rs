@@ -35,6 +35,7 @@ mod scheduled;
 pub mod scratch;
 mod search;
 mod second_factor;
+mod storage;
 #[cfg(feature = "testing")]
 pub mod testing;
 pub mod tls;
@@ -79,6 +80,7 @@ pub use retention::{Expired, HELD, HeldArea, HeldInterface, HeldMonth, Kept, Ret
 pub use scheduled::{NewScheduled, Scheduled};
 pub use search::{Found, Page, SCAN_DAYS, SEARCH_LIMIT, Search, Searched};
 pub use second_factor::SecondFactorState;
+pub use storage::{ArchiveDay, ArchivePreview, MESSAGE_DAYS_KEPT, MessageDay, Tallied, UpcomingDrop};
 pub use traffic::{Arrival, Reader};
 pub use users::{
     Accounts, Candidate, FormerName, Lockout, NewUser, SessionRow, User, UserChange, UserName, UserSettings,

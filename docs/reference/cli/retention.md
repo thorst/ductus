@@ -1,6 +1,6 @@
 # `ductus retention`
 
-How long each interface keeps its messages (`retention:` in interface.yaml), changes in progress, shorter values waiting for a confirmation, each archiving interface's archive (`archive:`: how much, how small, how far behind, its windows and any waiting for a confirmation), and expired partitions that had to stay. Through the running engine's REST API.
+How long each interface keeps its messages (`retention:` in interface.yaml), changes in progress, shorter values waiting for a confirmation, each archiving interface's archive (`archive:`: how much, how small, how far behind, its windows and any waiting for a confirmation), expired partitions that had to stay, and what goes in the next 7 days (1.3.5: partitions that drop, and what each archive purges). Through the running engine's REST API.
 
 ```text
 ductus retention [OPTIONS] [COMMAND]

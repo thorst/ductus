@@ -469,6 +469,12 @@ ductus status --database-url <DATABASE_URL>
 ductus status --database-url from DUCTUS_DATABASE_URL
 ductus status --token <TOKEN>
 ductus status --token from DUCTUS_API_TOKEN
+ductus storage
+ductus storage --api <API>
+ductus storage --api from DUCTUS_API_URL
+ductus storage --json
+ductus storage --token <TOKEN>
+ductus storage --token from DUCTUS_API_TOKEN
 ductus test
 ductus test --env <ENV>
 ductus test --env from DUCTUS_ENV

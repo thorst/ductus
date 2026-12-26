@@ -952,7 +952,138 @@ expired partitions kept:"
             );
         }
     }
+    let upcoming = remote.get("/retention/upcoming").await?;
+    for line in upcoming_lines(&upcoming) {
+        println!("{line}");
+    }
     Ok(())
+}
+
+/// The next days' drops and purges (`GET /retention/upcoming`), as `ductus retention` ends.
+fn upcoming_lines(u: &Value) -> Vec<String> {
+    let n = |v: &Value, key: &str| v[key].as_i64().unwrap_or(0);
+    let s = |v: &Value, key: &str| v[key].as_str().unwrap_or("?").to_string();
+    let mut lines = vec![format!("\nin the next {} days:", n(u, "days"))];
+    let drops = u["drops"].as_array().cloned().unwrap_or_default();
+    for d in &drops {
+        let counted: Vec<String> = d["interfaces"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|i| format!("{} {}", s(i, "interface"), n(i, "messages")))
+            .collect();
+        let behind: Vec<&str> =
+            d["archive_behind"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+        lines.push(format!(
+            "  {} drops {} ({}-day tier, {} to {}): {}, {}{}{}",
+            s(d, "drops_on"),
+            s(d, "partition"),
+            n(d, "tier"),
+            s(d, "from"),
+            s(d, "until"),
+            d["rows_estimate"].as_i64().map_or("rows not counted yet".into(), |r| format!("about {r} rows")),
+            size(n(d, "bytes")),
+            if counted.is_empty() { String::new() } else { format!("; counted: {}", counted.join(", ")) },
+            if behind.is_empty() { String::new() } else { format!("; waits for the archive of {}", behind.join(", ")) },
+        ));
+    }
+    let archives = u["archives"].as_array().cloned().unwrap_or_default();
+    for a in &archives {
+        let days = a["days"].as_array().cloned().unwrap_or_default();
+        let (p, pb, i) = days
+            .iter()
+            .fold((0, 0, 0), |(p, pb, i), d| (p + n(d, "payloads"), pb + n(d, "payload_bytes"), i + n(d, "index")));
+        let status = if a["status_rules"].as_bool() == Some(true) { " (rules by status counted as sent)" } else { "" };
+        lines.push(format!(
+            "  archive of {} ({}): about {p} payloads ({}) and {i} index rows go{status}",
+            s(a, "interface"),
+            s(a, "windows"),
+            size(pb)
+        ));
+    }
+    if drops.is_empty() && archives.is_empty() {
+        lines.push("  nothing drops or is purged".into());
+    }
+    if let Some(since) = u["counted_since"].as_str() {
+        lines.push(format!("  (messages counted since {since})"));
+    }
+    lines
+}
+
+/// `ductus storage`: what each interface stores, by type, and where the stores are heading.
+pub async fn storage(remote: Remote, json: bool) -> Result<()> {
+    let r = remote.get("/storage").await?;
+    if json {
+        println!("{}", serde_json::to_string_pretty(&r)?);
+        return Ok(());
+    }
+    for line in storage_lines(&r) {
+        println!("{line}");
+    }
+    Ok(())
+}
+
+fn storage_lines(r: &Value) -> Vec<String> {
+    let f = |v: &Value, key: &str| v[key].as_f64().unwrap_or(0.0);
+    let n = |v: &Value, key: &str| v[key].as_i64().unwrap_or(0);
+    let per_day = |v: &Value| {
+        let m = f(v, "messages");
+        let m = if m > 0.0 && m < 10.0 { format!("{m:.1}") } else { format!("{m:.0}") };
+        format!("{m}/day, {}/day", size(f(v, "bytes") as i64))
+    };
+    let so_far = |v: &Value| format!("{:.0}, {}", f(v, "messages"), size(f(v, "bytes") as i64));
+    let mut lines = Vec::new();
+    match r["counted_since"].as_str() {
+        Some(since) => lines.push(format!("counted since {since}")),
+        None => lines.push("nothing counted yet: counts start when 1.3.5 first stores a message".into()),
+    }
+    for i in r["interfaces"].as_array().into_iter().flatten() {
+        let kept = i["retention_days"].as_i64().map_or(String::new(), |d| format!(", kept {d} days"));
+        lines.push(format!(
+            "{}: today {}; last 7 days {}; last 28 days {}{kept}; hot store at this rate {}",
+            i["name"].as_str().unwrap_or("?"),
+            so_far(&i["today"]),
+            per_day(&i["last_7_days"]),
+            per_day(&i["last_28_days"]),
+            size(n(i, "hot_steady_bytes"))
+        ));
+        for t in i["types"].as_array().into_iter().flatten() {
+            let name = t["message_type"].as_str().filter(|t| !t.is_empty()).unwrap_or("(not HL7 v2)");
+            lines.push(format!(
+                "  {name:<16} today {}; {}; {}",
+                so_far(&t["today"]),
+                per_day(&t["last_7_days"]),
+                per_day(&t["last_28_days"])
+            ));
+        }
+    }
+    let hot = &r["hot_store"];
+    let (ratio, steady) = match (hot["ratio"].as_f64(), hot["ratio_from"].as_str()) {
+        (Some(x), _) => (format!(", {x:.1}× what it holds as received"), ""),
+        (None, Some(from)) => {
+            (format!(" (what a message takes on disk is known from {from})"), " as received, more on disk")
+        }
+        (None, None) => (String::new(), ""),
+    };
+    lines.push(format!(
+        "hot store: {} on disk{ratio}; at the last 7 days' rate it settles at {}{steady}",
+        size(n(hot, "bytes_on_disk")),
+        size(n(hot, "steady_bytes"))
+    ));
+    for a in r["archives"].as_array().into_iter().flatten() {
+        let window = a["payload_days"].as_i64().map_or("payloads forever".into(), |d| format!("payloads {d} days"));
+        lines.push(format!(
+            "archive of {}: {} stored ({} as received), {}/day; in 30 days {}, 90 days {}, a year {} ({window})",
+            a["interface"].as_str().unwrap_or("?"),
+            size(n(a, "stored_bytes")),
+            size(n(a, "raw_bytes")),
+            size(f(a, "stored_per_day") as i64),
+            size(n(a, "in_30_days")),
+            size(n(a, "in_90_days")),
+            size(n(a, "in_365_days"))
+        ));
+    }
+    lines
 }
 
 /// `ductus hotspots <interface> --traffic`: where its latest messages went, by lane, worker, key
