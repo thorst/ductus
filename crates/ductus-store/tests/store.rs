@@ -2171,6 +2171,11 @@ async fn partition_maintenance_waits_when_the_day_is_close() {
     assert!(store.first_missing_partition_day(day).await.unwrap() <= day, "there's a day to create");
     assert_eq!(store.first_missing_partition_day(0).await.unwrap(), 1, "today's partitions exist");
 
+    // Days count from today: one that ends meanwhile (CI ran it at 00:00:03 UTC) moves `day` one
+    // further than maintenance went, so the check below counts from the day it started.
+    let today =
+        || async { sqlx::query_scalar::<_, chrono::NaiveDate>("SELECT current_date").fetch_one(&pool).await.unwrap() };
+    let started = today().await;
     // Short, so tests running alongside wait no longer than this for their inserts.
     let mut report = pool.begin().await.unwrap();
     sqlx::query("SELECT count(*) FROM messages").execute(&mut *report).await.unwrap();
@@ -2182,7 +2187,8 @@ async fn partition_maintenance_waits_when_the_day_is_close() {
     let waited = !maintenance.is_finished();
     report.rollback().await.unwrap();
     let result = tokio::time::timeout(std::time::Duration::from_secs(10), maintenance).await;
-    let exists = store.first_missing_partition_day(day).await.unwrap() > day;
+    let since = day - (today().await - started).num_days() as i32;
+    let exists = store.first_missing_partition_day(since).await.unwrap() > since;
     drop_test_partitions(&pool).await;
     assert!(waited, "past the 2 s lock timeout, still waiting for the read");
     result.expect("done once the read ended").unwrap().unwrap();
