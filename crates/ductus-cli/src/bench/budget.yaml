@@ -56,7 +56,7 @@ message_statements:
   on: 2026-11-28
   why: "half a statement above: one more statement per message (+1) fails, the timers' own don't"
 binary_mb:
-  limit: 169
-  measured: "153.39 MB CI's release build, 153.35 MB WSL's, 2026-11-28"
-  on: 2026-11-28
-  why: "+10% (decided with the plan): features' growth passes for a while, a dependency of many MB is a line here with its why"
+  limit: 187
+  measured: "170.03 MB CI's release build, 2026-12-26 (1.3.2); 153.39 MB on 2026-11-28, then 167.76 at 1.2.10 and 168.85 at 1.3.1"
+  on: 2026-12-26
+  why: "+10% again, the plan's rule: the first 10% went to a month of features (1.0-1.3: about 1 MB a step, the UI's pages and the engine's code, no dependency of many MB); a dependency that size is still a line here with its why"
