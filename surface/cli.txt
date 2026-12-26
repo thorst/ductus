@@ -416,6 +416,19 @@ ductus run --stop-timeout <DURATION>
 ductus run --stop-timeout from DUCTUS_STOP_TIMEOUT
 ductus run --threads <THREADS>
 ductus run --threads from DUCTUS_THREADS
+ductus search
+ductus search --api <API>
+ductus search --api from DUCTUS_API_URL
+ductus search --control-id <CONTROL_ID>
+ductus search --from <FROM>
+ductus search --interface <INTERFACE>
+ductus search --json
+ductus search --limit <LIMIT>
+ductus search --status <STATUS>
+ductus search --to <TO>
+ductus search --token <TOKEN>
+ductus search --token from DUCTUS_API_TOKEN
+ductus search <KEY>
 ductus secret
 ductus secret init
 ductus secret list

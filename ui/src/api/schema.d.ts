@@ -120,6 +120,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/archive/{interface}/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * An archived message's payload, as received. Needs the `payloads` permission; the read is in the
+         *     audit log before it's returned, as `GET /messages/{id}`'s is. 404 when the archive doesn't
+         *     have it, or no longer keeps its payload (past its payload window).
+         */
+        get: operations["get_archived_message"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/audit": {
         parameters: {
             query?: never;
@@ -1541,6 +1562,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A key's or a control id's messages, newest first, from the hot store and the archive (a message
+         *     in both is listed once). Needs the `payloads` permission: a key is usually an MRN. Each search
+         *     is in the audit log (`message.search`, its terms in `detail`) before it answers.
+         */
+        get: operations["search_messages"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/session": {
         parameters: {
             query?: never;
@@ -1985,6 +2027,18 @@ export interface components {
              *     /retention/{name}/confirm`), and nothing is deleted from this archive meanwhile.
              */
             windows_waiting?: string | null;
+        };
+        ArchivedMessage: {
+            /** Format: int64 */
+            id: number;
+            interface: string;
+            /**
+             * @description The message as received (text; bytes that aren't UTF-8 are replaced with the Unicode replacement
+             *     character, U+FFFD).
+             */
+            payload: string;
+            /** Format: date-time */
+            received_at: string;
         };
         AuditEntry: {
             /** @description `message.payload.read`, `message.dismiss`, `user.create`, ... */
@@ -3088,6 +3142,36 @@ export interface components {
         FixtureText: {
             name: string;
             text: string;
+        };
+        FoundMessage: {
+            /** @description In the archive: `GET /archive/{interface}/{id}` reads it. */
+            archived: boolean;
+            control_id?: string | null;
+            /** @description In the hot store: `GET /messages/{id}` reads it, with its deliveries. */
+            hot: boolean;
+            /** Format: int64 */
+            id: number;
+            interface: string;
+            /** @description MSH-9's code and event (`ADT^A08`), when it's archived (the hot store doesn't keep it). */
+            message_type?: string | null;
+            ordering_key?: string | null;
+            /**
+             * @description Its payload can still be read. False: archived without it, or past its payload window
+             *     (`archive.payloads`): only that it came is kept.
+             */
+            payload_kept: boolean;
+            /** Format: date-time */
+            received_at: string;
+            /**
+             * Format: int32
+             * @description Its size as received, in bytes.
+             */
+            size: number;
+            /**
+             * @description `pending`, `sent`, `quarantined`, `filtered` or `duplicate`. An archived message's is the
+             *     status it was archived with.
+             */
+            status: string;
         };
         FunctionInfo: {
             file: string;
@@ -4245,6 +4329,12 @@ export interface components {
             role?: string | null;
             username: string;
         };
+        NextPage: {
+            /** Format: date-time */
+            before_at: string;
+            /** Format: int64 */
+            before_id: number;
+        };
         OldLanes: {
             /** @description `ordering.key` then (`""` without one); none: not recorded. */
             key?: string | null;
@@ -5022,6 +5112,11 @@ export interface components {
         ScheduledList: {
             /** @description Those waiting (and one running), soonest first, then the latest 20 that ended, newest first. */
             scheduled: components["schemas"]["ScheduledInfo"][];
+        };
+        SearchResults: {
+            /** @description Newest first. */
+            messages: components["schemas"]["FoundMessage"][];
+            next?: components["schemas"]["NextPage"] | null;
         };
         /** @description Where your second factor stands. */
         SecondFactorStatus: {
@@ -5844,6 +5939,57 @@ export interface operations {
                 };
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    get_archived_message: {
+        parameters: {
+            query: {
+                /** @description Its `received_at`, as a search gave it (the archive is found by it). */
+                received_at: string;
+            };
+            header?: never;
+            path: {
+                /** @description Interface name */
+                interface: string;
+                /** @description Message id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArchivedMessage"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -8937,6 +9083,67 @@ export interface operations {
                 };
             };
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    search_messages: {
+        parameters: {
+            query?: {
+                /** @description The ordering key's value, exactly (the MRN, for HL7 by default: `ordering.key`). */
+                key?: string;
+                /** @description MSH-10, exactly. */
+                control_id?: string;
+                /** @description Only this interface's. */
+                interface?: string;
+                /** @description Only this status: `pending`, `sent`, `quarantined`, `filtered` or `duplicate`. */
+                status?: string;
+                /** @description Received at or after (RFC 3339). */
+                from?: string;
+                /** @description Received before (RFC 3339). */
+                to?: string;
+                /** @description The next page: the last result's `received_at` and `id`, from the previous page's `next`. */
+                before_at?: string;
+                before_id?: number;
+                /** @description At most this many (default 50, at most 500). */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchResults"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -71,6 +71,10 @@ pub const ACTIONS: &[(&str, &str)] = &[
         "message.payload.read",
         "Someone read a message's payload (what it contains), written before it was shown; one row per person and message per `audit.payload_read_window`.",
     ),
+    (
+        "message.search",
+        "Someone searched messages by key or control id (1.3.4), across the hot store and the archive, written before the results were shown: the terms in `detail` (`key`, `control_id`, `interface`, `status`, `from`, `to`).",
+    ),
     ("message.resend", "Someone resent a message's quarantined deliveries."),
     (
         "message.try",

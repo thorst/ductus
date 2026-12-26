@@ -10,10 +10,11 @@ import {
 } from "@tanstack/react-router";
 import { syncAppearance } from "@/api/appearance";
 import { ApiError } from "@/api/client";
-import { session, STATUSES, type ImpactSearch, type MessageStatus } from "@/api/queries";
+import { session, STATUSES, type ImpactSearch, type MessageSearch, type MessageStatus } from "@/api/queries";
 import { Layout } from "@/components/layout";
 import { DrainPage } from "@/pages/drain";
 import { HotspotsPage } from "@/pages/hotspots";
+import { SearchPage } from "@/pages/search";
 import { ImpactPage } from "@/pages/impact";
 import { InterfacePage } from "@/pages/interface";
 import { InterfacesPage } from "@/pages/interfaces";
@@ -135,6 +136,7 @@ const quarantine = createRoute({
 });
 
 const str = (v: unknown) => (typeof v === "string" && v ? v : undefined);
+const text = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? String(v) : str(v));
 
 /** The audit log's filters; dates are days (`2026-10-13`) in the viewer's time zone. */
 export interface AuditPageSearch {
@@ -159,6 +161,23 @@ const hotspots = createRoute({
     destination: str(search.destination),
   }),
   component: HotspotsPage,
+});
+
+const search = createRoute({
+  getParentRoute: () => app,
+  path: "/search",
+  validateSearch: (s: Record<string, unknown>): MessageSearch => ({
+    // A key or control id is often all digits: typed into a link as `?key=100003` the router reads a
+    // number, which is still the text searched for. Written by the form it's quoted in the URL, which
+    // a hand-typed link of over 15 digits needs too (`?control_id="..."`): as a number it loses digits.
+    key: text(s.key),
+    control_id: text(s.control_id),
+    interface: str(s.interface),
+    status: str(s.status),
+    from: str(s.from),
+    to: str(s.to),
+  }),
+  component: SearchPage,
 });
 
 const impact = createRoute({
@@ -279,6 +298,7 @@ const tree = root.addChildren([
     quarantine,
     alertsPage,
     hotspots,
+    search,
     impact,
     owners,
     documentation,

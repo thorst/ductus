@@ -12,6 +12,8 @@
 #    are archived. `ductus retention` and /metrics show it, and a message is read back from the
 #    database with nothing but psql, base64 and the plain zstd tool (docs/reference/archive.md).
 # 3. Next retention run: the partition, archived now, drops; the archive still has its messages.
+#    (1.3.4) Searched by control id and by MRN: the history is found in the archive alone, the
+#    live messages in both; an archived one is read back through the API.
 # 4. (1.3.3) Windows deployed: `archive: { payloads: 10d, index: 20d }`. They'd delete archived
 #    messages, so they wait for `ductus retention confirm arch` and nothing is deleted meanwhile;
 #    confirmed, the purge runs at once: the history (30 days old) leaves the archive, the live
@@ -73,7 +75,7 @@ NEVER=1000000000  # ~32 years: nothing is old enough to archive
 echo "== first start registers the interface"
 start_engine 1 $NEVER
 "$BIN" token revoke "demo-$$" >/dev/null 2>&1 || true
-TOKEN=$("$BIN" token create "demo-$$" --role operator 2>/dev/null)
+TOKEN=$("$BIN" token create "demo-$$" --role operator --permission payloads 2>/dev/null)
 export DUCTUS_API_TOKEN=$TOKEN
 stop_engine
 # History: HL7 ADT 30 days old, finished (sent to lab), in the 1w tier: its partition has expired.
@@ -138,6 +140,20 @@ wait_for 30 '! exists "$LEAF"'
 grep -o 'expired partitions dropped.*' run.log | tail -1 | sed 's/^/   log: /' || true
 old_archived=$(q "SELECT count(*) FROM archive_index WHERE interface = 'arch' AND received_at < current_date - 29")
 echo "   $LEAF dropped; the archive still has $old_archived of its messages"
+echo "== search (1.3.4): by control id and by MRN, the hot store and the archive in one"
+echo "   \$ ductus search --control-id H1234"
+"$BIN" search --control-id H1234 | sed 's/^/     /'
+by_control=$("$BIN" search --control-id H1234 --json)
+found_control=$(grep -c '"archived": true' <<<"$by_control" || true)
+hot_control=$(grep -c '"hot": true' <<<"$by_control" || true)
+echo "   \$ ductus search 1000034 --limit 3"
+"$BIN" search 1000034 --limit 3 | sed 's/^/     /'
+by_key=$("$BIN" search 1000034 --limit 500 --json | grep -c '"id":' || true)
+expected_key=$(q "SELECT count(*) FROM archive_index WHERE interface = 'arch' AND ordering_key = '1000034'")
+SEARCH_AT=$(q "SELECT to_char(received_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') || ' ' || message_id FROM archive_index WHERE interface = 'arch' AND control_id = 'H1234'")
+read -r AT MID <<<"$SEARCH_AT"
+read_back=$(api "archive/arch/$MID?received_at=$AT" | grep -c 'H1234' || true)
+searched=$(q "SELECT count(*) FROM audit_log WHERE action = 'message.search' AND at > now() - interval '10 minutes' AND detail->>'control_id' = 'H1234'")
 stop_engine
 
 echo "== 4. windows deployed (1.3.3): shorter than forever, so they wait for a confirmation"
@@ -178,6 +194,10 @@ fail=""
 [ "$typed" -ge "$HISTORY" ] || fail+=" types-or-status($typed)"
 [ "$same" = yes ] || fail+=" read-back-differs"
 [ "$old_archived" = "$HISTORY" ] || fail+=" old-archived($old_archived)"
+[ "$found_control" = 1 ] && [ "$hot_control" = 0 ] || fail+=" search-control($found_control/$hot_control)"
+[ "$by_key" = "$expected_key" ] && [ "$by_key" -gt 0 ] || fail+=" search-key($by_key/$expected_key)"
+[ "$read_back" -ge 1 ] || fail+=" archived-read-back"
+[ "$searched" -ge 1 ] || fail+=" search-not-audited"
 [ "$waited" = "$((HISTORY + LIVE))" ] || fail+=" deleted-while-waiting($waited)"
 [ "$shown_waiting" -ge 1 ] || fail+=" waiting-not-shown"
 [ "$told" -ge 1 ] || fail+=" validate-didnt-tell"

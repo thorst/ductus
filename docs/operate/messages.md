@@ -53,35 +53,54 @@ $ curl -s -H "Authorization: Bearer $DUCTUS_API_TOKEN" \
 `next_before` is the next page's `before`. One message, with its payload and every destination's
 outcome, is `GET /api/v1/messages/{id}` ([messages API](../reference/api/messages.md)).
 
-### Searching by content: not yet
+### Searching: by key or control id
 
-**There's no search by MRN, name or field in the console or the API yet.** The message list
-filters by status and pages by time; a search across messages by patient and date is planned
-(v1.3, with long-term storage). Until then:
+**Search** (1.3.4) finds a patient's messages by their **key** (the ordering key's value: the MRN,
+for `ordering.key: PID-3.1`) or one message by its **control id** (MSH-10), in the hot store and
+in the [archive](retention.md#the-archive) at once, newest first. Narrow it by interface, status
+and dates. In the console it's the **Search** page; at the command line `ductus search`; in the API
+`GET /api/v1/search` ([messages API](../reference/api/messages.md)). An interface without
+`ordering.key` keeps no key, so its messages are found by control id only
+([nuance](../nuances/monitoring.md#search-is-by-key-or-control-id-not-by-content-level-1)).
 
-- **By the ordering key**: each message keeps its ordering key's value (`ordering_key`, the MRN
-  for `ordering.key: PID-3.1`) and MSH-10 (`control_id`) in their own columns. A DBA, or you with
-  a read-only login, can find them in the database:
+From `scripts/demo-archive.sh`, once the history's partition had dropped (those messages are in
+the archive only):
 
-```sql
--- psql, with a read-only login (pg_read_all_data); one interface, one day
-SELECT id, received_at, status, control_id
-FROM messages
-WHERE interface = 'adt-in'
-  AND received_at >= '2026-10-30' AND received_at < '2026-10-31'
-  AND ordering_key = '123456'
-ORDER BY id;
+```text
+$ ductus search --control-id H1234
+2026-11-26 08:20:34  arch                  3777520  1000034      H1234      ADT^A08      sent  (archived)
+$ ductus search 1000034 --limit 3
+2026-11-26 08:30:34  arch                  3778120  1000034      H1834      ADT^A08      sent  (archived)
+2026-11-26 08:25:34  arch                  3777820  1000034      H1534      ADT^A08      sent  (archived)
+2026-11-26 08:20:34  arch                  3777520  1000034      H1234      ADT^A08      sent  (archived)
+… more: narrow it with --from/--to, or raise --limit (at most 500)
 ```
 
-  The time range matters: messages are partitioned by time, and with it Postgres reads only that
-  day's partitions (checked with `EXPLAIN`); without one it reads every partition. Then open the message in the console by its id (`/messages/<id>`). The tables are
-  described in [the database schema](../schema.md).
-- **Know what that bypasses**: a payload read through Ductus is recorded in its audit log
-  before it's shown; a query in psql isn't. Give such logins only to people your privacy
-  officer would let read every message, and prefer selecting ids and keys (as above) over
-  `payload`.
+Each line: when it was received, the interface, the message id, its key, control id, type (known
+for archived messages) and status, and where it is: `hot` (the console's message page opens it,
+with its deliveries), `archived`, or both (listed once). `payload no longer kept` means the
+archive keeps only that it came, past its [payload window](retention.md#the-archives-windows).
 
-Why not yet, and what's planned: [nuance](../nuances/monitoring.md#theres-no-search-by-message-content-yet-level-1).
+- **Exact values, and one of the two**: a key or a control id as stored, whole. Without either
+  there's nothing to search by; to list an interface's messages, use its Messages tab
+  ([nuance](../nuances/monitoring.md#search-is-by-key-or-control-id-not-by-content-level-1)).
+- **The `payloads` permission, and audited**: a key is usually an MRN, so searching needs the
+  permission, and every search is in the audit log (`message.search`, with its terms) before it
+  answers, whether it finds anything or not
+  ([nuance](../nuances/monitoring.md#every-search-is-in-the-audit-log-level-2)). Opening an
+  archived message's payload is a payload read, recorded as any other.
+- **Two index lookups, no scan**: by `messages_by_key` and `messages_by_control_id` in the hot
+  store, the archive's own in the archive. A database upgraded to 1.3.4 has partitions made before
+  those indexes: [database maintenance](database.md) builds them there in its window (DOC023),
+  and until it has, those partitions are searched without them, slower
+  ([nuance](../nuances/monitoring.md#partitions-made-before-134-are-searched-slower-until-maintenance-indexes-them-level-3)).
+- **Archived messages are read, not resent**: one only in the archive shows its payload; sending
+  it again comes with replay from the archive (a later 1.3 release).
+
+**By content** (a name, any field inside the message) there's no search yet; the key and control
+id cover what people look messages up by. A DBA with a read-only login can still select ids in
+psql: bounded by dates (`received_at` in a range keeps Postgres to those partitions), and bypassing
+the payload-read audit, so only for people your privacy officer would let read every message.
 
 ## Who can see what
 

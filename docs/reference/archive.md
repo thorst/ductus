@@ -2,7 +2,7 @@
 
 How the archive keeps an interface's messages (1.3.1), written down so that a site can read its own archive without Ductus: with `psql`, `base64` and the plain [`zstd`](https://github.com/facebook/zstd) tool, or a few lines in any language with a zstd library. What the archive is for and how to turn it on: [Retention and storage](../operate/retention.md#the-archive).
 
-**This page is a promise; the tables aren't.** As [the schema](../schema.md) says of every table, the archive's tables can change in a release (a migration would carry the data over). The segment format can't change without a new `format` number, and a Ductus that writes a new format still reads every older one. Read through the REST API where it serves what you need (1.3 adds search there); read the tables this way when you need the archive without a running engine (an audit, a migration off Ductus, a restore of a database backup on its own).
+**This page is a promise; the tables aren't.** As [the schema](../schema.md) says of every table, the archive's tables can change in a release (a migration would carry the data over). The segment format can't change without a new `format` number, and a Ductus that writes a new format still reads every older one. Read through the REST API where it serves what you need (search, `GET /api/v1/search`, and an archived message, `GET /api/v1/archive/{interface}/{id}`, since 1.3.4: both audited); read the tables this way when you need the archive without a running engine (an audit, a migration off Ductus, a restore of a database backup on its own).
 
 ## What's where
 

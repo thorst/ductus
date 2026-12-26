@@ -21,6 +21,7 @@ import {
   UserRound,
   Radio,
   ScrollText,
+  Search,
   ShieldAlert,
   Stethoscope,
   Users,
@@ -69,6 +70,7 @@ const CORE_NAV: { heading?: string; links: NavLink[] }[] = [
       { to: "/quarantine", label: "Quarantine", icon: ShieldAlert },
       { to: "/alerts", label: "Alerts", icon: Bell },
       { to: "/hotspots", label: "Hotspots", icon: Flame },
+      { to: "/search", label: "Search", icon: Search },
     ],
   },
   {

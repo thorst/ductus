@@ -162,6 +162,7 @@
     - [ductus resend](reference/cli/resend.md)
     - [ductus console](reference/cli/console.md)
     - [ductus retention](reference/cli/retention.md)
+    - [ductus search](reference/cli/search.md)
     - [ductus hotspots](reference/cli/hotspots.md)
     - [ductus alerts](reference/cli/alerts.md)
     - [ductus report](reference/cli/report.md)

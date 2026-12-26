@@ -28,6 +28,7 @@ years of partitions. From that:
 | `DOC020` an index Ductus didn't make | on the engine's tables, not in its migrations | nothing: whoever made it decides | |
 | `DOC021` maintenance has waited a day | a task above needed for a day and not done | the `database` alert | |
 | `DOC022` autovacuum is off for a table | `autovacuum_enabled = off` on it, set by someone | nothing: whoever turned it off owns it | |
+| `DOC023` an index of ours isn't on every partition yet | a partitioned index added by an upgrade (1.3.4's search indexes), with partitions made before it that have none | `CREATE INDEX CONCURRENTLY` on one partition, then `ALTER INDEX … ATTACH PARTITION`, for each such partition | in the window |
 
 The codes and what to do for each are on [doctor's findings page](../reference/doctor.md#database-health).
 The thresholds are fixed on purpose: twice autovacuum's own trigger means autovacuum is already

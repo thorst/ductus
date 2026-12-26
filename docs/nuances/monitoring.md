@@ -93,6 +93,17 @@ What could surprise you here, why it is so, and what to do. Each entry has a lev
 - **Why:** trying a receiver that's down every second for an hour helps nobody and fills its logs; doubling finds it again within one wait.
 - **What to do:** nothing, usually. Where a receiver's comebacks must be noticed sooner, lower `max_backoff` on that destination (`retry: { max_backoff: 10s }`).
 
-## There's no search by message content yet (level 1)
-- **What:** the console and the API list an interface's messages by status and time, a page at a time, and open one by its id. Finding "every message for MRN 123456 last Tuesday" isn't there: a search by patient and date is planned with long-term storage (v1.3).
-- **What to do:** each message keeps its ordering key's value (the MRN, for `ordering.key: PID-3.1`) and MSH-10 in their own columns, so a read-only database login can find ids with `WHERE interface = … AND received_at` in a range `AND ordering_key = …` (the time range keeps Postgres to that day's partitions). Such a query bypasses the payload-read audit: give that login to the people your privacy officer would let read every message, and select ids, not payloads ([the message store](../operate/messages.md#searching-by-content-not-yet)).
+## Search is by key or control id, not by content (level 1)
+- **What:** search (1.3.4) finds messages by their ordering key's value (the MRN, for `ordering.key: PID-3.1`) or their control id (MSH-10), exactly and whole, in the hot store and the archive. Not by a name, a part of a value, or any other field: those aren't indexed, and an interface without `ordering.key` has no key to search by (its messages are still found by control id).
+- **Why:** an index per field people might ask about would slow every message's write; the key and control id are what messages are looked up by, and both are already kept for every message.
+- **What to do:** search by MRN, or by the control id the sender or receiver quotes. For anything else, narrow by interface, status and dates in the Messages tab. Give interfaces an `ordering.key` if people will look their messages up by patient.
+
+## Every search is in the audit log (level 2)
+- **What:** a search needs the `payloads` permission and is recorded (`message.search`, with its key or control id, interface, status and dates in `detail`) before it answers, whether it finds anything or not. Opening an archived message's payload is a payload read, recorded as any other. The console runs a search when someone presses Search or opens a search's link (the terms are in its address), never on its own.
+- **Why:** a search by MRN says who someone looked up, which a privacy officer may need to know as much as which payload they read.
+- **What to do:** nothing; to see who searched for a patient, `ductus audit` (or the Audit page) for `message.search`.
+
+## Partitions made before 1.3.4 are searched slower until maintenance indexes them (level 3)
+- **What:** the search indexes (`messages_by_key`, `messages_by_control_id`) are made without holding up writes, so on a database upgraded to 1.3.4 the hot store's existing partitions don't have them at first; every partition made after has. With `database: { maintenance: auto }` the engine builds them on the older partitions in `database.window`, one at a time, without blocking (DOC023); with `report`, the Database page and `ductus doctor` give the statements. Meanwhile a search reads those partitions without the index: a scan of each, bounded by the search's dates.
+- **Why:** building an index on the whole hot store at upgrade time would hold up every message's write for as long as it took.
+- **What to do:** give searches dates while the older partitions are left (`--from`, `--to`); they also expire within the retention window (7 weeks at most).

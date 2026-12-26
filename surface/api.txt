@@ -67,6 +67,10 @@ Archive.through: text
 Archive.waiting: integer
 Archive.windows: text
 Archive.windows_waiting: text
+ArchivedMessage.id: integer
+ArchivedMessage.interface: text
+ArchivedMessage.payload: text
+ArchivedMessage.received_at: text
 AuditEntry.action: text
 AuditEntry.actor: text
 AuditEntry.actor_kind: text
@@ -432,11 +436,23 @@ FindingInfo.worker: integer
 FixtureList.fixtures: list of text
 FixtureText.name: text
 FixtureText.text: text
+FoundMessage.archived: boolean
+FoundMessage.control_id: text
+FoundMessage.hot: boolean
+FoundMessage.id: integer
+FoundMessage.interface: text
+FoundMessage.message_type: text
+FoundMessage.ordering_key: text
+FoundMessage.payload_kept: boolean
+FoundMessage.received_at: text
+FoundMessage.size: integer
+FoundMessage.status: text
 FunctionInfo.file: text
 FunctionInfo.name: text
 GET /alerts list_alerts
 GET /alerts/channels list_alert_channels
 GET /alerts/{id} get_alert
+GET /archive/{interface}/{id} get_archived_message
 GET /audit list_audit
 GET /certificates list_certificates
 GET /database get_database
@@ -481,6 +497,7 @@ GET /releases/{id} get_release
 GET /releases/{id}/checks/{check} get_release_check
 GET /releases/{id}/file download_release
 GET /retention get_retention
+GET /search search_messages
 GET /session get_session
 GET /tokens list_tokens
 GET /upstream list_upstream_releases
@@ -857,6 +874,8 @@ NewUserRequest.password: text
 NewUserRequest.permissions: list of text
 NewUserRequest.role: text
 NewUserRequest.username: text
+NextPage.before_at: text
+NextPage.before_id: integer
 OldLanes.key: text
 OldLanes.lanes: integer
 OtherEngine.cluster: text
@@ -1153,6 +1172,8 @@ ScheduledInfo.rollback: boolean
 ScheduledInfo.short: text
 ScheduledInfo.state: text
 ScheduledList.scheduled: list of ScheduledInfo
+SearchResults.messages: list of FoundMessage
+SearchResults.next: NextPage
 SecondFactorStatus.enabled_at: text
 SecondFactorStatus.local: boolean
 SecondFactorStatus.recovery_codes_left: integer
@@ -1433,6 +1454,13 @@ end_user_sessions path id: integer
 get_alert answers 200 application/json: AlertDetail
 get_alert answers 404 application/json: ErrorBody
 get_alert path id: integer
+get_archived_message answers 200 application/json: ArchivedMessage
+get_archived_message answers 403 application/json: ErrorBody
+get_archived_message answers 404 application/json: ErrorBody
+get_archived_message answers 503 application/json: ErrorBody
+get_archived_message path id: integer
+get_archived_message path interface: text
+get_archived_message query received_at: text
 get_database answers 200 application/json: DatabaseHealth
 get_docs_report answers 200 application/json: DocsReport
 get_docs_report answers 400 application/json: ErrorBody
@@ -1745,6 +1773,19 @@ save_my_settings answers 200 application/json: Appearance
 save_my_settings answers 400 application/json: ErrorBody
 save_my_settings answers 403 application/json: ErrorBody
 save_my_settings takes application/json: Appearance
+search_messages answers 200 application/json: SearchResults
+search_messages answers 400 application/json: ErrorBody
+search_messages answers 403 application/json: ErrorBody
+search_messages answers 503 application/json: ErrorBody
+search_messages query before_at: text
+search_messages query before_id: integer
+search_messages query control_id: text
+search_messages query from: text
+search_messages query interface: text
+search_messages query key: text
+search_messages query limit: integer
+search_messages query status: text
+search_messages query to: text
 set_console answers 200 application/json: ConsoleStatus
 set_console answers 400 application/json: ErrorBody
 set_console answers 403 application/json: ErrorBody

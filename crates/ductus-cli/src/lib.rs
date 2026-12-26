@@ -1086,6 +1086,38 @@ enum Command {
         #[command(flatten)]
         api: ApiArgs,
     },
+    /// Find messages by their key (the MRN, for HL7 by default) or control id (MSH-10), in the hot
+    /// store and the archive (1.3.4), newest first: when, which interface, status, where it is
+    /// (`hot`, `archived`, or both) and whether its payload is still kept. Through the running
+    /// engine's REST API (a token with the `payloads` permission: a key is usually an MRN). Each
+    /// search is in the audit log.
+    Search {
+        /// The ordering key's value, exactly (`1000034`).
+        key: Option<String>,
+        /// MSH-10, exactly, instead of (or as well as) the key.
+        #[arg(long)]
+        control_id: Option<String>,
+        /// Only this interface's.
+        #[arg(long)]
+        interface: Option<String>,
+        /// Only this status: pending, sent, quarantined, filtered or duplicate.
+        #[arg(long)]
+        status: Option<String>,
+        /// Received on or after: a date (`2026-11-01`, midnight UTC) or a time (RFC 3339).
+        #[arg(long)]
+        from: Option<String>,
+        /// Received before: a date or a time, as `--from`.
+        #[arg(long)]
+        to: Option<String>,
+        /// At most this many (default 50, at most 500).
+        #[arg(long)]
+        limit: Option<u32>,
+        /// The answer as the API gives it (JSON).
+        #[arg(long)]
+        json: bool,
+        #[command(flatten)]
+        api: ApiArgs,
+    },
     /// Where each destination's backlog sits: the lanes messages wait in (the ordering key's
     /// hash), the first message of each (key, age, attempts, last error), and which worker a
     /// failing message holds up. With `--traffic`, where an interface's latest messages went
@@ -2403,6 +2435,10 @@ async fn run(cli: Cli) -> Result<()> {
         }
         Command::Hotspots { interface: Some(interface), lanes, traffic: true, last, api } => {
             admin::traffic(admin::Remote::new(&api.api, api.token)?, &interface, lanes, last).await
+        }
+        Command::Search { key, control_id, interface, status, from, to, limit, json, api } => {
+            let terms = admin::SearchTerms { key, control_id, interface, status, from, to, limit };
+            admin::search(admin::Remote::new(&api.api, api.token)?, &terms, json).await
         }
         Command::Hotspots { interface, lanes, api, .. } => {
             admin::hotspots(admin::Remote::new(&api.api, api.token)?, interface.as_deref(), lanes).await

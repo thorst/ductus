@@ -6621,6 +6621,128 @@ async fn a_rebuild_s_leftover_copy_is_found_and_dropped() {
     assert!(gone);
 }
 
+/// A message of `t`'s with an ordering key and a control id, `days` old.
+async fn keyed(pool: &sqlx::PgPool, t: &Iface, days: i32, key: &str, control: &str, status: Status) -> i64 {
+    let payload = format!("MSH|^~\\&|A|B|C|D|1||ADT^A08|{control}|P|2.5\rPID|1||{key}\r");
+    let id = insert_at(pool, t, days, 49, status, &payload).await;
+    sqlx::query("UPDATE messages SET ordering_key = $2, control_id = $3 WHERE id = $1")
+        .bind(id)
+        .bind(key)
+        .bind(control)
+        .execute(pool)
+        .await
+        .unwrap();
+    id
+}
+
+/// Search (1.3.4) finds a key's or a control id's messages in the hot store and the archive,
+/// newest first: one in both shown once (the hot copy, said to be archived), one only archived
+/// said so, with whether its payload is still kept. Pages by the last one; nothing to search by
+/// is refused.
+#[tokio::test]
+async fn search_finds_a_key_in_the_hot_store_and_the_archive() {
+    use ductus_store::Search;
+    let Some(store) = store().await else { return };
+    let _serial = LONG_LOCKS.lock().await; // insert_at makes past days' partitions
+    let pool = sqlx::PgPool::connect(&std::env::var("DUCTUS_TEST_DATABASE_URL").unwrap()).await.unwrap();
+    let a = Iface::single(&store, "search").await;
+    store.set_archiving(&[(a.name.clone(), true)]).await.unwrap();
+    let key = format!("MRN-{}", std::process::id());
+    let old = keyed(&pool, &a, 40, &key, &format!("{key}-c1"), Status::Sent).await;
+    let quarantined = keyed(&pool, &a, 20, &key, &format!("{key}-c2"), Status::Quarantined).await;
+    let recent = keyed(&pool, &a, 2, &key, &format!("{key}-c3"), Status::Sent).await;
+    let other = keyed(&pool, &a, 2, &format!("{key}-other"), &format!("{key}-c4"), Status::Sent).await;
+    assert_eq!(archive_all(&store, &a.name).await.0, 4);
+    // The old one's partition went: archived only.
+    sqlx::query("DELETE FROM deliveries WHERE message_id = $1").bind(old).execute(&pool).await.unwrap();
+    sqlx::query("DELETE FROM messages WHERE id = $1").bind(old).execute(&pool).await.unwrap();
+
+    let by_key = Search { key: Some(key.clone()), limit: 50, ..Default::default() };
+    let found = store.search(&by_key).await.unwrap();
+    let ids: Vec<i64> = found.iter().map(|f| f.id).collect();
+    assert_eq!(ids, [recent, quarantined, old], "newest first, each once, never the other key's ({other})");
+    assert!(found[0].hot && found[0].archived && found[0].payload_kept, "{:?}", found[0]);
+    assert_eq!(found[0].message_type.as_deref(), Some("ADT^A08"), "its type from the archive");
+    assert!(!found[2].hot && found[2].archived && found[2].payload_kept, "archived only: {:?}", found[2]);
+
+    // Past its payload window (as a window of 0 writes it): only that it came.
+    sqlx::query("UPDATE archive_index SET segment_id = NULL WHERE message_id = $1")
+        .bind(old)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let found = store.search(&by_key).await.unwrap();
+    assert!(!found[2].payload_kept, "{:?}", found[2]);
+
+    let by_control = Search { control_id: Some(format!("{key}-c1")), limit: 50, ..Default::default() };
+    assert_eq!(store.search(&by_control).await.unwrap().iter().map(|f| f.id).collect::<Vec<_>>(), [old]);
+    let quarantined_only = Search { status: Some(Status::Quarantined), ..by_key.clone() };
+    assert_eq!(store.search(&quarantined_only).await.unwrap().iter().map(|f| f.id).collect::<Vec<_>>(), [quarantined]);
+    let lately = Search { from: Some(chrono::Utc::now() - chrono::TimeDelta::days(10)), ..by_key.clone() };
+    assert_eq!(store.search(&lately).await.unwrap().iter().map(|f| f.id).collect::<Vec<_>>(), [recent]);
+    // A page at a time.
+    let first = store.search(&Search { limit: 1, ..by_key.clone() }).await.unwrap();
+    assert_eq!(first.iter().map(|f| f.id).collect::<Vec<_>>(), [recent]);
+    let next = Search { limit: 1, before: Some((first[0].received_at, first[0].id)), ..by_key.clone() };
+    assert_eq!(store.search(&next).await.unwrap().iter().map(|f| f.id).collect::<Vec<_>>(), [quarantined]);
+    let nothing = store.search(&Search { interface: Some(a.name.clone()), limit: 50, ..Default::default() }).await;
+    assert!(format!("{:#}", nothing.unwrap_err()).contains("say what to search for"));
+
+    store.set_archiving(&[(a.name.clone(), false)]).await.unwrap();
+    sqlx::query("DELETE FROM messages WHERE interface = $1").bind(&a.name).execute(&pool).await.unwrap();
+    sqlx::query("DELETE FROM archive_index WHERE interface = $1").bind(&a.name).execute(&pool).await.unwrap();
+}
+
+/// The search indexes (1.3.4, migration 0056) are made `ON ONLY`: a partition made after them has
+/// them, one made before is listed as missing them, and building each one (concurrently, then
+/// attached) leaves both indexes valid on every partition.
+#[tokio::test]
+async fn the_search_indexes_are_built_on_the_partitions_made_before_them() {
+    let Some(store) = store().await else { return };
+    let _serial = LONG_LOCKS.lock().await; // makes a partition
+    let pool = sqlx::PgPool::connect(&std::env::var("DUCTUS_TEST_DATABASE_URL").unwrap()).await.unwrap();
+    let partition: String =
+        sqlx::query_scalar("SELECT ductus_create_tier_partition('messages', 7, current_date + 300)")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    let indexed: Vec<String> = sqlx::query_scalar(
+        "SELECT i.indexdef FROM pg_indexes i WHERE i.tablename = $1 AND (i.indexdef LIKE '%(ordering_key, received_at)' OR i.indexdef LIKE '%(control_id)')",
+    )
+    .bind(&partition)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(indexed.len(), 2, "a partition made after them has both: {indexed:?}");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
+    loop {
+        let survey = store.health_survey(&ductus_store::Ours::from_migrations()).await.unwrap();
+        let ours: Vec<&ductus_store::IndexHealth> = survey
+            .indexes
+            .iter()
+            .filter(|i| i.name == "messages_by_key" || i.name == "messages_by_control_id")
+            .collect();
+        assert_eq!(ours.len(), 2, "both are ours, by their migration");
+        assert!(ours.iter().all(|i| i.ours));
+        let missing: Vec<(String, ductus_store::MissingIndex)> =
+            ours.iter().flat_map(|i| i.missing.iter().map(|m| (i.name.clone(), m.clone()))).collect();
+        if missing.is_empty() {
+            assert!(ours.iter().all(|i| i.valid), "valid once every partition has them: {ours:?}");
+            break;
+        }
+        for (root, m) in missing {
+            assert!(m.create.starts_with("CREATE INDEX CONCURRENTLY"), "{m:?}");
+            assert_eq!(store.missing_index(&root, &m.partition).await.unwrap().as_ref(), Some(&m));
+            // Another test's open transaction can hold a concurrent build past its 2 s lock wait:
+            // the next look tries again, as the engine's next window would.
+            if let Err(e) = store.build_partition_index(&m).await {
+                assert!(std::time::Instant::now() < deadline, "building {}: {e:#}", m.name());
+            }
+        }
+    }
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP TABLE {partition}"))).execute(&pool).await.unwrap();
+}
+
 /// Compacting a partition most of whose rows were deleted gives the space back; plain vacuum and
 /// analyze run beside it, and a rebuild of an index works without a lock wait.
 #[tokio::test]

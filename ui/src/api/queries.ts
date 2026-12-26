@@ -196,6 +196,46 @@ export const traffic = (name: string, last = 1000) =>
     refetchInterval: HEALTH_REFRESH_MS,
   });
 
+export type MessageSearch = {
+  key?: string;
+  control_id?: string;
+  interface?: string;
+  status?: string;
+  from?: string;
+  to?: string;
+};
+
+/** A key's or a control id's messages, hot and archived, newest first (1.3.4): audited, so only when asked. */
+export const messageSearch = (search: MessageSearch) =>
+  infiniteQueryOptions({
+    queryKey: ["search", search],
+    queryFn: async ({ pageParam }) =>
+      unwrap(
+        await api.GET("/search", {
+          params: {
+            query: { ...search, before_at: pageParam?.before_at, before_id: pageParam?.before_id, limit: PAGE },
+          },
+        }),
+      ),
+    initialPageParam: null as Schemas["NextPage"] | null,
+    getNextPageParam: (page: Schemas["SearchResults"]) => page.next ?? null,
+    enabled: Boolean(search.key || search.control_id),
+    staleTime: Infinity,
+  });
+
+/** An archived message's payload (1.3.4): a payload read, audited. */
+export const archivedMessage = (name: string, id: number, receivedAt: string) =>
+  queryOptions({
+    queryKey: ["archived", name, id, receivedAt],
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/archive/{interface}/{id}", {
+          params: { path: { interface: name, id }, query: { received_at: receivedAt } },
+        }),
+      ),
+    staleTime: Infinity,
+  });
+
 export type ImpactSearch = { vendor?: string; application?: string; host?: string; resolve?: boolean };
 
 /** Which interfaces a vendor, application or host touches (exactly one of the three), a page of hits at a time. */

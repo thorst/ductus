@@ -38,7 +38,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [Files, SFTP and schedules](files.md) (13)
 - [Operations: drain mode and the REST API](drain-and-api.md) (6)
 - [The web UI](web-ui.md) (4)
-- [Monitoring](monitoring.md) (19)
+- [Monitoring](monitoring.md) (21)
 - [Alerts](alerts.md) (13)
 - [TLS on what the engine listens on](tls-listening.md) (13)
 - [Who may connect (`allow:`)](allow.md) (7)
@@ -84,7 +84,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [An owner is a person when the text names exactly one account](impact.md#an-owner-is-a-person-when-the-text-names-exactly-one-account-level-1) (Impact and `about:`)
 - [Operators start on their own interfaces](impact.md#operators-start-on-their-own-interfaces-level-1) (Impact and `about:`)
 - [Your own colors can be unreadable on purpose](web-ui.md#your-own-colors-can-be-unreadable-on-purpose-level-1) (The web UI)
-- [There's no search by message content yet](monitoring.md#theres-no-search-by-message-content-yet-level-1) (Monitoring)
+- [Search is by key or control id, not by content](monitoring.md#search-is-by-key-or-control-id-not-by-content-level-1) (Monitoring)
 - [Silencing is not pausing, and acknowledging is not fixing](alerts.md#silencing-is-not-pausing-and-acknowledging-is-not-fixing-level-1) (Alerts)
 - [A text message carries the headline only](alerts.md#a-text-message-carries-the-headline-only-level-1) (Alerts)
 - [The API on the network needs `tls`](tls-listening.md#the-api-on-the-network-needs-tls-level-1) (TLS on what the engine listens on)
@@ -114,7 +114,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [The Windows files aren't signed: SmartScreen says "unknown publisher"](windows.md#the-windows-files-arent-signed-smartscreen-says-unknown-publisher-level-1) (Windows)
 - [Certificate files: write the drive](windows.md#certificate-files-write-the-drive-level-1) (Windows)
 
-## Level 2: Practitioner (173)
+## Level 2: Practitioner (174)
 
 - [Stopping the engine: what finishes and what waits](delivery.md#stopping-the-engine-what-finishes-and-what-waits-level-2) (Messages and delivery)
 - [A start waits 30 s for a database that refuses, then says why](store.md#a-start-waits-30-s-for-a-database-that-refuses-then-says-why-level-2) (The store (Postgres))
@@ -190,6 +190,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [Nothing is expected until you say so](monitoring.md#nothing-is-expected-until-you-say-so-level-2) (Monitoring)
 - [What each state means, and when it shows](monitoring.md#what-each-state-means-and-when-it-shows-level-2) (Monitoring)
 - [A receiver that's back can stay stalled for up to a minute](monitoring.md#a-receiver-thats-back-can-stay-stalled-for-up-to-a-minute-level-2) (Monitoring)
+- [Every search is in the audit log](monitoring.md#every-search-is-in-the-audit-log-level-2) (Monitoring)
 - [Alerts tell you once, then remind; they don't repeat every check](alerts.md#alerts-tell-you-once-then-remind-they-dont-repeat-every-check-level-2) (Alerts)
 - [A pause never alerts, and holds an alert open](alerts.md#a-pause-never-alerts-and-holds-an-alert-open-level-2) (Alerts)
 - [An engine that is down sends nothing: use the heartbeat](alerts.md#an-engine-that-is-down-sends-nothing-use-the-heartbeat-level-2) (Alerts)
@@ -290,7 +291,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [What goes to the Event Log, and what only to the files](windows.md#what-goes-to-the-event-log-and-what-only-to-the-files-level-2) (Windows)
 - [The Windows service can only touch what you give it](windows.md#the-windows-service-can-only-touch-what-you-give-it-level-2) (Windows)
 
-## Level 3: Professional (157)
+## Level 3: Professional (158)
 
 - [A message can be delivered twice](delivery.md#a-message-can-be-delivered-twice-level-3) (Messages and delivery)
 - [Your transform can run more than once for the same message](delivery.md#your-transform-can-run-more-than-once-for-the-same-message-level-3) (Messages and delivery)
@@ -386,6 +387,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [Changing `timezone` shifts what each hour has learned](monitoring.md#changing-timezone-shifts-what-each-hour-has-learned-level-3) (Monitoring)
 - [Finding the message or patient that holds a queue up](monitoring.md#finding-the-message-or-patient-that-holds-a-queue-up-level-3) (Monitoring)
 - [One lane carrying most of an interface's messages makes it a hotspot](monitoring.md#one-lane-carrying-most-of-an-interfaces-messages-makes-it-a-hotspot-level-3) (Monitoring)
+- [Partitions made before 1.3.4 are searched slower until maintenance indexes them](monitoring.md#partitions-made-before-134-are-searched-slower-until-maintenance-indexes-them-level-3) (Monitoring)
 - [Notifications are sent at least once, and a failing channel only shows in the UI](alerts.md#notifications-are-sent-at-least-once-and-a-failing-channel-only-shows-in-the-ui-level-3) (Alerts)
 - [A restart doesn't alert on what it hasn't watched yet](alerts.md#a-restart-doesnt-alert-on-what-it-hasnt-watched-yet-level-3) (Alerts)
 - [Give the whole chain in `certificate_file`](tls-listening.md#give-the-whole-chain-in-certificate_file-level-3) (TLS on what the engine listens on)

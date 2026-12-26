@@ -35,6 +35,7 @@ const AXE_PAGES = [
   "/quarantine",
   "/hotspots",
   "/hotspots?interface=adt&destination=lab",
+  "/search?control_id=3&interface=orders",
   "/impact?vendor=Epic%20Systems",
   "/owners",
   "/documentation",
@@ -320,6 +321,29 @@ test("moving an owner's interfaces is previewed as a patch for the repository", 
   // Nothing was written: the owners are as they were.
   await page.reload();
   await expect(owners).toContainText("ADT team");
+});
+
+test("search finds a message by its control id, in the hot store, and keeps the search in the URL", async ({
+  page,
+}) => {
+  await signIn(page, "/search");
+  const form = page.getByRole("form", { name: "Search messages" });
+  await expect(form.getByRole("button", { name: "Search" })).toBeDisabled(); // nothing to search by yet
+  // gen's message 3 is patient 100003's (patient = sequence mod 5), whom orders' code quarantines.
+  // (By key it'd find nothing: orders sets no `ordering.key`, so its messages have none.)
+  await form.getByLabel("Control id").fill("3");
+  await form.getByLabel("Interface").fill("orders");
+  await form.getByRole("button", { name: "Search" }).click();
+  await expect(page).toHaveURL(/control_id=(%22)?3/); // the router quotes text that looks like a number
+  const found = page.getByRole("table", { name: "Messages found" });
+  const row = found.getByRole("row", { name: /orders/ });
+  await expect(row).toContainText("quarantined");
+  await expect(row).toContainText("Hot store");
+  const { violations } = await new AxeBuilder({ page }).include("main").analyze();
+  expect(violations.map((v) => v.id)).toEqual([]);
+  // A hot message opens its page.
+  await row.getByRole("link").click();
+  await expect(page).toHaveURL(/\/messages\/\d+/);
 });
 
 test("retention, the shorter window waiting, drain and connection checks, as a viewer", async ({ page }) => {

@@ -95,6 +95,12 @@ pub const CODES: &[Code] = &[
         "Autovacuum is off for a table",
         "A table of the engine's has `autovacuum_enabled = off`, set by someone on purpose (Ductus never sets it). Its dead rows are never cleaned unless someone vacuums it, and the engine doesn't vacuum it either: whoever turned it off owns it. Turn it back on with `ALTER TABLE … RESET (autovacuum_enabled)`.",
     ),
+    code(
+        "DOC023",
+        "note",
+        "An index of ours isn't on every partition yet",
+        "An index made after its table's partitions (1.3.4's search indexes, `messages_by_key` and `messages_by_control_id`, are made without holding up writes and so start on no partition) is missing from a partition that was there before it. The partition is read without it (a search there scans it, bounded by its dates) until it has it. With `maintenance: auto` the engine builds it on each such partition in `database.window` (`CREATE INDEX CONCURRENTLY`, which blocks no read or write, then attached); with `report`, run those statements. A partition that expires before then never needs it.",
+    ),
 ];
 
 /// What one finding says.
@@ -299,6 +305,14 @@ impl Maintenance {
             "analyze" => self.store.analyze(&target).await,
             "reindex" => self.store.reindex(&target).await,
             "drop-leftover" => self.store.drop_leftover_index(&target).await,
+            "build-index" => match target.split_once(" on ") {
+                Some((root, partition)) => match self.store.missing_index(root, partition).await {
+                    Ok(Some(m)) => self.store.build_partition_index(&m).await,
+                    Ok(None) => Ok(()), // built meanwhile, or its partition dropped
+                    Err(e) => Err(e),
+                },
+                None => Err(anyhow::anyhow!("not an index and a partition: {target}")),
+            },
             other => Err(anyhow::anyhow!("no such maintenance action: {other}")),
         };
         let took = started.elapsed();
@@ -407,7 +421,12 @@ pub fn plan(survey: &Survey, now: DateTime<Utc>) -> Vec<Planned> {
     }
     if !survey.index_build_running {
         for i in survey.indexes.iter().filter(|i| i.ours && !i.valid && !i.leftover) {
-            out.extend(rebuild(i, survey.server_major));
+            // Invalid because partitions lack it (made `ON ONLY`): built on each, not reindexed (a
+            // reindex rebuilds the partitions' indexes there are, and makes none).
+            match i.missing.is_empty() {
+                true => out.extend(rebuild(i, survey.server_major)),
+                false => out.extend(build_missing(i)),
+            }
         }
     }
     out
@@ -493,6 +512,27 @@ fn compaction(t: &TableHealth, now: DateTime<Utc>) -> Option<Planned> {
         window: true,
         statement: format!("VACUUM (FULL, ANALYZE) {}", ductus_store::ident(&t.name)),
     })
+}
+
+/// An index of ours on each partition that hasn't got it yet (1.3.4's search indexes on the
+/// partitions made before them), one at a time in the window.
+fn build_missing(i: &IndexHealth) -> Vec<Planned> {
+    i.missing
+        .iter()
+        .map(|leaf| Planned {
+            needed: Needed {
+                action: "build-index",
+                target: format!("{} on {}", i.name, leaf.partition),
+                why: format!(
+                    "{} was made before {} and hasn't got it; until it has, {} isn't used there",
+                    leaf.partition, i.name, i.name
+                ),
+            },
+            code: "DOC023",
+            window: true,
+            statement: format!("{}; {}", leaf.create, leaf.attach),
+        })
+        .collect()
 }
 
 fn rebuild(i: &IndexHealth, server_major: i32) -> Vec<Planned> {
@@ -636,6 +676,7 @@ mod tests {
             unique: false,
             leftover: false,
             invalid_parts: Vec::new(),
+            missing: Vec::new(),
         }
     }
 

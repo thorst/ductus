@@ -623,6 +623,7 @@ fn audit_entry(entry: AuditEntry) -> Entry {
         "message.edit" => format!("corrected {message} and sent the copy"),
         "message.dismiss" => format!("dismissed {message}'s quarantine"),
         "message.payload.read" => format!("read {message}'s payload"),
+        "message.search" => "searched messages by key or control id".into(),
         "retention.change" if detail.as_ref().is_some_and(|d| d["archive"].is_object()) => {
             let to = detail.as_ref().and_then(|d| d["archive"]["to"].as_str()).unwrap_or("");
             match detail.as_ref().is_some_and(|d| d["archive"]["waiting"] == true) {

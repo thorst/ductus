@@ -2,6 +2,27 @@
 
 The message browser, the quarantine, and resending or correcting messages.
 
+## `GET /api/v1/archive/{interface}/{id}`
+
+An archived message's payload, as received. Needs the `payloads` permission; the read is in the audit log before it's returned, as `GET /messages/{id}`'s is. 404 when the archive doesn't have it, or no longer keeps its payload (past its payload window).
+
+**Who may call it:** anyone signed in (a person or a token).
+
+**Parameters**
+
+| | In | Type | |
+|---|---|---|---|
+| `interface` (required) | path | text | Interface name. |
+| `id` (required) | path | number | Message id. |
+| `received_at` (required) | query | time (RFC 3339) | Its `received_at`, as a search gave it (the archive is found by it). |
+
+**Answers**
+
+- `200` (application/json): [`ArchivedMessage`](#archivedmessage)
+- `403` (application/json): [`ErrorBody`](#errorbody)
+- `404` (application/json): [`ErrorBody`](#errorbody)
+- `503` (application/json): [`ErrorBody`](#errorbody)
+
 ## `POST /api/v1/interfaces/{name}/destinations/{destination}/resend`
 
 Send a period's messages again to one destination: what it quarantined, what it didn't get (`missing`: also filtered, and messages from before the destination was added), or `all`. Each message keeps its id and goes ahead of what waits in its lane, as a resend; in batches of 500, at most 100,000 messages per request (more is refused with the count: split the period). `dry_run` counts without changing anything. One audit row (`destination.resend`) for the request, a `message_actions` row per delivery. Operator; `key` also needs `payloads`.
@@ -238,6 +259,33 @@ Quarantined deliveries across this engine's interfaces (or one interface or dest
 - `400` (application/json): [`ErrorBody`](#errorbody)
 - `404` (application/json): [`ErrorBody`](#errorbody)
 
+## `GET /api/v1/search`
+
+A key's or a control id's messages, newest first, from the hot store and the archive (a message in both is listed once). Needs the `payloads` permission: a key is usually an MRN. Each search is in the audit log (`message.search`, its terms in `detail`) before it answers.
+
+**Who may call it:** anyone signed in (a person or a token).
+
+**Parameters**
+
+| | In | Type | |
+|---|---|---|---|
+| `key` | query | text | The ordering key's value, exactly (the MRN, for HL7 by default: `ordering.key`). |
+| `control_id` | query | text | MSH-10, exactly. |
+| `interface` | query | text | Only this interface's. |
+| `status` | query | text | Only this status: `pending`, `sent`, `quarantined`, `filtered` or `duplicate`. |
+| `from` | query | time (RFC 3339) | Received at or after (RFC 3339). |
+| `to` | query | time (RFC 3339) | Received before (RFC 3339). |
+| `before_at` | query | time (RFC 3339) | The next page: the last result's `received_at` and `id`, from the previous page's `next`. |
+| `before_id` | query | number |  |
+| `limit` | query | number | At most this many (default 50, at most 500). |
+
+**Answers**
+
+- `200` (application/json): [`SearchResults`](#searchresults)
+- `400` (application/json): [`ErrorBody`](#errorbody)
+- `403` (application/json): [`ErrorBody`](#errorbody)
+- `503` (application/json): [`ErrorBody`](#errorbody)
+
 ## Shapes
 
 The JSON bodies the operations above take and return.
@@ -256,6 +304,15 @@ The JSON bodies the operations above take and return.
 | `previous_error` (optional) | text or null | Its error before (hidden as `last_error` is). |
 | `previous_status` (optional) | text or null | The delivery before: `sent`, `filtered` or `quarantined` (none: there was none). |
 | `reason` (optional) | text or null |  |
+
+### `ArchivedMessage`
+
+| Field | Type | |
+|---|---|---|
+| `id` | number |  |
+| `interface` | text |  |
+| `payload` | text | The message as received (text; bytes that aren't UTF-8 are replaced with the Unicode replacement character, U+FFFD). |
+| `received_at` | time (RFC 3339) |  |
 
 ### `BulkDismissRequest`
 
@@ -368,6 +425,22 @@ A fixture's text.
 | `name` | text |  |
 | `text` | text |  |
 
+### `FoundMessage`
+
+| Field | Type | |
+|---|---|---|
+| `archived` | true or false | In the archive: `GET /archive/{interface}/{id}` reads it. |
+| `control_id` (optional) | text or null |  |
+| `hot` | true or false | In the hot store: `GET /messages/{id}` reads it, with its deliveries. |
+| `id` | number |  |
+| `interface` | text |  |
+| `message_type` (optional) | text or null | MSH-9's code and event (`ADT^A08`), when it's archived (the hot store doesn't keep it). |
+| `ordering_key` (optional) | text or null |  |
+| `payload_kept` | true or false | Its payload can still be read. False: archived without it, or past its payload window (`archive.payloads`): only that it came is kept. |
+| `received_at` | time (RFC 3339) |  |
+| `size` | number | Its size as received, in bytes. |
+| `status` | text | `pending`, `sent`, `quarantined`, `filtered` or `duplicate`. An archived message's is the status it was archived with. |
+
 ### `FunctionInfo`
 
 | Field | Type | |
@@ -422,6 +495,13 @@ Where a message a Ductus link brought came from.
 | `size` | number | Payload size in bytes. |
 | `status` | text | `pending`, `sent`, `filtered`, `quarantined` or `duplicate`: the overall status (pending until every destination is done). |
 | `updated_at` | time (RFC 3339) |  |
+
+### `NextPage`
+
+| Field | Type | |
+|---|---|---|
+| `before_at` | time (RFC 3339) |  |
+| `before_id` | number |  |
 
 ### `PeriodResendRequest`
 
@@ -503,6 +583,13 @@ Which of a period's deliveries to send again.
 | `destinations` | list of [`ResentDelivery`](#resentdelivery) | The deliveries now pending again. |
 | `id` | number |  |
 | `interface` | text |  |
+
+### `SearchResults`
+
+| Field | Type | |
+|---|---|---|
+| `messages` | list of [`FoundMessage`](#foundmessage) | Newest first. |
+| `next` (optional) | [`NextPage`](#nextpage) or null |  |
 
 ### `ThenInfo`
 

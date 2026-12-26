@@ -24,6 +24,7 @@ The audit log records who did what, to what, from where, and how it ended: on th
 | `token.create` | An API token was made (by an admin, at the command line, or by a person for themselves). |
 | `token.revoke` | An API token was revoked. |
 | `message.payload.read` | Someone read a message's payload (what it contains), written before it was shown; one row per person and message per `audit.payload_read_window`. |
+| `message.search` | Someone searched messages by key or control id (1.3.4), across the hot store and the archive, written before the results were shown: the terms in `detail` (`key`, `control_id`, `interface`, `status`, `from`, `to`). |
 | `message.resend` | Someone resent a message's quarantined deliveries. |
 | `message.try` | Someone tried a message through an interface's code from the console or the API (`POST /interfaces/{name}/try`), sending nothing: `detail.source` `pasted` or `stored` (then `message_id` is the stored message, whose payload was read), `detail.destination` when only one destination's code ran. |
 | `message.replay` | Someone sent a message again to a destination that had already had it (sent or filtered). |

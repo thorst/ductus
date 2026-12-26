@@ -68,6 +68,42 @@ pub struct IndexHealth {
     pub leftover: bool,
     /// The invalid partitions' index names (the ones a reindex would rebuild).
     pub invalid_parts: Vec<String>,
+    /// The partitions of its table with no index of it yet (a partitioned index made `ON ONLY`, as
+    /// 1.3.4's search indexes are, until each one's is built and attached): what a build makes.
+    pub missing: Vec<MissingIndex>,
+}
+
+/// A partition without an index of ours its table has (`IndexHealth::missing`), and the two
+/// statements that give it one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MissingIndex {
+    pub partition: String,
+    /// `CREATE INDEX CONCURRENTLY "messages_t7_20261225_by_key" ON "messages_t7_20261225" USING btree (…)`.
+    pub create: String,
+    /// `ALTER INDEX "messages_t7_by_key" ATTACH PARTITION "messages_t7_20261225_by_key"`.
+    pub attach: String,
+}
+
+impl MissingIndex {
+    /// `root`'s index for `partition`: named `<partition>_<root without its table's name>`
+    /// (`messages_t7_20261225_by_key`), defined as `parent_definition`, the index on the
+    /// partition's parent table it's attached to.
+    pub fn new(root: &str, table: &str, partition: &str, parent: &str, parent_definition: &str) -> Option<Self> {
+        let using = &parent_definition[parent_definition.find(" USING ")?..];
+        let suffix = root.strip_prefix(&format!("{table}_")).unwrap_or(root);
+        let name = format!("{partition}_{suffix}");
+        Some(Self {
+            partition: partition.to_string(),
+            create: format!("CREATE INDEX CONCURRENTLY {} ON {}{using}", ident(&name), ident(partition)),
+            attach: format!("ALTER INDEX {} ATTACH PARTITION {}", ident(parent), ident(&name)),
+        })
+    }
+
+    /// The index's name, as `create` makes it.
+    pub fn name(&self) -> &str {
+        let after = &self.create["CREATE INDEX CONCURRENTLY \"".len()..];
+        &after[..after.find('"').unwrap_or(after.len())]
+    }
 }
 
 /// One statement from `pg_stat_statements`.
@@ -244,7 +280,7 @@ WITH s AS (
     LEFT JOIN pg_stat_user_tables st ON st.relid = c.oid
     WHERE n.nspname = current_schema() AND c.relkind = 'r'
 )
-SELECT t.name, t.family, t.bytes, t.heap_bytes,
+SELECT t.name, t.family, coalesce(t.bytes, 0) AS bytes, coalesce(t.heap_bytes, 0) AS heap_bytes,
        CASE WHEN t.reltuples >= 0 THEN t.reltuples END AS rows,
        t.dead_rows, t.changed_since_analyze, t.last_vacuum, t.last_analyze,
        coalesce(t.o_vt::float8, s.vt) + coalesce(t.o_vs::float8, s.vs) * greatest(t.reltuples, 0) AS vacuum_trigger,
@@ -261,6 +297,9 @@ SELECT t.name, t.family, t.bytes, t.heap_bytes,
 FROM (SELECT t.*, t.heap_bytes::float8 / 8192 AS pages,
              CASE WHEN t.counted THEN t.live_now WHEN t.reltuples >= 0 THEN t.reltuples END AS live
       FROM t) t CROSS JOIN s
+-- A size is NULL for a table dropped since the catalog was read (another engine's hourly drop,
+-- an archive month): it's gone, so it isn't listed.
+WHERE t.bytes IS NOT NULL AND t.heap_bytes IS NOT NULL
 ORDER BY t.bytes DESC";
 
 // The constraints' indexes are read once, as a set: an EXISTS per index scanned `pg_constraint`
@@ -270,7 +309,7 @@ WITH k AS MATERIALIZED (SELECT conindid FROM pg_constraint WHERE conindid <> 0)
 SELECT ic.relname::text AS name,
        coalesce(pg_partition_root(i.indexrelid), i.indexrelid)::regclass::text AS root,
        coalesce(pg_partition_root(t.oid), t.oid)::regclass::text AS table_name,
-       pg_relation_size(i.indexrelid) AS bytes, coalesce(s.idx_scan, 0) AS scans,
+       coalesce(pg_relation_size(i.indexrelid), 0) AS bytes, coalesce(s.idx_scan, 0) AS scans,
        i.indisvalid AS valid, i.indisunique AS is_unique,
        (i.indexrelid IN (SELECT conindid FROM k)
         OR coalesce(pg_partition_root(i.indexrelid), i.indexrelid) IN (SELECT conindid FROM k)) AS constraint_backed
@@ -279,7 +318,28 @@ JOIN pg_class ic ON ic.oid = i.indexrelid
 JOIN pg_class t ON t.oid = i.indrelid
 JOIN pg_namespace n ON n.oid = t.relnamespace
 LEFT JOIN pg_stat_user_indexes s ON s.indexrelid = i.indexrelid
-WHERE n.nspname = current_schema()";
+WHERE n.nspname = current_schema()
+  AND pg_relation_size(i.indexrelid) IS NOT NULL -- not dropped since the catalog was read";
+
+// Each invalid partitioned index's table's partitions that have no index of it.
+// (with the index on its parent table it attaches to, and that one's definition).
+const MISSING: &str = "
+SELECT r.relname::text AS root, t.relname::text AS table_name, lc.relname::text AS leaf,
+       pc.relname::text AS parent, pg_get_indexdef(pc.oid) AS definition
+FROM pg_class r
+JOIN pg_index ri ON ri.indexrelid = r.oid
+JOIN pg_class t ON t.oid = ri.indrelid
+CROSS JOIN LATERAL pg_partition_tree(ri.indrelid) l
+JOIN pg_class lc ON lc.oid = l.relid
+JOIN pg_inherits h ON h.inhrelid = l.relid
+JOIN pg_partition_tree(r.oid) px ON true
+JOIN pg_index pi ON pi.indexrelid = px.relid AND pi.indrelid = h.inhparent
+JOIN pg_class pc ON pc.oid = px.relid
+WHERE r.relkind = 'I' AND NOT r.relispartition AND NOT ri.indisvalid AND l.isleaf
+  AND r.relnamespace = current_schema()::regnamespace
+  AND NOT EXISTS (SELECT 1 FROM pg_partition_tree(r.oid) x JOIN pg_index xi ON xi.indexrelid = x.relid
+                  WHERE x.isleaf AND xi.indrelid = l.relid)
+ORDER BY 1, 3";
 
 /// Read the catalog and the statistics views for the engine's tables and indexes (`ours`:
 /// `Ours::from_migrations()`), on `conn` (the engine's pool, or doctor's own connection). Well under a
@@ -314,9 +374,23 @@ pub async fn survey(conn: &mut sqlx::PgConnection, ours: &Ours) -> Result<Survey
                 unique: r.is_unique,
                 leftover,
                 invalid_parts: if r.valid { Vec::new() } else { vec![r.name] },
+                missing: Vec::new(),
                 name,
             }),
         }
+    }
+    // An invalid partitioned index of ours: which partitions don't have it yet (none, usually: the
+    // query reads only invalid roots).
+    let missing: Vec<(String, String, String, String, String)> =
+        sqlx::query_as(MISSING).fetch_all(&mut *conn).await.context("reading which partitions lack an index")?;
+    for (root, table, leaf, parent, definition) in missing {
+        let (Some(i), Some(m)) = (
+            indexes.iter_mut().find(|i| i.name == root),
+            MissingIndex::new(&root, &table, &leaf, &parent, &definition),
+        ) else {
+            continue;
+        };
+        i.missing.push(m);
     }
     indexes.sort_by(|a, b| b.bytes.cmp(&a.bytes).then_with(|| a.name.cmp(&b.name)));
     let (counted_since, server_major, database_bytes, reindex_running): (Option<DateTime<Utc>>, i32, i64, bool) =
@@ -419,6 +493,42 @@ impl Store {
     pub async fn reindex(&self, index: &str) -> Result<()> {
         let statement = format!("REINDEX INDEX CONCURRENTLY {}", ident(index));
         self.with_lock_timeout(&statement).await.with_context(|| format!("running {statement}"))
+    }
+
+    /// `root`'s missing index on `partition`, if it's still missing (`None`: built meanwhile, or
+    /// the partition dropped).
+    pub async fn missing_index(&self, root: &str, partition: &str) -> Result<Option<MissingIndex>> {
+        let rows: Vec<(String, String, String, String, String)> =
+            sqlx::query_as(sqlx::AssertSqlSafe(format!("SELECT * FROM ({MISSING}) m WHERE root = $1 AND leaf = $2")))
+                .bind(root)
+                .bind(partition)
+                .fetch_all(&self.pool)
+                .await
+                .context("reading which partitions lack an index")?;
+        Ok(rows
+            .into_iter()
+            .find_map(|(root, table, leaf, parent, def)| MissingIndex::new(&root, &table, &leaf, &parent, &def)))
+    }
+
+    /// Give a partition the index of ours it lacks (`MissingIndex`, from the survey: 1.3.4's
+    /// search indexes on the partitions made before them). `CREATE INDEX CONCURRENTLY` holds up no
+    /// read or write; one an earlier try left is attached if it's valid, dropped and built again if
+    /// not.
+    pub async fn build_partition_index(&self, m: &MissingIndex) -> Result<()> {
+        let earlier: Option<bool> =
+            sqlx::query_scalar("SELECT indisvalid FROM pg_index WHERE indexrelid = to_regclass($1)")
+                .bind(ident(m.name()))
+                .fetch_optional(&self.pool)
+                .await
+                .context("looking for an earlier try's index")?;
+        if earlier == Some(false) {
+            let statement = format!("DROP INDEX CONCURRENTLY IF EXISTS {}", ident(m.name()));
+            self.with_lock_timeout(&statement).await.with_context(|| format!("running {statement}"))?;
+        }
+        if earlier != Some(true) {
+            self.with_lock_timeout(&m.create).await.with_context(|| format!("running {}", m.create))?;
+        }
+        self.with_lock_timeout(&m.attach).await.with_context(|| format!("running {}", m.attach))
     }
 
     /// Drop the copy an interrupted `REINDEX CONCURRENTLY` left (never one of Ductus's indexes:
@@ -527,6 +637,29 @@ impl Drop for MaintenanceLock {
         if let Some(conn) = self.conn.take() {
             drop(conn.detach());
         }
+    }
+}
+
+#[cfg(test)]
+mod missing_tests {
+    use super::MissingIndex;
+
+    #[test]
+    fn a_missing_index_is_named_for_its_partition_and_defined_as_its_parent() {
+        let m = MissingIndex::new(
+            "messages_by_key",
+            "messages",
+            "messages_t7_20261225",
+            "messages_t7_by_key",
+            "CREATE INDEX messages_t7_by_key ON ONLY public.messages_t7 USING btree (ordering_key, received_at)",
+        )
+        .unwrap();
+        assert_eq!(
+            m.create,
+            "CREATE INDEX CONCURRENTLY \"messages_t7_20261225_by_key\" ON \"messages_t7_20261225\" USING btree (ordering_key, received_at)"
+        );
+        assert_eq!(m.attach, "ALTER INDEX \"messages_t7_by_key\" ATTACH PARTITION \"messages_t7_20261225_by_key\"");
+        assert_eq!(m.name(), "messages_t7_20261225_by_key");
     }
 }
 

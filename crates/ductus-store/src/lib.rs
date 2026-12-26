@@ -33,6 +33,7 @@ mod resend_period;
 mod retention;
 mod scheduled;
 pub mod scratch;
+mod search;
 mod second_factor;
 #[cfg(feature = "testing")]
 pub mod testing;
@@ -60,7 +61,8 @@ pub use docs::DocsRow;
 pub use engines::{EngineLock, EngineRow, NewEngine, Owned};
 pub use export::{Import, MOVED, NOT_MOVED, Snapshot, Waiting, latest_schema};
 pub use health::{
-    IndexHealth, MaintenanceLock, MaintenanceTask, Needed, Ours, StatementHealth, Survey, TableHealth, ident,
+    IndexHealth, MaintenanceLock, MaintenanceTask, MissingIndex, Needed, Ours, StatementHealth, Survey, TableHealth,
+    ident,
 };
 pub use history::{AuditEntry, DeploymentEntry, DocsEntry, Page as HistoryPage, Part, VersionFiles};
 pub use key_pauses::{KeyPause, Resumed};
@@ -75,6 +77,7 @@ pub use replay::{Original, Recorded};
 pub use resend_period::{Counts, MAX_PERIOD_RESEND, PeriodResend, PeriodResent, Which};
 pub use retention::{Expired, HELD, HeldArea, HeldInterface, HeldMonth, Kept, RetentionState, Step, TIERS, Tier};
 pub use scheduled::{NewScheduled, Scheduled};
+pub use search::{Found, SEARCH_LIMIT, Search};
 pub use second_factor::SecondFactorState;
 pub use traffic::{Arrival, Reader};
 pub use users::{
