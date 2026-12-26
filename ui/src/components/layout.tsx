@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Outlet, useNavigate, type LinkProps } from "@tanstack/react-router";
 import {
   Archive,
+  Database,
   BadgeCheck,
   Bell,
   BookOpen,
@@ -82,6 +83,7 @@ const CORE_NAV: { heading?: string; links: NavLink[] }[] = [
     heading: "Engine",
     links: [
       { to: "/retention", label: "Retention", icon: Archive },
+      { to: "/database", label: "Database", icon: Database },
       { to: "/drain", label: "Drain", icon: CirclePause },
       { to: "/connections", label: "Connections", icon: Stethoscope },
       { to: "/releases", label: "Releases", icon: Package },

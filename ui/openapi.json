@@ -609,6 +609,27 @@
         }
       }
     },
+    "/database": {
+      "get": {
+        "tags": [
+          "reports"
+        ],
+        "summary": "The engine's database health: what its last hourly look at its own tables found.",
+        "description": "Findings carry their `DOC` code (docs/reference/doctor.md), the table or index, what was\nmeasured and the statement that fixes it; with `maintenance: auto` the engine runs those\nitself (`automatic`), what holds a table only in `database.window`. Before the engine's first\nrun (a few seconds after it starts) it's read now, running nothing.",
+        "operationId": "get_database",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatabaseHealth"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/deployments": {
       "get": {
         "tags": [
@@ -6936,6 +6957,125 @@
           }
         }
       },
+      "DatabaseHealth": {
+        "type": "object",
+        "required": [
+          "at",
+          "maintenance",
+          "window",
+          "window_open",
+          "score",
+          "findings",
+          "waiting",
+          "ran",
+          "database_bytes",
+          "server_major",
+          "tables",
+          "tables_total",
+          "indexes",
+          "indexes_total"
+        ],
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it was read: the last hourly run's (or, before the first, just now)."
+          },
+          "counted_since": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Since when index scans are counted (the statistics' last reset, else the server's start)."
+          },
+          "database_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The database's whole size, and the server's major version."
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Finding"
+            }
+          },
+          "held_back": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the last run did less than it could (another engine maintains the database now, or\nthis engine's deliveries were behind)."
+          },
+          "indexes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Index"
+            },
+            "description": "The largest indexes (a partitioned index once), and every one a finding names."
+          },
+          "indexes_total": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "maintenance": {
+            "type": "string",
+            "description": "`database.maintenance`: `auto` (the engine runs what's needed) or `report` (it says what's\nneeded)."
+          },
+          "ran": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Ran"
+            },
+            "description": "What the last run did."
+          },
+          "score": {
+            "type": "integer",
+            "format": "int32",
+            "description": "100, less 15 for each warning (notes don't count), at least 0.",
+            "minimum": 0
+          },
+          "server_major": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "statements": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/Statement"
+            },
+            "description": "The 10 slowest statements on average, from `pg_stat_statements`; absent when it isn't\ninstalled in the engine's database (docs/operate/database.md says how)."
+          },
+          "tables": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Table"
+            },
+            "description": "The largest tables and partitions, and every one a finding names."
+          },
+          "tables_total": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "waiting": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Waiting"
+            },
+            "description": "Maintenance found needed and not done yet, oldest first."
+          },
+          "window": {
+            "type": "string",
+            "description": "`database.window`, on the engine's `timezone` clock, and whether it's open now."
+          },
+          "window_open": {
+            "type": "boolean"
+          }
+        }
+      },
       "DecidedBy": {
         "type": "object",
         "description": "The code version that decided a delivery, and the deployment that brought it.",
@@ -8347,6 +8487,50 @@
           }
         }
       },
+      "Finding": {
+        "type": "object",
+        "description": "What one finding says.",
+        "required": [
+          "code",
+          "severity",
+          "target",
+          "text",
+          "automatic",
+          "window"
+        ],
+        "properties": {
+          "automatic": {
+            "type": "boolean",
+            "description": "The engine will run it (`auto`, and it's ours to run); with `window`, in the window."
+          },
+          "code": {
+            "type": "string",
+            "description": "Its `DOC` code (`CODES`)."
+          },
+          "severity": {
+            "type": "string",
+            "description": "`warning` (it costs speed or space now) or `note`."
+          },
+          "statement": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The statement that fixes it (what the engine runs, with `auto`)."
+          },
+          "target": {
+            "type": "string",
+            "description": "The table or index it's about."
+          },
+          "text": {
+            "type": "string",
+            "description": "What was measured, in words."
+          },
+          "window": {
+            "type": "boolean"
+          }
+        }
+      },
       "FindingInfo": {
         "type": "object",
         "required": [
@@ -9431,6 +9615,49 @@
             "type": "integer",
             "description": "Every hit.",
             "minimum": 0
+          }
+        }
+      },
+      "Index": {
+        "type": "object",
+        "required": [
+          "name",
+          "table",
+          "bytes",
+          "scans",
+          "valid",
+          "ours",
+          "unique",
+          "leftover"
+        ],
+        "properties": {
+          "bytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "leftover": {
+            "type": "boolean",
+            "description": "The copy an interrupted `REINDEX CONCURRENTLY` left."
+          },
+          "name": {
+            "type": "string"
+          },
+          "ours": {
+            "type": "boolean",
+            "description": "Made by Ductus's migrations."
+          },
+          "scans": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "table": {
+            "type": "string"
+          },
+          "unique": {
+            "type": "boolean"
+          },
+          "valid": {
+            "type": "boolean"
           }
         }
       },
@@ -12114,6 +12341,49 @@
           }
         }
       },
+      "Ran": {
+        "type": "object",
+        "description": "A maintenance statement the engine ran.",
+        "required": [
+          "at",
+          "action",
+          "target",
+          "took_ms",
+          "bytes_before",
+          "bytes_after"
+        ],
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "bytes_after": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "bytes_before": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "target": {
+            "type": "string"
+          },
+          "took_ms": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
       "Rates": {
         "type": "object",
         "properties": {
@@ -13510,6 +13780,32 @@
           }
         }
       },
+      "Statement": {
+        "type": "object",
+        "required": [
+          "query",
+          "calls",
+          "mean_ms",
+          "total_ms"
+        ],
+        "properties": {
+          "calls": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "mean_ms": {
+            "type": "number",
+            "format": "double"
+          },
+          "query": {
+            "type": "string"
+          },
+          "total_ms": {
+            "type": "number",
+            "format": "double"
+          }
+        }
+      },
       "Step": {
         "type": "object",
         "description": "One step of a check: `DNS`, `connect`, `TLS`, `login`, `HTTP`, `commits`, `folder`, `port`.",
@@ -13580,6 +13876,67 @@
               "string",
               "null"
             ]
+          }
+        }
+      },
+      "Table": {
+        "type": "object",
+        "required": [
+          "name",
+          "family",
+          "bytes",
+          "dead_rows",
+          "changed_since_analyze"
+        ],
+        "properties": {
+          "bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "All of it: the table, its TOAST and its indexes."
+          },
+          "changed_since_analyze": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "dead_rows": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "family": {
+            "type": "string",
+            "description": "The partitioned table it belongs to (`messages`), or its own name."
+          },
+          "free_share": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Estimated share of its heap holding no live row (0–1)."
+          },
+          "last_analyze": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "last_vacuum": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "name": {
+            "type": "string"
+          },
+          "rows": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
           }
         }
       },
@@ -14330,6 +14687,53 @@
           }
         }
       },
+      "Waiting": {
+        "type": "object",
+        "required": [
+          "task",
+          "action",
+          "target",
+          "why",
+          "first_needed",
+          "tries"
+        ],
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "`vacuum`, `analyze`, `compact`, `reindex` or `drop-leftover`."
+          },
+          "first_needed": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_tried": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "target": {
+            "type": "string"
+          },
+          "task": {
+            "type": "string"
+          },
+          "tries": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "why": {
+            "type": "string"
+          }
+        }
+      },
       "WorkerInfo": {
         "type": "object",
         "required": [
@@ -14435,7 +14839,7 @@
     },
     {
       "name": "reports",
-      "description": "Impact, owners and connection checks"
+      "description": "Impact, owners, connection checks and the database's health"
     },
     {
       "name": "alerts",

@@ -45,6 +45,7 @@ export const ACTIONS: Record<string, string> = {
   "engine.resume": "Resumed taking messages",
   "retention.change": "Retention change started",
   "retention.confirm": "Confirmed a shorter retention",
+  "database.maintenance": "Maintained the database",
   "doctor.run": "Ran connection checks",
   "audit.export": "Exported the audit log",
   "engine.export": "Exported the engine's database",

@@ -1345,7 +1345,7 @@ What happens to quarantined messages once the retention window has passed: `keep
 
 Keep this interface's messages in the archive too (1.3), past `retention`: compressed (about a quarter of their size; lab results a seventh), with a small row each to find them by, in the same database.
 
-A message is archived a few minutes after it's received, once it isn't waiting for a destination; then it's in both places until its retention ends (the archive adds about a fifth of its size meanwhile). Its partition isn't dropped until everything in it is archived, so an archive that falls behind keeps messages longer, never loses any. Turned on for an interface with history, it archives that too, oldest first. Use it where messages must be kept for years (records, audits, a partner's disputes); leave it off for feeds the source systems keep anyway. The archive isn't deleted until 1.3.2's windows. Not for HTTP `respond` mode (it keeps nothing). Default: `false`. Example: `archive: true`.
+A message is archived a few minutes after it's received, once it isn't waiting for a destination; then it's in both places until its retention ends (the archive adds about a fifth of its size meanwhile). Its partition isn't dropped until everything in it is archived, so an archive that falls behind keeps messages longer, never loses any. Turned on for an interface with history, it archives that too, oldest first. Use it where messages must be kept for years (records, audits, a partner's disputes); leave it off for feeds the source systems keep anyway. The archive isn't deleted until its windows come (a later 1.3 release). Not for HTTP `respond` mode (it keeps nothing). Default: `false`. Example: `archive: true`.
 
 ### `monitor`
 

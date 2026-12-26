@@ -45,3 +45,23 @@ What could surprise you here, why it is so, and what to do. Each entry has a lev
 - **What:** the Unix-socket URL the Postgres setup writes, `postgres:///ductus?host=/var/run/postgresql&user=ductus`, has an `&` in it. systemd reads `/etc/ductus/ductus.env` correctly, and so does `ductus --env-file`, but a shell's `. /etc/ductus/ductus.env` (or `source`) takes the `&` as "run in the background": the variable ends at `host=…` and the engine's tools then say there's no database, or log in as the wrong user.
 - **Why:** the file is systemd's format (`NAME=value`, no quotes needed), not a shell script.
 - **What to do:** give the file to the tools instead of sourcing it: `sudo -u ductus ductus doctor --env-file /etc/ductus/ductus.env`. Where a shell must read it, quote the value in a copy of your own.
+
+## The engine maintains its own tables, and compacts a partition only in its window (level 3)
+- **What:** every hour, after the retention run, the engine reads Postgres's statistics of its own tables and indexes ([database health](../operate/database.md)). With `database: { maintenance: auto }` (the default) it runs what they call for, one statement at a time: a `VACUUM` where autovacuum has fallen well behind, an `ANALYZE` where statistics are stale, and in `database.window` (default 01:00–05:00) a `VACUUM FULL` of a partition whose period is over and that is mostly empty space, and a `REINDEX CONCURRENTLY` of an invalid index. Each is logged and recorded in the audit log (`database.maintenance`). It waits while any of the engine's destinations is behind, and one engine at a time maintains a database.
+- **Why:** a shorter retention deletes rows from partitions no new row goes to, and Postgres gives that space back only by rewriting the partition. `VACUUM FULL` holds the partition for as long as the rewrite takes (seconds for a few hundred MB, minutes for gigabytes); a query that reads it then waits. So only in the quiet hours, and it gives up if it can't get the partition within 2 s.
+- **What to do:** set `window` to your quietest hours. A partition expiring within two days is left to expire. Never `VACUUM FULL` a partition of today's: rows are still coming to it.
+
+## `maintenance: report` runs nothing; work waiting a day alerts (level 3)
+- **What:** with `database: { maintenance: report }` the engine still reads its tables every hour, and the Database page, `GET /database` and `ductus doctor` list what's needed with the statement to run, but it runs none of them. A task needed for a day opens the `database` alert (with `auto`, the same alert means the engine couldn't do it: it kept failing, its deliveries were behind each time, or the window never came while it ran).
+- **Why:** where a DBA team runs all maintenance on the server, nothing should run that they didn't schedule.
+- **What to do:** route the `database` alert to the DBA team (`rules: [{ when: [database], … }]`), and run the statements the finding gives in your own window.
+
+## An index you add to the engine's tables is reported, never dropped (level 3)
+- **What:** an index on the engine's tables that its migrations didn't make is a warning (`DOC020`) on the Database page and in `ductus doctor`, with its size and whether it's been used since the statistics were reset. The engine never drops it, and never touches a table it didn't make.
+- **Why:** adding indexes to these tables, or querying them directly, is strongly advised against: their indexes and statements are tuned together, each index slows every insert into the busiest tables, and one we didn't plan for can conflict with a later migration. Once the tables are changed, we can't vouch for the engine's speed.
+- **What to do:** drop it (`DROP INDEX CONCURRENTLY`), and [open an issue](https://github.com/thorst/ductus/issues) for the search or report you needed it for: an API for it keeps working across versions.
+
+## Partitions made before 1.3.2 keep the server's autovacuum settings (level 5)
+- **What:** from 1.3.2 every new partition of `messages` and `deliveries` is made with `autovacuum_vacuum_scale_factor = 0.05` and `autovacuum_analyze_scale_factor = 0.02`, so autovacuum cleans a day's partition at 5% dead rows rather than the server's default 20%. Partitions made before the upgrade keep the default until they expire (at most 7 weeks).
+- **Why:** every delivery is updated at least once (pending, then sent), so a day's partition ends up all old row versions: at 20%, a 10 M-row day waits for 2 M dead rows before a vacuum. Changing existing partitions would take a lock on each at the upgrade, for no gain on ones about to expire.
+- **What to do:** nothing. The hourly maintenance covers the old ones meanwhile when autovacuum falls behind on them.

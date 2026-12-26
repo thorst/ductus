@@ -19,6 +19,7 @@ mod audit;
 mod certificates;
 pub(crate) mod deployments;
 pub(crate) use deployments::RECORDED_WITHIN;
+mod database;
 mod hotspots;
 mod license;
 mod me;
@@ -74,7 +75,7 @@ pub type Shared = Arc<Engine>;
         (name = "users", description = "People who sign in (admin)"),
         (name = "messages", description = "The message browser, the quarantine, and resending or correcting messages"),
         (name = "drain", description = "Stop taking messages and deliver what's stored"),
-        (name = "reports", description = "Impact, owners and connection checks"),
+        (name = "reports", description = "Impact, owners, connection checks and the database's health"),
         (name = "alerts", description = "Alerts: what is wrong, acknowledging and silencing, and where notifications go"),
         (name = "audit", description = "Who did what: the audit log (the `audit` permission) and your own activity"),
         (name = "retention", description = "How long messages are kept, and changes to it"),
@@ -117,6 +118,7 @@ fn parts() -> (axum::Router<Shared>, utoipa::openapi::OpenApi) {
         .merge(upstream::routes())
         .merge(reports::routes())
         .merge(retention::routes())
+        .merge(database::routes())
         .merge(license::routes())
         .merge(tokens::routes())
         .merge(trying::routes())
@@ -166,6 +168,7 @@ pub const ACCESS: &[(&str, &str, &str)] = &[
     ("POST", "/owners/reassign/preview", "signed"),
     ("GET", "/docs", "signed"),
     ("GET", "/retention", "signed"),
+    ("GET", "/database", "signed"),
     ("GET", "/license", "signed"),
     ("PUT", "/license", "admin"),
     ("GET", "/drain", "signed"),

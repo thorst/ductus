@@ -29,7 +29,7 @@ A token acts with its own role, and a person's token never above that person. Re
 | [Users](users.md) | People who sign in (admin). |
 | [Messages](messages.md) | The message browser, the quarantine, and resending or correcting messages. |
 | [Drain](drain.md) | Stop taking messages and deliver what's stored. |
-| [Reports](reports.md) | Impact, owners and connection checks. |
+| [Reports](reports.md) | Impact, owners, connection checks and the database's health. |
 | [Alerts](alerts.md) | Alerts: what is wrong, acknowledging and silencing, and where notifications go. |
 | [Audit](audit.md) | Who did what: the audit log (the `audit` permission) and your own activity. |
 | [Retention](retention.md) | How long messages are kept, and changes to it. |

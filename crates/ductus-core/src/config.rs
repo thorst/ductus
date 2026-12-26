@@ -241,7 +241,7 @@ pub struct InterfaceConfig {
     /// archived, so an archive that falls behind keeps messages longer, never loses any. Turned
     /// on for an interface with history, it archives that too, oldest first. Use it where
     /// messages must be kept for years (records, audits, a partner's disputes); leave it off for
-    /// feeds the source systems keep anyway. The archive isn't deleted until 1.3.2's windows.
+    /// feeds the source systems keep anyway. The archive isn't deleted until its windows come (a later 1.3 release).
     /// Not for HTTP `respond` mode (it keeps nothing). Default: `false`. Example: `archive: true`.
     #[serde(default)]
     pub archive: bool,

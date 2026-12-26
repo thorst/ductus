@@ -159,6 +159,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/database": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The engine's database health: what its last hourly look at its own tables found.
+         * @description Findings carry their `DOC` code (docs/reference/doctor.md), the table or index, what was
+         *     measured and the statement that fixes it; with `maintenance: auto` the engine runs those
+         *     itself (`automatic`), what holds a table only in `database.window`. Before the engine's first
+         *     run (a few seconds after it starts) it's read now, running nothing.
+         */
+        get: operations["get_database"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/deployments": {
         parameters: {
             query?: never;
@@ -2339,6 +2362,59 @@ export interface components {
             secret: string;
             token: components["schemas"]["TokenInfo"];
         };
+        DatabaseHealth: {
+            /**
+             * Format: date-time
+             * @description When it was read: the last hourly run's (or, before the first, just now).
+             */
+            at: string;
+            /**
+             * Format: date-time
+             * @description Since when index scans are counted (the statistics' last reset, else the server's start).
+             */
+            counted_since?: string | null;
+            /**
+             * Format: int64
+             * @description The database's whole size, and the server's major version.
+             */
+            database_bytes: number;
+            findings: components["schemas"]["Finding"][];
+            /**
+             * @description Why the last run did less than it could (another engine maintains the database now, or
+             *     this engine's deliveries were behind).
+             */
+            held_back?: string | null;
+            /** @description The largest indexes (a partitioned index once), and every one a finding names. */
+            indexes: components["schemas"]["Index"][];
+            indexes_total: number;
+            /**
+             * @description `database.maintenance`: `auto` (the engine runs what's needed) or `report` (it says what's
+             *     needed).
+             */
+            maintenance: string;
+            /** @description What the last run did. */
+            ran: components["schemas"]["Ran"][];
+            /**
+             * Format: int32
+             * @description 100, less 15 for each warning (notes don't count), at least 0.
+             */
+            score: number;
+            /** Format: int32 */
+            server_major: number;
+            /**
+             * @description The 10 slowest statements on average, from `pg_stat_statements`; absent when it isn't
+             *     installed in the engine's database (docs/operate/database.md says how).
+             */
+            statements?: components["schemas"]["Statement"][] | null;
+            /** @description The largest tables and partitions, and every one a finding names. */
+            tables: components["schemas"]["Table"][];
+            tables_total: number;
+            /** @description Maintenance found needed and not done yet, oldest first. */
+            waiting: components["schemas"]["Waiting"][];
+            /** @description `database.window`, on the engine's `timezone` clock, and whether it's open now. */
+            window: string;
+            window_open: boolean;
+        };
         /** @description The code version that decided a delivery, and the deployment that brought it. */
         DecidedBy: {
             deployed?: components["schemas"]["Deployed"] | null;
@@ -2951,6 +3027,22 @@ export interface components {
              */
             sent: number;
         };
+        /** @description What one finding says. */
+        Finding: {
+            /** @description The engine will run it (`auto`, and it's ours to run); with `window`, in the window. */
+            automatic: boolean;
+            /** @description Its `DOC` code (`CODES`). */
+            code: string;
+            /** @description `warning` (it costs speed or space now) or `note`. */
+            severity: string;
+            /** @description The statement that fixes it (what the engine runs, with `auto`). */
+            statement?: string | null;
+            /** @description The table or index it's about. */
+            target: string;
+            /** @description What was measured, in words. */
+            text: string;
+            window: boolean;
+        };
         FindingInfo: {
             /**
              * @description `blocked` (a message keeps failing; its worker's lanes wait), `all_blocked` (every worker
@@ -3406,6 +3498,20 @@ export interface components {
             query: string;
             /** @description Every hit. */
             total: number;
+        };
+        Index: {
+            /** Format: int64 */
+            bytes: number;
+            /** @description The copy an interrupted `REINDEX CONCURRENTLY` left. */
+            leftover: boolean;
+            name: string;
+            /** @description Made by Ductus's migrations. */
+            ours: boolean;
+            /** Format: int64 */
+            scans: number;
+            table: string;
+            unique: boolean;
+            valid: boolean;
         };
         InstallLicense: {
             /** @description The license file's whole text, as received (it's JSON; its signature covers what it grants). */
@@ -4479,6 +4585,20 @@ export interface components {
              */
             size: number;
         };
+        /** @description A maintenance statement the engine ran. */
+        Ran: {
+            action: string;
+            /** Format: date-time */
+            at: string;
+            /** Format: int64 */
+            bytes_after: number;
+            /** Format: int64 */
+            bytes_before: number;
+            error?: string | null;
+            target: string;
+            /** Format: int64 */
+            took_ms: number;
+        };
         Rates: {
             /**
              * Format: double
@@ -5041,6 +5161,15 @@ export interface components {
             /** @description And one of these subjects (none: any the CA issued). */
             subjects: string[];
         };
+        Statement: {
+            /** Format: int64 */
+            calls: number;
+            /** Format: double */
+            mean_ms: number;
+            query: string;
+            /** Format: double */
+            total_ms: number;
+        };
         /** @description One step of a check: `DNS`, `connect`, `TLS`, `login`, `HTTP`, `commits`, `folder`, `port`. */
         Step: {
             detail: string;
@@ -5062,6 +5191,31 @@ export interface components {
         SystemInfo: {
             application?: string | null;
             vendor?: string | null;
+        };
+        Table: {
+            /**
+             * Format: int64
+             * @description All of it: the table, its TOAST and its indexes.
+             */
+            bytes: number;
+            /** Format: int64 */
+            changed_since_analyze: number;
+            /** Format: int64 */
+            dead_rows: number;
+            /** @description The partitioned table it belongs to (`messages`), or its own name. */
+            family: string;
+            /**
+             * Format: double
+             * @description Estimated share of its heap holding no live row (0–1).
+             */
+            free_share?: number | null;
+            /** Format: date-time */
+            last_analyze?: string | null;
+            /** Format: date-time */
+            last_vacuum?: string | null;
+            name: string;
+            /** Format: double */
+            rows?: number | null;
         };
         TestResult: {
             channel: string;
@@ -5366,6 +5520,20 @@ export interface components {
             email?: string | null;
             permissions?: string[] | null;
             role?: string | null;
+        };
+        Waiting: {
+            /** @description `vacuum`, `analyze`, `compact`, `reindex` or `drop-leftover`. */
+            action: string;
+            /** Format: date-time */
+            first_needed: string;
+            last_error?: string | null;
+            /** Format: date-time */
+            last_tried?: string | null;
+            target: string;
+            task: string;
+            /** Format: int32 */
+            tries: number;
+            why: string;
         };
         WorkerInfo: {
             /**
@@ -5759,6 +5927,25 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    get_database: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DatabaseHealth"];
                 };
             };
         };

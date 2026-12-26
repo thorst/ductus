@@ -130,11 +130,15 @@ lane and worker, its busiest keys and, in a cluster, which member reads the busy
 - **Documentation**: the company's own documentation fields for every interface, destination
   and resource, and which are missing.
 
-### Engine: Retention, Drain, Connections, Releases, Users, Tokens, Audit, License
+### Engine: Retention, Database, Drain, Connections, Releases, Users, Tokens, Audit, License
 
 - **Retention**: each interface's retention, changes in progress, shorter values waiting for a
   confirmation (type the interface's name to confirm), and what the held area keeps
   ([retention and storage](retention.md)).
+- **Database**: the health of the engine's own tables: a score, each finding with the statement
+  that fixes it (which the engine runs itself with `maintenance: auto`), what's waiting and since
+  when, what the last hourly run did, the largest tables and indexes, and the slowest statements
+  ([the database's health](database.md)).
 - **Drain**: stop taking new messages and deliver what's stored, before a server move or a change
   that needs empty queues; **Stop when drained** ([drain](cli.md#drain-before-a-change)).
 - **Connections**: `ductus doctor` from the engine's own server (**Check now**), the last

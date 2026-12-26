@@ -173,6 +173,12 @@ pub struct Settings {
     /// certificates alert 30, 14 and 7 days ahead. Default: `schedule: 6h`, `mode: certificates`.
     #[serde(default)]
     pub doctor: DoctorSettings,
+    /// The engine's care of its own tables in Postgres: whether it runs the maintenance its
+    /// measurements call for (`maintenance`), and the hours it may run what locks a table
+    /// (`window`). Default: `maintenance: auto`, `window: "01:00-05:00"`. See
+    /// docs/operate/database.md.
+    #[serde(default)]
+    pub database: DatabaseSettings,
     /// The engine's metrics pushed to an observability tool with OTLP (OpenTelemetry's
     /// protocol), besides `GET /api/v1/metrics` that Prometheus scrapes: `otlp: { endpoint,
     /// interval, headers }`. May use `${NAME}` and `${secret:NAME}` (a service's key goes in a
@@ -181,6 +187,69 @@ pub struct Settings {
     #[serde(default)]
     #[cfg_attr(test, schemars(with = "Option<crate::telemetry::TelemetrySettings>"))]
     telemetry: Option<serde_yaml_ng::Value>,
+}
+
+/// `database:` in ductus.yaml: the engine's own tables' maintenance (1.3.2).
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct DatabaseSettings {
+    /// Who maintains the engine's tables:
+    ///
+    /// - `auto`: the engine. Every hour it reads Postgres's statistics of its tables and runs what
+    ///   they call for, one statement at a time and never while its deliveries are behind: a
+    ///   `VACUUM` where autovacuum has fallen behind, an `ANALYZE` where statistics are stale, and
+    ///   in the `window`, a `VACUUM FULL` of a partition that is mostly empty space (after a
+    ///   shorter retention deleted most of it) and a `REINDEX CONCURRENTLY` of an invalid index.
+    ///   Each is logged and recorded in the audit log.
+    /// - `report`: a DBA. The engine runs nothing; the Database page, `GET /database` and
+    ///   `ductus doctor` show what's needed and the statement to run.
+    ///
+    /// Either way the engine never touches the server's settings, its backups, or tables and
+    /// indexes it didn't make, and never drops an index of its own. Use `report` where a DBA team
+    /// runs all maintenance on the server and wants nothing run they didn't schedule. Default:
+    /// `auto`. Example: `maintenance: report`.
+    #[serde(default)]
+    pub maintenance: Maintenance,
+    /// The hours (on `timezone`'s clock) the engine may run maintenance that holds a table or
+    /// reads it whole: compacting a partition (`VACUUM FULL` holds it for as long as it takes:
+    /// seconds for a few hundred MB, minutes for gigabytes) and rebuilding an invalid index.
+    /// Vacuums and analyzes that block nothing run any hour. Pick your quietest hours; work
+    /// needed for a day without being done opens the `database` alert. Default: `"01:00-05:00"`.
+    /// Example: `window: "22:00-04:00"`.
+    #[serde(default = "default_database_window")]
+    pub window: crate::monitor::Hours,
+}
+
+impl Default for DatabaseSettings {
+    fn default() -> Self {
+        Self { maintenance: Maintenance::default(), window: default_database_window() }
+    }
+}
+
+fn default_database_window() -> crate::monitor::Hours {
+    crate::monitor::Hours::parse("01:00-05:00").expect("a valid window")
+}
+
+/// Who maintains the engine's tables (`database.maintenance`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, serde::Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(rename_all = "lowercase")]
+pub enum Maintenance {
+    /// The engine runs what its measurements call for.
+    #[default]
+    Auto,
+    /// The engine runs nothing and says what's needed.
+    Report,
+}
+
+impl Maintenance {
+    pub fn label(self) -> &'static str {
+        match self {
+            Maintenance::Auto => "auto",
+            Maintenance::Report => "report",
+        }
+    }
 }
 
 /// `doctor:` in ductus.yaml: the engine's own connection checks.

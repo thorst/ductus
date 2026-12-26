@@ -46,6 +46,8 @@ pub struct Retention {
     archiver: Arc<crate::archive::Archiver>,
     /// `archive:` per interface, set by `apply`.
     archive: Vec<(String, bool)>,
+    /// Database health (1.3.2): run at the end of each hourly run.
+    pub maintenance: Arc<crate::maintenance::Maintenance>,
 }
 
 /// What the last hourly run found.
@@ -95,6 +97,7 @@ impl Retention {
         store: Store,
         configured: Vec<Configured>,
         defaults: Defaults,
+        maintenance: Arc<crate::maintenance::Maintenance>,
         ended: tokio_util::sync::CancellationToken,
     ) -> Result<Arc<Self>> {
         let stored: std::collections::HashMap<String, Tier> =
@@ -118,6 +121,7 @@ impl Retention {
             last_drop: Mutex::new(None),
             ended,
             defaults,
+            maintenance,
         }))
     }
 
@@ -409,7 +413,8 @@ async fn run_changes(retention: std::sync::Weak<Retention>) {
 }
 
 /// Drops expired partitions (`Retention::tidy`) every hour and after each retention change, the
-/// first time just after startup.
+/// first time just after startup; then reads the database's health and maintains it
+/// (`maintenance::Maintenance::run`).
 async fn drop_expired(retention: std::sync::Weak<Retention>) {
     let mut wait = Duration::from_secs(5);
     loop {
@@ -443,6 +448,17 @@ async fn drop_expired(retention: std::sync::Weak<Retention>) {
             }
             Err(e) => {
                 tracing::warn!(error = %format!("{e:#}"), "dropping expired partitions failed; trying again in an hour")
+            }
+        }
+        // Database health after the drops (1.3.2): what they freed isn't counted as needing work.
+        match r.maintenance.run().await {
+            Ok(report) => {
+                for f in report.findings.iter().filter(|f| f.severity == "warning" && !f.automatic) {
+                    tracing::warn!(code = f.code, target = %f.target, statement = f.statement.as_deref().unwrap_or(""), "database health: {}", f.text);
+                }
+            }
+            Err(e) => {
+                tracing::warn!(error = %format!("{e:#}"), "reading the database's health failed; trying again in an hour")
             }
         }
     }

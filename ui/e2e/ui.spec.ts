@@ -41,6 +41,7 @@ const AXE_PAGES = [
   "/documentation?field=baa_signed&value=__no_value__",
   "/interfaces/orders",
   "/retention",
+  "/database",
   "/drain",
   "/connections",
   "/tokens",

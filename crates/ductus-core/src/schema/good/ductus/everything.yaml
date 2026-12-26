@@ -75,6 +75,7 @@ alerts:
 owners:
   "Lab Systems": { email: lab-systems@hospital.org }
 doctor: { schedule: 1h, mode: full }
+database: { maintenance: report, window: "02:00-04:30" }
 telemetry:
   otlp:
     traces: { sample: 0.05 }

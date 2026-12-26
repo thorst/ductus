@@ -39,9 +39,9 @@ archive: true          # and kept past it, compressed
 ```
 
 Use it for the feeds someone has to look back on for years (results, orders, billing); skip it for
-ADT the source systems keep anyway. Nothing deletes the archive yet (1.3.2 adds windows), so size the
+ADT the source systems keep anyway. Nothing deletes the archive yet (a later 1.3 release adds windows), so size the
 disk for it first
-([nuance](../nuances/retention.md#the-archive-keeps-everything-until-132-so-size-the-disk-for-it-level-1)),
+([nuance](../nuances/retention.md#the-archive-keeps-everything-for-now-so-size-the-disk-for-it-level-1)),
 and a partition past its retention waits until the archive has its messages
 ([nuance](../nuances/retention.md#expired-partitions-wait-for-the-archive-level-2)). Turned on for an
 interface with history, it archives that too

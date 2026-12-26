@@ -928,6 +928,24 @@ after, and `ductus bench compare` the two.
     for c in ductus_runtime::pg_settings::CODES {
         let _ = writeln!(text, "| `{}` | {} | **{}** {} |", c.code, c.severity, cell(c.title), cell(c.about));
     }
+    text.push_str(
+        "
+## Database health
+
+Doctor also reads Postgres's statistics of the engine's own tables and indexes (`health`), as the \
+engine does every hour ([database health](../operate/database.md)): catalogs and statistics \
+views only, nothing scanned. Its line gives the score (100, less 15 for each warning) and each \
+finding below is said after it with the table or index and the statement that fixes it. With \
+`database: { maintenance: auto }` (the default) the engine runs those statements itself, what \
+holds a table only in `database.window`; the Database page and `GET /database` show the same.
+
+| Code | Kind | What it means, and what to do |
+|---|---|---|
+",
+    );
+    for c in ductus_runtime::maintenance::CODES {
+        let _ = writeln!(text, "| `{}` | {} | **{}** {} |", c.code, c.severity, cell(c.title), cell(c.about));
+    }
     Page::new("doctor.md", "Doctor findings", 1, text)
 }
 

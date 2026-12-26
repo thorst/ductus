@@ -237,6 +237,17 @@ test("confirming a shorter retention: the interface's name is typed first", asyn
   await expect(billing.getByRole("cell").nth(4)).toHaveText("–"); // Interface, Keeps, Configured, Change, Archive
 });
 
+test("the database page: a score, findings with their statements, the engine's own tables", async ({ page }) => {
+  await signIn(page, "/database");
+  await expect(page.getByRole("heading", { level: 1, name: "Database" })).toBeVisible();
+  await expect(page.getByLabel(/^Score \d+ of 100$/)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Findings" })).toBeVisible();
+  const tables = page.getByRole("table", { name: "The largest tables" });
+  await expect(tables.getByRole("row", { name: /messages_t\d+_\d{8}/ }).first()).toBeVisible();
+  const indexes = page.getByRole("table", { name: "The largest indexes" });
+  await expect(indexes.getByRole("row", { name: /messages_pending/ })).toContainText("ok");
+});
+
 test("running the connection checks and saving the report", async ({ page }) => {
   await signIn(page, "/connections");
   await page.getByLabel("Wait per step").selectOption("2000");

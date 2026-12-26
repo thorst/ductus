@@ -3249,6 +3249,36 @@ async fn everything_at_once_without_lock_errors() {
             (archived, skipped)
         })
     };
+    // Database health (1.3.2): the hourly look (catalogs and statistics only) and the statements
+    // that block no read or write, on the busiest partitions while everything above runs: a plain
+    // `VACUUM (ANALYZE)` and an `ANALYZE` of today's messages and deliveries. (A compaction holds
+    // its partition by design, so it runs only in the window and on partitions nothing writes to.)
+    let maintainer = {
+        let (store, stop, pool) = (store.clone(), stop.clone(), pool.clone());
+        tokio::spawn(async move {
+            let today: String = sqlx::query_scalar("SELECT ductus_create_tier_partition('messages', $1, current_date)")
+                .bind(i32::from(TIER))
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+            let deliveries = today.replacen("messages", "deliveries", 1);
+            let ours = ductus_store::Ours::from_migrations();
+            let mut rounds = 0;
+            while !stop.load(Relaxed) {
+                store.health_survey(&ours).await.unwrap();
+                // Autovacuum working the same partition holds the vacuum's lock until it gives way
+                // (after `deadlock_timeout`, 1 s): a 2 s timeout can lose that race, and the engine
+                // then tries again next hour. Anything else is a failure.
+                if let Err(e) = store.vacuum(&today, false).await {
+                    assert!(format!("{e:#}").contains("lock timeout"), "{e:#}");
+                }
+                store.analyze(&deliveries).await.unwrap();
+                rounds += 1;
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            }
+            rounds
+        })
+    };
     // Engines starting and stopping on the same database (0.6.2): each takes its lock, claims the
     // interfaces (a second one at the same moment is refused), checks lanes and what's waiting
     // against the busy tables, then stops; the next takes over.
@@ -3382,6 +3412,8 @@ async fn everything_at_once_without_lock_errors() {
     let moved = mover.await;
     let held = holder.await;
     let archived = archiver.await;
+    let maintained = maintainer.await.unwrap();
+    assert!(maintained > 0, "database health ran beside it all");
     let resent = resender.await;
     let resumed = pauser.await;
     let engines = engines.await;
@@ -6339,4 +6371,165 @@ async fn an_archive_segment_holds_one_month() {
     let p = store.archive_progress().await.unwrap().into_iter().find(|p| p.interface == a.name).unwrap();
     assert_eq!((p.messages, p.segments), (2, 2));
     store.set_archiving(&[(a.name.clone(), false)]).await.unwrap();
+}
+
+/// The maintenance lock, taken by a test that changes `database_maintenance` (a test engine's
+/// hourly run may hold it a moment: wait for it).
+async fn maintenance_lock(store: &Store) -> ductus_store::MaintenanceLock {
+    for _ in 0..100 {
+        if let Some(lock) = store.maintenance_lock().await.unwrap() {
+            return lock;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    panic!("the maintenance lock stayed taken for 10 s");
+}
+
+/// Database health (1.3.2) reads the engine's own tables and nothing else: partitions under their
+/// table, a partitioned index once with its partitions added up, constraints' indexes as ours.
+#[tokio::test]
+async fn database_health_reads_the_engine_s_own_tables_and_indexes() {
+    let Some(store) = store().await else { return };
+    let survey = store.health_survey(&ductus_store::Ours::from_migrations()).await.unwrap();
+    let ours = ductus_store::Ours::from_migrations();
+    assert!(survey.tables.iter().all(|t| ours.tables.contains(&t.family)), "only the engine's tables");
+    assert!(survey.tables.iter().any(|t| t.family == "messages" && t.name.starts_with("messages_t")));
+    assert!(survey.tables.iter().any(|t| t.name == "audit_log" && t.family == "audit_log"));
+    let pending = survey.indexes.iter().find(|i| i.name == "messages_pending").expect("messages_pending");
+    assert!(pending.ours && pending.valid && !pending.leftover, "{pending:?}");
+    assert!(
+        !survey.indexes.iter().any(|i| i.name.starts_with("messages_t") && !i.leftover),
+        "partitions' indexes count under their partitioned index"
+    );
+    let pkey = survey.indexes.iter().find(|i| i.name == "audit_log_pkey").expect("audit_log_pkey");
+    assert!(pkey.ours && pkey.unique, "a constraint's index is ours: {pkey:?}");
+    assert!(survey.server_major >= 13 && survey.database_bytes > 0);
+}
+
+/// An interrupted rebuild's copy (`…_ccnew`, left invalid) is found as a leftover, planned to go
+/// (never as one of ours), and dropped by the statement the engine runs.
+#[tokio::test]
+async fn a_rebuild_s_leftover_copy_is_found_and_dropped() {
+    let Some(store) = store().await else { return };
+    let _serial = LONG_LOCKS.lock().await; // insert_at may make a past day's partition; an index build locks it
+    let pool = sqlx::PgPool::connect(&std::env::var("DUCTUS_TEST_DATABASE_URL").unwrap()).await.unwrap();
+    let a = Iface::single(&store, "health-leftover").await;
+    insert_at(&pool, &a, 3, TIER, Status::Sent, "one").await;
+    insert_at(&pool, &a, 3, TIER, Status::Sent, "two").await;
+    let partition: String = sqlx::query_scalar("SELECT ductus_create_tier_partition('messages', $1, current_date - 3)")
+        .bind(i32::from(TIER))
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let copy = format!("health_test_{}_ccnew", std::process::id());
+    // A unique build over duplicates fails, and CONCURRENTLY leaves the index behind, invalid:
+    // exactly what an interrupted REINDEX CONCURRENTLY leaves.
+    let failed =
+        sqlx::query(sqlx::AssertSqlSafe(format!("CREATE UNIQUE INDEX CONCURRENTLY {copy} ON {partition} (interface)")))
+            .execute(&pool)
+            .await;
+    assert!(failed.is_err(), "the duplicates make it fail");
+    let survey = store.health_survey(&ductus_store::Ours::from_migrations()).await.unwrap();
+    let found = survey.indexes.iter().find(|i| i.name == copy).expect("the copy");
+    assert!(found.leftover && !found.valid && !found.ours, "{found:?}");
+    store.drop_leftover_index(&copy).await.unwrap();
+    let gone: bool = sqlx::query_scalar("SELECT to_regclass($1) IS NULL").bind(&copy).fetch_one(&pool).await.unwrap();
+    assert!(gone);
+}
+
+/// Compacting a partition most of whose rows were deleted gives the space back; plain vacuum and
+/// analyze run beside it, and a rebuild of an index works without a lock wait.
+#[tokio::test]
+async fn compacting_a_partition_gives_its_space_back() {
+    let Some(store) = store().await else { return };
+    let _serial = LONG_LOCKS.lock().await; // a VACUUM FULL holds the partition while it rewrites
+    let pool = sqlx::PgPool::connect(&std::env::var("DUCTUS_TEST_DATABASE_URL").unwrap()).await.unwrap();
+    let a = Iface::single(&store, "health-compact").await;
+    // A week partition of the 7-week tier, a month back: its period is over, it isn't expiring.
+    let partition: String =
+        sqlx::query_scalar("SELECT ductus_create_tier_partition('messages', 49, current_date - 30)")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    sqlx::query(
+        "INSERT INTO messages (received_at, interface, partition_key, payload, status, tier)
+         SELECT current_date - 30 + interval '12 hours', $1, 0, convert_to(repeat('x', 900) || n, 'UTF8'), 1, 49
+         FROM generate_series(1, 20000) n",
+    )
+    .bind(&a.name)
+    .execute(&pool)
+    .await
+    .unwrap();
+    // A live row after them: a plain vacuum can't give the space back by cutting empty pages off
+    // the end, only a compaction can.
+    insert_at(&pool, &a, 30, 49, Status::Sent, "kept").await;
+    sqlx::query("DELETE FROM messages WHERE interface = $1 AND tier = 49 AND payload <> 'kept'::bytea")
+        .bind(&a.name)
+        .execute(&pool)
+        .await
+        .unwrap();
+    // Seen before any vacuum or analyze: never analyzed, its widths and row estimate aren't known
+    // yet, but the counted deletes are (each session sends its counts within ~10 s of going idle).
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    loop {
+        let survey = store.health_survey(&ductus_store::Ours::from_migrations()).await.unwrap();
+        let t = survey.tables.iter().find(|t| t.name == partition).expect("the partition");
+        if t.free_share.is_some_and(|s| s > 0.5) {
+            break;
+        }
+        assert!(std::time::Instant::now() < deadline, "mostly free right after the delete: {t:?}");
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    }
+    let before = store.table_bytes(&partition).await.unwrap().unwrap();
+    // Analyzed, the estimate uses the columns' widths. (Not asserted to be over half: whether a
+    // plain vacuum already cut empty pages off the end depends on where earlier runs' leftovers in
+    // this shared partition put the kept row.)
+    store.vacuum(&partition, false).await.unwrap();
+    store.analyze(&partition).await.unwrap();
+    let survey = store.health_survey(&ductus_store::Ours::from_migrations()).await.unwrap();
+    let t = survey.tables.iter().find(|t| t.name == partition).expect("the partition");
+    assert!(t.free_share.is_some_and(|s| (0.0..=1.0).contains(&s)), "an estimate once analyzed: {t:?}");
+    assert!(t.ends.is_some_and(|e| e < chrono::Utc::now()), "its period is over: {t:?}");
+    store.vacuum(&partition, true).await.unwrap();
+    let after = store.table_bytes(&partition).await.unwrap().unwrap();
+    assert!(after * 2 < before, "{before} bytes before, {after} after");
+    let index = format!("health_test_reindex_{}", std::process::id());
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE INDEX {index} ON {partition} (id)"))).execute(&pool).await.unwrap();
+    store.reindex(&index).await.unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP INDEX {index}"))).execute(&pool).await.unwrap();
+    sqlx::query("DELETE FROM messages WHERE interface = $1").bind(&a.name).execute(&pool).await.unwrap();
+}
+
+/// A task found needed keeps when it was first needed and its failed tries until it's done (its
+/// row goes) or no longer needed (the next look leaves it out); only the lock's holder writes.
+#[tokio::test]
+async fn maintenance_tasks_are_kept_until_done_or_no_longer_needed() {
+    let Some(store) = store().await else { return };
+    let lock = maintenance_lock(&store).await;
+    let assert_other_waits = store.maintenance_lock().await.unwrap();
+    assert!(assert_other_waits.is_none(), "one run at a time");
+    let n = std::process::id();
+    let need = |action: &'static str, target: &str| ductus_store::Needed {
+        action,
+        target: format!("health_test_{target}_{n}"),
+        why: "a test".into(),
+    };
+    let rows = store.maintenance_needed(&[need("vacuum", "a"), need("compact", "b")]).await.unwrap();
+    assert_eq!(rows.len(), 2, "{rows:?}");
+    let b_first = rows.iter().find(|r| r.action == "compact").unwrap().first_needed;
+    let a = format!("vacuum health_test_a_{n}");
+    store.maintenance_tried(&a, Some("canceling statement due to lock timeout")).await.unwrap();
+    let rows = store.maintenance_tasks().await.unwrap();
+    let tried = rows.iter().find(|r| r.task == a).unwrap();
+    assert_eq!((tried.tries, tried.last_error.as_deref()), (1, Some("canceling statement due to lock timeout")));
+    let rows = store.maintenance_needed(&[need("compact", "b"), need("analyze", "c")]).await.unwrap();
+    let tasks: Vec<&str> = rows.iter().map(|r| r.task.as_str()).collect();
+    assert!(!tasks.contains(&a.as_str()), "no longer needed: {tasks:?}");
+    assert_eq!(rows.iter().find(|r| r.action == "compact").unwrap().first_needed, b_first, "kept its first need");
+    store.maintenance_tried(&format!("compact health_test_b_{n}"), None).await.unwrap();
+    let rows = store.maintenance_needed(&[]).await.unwrap();
+    assert!(rows.is_empty(), "{rows:?}");
+    lock.release().await;
+    let again = maintenance_lock(&store).await;
+    again.release().await;
 }

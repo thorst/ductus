@@ -282,6 +282,9 @@ jobs:
           command -v zstd >/dev/null || sudo apt-get install -y -qq zstd >/dev/null
           BIN=target/release/ductus bash scripts/demo-archive.sh
 
+      - name: Database health demo (report mode says the statement, auto compacts a partition a shorter retention emptied)
+        run: BIN=target/release/ductus bash scripts/demo-database.sh
+
       - name: Hotspots demo (one patient's message blocks its worker, a receiver down, a hot patient)
         run: BIN=target/release/ductus bash scripts/demo-hotspots.sh
 

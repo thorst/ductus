@@ -86,8 +86,8 @@ last weeks for the console, resends and the queues; the archive keeps the rest.
 - **One engine per interface's archive**, whichever engine gets to it; any engine on the database
   archives every interface that says so, including one no project runs any more
   ([nuance](../nuances/retention.md#an-interface-removed-with-the-archive-on-is-still-archived-level-3)).
-- **Kept until 1.3.2** adds windows for it: size the disk for all of it
-  ([nuance](../nuances/retention.md#the-archive-keeps-everything-until-132-so-size-the-disk-for-it-level-1)).
+- **Kept until a later 1.3 release** adds windows for it: size the disk for all of it
+  ([nuance](../nuances/retention.md#the-archive-keeps-everything-for-now-so-size-the-disk-for-it-level-1)).
 - **Written once**: what a message was received as, and its status then; a quarantined message
   resolved after it was archived still says quarantined there
   ([nuance](../nuances/retention.md#an-archived-message-keeps-the-status-it-had-then-level-3)).
@@ -140,7 +140,7 @@ for 50 messages a second kept 3 weeks; [the details](../nuances/link.md#the-rece
 
 An interface with [the archive](#the-archive) adds, for every message from when it was turned on,
 its compressed size plus about 164 bytes (about 500 bytes for a typical ADT message, 1.9 KB for a
-long clinical note), kept until 1.3.2's windows; `ductus_archive_bytes` counts it as it's written.
+long clinical note), kept until its windows come (a later 1.3 release); `ductus_archive_bytes` counts it as it's written.
 
 Measure it on your own traffic after a week rather than estimating for long:
 
@@ -174,7 +174,7 @@ the speed, and keeping long queries off the message tables.
 
 ## What's not there
 
-- **No search of the archive yet**, and no windows for it (1.3.3 and 1.3.2): until then, read it
+- **No search of the archive yet**, and no windows for it (both in later 1.3 releases): until then, read it
   as [its format](../reference/archive.md) says, and size the disk for all of it.
 - **No per-day windows** (30 days, 90 days): only the three, for the reason above.
 - **No legal hold** on a single patient's messages: if one is needed, copy them out (the

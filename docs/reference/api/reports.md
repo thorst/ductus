@@ -1,6 +1,6 @@
 # Reports
 
-Impact, owners and connection checks.
+Impact, owners, connection checks and the database's health.
 
 ## `GET /api/v1/certificates`
 
@@ -22,6 +22,16 @@ Every certificate the engine connects to, as its last check saw it (read even wh
 
 - `200` (application/json): [`CertificatesOverview`](#certificatesoverview)
 - `400` (application/json): [`ErrorBody`](#errorbody)
+
+## `GET /api/v1/database`
+
+The engine's database health: what its last hourly look at its own tables found.
+
+**Who may call it:** anyone signed in (a person or a token).
+
+**Answers**
+
+- `200` (application/json): [`DatabaseHealth`](#databasehealth)
 
 ## `GET /api/v1/docs`
 
@@ -279,6 +289,28 @@ The result for one thing the project connects to.
 | `used_by` | list of text |  |
 | `what` | text | `database patient_db`, `api empi`, `destination adt → lab`, `listener`. |
 
+### `DatabaseHealth`
+
+| Field | Type | |
+|---|---|---|
+| `at` | time (RFC 3339) | When it was read: the last hourly run's (or, before the first, just now). |
+| `counted_since` (optional) | time (RFC 3339) or null | Since when index scans are counted (the statistics' last reset, else the server's start). |
+| `database_bytes` | number | The database's whole size, and the server's major version. |
+| `findings` | list of [`Finding`](#finding) |  |
+| `held_back` (optional) | text or null | Why the last run did less than it could (another engine maintains the database now, or this engine's deliveries were behind). |
+| `indexes` | list of [`Index`](#index) | The largest indexes (a partitioned index once), and every one a finding names. |
+| `indexes_total` | number |  |
+| `maintenance` | text | `database.maintenance`: `auto` (the engine runs what's needed) or `report` (it says what's needed). |
+| `ran` | list of [`Ran`](#ran) | What the last run did. |
+| `score` | number | 100, less 15 for each warning (notes don't count), at least 0. |
+| `server_major` | number |  |
+| `statements` (optional) | list of [`Statement`](#statement) or null | The 10 slowest statements on average, from `pg_stat_statements`; absent when it isn't installed in the engine's database (docs/operate/database.md says how). |
+| `tables` | list of [`Table`](#table) | The largest tables and partitions, and every one a finding names. |
+| `tables_total` | number |  |
+| `waiting` | list of [`Waiting`](#waiting) | Maintenance found needed and not done yet, oldest first. |
+| `window` | text | `database.window`, on the engine's `timezone` clock, and whether it's open now. |
+| `window_open` | true or false |  |
+
 ### `DocsEntry`
 
 One documented thing and the values it has.
@@ -360,6 +392,20 @@ One page of kept connection checks.
 |---|---|---|
 | `error` | text | What went wrong, in plain words. |
 
+### `Finding`
+
+What one finding says.
+
+| Field | Type | |
+|---|---|---|
+| `automatic` | true or false | The engine will run it (`auto`, and it's ours to run); with `window`, in the window. |
+| `code` | text | Its `DOC` code (`CODES`). |
+| `severity` | text | `warning` (it costs speed or space now) or `note`. |
+| `statement` (optional) | text or null | The statement that fixes it (what the engine runs, with `auto`). |
+| `target` | text | The table or index it's about. |
+| `text` | text | What was measured, in words. |
+| `window` | true or false |  |
+
 ### `ImpactHit`
 
 | Field | Type | |
@@ -384,6 +430,19 @@ One page of kept connection checks.
 | `next_before` (optional) | text or null | Pass as `before` for the next page; absent on the last page. |
 | `query` | text | What was looked for, e.g. `vendor "Epic Systems"`. |
 | `total` | number | Every hit. |
+
+### `Index`
+
+| Field | Type | |
+|---|---|---|
+| `bytes` | number |  |
+| `leftover` | true or false | The copy an interrupted `REINDEX CONCURRENTLY` left. |
+| `name` | text |  |
+| `ours` | true or false | Made by Ductus's migrations. |
+| `scans` | number |  |
+| `table` | text |  |
+| `unique` | true or false |  |
+| `valid` | true or false |  |
 
 ### `ListeningPage`
 
@@ -507,6 +566,20 @@ One page of owners.
 | `total` | number | Every owner, and the unowned group if there is one. |
 | `unreachable` | number | Owners that reach nobody or the wrong person, over all of them. |
 
+### `Ran`
+
+A maintenance statement the engine ran.
+
+| Field | Type | |
+|---|---|---|
+| `action` | text |  |
+| `at` | time (RFC 3339) |  |
+| `bytes_after` | number |  |
+| `bytes_before` | number |  |
+| `error` (optional) | text or null |  |
+| `target` | text |  |
+| `took_ms` | number |  |
+
 ### `ReassignFile`
 
 | Field | Type | |
@@ -600,6 +673,15 @@ A listener's `allow:` list and how it's doing.
 | `names` | list of [`AllowedName`](#allowedname) | Each host name in it with what it resolves to now. |
 | `refused` | number | Connections refused since the engine started (0 when this engine doesn't hold the listener). |
 
+### `Statement`
+
+| Field | Type | |
+|---|---|---|
+| `calls` | number |  |
+| `mean_ms` | number |  |
+| `query` | text |  |
+| `total_ms` | number |  |
+
 ### `Step`
 
 One step of a check: `DNS`, `connect`, `TLS`, `login`, `HTTP`, `commits`, `folder`, `port`.
@@ -609,4 +691,31 @@ One step of a check: `DNS`, `connect`, `TLS`, `login`, `HTTP`, `commits`, `folde
 | `detail` | text |  |
 | `name` | text |  |
 | `outcome` | [`Outcome`](#outcome) |  |
+
+### `Table`
+
+| Field | Type | |
+|---|---|---|
+| `bytes` | number | All of it: the table, its TOAST and its indexes. |
+| `changed_since_analyze` | number |  |
+| `dead_rows` | number |  |
+| `family` | text | The partitioned table it belongs to (`messages`), or its own name. |
+| `free_share` (optional) | number or null | Estimated share of its heap holding no live row (0–1). |
+| `last_analyze` (optional) | time (RFC 3339) or null |  |
+| `last_vacuum` (optional) | time (RFC 3339) or null |  |
+| `name` | text |  |
+| `rows` (optional) | number or null |  |
+
+### `Waiting`
+
+| Field | Type | |
+|---|---|---|
+| `action` | text | `vacuum`, `analyze`, `compact`, `reindex` or `drop-leftover`. |
+| `first_needed` | time (RFC 3339) |  |
+| `last_error` (optional) | text or null |  |
+| `last_tried` (optional) | time (RFC 3339) or null |  |
+| `target` | text |  |
+| `task` | text |  |
+| `tries` | number |  |
+| `why` | text |  |
 

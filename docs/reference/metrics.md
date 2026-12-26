@@ -37,6 +37,8 @@ Counters and histograms count from when the engine started (`rate()` and `increa
 | `ductus_destination_paused` | gauge | `interface`, `destination` | 1 while a destination is paused on purpose (`ductus pause`). |
 | `ductus_held_messages` | gauge | `interface`, `status` | Unfinished messages past their retention, in the held area (as of the hourly retention run). |
 | `ductus_held_bytes` | gauge |  | Disk used by the held area (as of the hourly retention run). |
+| `ductus_database_health_score` | gauge |  | The database's health (1.3.2): 100, less 15 for each warning the engine's hourly look at its own tables found (the Database page lists them). |
+| `ductus_database_maintenance_waiting` | gauge |  | Maintenance tasks found needed and not done yet (`database_maintenance`); one waiting a day opens the `database` alert. |
 | `ductus_archive_messages` | gauge | `interface` | Messages in the archive (1.3.1), per interface that archives (`archive: true`). Only where the archive's task runs. |
 | `ductus_archive_bytes` | gauge | `interface`, `as` | What the archived messages took as received (`as="received"`) and take compressed in the archive (`as="stored"`; the index rows add about 164 bytes a message). |
 | `ductus_archive_behind_seconds` | gauge | `interface` | How far behind the archive is: everything received before now minus this is archived. About 300 (5 minutes) when it keeps up, up to an hour on a quiet interface; more means it's catching up, or no engine runs it. Partitions wait for it, so nothing is lost, but the hot store grows meanwhile. |

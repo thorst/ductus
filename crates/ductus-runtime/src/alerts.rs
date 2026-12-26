@@ -363,6 +363,8 @@ pub async fn start(engine: &Arc<Engine>) {
         let host = crate::audit::host_name();
         keys.push((alerts::engine_key(&host), host, None));
     }
+    // The database's (`database`, 1.3.2): one for the database, whichever engines share it.
+    keys.push((alerts::database_key(), "database".into(), None));
     if let Err(e) = engine.store.ensure_alerts(&keys).await {
         tracing::error!(error = %format!("{e:#}"), "could not set up alerts: none will be sent");
         return;
@@ -571,6 +573,9 @@ pub async fn evaluate(engine: &Engine) -> Result<()> {
     if crate::hangs::dir().is_some() {
         judged.push(judge_hangs(crate::hangs::found(), now, judge));
     }
+    if let Some(report) = engine.retention.maintenance.last() {
+        judged.push(judge_database(&report, now, judge));
+    }
     let rows: HashMap<String, AlertRow> =
         engine.store.alerts().await?.into_iter().map(|r| (r.key.clone(), r)).collect();
     let mut accounts = None;
@@ -642,6 +647,45 @@ fn judge_hangs(
     };
     Judged {
         key: alerts::engine_key(&host),
+        now: Judgement::Health(judge(condition)),
+        summary,
+        owner: String::new(),
+        options: AlertOptions::default(),
+    }
+}
+
+/// The database's alert (`database`): open while maintenance found needed has waited a day
+/// (`maintenance::WAITED`), as of the engine's last hourly look.
+fn judge_database(
+    report: &crate::maintenance::Report,
+    now: DateTime<Utc>,
+    judge: impl Fn(Option<Condition>) -> Now,
+) -> Judged {
+    let waited: Vec<&ductus_store::MaintenanceTask> =
+        report.waiting.iter().filter(|t| now - t.first_needed >= crate::maintenance::WAITED).collect();
+    let (condition, summary) = match waited.as_slice() {
+        [] => (None, format!("Database health {} of 100; no maintenance has waited a day.", report.score)),
+        tasks => {
+            let first = tasks[0];
+            let who = match report.maintenance {
+                "report" => "`database: { maintenance: report }`: a DBA runs it".to_string(),
+                _ => match &first.last_error {
+                    Some(e) => format!("the engine's last try failed: {e}"),
+                    None => format!("the engine hasn't been able to (its window is {})", report.window),
+                },
+            };
+            let more = if tasks.len() > 1 { format!(" and {} more", tasks.len() - 1) } else { String::new() };
+            let summary = format!(
+                "Database maintenance has waited since {}: {} ({}){more}; {who}. The Database page shows each with its statement.",
+                first.first_needed.format("%Y-%m-%d %H:%M UTC"),
+                first.task,
+                first.why
+            );
+            (Some(Condition::Database), summary)
+        }
+    };
+    Judged {
+        key: alerts::database_key(),
         now: Judgement::Health(judge(condition)),
         summary,
         owner: String::new(),

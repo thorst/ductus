@@ -226,6 +226,25 @@ doctor:
   started together don't check together
   ([nuance](../nuances/certificates.md#the-engine-checks-certificates-by-itself-and-logs-in-to-nothing-level-2)).
 
+## The engine's own tables
+
+[`database`](../reference/config/ductus.md#database) says who maintains the engine's tables in
+Postgres. By default the engine does: every hour it reads Postgres's statistics of its own tables
+and runs what they call for, what holds a table only in the window.
+
+```yaml
+# ductus.yaml, in part
+database:
+  maintenance: auto        # the default; `report`: it says what's needed and runs nothing
+  window: "01:00-05:00"    # the default: when it may compact a partition or rebuild an index
+```
+
+- **`maintenance: report`** where a DBA team runs all maintenance on the server: the Database page,
+  `GET /database` and `ductus doctor` give them the statements.
+- **`window`**: your quietest hours, on `timezone`'s clock.
+
+[The database's health](../operate/database.md) is the whole story.
+
 ## Memory for interface code
 
 [`isolates.heap_mb`](../reference/config/ductus.md#isolates) is the memory limit, in MB, of each

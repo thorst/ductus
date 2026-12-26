@@ -110,6 +110,10 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ("engine.resume", "Someone ended a drain: the engine takes messages again."),
     ("retention.change", "The engine started applying a new retention to an interface's stored messages."),
     ("retention.confirm", "Someone confirmed a shorter retention, which deletes messages past the new window."),
+    (
+        "database.maintenance",
+        "The engine maintained its own tables (`database: { maintenance: auto }`): a vacuum, an analyze, a compaction or a reindex, with the table, how long it took and its size before and after, or why it failed.",
+    ),
     ("doctor.run", "Someone ran the connection checks from the web UI or the API."),
     ("audit.export", "Someone exported the audit log."),
     (

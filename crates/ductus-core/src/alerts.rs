@@ -503,6 +503,10 @@ pub struct Rule {
     ///   (`monitor.hotspot`): they're sent one at a time, usually because one key sends far more
     ///   than the rest. Worth a warning, rarely more.
     /// - `certificate`: a certificate the engine uses or connects to nears expiry, or expired.
+    /// - `hung`: the engine hung and its service ended it and started it again (open for an hour).
+    /// - `database`: maintenance the engine's tables need has waited a day (with `database:
+    ///   { maintenance: auto }` the engine couldn't do it; with `report`, nobody did). One alert
+    ///   for the database, whichever engines share it.
     ///
     /// A paused destination never alerts: it's paused on purpose (one its `hold_after` paused is
     /// `stalled`: a person has to resume it). Required. Example: `when:
@@ -523,7 +527,8 @@ pub struct Rule {
 /// A bad health state an alert is about: a destination's (`error`, `stalled`, `behind`, `fallback`), an
 /// interface's (`stopped`, `silent`, `missed`, `keyless`, `hotspot`), a certificate's that is close to expiring or
 /// has expired (`certificate`), or the engine's: it hung and the service ended it (`hung`, 1.2.10; open for an hour
-/// after the last hang). A pause is on purpose, so it never alerts.
+/// after the last hang), or its database's: maintenance has waited a day (`database`, 1.3.2). A pause is on purpose,
+/// so it never alerts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
@@ -539,10 +544,11 @@ pub enum Condition {
     Hotspot,
     Fallback,
     Hung,
+    Database,
 }
 
 impl Condition {
-    pub const ALL: [Condition; 11] = [
+    pub const ALL: [Condition; 12] = [
         Condition::Error,
         Condition::Stalled,
         Condition::Behind,
@@ -554,6 +560,7 @@ impl Condition {
         Condition::Hotspot,
         Condition::Fallback,
         Condition::Hung,
+        Condition::Database,
     ];
 
     pub fn label(self) -> &'static str {
@@ -569,6 +576,7 @@ impl Condition {
             Condition::Hotspot => "hotspot",
             Condition::Fallback => "fallback",
             Condition::Hung => "hung",
+            Condition::Database => "database",
         }
     }
 
@@ -602,7 +610,10 @@ impl Condition {
     /// date), rather than after watching for a while: these alert even right after the engine
     /// starts.
     pub fn is_immediate(self) -> bool {
-        matches!(self, Condition::Error | Condition::Stopped | Condition::Certificate | Condition::Hung)
+        matches!(
+            self,
+            Condition::Error | Condition::Stopped | Condition::Certificate | Condition::Hung | Condition::Database
+        )
     }
 }
 
@@ -978,6 +989,12 @@ pub fn destination_key(interface: &str, destination: &str) -> String {
 /// its own service ended.
 pub fn engine_key(host: &str) -> String {
     format!("engine:{host}")
+}
+
+/// The key of the database's alert (`database`, 1.3.2): one for the database, as every engine on it
+/// reads the same maintenance table.
+pub fn database_key() -> String {
+    "database".into()
 }
 
 /// The key of a certificate's alert: the resource it belongs to (`empi`, `alerts.smtp`,
@@ -1383,7 +1400,7 @@ channels:
 rules:
   - { when: [error, stalled, stopped, hung], severity: critical, to: [oncall, chat, owner] }
   - { when: [behind, fallback, silent, missed, keyless, hotspot], severity: warning, to: [chat, owner] }
-  - { when: [certificate], severity: warning, to: [oncall] }
+  - { when: [certificate, database], severity: warning, to: [oncall] }
 ";
 
     #[test]
@@ -1407,7 +1424,7 @@ rules:
         assert_eq!(
             s.warnings(),
             [
-                "alerts: no rule names stalled, behind, stopped, silent, missed, certificate, keyless, hotspot, fallback, hung: those states won't alert"
+                "alerts: no rule names stalled, behind, stopped, silent, missed, certificate, keyless, hotspot, fallback, hung, database: those states won't alert"
             ]
         );
         assert_eq!(s.certificates.warn_days(), [30, 14, 7]);

@@ -22,7 +22,7 @@ alerts:
     chat: { webhook: { url: "${secret:TEAMS_WEBHOOK}", format: teams } }
   rules:
     - { when: [error, stalled, stopped, hung], severity: critical, to: [oncall, chat] }
-    - { when: [behind, fallback, silent, missed, keyless, hotspot, certificate], severity: warning, to: [chat] }
+    - { when: [behind, fallback, silent, missed, keyless, hotspot, certificate, database], severity: warning, to: [chat] }
   repeat: 4h
   quiet: { between: "22:00-06:00", severities: [warning] }
   heartbeat: { url: "${secret:HEARTBEAT_URL}", every: 5m }
@@ -88,6 +88,7 @@ which.
 | `hotspot` | One lane of an interface carries most of its latest messages (`monitor.hotspot`, on by default): usually one key sending far more than the rest, so its messages go one at a time ([traffic](../operate/monitoring.md#where-messages-arrive-traffic)) | warning, or none: it's about the traffic, not a fault |
 | `certificate` | A certificate the engine presents or connects to nears expiry (30, 14, 7 days) or expired (always critical) | warning |
 | `hung` | The engine on a server hung (its scheduler stopped, or its process did) and the service ended it and started it again ([the watchdog](../nuances/engines.md#a-hung-engine-is-ended-after-30-s-and-started-again-level-3)). One alert per server (`engine:<server>`), raised by the engine's next start and fine again an hour after the last hang. A hang is a defect: send us its report (`ductus report hang`; [what a hang leaves](../nuances/engines.md#a-hang-leaves-a-report-and-a-third-within-10-minutes-leaves-the-service-stopped-level-3)) | critical |
+| `database` | Maintenance the engine's own tables need has waited a day: with `database: { maintenance: auto }` the engine couldn't do it (it kept failing, its deliveries were behind each time, or the work needs its window and the window never came while it ran); with `report`, nobody ran the statement. One alert for the database (`database`), whichever engines share it; fine again once the work is done. The [Database page](../operate/database.md) lists each task with its statement | warning |
 
 `behind`, `silent` and `missed` need an interface's [`monitor`](keeping-and-watching.md#whats-expected-monitor)
 settings: nothing is expected until you say so (`keyless` is on by default for interfaces with

@@ -62,6 +62,7 @@
   - [High availability and lanes](operate/high-availability.md)
   - [Moving an engine](operate/moving.md)
   - [Retention and storage](operate/retention.md)
+  - [The database's health](operate/database.md)
   - [Editions and license files](operate/license.md)
   - [What runs, recorded](operate/deployments.md)
   - [Releases and the gate](operate/releases.md)

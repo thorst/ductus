@@ -175,6 +175,12 @@ const impact = createRoute({
 
 const owners = createRoute({ getParentRoute: () => app, path: "/owners", component: OwnersPage });
 const retention = createRoute({ getParentRoute: () => app, path: "/retention", component: RetentionPage });
+/** Its own chunk: opened when someone looks at the database's health. */
+const databasePage = createRoute({
+  getParentRoute: () => app,
+  path: "/database",
+  component: lazyRouteComponent(() => import("@/pages/database"), "DatabasePage"),
+});
 const drain = createRoute({ getParentRoute: () => app, path: "/drain", component: DrainPage });
 /** Its own chunk: opened when a connection or a certificate needs a look. */
 const doctor = createRoute({
@@ -277,6 +283,7 @@ const tree = root.addChildren([
     owners,
     documentation,
     retention,
+    databasePage,
     drain,
     doctor,
     releasesPage,

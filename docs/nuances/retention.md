@@ -34,8 +34,8 @@ What could surprise you here, why it is so, and what to do. Each entry has a lev
 - **What:** deleted messages leave space that Postgres reuses only within the same partition, and old partitions get no new messages. The disk space comes back when their partitions are dropped, at most the old window later.
 - **What to do:** to free space now, shorten and then, off-hours, `VACUUM FULL` the affected old partitions yourself (it locks each while it runs). A built-in compaction is planned.
 
-## The archive keeps everything until 1.3.2, so size the disk for it (level 1)
-- **What:** an interface with `archive: true` (1.3.1) keeps every message in the archive, compressed, past its `retention`, and nothing deletes them yet: windows for the archive come in 1.3.2. Each archived message takes its compressed size plus about 164 bytes for its index row (measured): about 500 bytes for a typical ADT message (330 compressed), 400 for a lab result, 1.9 KB for a long clinical note.
+## The archive keeps everything for now, so size the disk for it (level 1)
+- **What:** an interface with `archive: true` (1.3.1) keeps every message in the archive, compressed, past its `retention`, and nothing deletes them yet: windows for the archive come in a later 1.3 release (after database health, 1.3.2). Each archived message takes its compressed size plus about 164 bytes for its index row (measured): about 500 bytes for a typical ADT message (330 compressed), 400 for a lab result, 1.9 KB for a long clinical note.
 - **Why:** an archive that deleted on a default nobody chose would lose what someone may be obliged to keep; the windows have to be said on purpose.
 - **What to do:** before turning it on, multiply: 1M ADT messages a day is about 0.5 GB a day, 180 GB a year. Watch `ductus_archive_bytes{as="stored"}` and the database's disk. Archive the feeds someone has to look back on for years (results, orders, billing), not ADT the source systems keep anyway.
 

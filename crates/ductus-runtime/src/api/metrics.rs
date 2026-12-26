@@ -222,6 +222,18 @@ pub const METRICS: &[Metric] = &[
         help: "Disk used by the held area (as of the hourly retention run).",
     },
     Metric {
+        name: "ductus_database_health_score",
+        kind: "gauge",
+        labels: "",
+        help: "The database's health (1.3.2): 100, less 15 for each warning the engine's hourly look at its own tables found (the Database page lists them).",
+    },
+    Metric {
+        name: "ductus_database_maintenance_waiting",
+        kind: "gauge",
+        labels: "",
+        help: "Maintenance tasks found needed and not done yet (`database_maintenance`); one waiting a day opens the `database` alert.",
+    },
+    Metric {
         name: "ductus_archive_messages",
         kind: "gauge",
         labels: "interface",
@@ -535,6 +547,14 @@ pub(crate) async fn collect(engine: &Shared, out: &mut (impl Sink + Send)) -> an
         }
         family(out, "ductus_held_bytes");
         out.sample(&[], last.held.months.iter().map(|m| m.bytes).sum::<i64>().into());
+    }
+
+    // Read by the hourly maintenance run, not at each scrape.
+    if let Some(report) = engine.retention.maintenance.last() {
+        family(out, "ductus_database_health_score");
+        out.sample(&[], i64::from(report.score).into());
+        family(out, "ductus_database_maintenance_waiting");
+        out.sample(&[], (report.waiting.len() as i64).into());
     }
 
     // The archive's own table, small (a row per interface that archives): read at each scrape,

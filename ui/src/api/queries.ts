@@ -507,6 +507,12 @@ export const outbound = (q = "") =>
   });
 
 /** The latest kept connection check and its report (operators). */
+/** The database's health: the engine's last hourly look at its own tables (1.3.2). */
+export const database = queryOptions({
+  queryKey: ["database"],
+  queryFn: async () => unwrap(await api.GET("/database")),
+});
+
 export const lastDoctorRun = queryOptions({
   queryKey: ["doctor", "last"],
   queryFn: async () => {

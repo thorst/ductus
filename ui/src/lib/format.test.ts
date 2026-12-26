@@ -24,6 +24,7 @@ describe("format", () => {
     expect(count(undefined)).toBe("–");
     expect(bytes(512)).toBe("512 B");
     expect(bytes(2048)).toBe("2.0 KB");
+    expect(bytes(3 * 1024 ** 3)).toBe("3.0 GB");
     expect(ms(1.23)).toBe("1.2 ms");
     expect(ms(250.4)).toBe("250 ms");
     expect(ms(1500)).toBe("1.50 s");

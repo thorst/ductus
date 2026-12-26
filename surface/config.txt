@@ -122,6 +122,11 @@ ductus.yaml auth.session: SessionSettings
 ductus.yaml auth.token_sign_in: yes/no
 ductus.yaml auth.user_tokens: yes/no
 ductus.yaml auth: AuthSettings
+ductus.yaml database.maintenance = auto
+ductus.yaml database.maintenance = report
+ductus.yaml database.maintenance: choice
+ductus.yaml database.window: hours (06:00-22:00)
+ductus.yaml database: DatabaseSettings
 ductus.yaml doctor.mode = certificates
 ductus.yaml doctor.mode = full
 ductus.yaml doctor.mode: choice

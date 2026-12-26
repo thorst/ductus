@@ -632,7 +632,7 @@ Which health states alert, how badly, and to whom. Each state is matched by the 
 
 ### `alerts.rules.when`
 
-**Type:** list of `error`, `stalled`, `behind`, `stopped`, `silent`, `missed`, `certificate`, `keyless`, `hotspot`, `fallback`, `hung` · **Required**
+**Type:** list of `error`, `stalled`, `behind`, `stopped`, `silent`, `missed`, `certificate`, `keyless`, `hotspot`, `fallback`, `hung`, `database` · **Required**
 
 The health states this rule covers:
 
@@ -646,6 +646,8 @@ The health states this rule covers:
 - `keyless`: an interface's ordering or dedupe keys read empty in most of its latest messages (`monitor.empty_keys`): usually a key path that doesn't match the sender's.
 - `hotspot`: one lane of an interface carries most of its latest messages (`monitor.hotspot`): they're sent one at a time, usually because one key sends far more than the rest. Worth a warning, rarely more.
 - `certificate`: a certificate the engine uses or connects to nears expiry, or expired.
+- `hung`: the engine hung and its service ended it and started it again (open for an hour).
+- `database`: maintenance the engine's tables need has waited a day (with `database: { maintenance: auto }` the engine couldn't do it; with `report`, nobody did). One alert for the database, whichever engines share it.
 
 A paused destination never alerts: it's paused on purpose (one its `hold_after` paused is `stalled`: a person has to resume it). Required. Example: `when: [error, stalled, stopped]`.
 
@@ -779,6 +781,29 @@ What a check covers:
 - `full`: everything `ductus doctor` checks, logins included (databases, SFTP, the directory), so a changed password is noticed before a message needs it.
 
 Use `full` where the servers' owners agree to a login every `schedule`. Default: `certificates`. Example: `mode: full`.
+
+### `database`
+
+**Type:** settings, below
+
+The engine's care of its own tables in Postgres: whether it runs the maintenance its measurements call for (`maintenance`), and the hours it may run what locks a table (`window`). Default: `maintenance: auto`, `window: "01:00-05:00"`. See docs/operate/database.md.
+
+### `database.maintenance`
+
+**Type:** `auto`, `report`
+
+Who maintains the engine's tables:
+
+- `auto`: the engine. Every hour it reads Postgres's statistics of its tables and runs what they call for, one statement at a time and never while its deliveries are behind: a `VACUUM` where autovacuum has fallen behind, an `ANALYZE` where statistics are stale, and in the `window`, a `VACUUM FULL` of a partition that is mostly empty space (after a shorter retention deleted most of it) and a `REINDEX CONCURRENTLY` of an invalid index. Each is logged and recorded in the audit log.
+- `report`: a DBA. The engine runs nothing; the Database page, `GET /database` and `ductus doctor` show what's needed and the statement to run.
+
+Either way the engine never touches the server's settings, its backups, or tables and indexes it didn't make, and never drops an index of its own. Use `report` where a DBA team runs all maintenance on the server and wants nothing run they didn't schedule. Default: `auto`. Example: `maintenance: report`.
+
+### `database.window`
+
+**Type:** hours (06:00-22:00)
+
+The hours (on `timezone`'s clock) the engine may run maintenance that holds a table or reads it whole: compacting a partition (`VACUUM FULL` holds it for as long as it takes: seconds for a few hundred MB, minutes for gigabytes) and rebuilding an invalid index. Vacuums and analyzes that block nothing run any hour. Pick your quietest hours; work needed for a day without being done opens the `database` alert. Default: `"01:00-05:00"`. Example: `window: "22:00-04:00"`.
 
 ### `telemetry`
 

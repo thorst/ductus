@@ -18,7 +18,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 ## By subject
 
 - [Messages and delivery](delivery.md) (7)
-- [The store (Postgres)](store.md) (9)
+- [The store (Postgres)](store.md) (13)
 - [Several engines on one database](engines.md) (17)
 - [Retention](retention.md) (12)
 - [Several destinations](destinations.md) (13)
@@ -60,7 +60,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 ## Level 1: Foundations (54)
 
 - [Retention is 1, 3 or 7 weeks, not any number of days](retention.md#retention-is-1-3-or-7-weeks-not-any-number-of-days-level-1) (Retention)
-- [The archive keeps everything until 1.3.2, so size the disk for it](retention.md#the-archive-keeps-everything-until-132-so-size-the-disk-for-it-level-1) (Retention)
+- [The archive keeps everything for now, so size the disk for it](retention.md#the-archive-keeps-everything-for-now-so-size-the-disk-for-it-level-1) (Retention)
 - [Missing fields read as "" and never throw](transforms.md#missing-fields-read-as--and-never-throw-level-1) (Writing transforms)
 - [`return null` filters; throwing quarantines](transforms.md#return-null-filters-throwing-quarantines-level-1) (Writing transforms)
 - [Fixtures can be read only inside a test](transforms.md#fixtures-can-be-read-only-inside-a-test-level-1) (Writing transforms)
@@ -288,7 +288,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [What goes to the Event Log, and what only to the files](windows.md#what-goes-to-the-event-log-and-what-only-to-the-files-level-2) (Windows)
 - [The Windows service can only touch what you give it](windows.md#the-windows-service-can-only-touch-what-you-give-it-level-2) (Windows)
 
-## Level 3: Professional (151)
+## Level 3: Professional (154)
 
 - [A message can be delivered twice](delivery.md#a-message-can-be-delivered-twice-level-3) (Messages and delivery)
 - [Your transform can run more than once for the same message](delivery.md#your-transform-can-run-more-than-once-for-the-same-message-level-3) (Messages and delivery)
@@ -298,6 +298,9 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [Each strict ACK waits for one round trip to the database and its flush](store.md#each-strict-ack-waits-for-one-round-trip-to-the-database-and-its-flush-level-3) (The store (Postgres))
 - [Postgres's tuning settings barely move what the engine gets; the disk and the distance do](store.md#postgress-tuning-settings-barely-move-what-the-engine-gets-the-disk-and-the-distance-do-level-3) (The store (Postgres))
 - [A URL with `&` in the settings file can't be read by a shell's `source`](store.md#a-url-with--in-the-settings-file-cant-be-read-by-a-shells-source-level-3) (The store (Postgres))
+- [The engine maintains its own tables, and compacts a partition only in its window](store.md#the-engine-maintains-its-own-tables-and-compacts-a-partition-only-in-its-window-level-3) (The store (Postgres))
+- [`maintenance: report` runs nothing; work waiting a day alerts](store.md#maintenance-report-runs-nothing-work-waiting-a-day-alerts-level-3) (The store (Postgres))
+- [An index you add to the engine's tables is reported, never dropped](store.md#an-index-you-add-to-the-engines-tables-is-reported-never-dropped-level-3) (The store (Postgres))
 - [`started` comes before the audit row, retention and alerts are in place](engines.md#started-comes-before-the-audit-row-retention-and-alerts-are-in-place-level-3) (Several engines on one database)
 - [A dead engine's interfaces are free at once; a vanished host's within ~25 s](engines.md#a-dead-engines-interfaces-are-free-at-once-a-vanished-hosts-within-25-s-level-3) (Several engines on one database)
 - [A hung engine is ended after 30 s and started again](engines.md#a-hung-engine-is-ended-after-30-s-and-started-again-level-3) (Several engines on one database)
@@ -497,9 +500,10 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [The first history read after a deploy walks git; later ones don't](deployments.md#the-first-history-read-after-a-deploy-walks-git-later-ones-dont-level-4) (What runs, recorded)
 - [`import()` with a computed name isn't counted](deployments.md#import-with-a-computed-name-isnt-counted-level-4) (What runs, recorded)
 
-## Level 5: Expert (5)
+## Level 5: Expert (6)
 
 - [A "done" marker can't prevent duplicates](delivery.md#a-done-marker-cant-prevent-duplicates-level-5) (Messages and delivery)
+- [Partitions made before 1.3.2 keep the server's autovacuum settings](store.md#partitions-made-before-132-keep-the-servers-autovacuum-settings-level-5) (The store (Postgres))
 - [A runaway is blamed on the interface, not the destination](destinations.md#a-runaway-is-blamed-on-the-interface-not-the-destination-level-5) (Several destinations)
 - [A handover that fails after storing messages in new lanes leaves them for the next start](ordering.md#a-handover-that-fails-after-storing-messages-in-new-lanes-leaves-them-for-the-next-start-level-5) (Order, retries and durability)
 - [A runaway after `await` interrupts every async transform on its thread](runaway.md#a-runaway-after-await-interrupts-every-async-transform-on-its-thread-level-5) (Runaway scripts)

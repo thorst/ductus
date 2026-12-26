@@ -50,6 +50,7 @@ pub mod licensing;
 mod limiter;
 pub mod link;
 pub mod load_test;
+pub mod maintenance;
 pub mod mssql;
 pub mod oauth;
 pub mod otlp;
@@ -662,7 +663,8 @@ async fn run_engine(root: &Path, database_url: &str, mut options: EngineOptions)
         configs.iter().filter(|c| !c.responds()).map(|c| retention::Configured::of(c, defaults)).collect();
     // What the audit log's hourly job needs: how long each interface keeps its messages.
     let retention_days: Vec<(String, i32)> = configured.iter().map(|c| (c.name.clone(), i32::from(c.days))).collect();
-    let retention = retention::Retention::new(store.clone(), configured, defaults, ended.clone())
+    let maintenance = maintenance::Maintenance::new(store.clone(), settings.database, settings.timezone);
+    let retention = retention::Retention::new(store.clone(), configured, defaults, maintenance, ended.clone())
         .await
         .context("reading retention")?;
     // Which interfaces have messages waiting, known once they're this engine's (`take_charge`).
@@ -1167,6 +1169,7 @@ async fn run_engine(root: &Path, database_url: &str, mut options: EngineOptions)
                 audit::handed_over(&engine, handed).await;
             }
             alerts::start(&engine).await;
+            maintenance::watch_behind(&engine);
             certificates::start(&engine, certificate_changes).await;
             otlp::start(&engine);
             queue_check::start(&engine);

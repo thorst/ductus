@@ -685,6 +685,7 @@ impl Run<'_> {
         }
         self.settings(&mut connection).await;
         self.admins(&mut connection).await;
+        self.health(&mut connection).await;
         endpoint
     }
 
@@ -724,6 +725,52 @@ impl Run<'_> {
         for f in found {
             let kind = if f.warning { "" } else { " (tuning)" };
             self.advise(format!("{}{kind}: {}", f.code, f.text));
+        }
+    }
+
+    /// The engine's tables and indexes, as its hourly maintenance reads them (1.3.2,
+    /// `maintenance`): a warning for each finding that is one, with its `DOC` code and the
+    /// statement that fixes it (the engine runs most of them itself with `database: { maintenance:
+    /// auto }`). Said only where the engine's tables are there and this new.
+    async fn health(&mut self, connection: &mut PgConnection) {
+        let read = async {
+            let survey = ductus_store::health::survey(connection, &ductus_store::Ours::from_migrations()).await?;
+            let waiting = ductus_store::health::tasks(connection).await?;
+            anyhow::Ok((survey, waiting))
+        };
+        let Ok(Ok((survey, waiting))) = tokio::time::timeout(self.timeout, read).await else { return };
+        let now = Utc::now();
+        let planned = crate::maintenance::plan(&survey, now);
+        let found =
+            crate::maintenance::findings(&survey, &planned, &waiting, ductus_core::settings::Maintenance::Auto, now);
+        let score = crate::maintenance::score(&found);
+        let warned = found.iter().any(|f| f.severity == "warning");
+        let size = format!("{:.1} GB", survey.database_bytes as f64 / 1_073_741_824.0);
+        self.step(
+            "health",
+            if warned { Outcome::Warn } else { Outcome::Ok },
+            format!(
+                "{score} of 100: {} tables and partitions, {} indexes, {size}{}",
+                survey.tables.len(),
+                survey.indexes.len(),
+                if found.is_empty() {
+                    ", nothing needs doing".to_string()
+                } else {
+                    format!(", {} findings", found.len())
+                }
+            ),
+        );
+        for f in found {
+            let kind = if f.severity == "warning" { "" } else { " (note)" };
+            let fix = match (&f.statement, f.automatic) {
+                (Some(s), true) => format!(
+                    " The engine runs `{s}` itself with `maintenance: auto`{}.",
+                    if f.window { ", in its window" } else { "" }
+                ),
+                (Some(s), false) => format!(" To fix it: `{s}`."),
+                (None, _) => String::new(),
+            };
+            self.advise(format!("{}{kind}: `{}`: {}.{fix}", f.code, f.target, f.text));
         }
     }
 

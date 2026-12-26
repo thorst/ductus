@@ -211,6 +211,23 @@ DELETE /session sign_out
 DELETE /tokens/{name} revoke_token
 DELETE /users/{id}/second-factor reset_second_factor
 DELETE /users/{id}/sessions end_user_sessions
+DatabaseHealth.at: text
+DatabaseHealth.counted_since: text
+DatabaseHealth.database_bytes: integer
+DatabaseHealth.findings: list of Finding
+DatabaseHealth.held_back: text
+DatabaseHealth.indexes: list of Index
+DatabaseHealth.indexes_total: integer
+DatabaseHealth.maintenance: text
+DatabaseHealth.ran: list of Ran
+DatabaseHealth.score: integer
+DatabaseHealth.server_major: integer
+DatabaseHealth.statements: list of Statement
+DatabaseHealth.tables: list of Table
+DatabaseHealth.tables_total: integer
+DatabaseHealth.waiting: list of Waiting
+DatabaseHealth.window: text
+DatabaseHealth.window_open: boolean
 DecidedBy.deployed: Deployed
 DecidedBy.hash: text
 DecidedBy.version: text
@@ -397,6 +414,13 @@ ErrorBody.error: text
 FallbackInfo.after_seconds: integer
 FallbackInfo.connector: text
 FallbackInfo.sent: integer
+Finding.automatic: boolean
+Finding.code: text
+Finding.severity: text
+Finding.statement: text
+Finding.target: text
+Finding.text: text
+Finding.window: boolean
 FindingInfo.kind: text
 FindingInfo.lane: integer
 FindingInfo.share: number
@@ -412,6 +436,7 @@ GET /alerts/channels list_alert_channels
 GET /alerts/{id} get_alert
 GET /audit list_audit
 GET /certificates list_certificates
+GET /database get_database
 GET /deployments list_deployments
 GET /deployments/scheduled list_scheduled_deployments
 GET /docs get_docs_report
@@ -593,6 +618,14 @@ ImpactReport.matched: integer
 ImpactReport.next_before: text
 ImpactReport.query: text
 ImpactReport.total: integer
+Index.bytes: integer
+Index.leftover: boolean
+Index.name: text
+Index.ours: boolean
+Index.scans: integer
+Index.table: text
+Index.unique: boolean
+Index.valid: boolean
 InstallLicense.file: text
 InterfaceCounts.duplicates: integer
 InterfaceCounts.receive: Timing
@@ -979,6 +1012,13 @@ QuarantinedDelivery.ordering_key: text
 QuarantinedDelivery.quarantined_at: text
 QuarantinedDelivery.received_at: text
 QuarantinedDelivery.size: integer
+Ran.action: text
+Ran.at: text
+Ran.bytes_after: integer
+Ran.bytes_before: integer
+Ran.error: text
+Ran.target: text
+Ran.took_ms: integer
 Rates.done_per_min: number
 Rates.received_per_min: number
 Rates.send_ms: number
@@ -1163,6 +1203,10 @@ SourceTls.certificate: text
 SourceTls.clients_ca: text
 SourceTls.protocol: text
 SourceTls.subjects: list of text
+Statement.calls: integer
+Statement.mean_ms: number
+Statement.query: text
+Statement.total_ms: number
 Step.detail: text
 Step.name: text
 Step.outcome: Outcome
@@ -1172,6 +1216,15 @@ Stored.new_folders: integer
 Stored.new_places: integer
 SystemInfo.application: text
 SystemInfo.vendor: text
+Table.bytes: integer
+Table.changed_since_analyze: integer
+Table.dead_rows: integer
+Table.family: text
+Table.free_share: number
+Table.last_analyze: text
+Table.last_vacuum: text
+Table.name: text
+Table.rows: number
 TestResult.channel: text
 TestResult.sent: boolean
 ThenInfo.code_version: text
@@ -1276,6 +1329,14 @@ UserUpdate.display_name: text
 UserUpdate.email: text
 UserUpdate.permissions: list of text
 UserUpdate.role: text
+Waiting.action: text
+Waiting.first_needed: text
+Waiting.last_error: text
+Waiting.last_tried: text
+Waiting.target: text
+Waiting.task: text
+Waiting.tries: integer
+Waiting.why: text
 WorkerInfo.blocked_by: integer
 WorkerInfo.lanes_waiting: integer
 WorkerInfo.waiting: integer
@@ -1369,6 +1430,7 @@ end_user_sessions path id: integer
 get_alert answers 200 application/json: AlertDetail
 get_alert answers 404 application/json: ErrorBody
 get_alert path id: integer
+get_database answers 200 application/json: DatabaseHealth
 get_docs_report answers 200 application/json: DocsReport
 get_docs_report answers 400 application/json: ErrorBody
 get_docs_report query before: text

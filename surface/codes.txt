@@ -5,6 +5,7 @@ audit alert.silence
 audit alert.test
 audit alert.unsilence
 audit audit.export
+audit database.maintenance
 audit destination.pause
 audit destination.pause_key
 audit destination.resend
@@ -114,6 +115,8 @@ metric ductus_certificate_expiry_seconds label port
 metric ductus_certificate_expiry_seconds label resource
 metric ductus_certificate_expiry_seconds label side
 metric ductus_certificate_expiry_seconds: gauge
+metric ductus_database_health_score: gauge
+metric ductus_database_maintenance_waiting: gauge
 metric ductus_deliveries_total label destination
 metric ductus_deliveries_total label interface
 metric ductus_deliveries_total label outcome
