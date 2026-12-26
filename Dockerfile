@@ -15,7 +15,7 @@
 # Rocky's security fixes. CI scans the image built here (scripts/dev/scan-image.sh).
 
 # The web UI, embedded in the binary. The same files on every machine, so built on the builder's.
-FROM --platform=$BUILDPLATFORM node:24-trixie-slim@sha256:83079001d4ca6bf276035aa1c7b819b9542fc87a858a4fdc52ccc014bbf92143 AS ui
+FROM --platform=$BUILDPLATFORM node:24-trixie-slim@sha256:fc3d17e5f2086c620cceb5410af6a7b1e44e6e3079865fbd991101784c896fe6 AS ui
 WORKDIR /src/ui
 COPY ui/package.json ui/package-lock.json ./
 RUN npm ci --no-audit --no-fund
@@ -54,7 +54,7 @@ RUN --mount=type=cache,target=/root/.cargo/registry \
 # The .deb and .rpm (nfpm, packaging/linux/nfpm.yaml). Pinned by version and digest, so a release
 # can be packaged again the same way; bumped on purpose (the digest: docker buildx imagetools
 # inspect ghcr.io/goreleaser/nfpm:<version>).
-FROM ghcr.io/goreleaser/nfpm:v2.49.0@sha256:9ea46a59c4d055ef7071b22f3520b53e8dad98e18043b2f881b53bd7ffec634e AS package-build
+FROM ghcr.io/goreleaser/nfpm:v2.49.2@sha256:e99e1949b642d2062086ad5d26e83259ff063ee5e05d7dfec2d031af6d3e9c61 AS package-build
 ARG VERSION=0.0.0-dev
 # nfpm takes Go's names (amd64, arm64), Docker's too, and writes each format's own: the .deb is
 # _amd64/_arm64, the .rpm .x86_64/.aarch64.
@@ -72,7 +72,7 @@ RUN mkdir /out \
 # TypeScript's compiler in `typescript/` beside it, the license, and the unit and settings file as
 # samples; for `ductus upgrade --check` before installing, and servers without a package manager's
 # access.
-FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS archive-build
+FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 AS archive-build
 ARG VERSION=0.0.0-dev
 ARG TARGETARCH
 COPY scripts/dev/tsc.sh /tmp/tsc.sh
@@ -87,7 +87,7 @@ COPY --from=package-build /out/ /
 COPY --from=archive-build /out/ /
 
 # The image (the default target).
-FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
 # Debian's security fixes first: its images are rebuilt only every few weeks, and the digest above
 # can be weeks behind a glibc fix (2026-12-09: glibc's two highs fixed by Debian, the newest
 # trixie-slim still without them). Then CA certificates: TLS to receivers, APIs and databases is
