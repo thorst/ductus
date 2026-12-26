@@ -6637,8 +6637,8 @@ async fn keyed(pool: &sqlx::PgPool, t: &Iface, days: i32, key: &str, control: &s
 
 /// Search (1.3.4) finds a key's or a control id's messages in the hot store and the archive,
 /// newest first: one in both shown once (the hot copy, said to be archived), one only archived
-/// said so, with whether its payload is still kept. Pages by the last one; nothing to search by
-/// is refused.
+/// said so, with whether its payload is still kept, a page at a time. Without a key (1.3.4b) it
+/// scans at most 31 days: by interface, type or content, the hot store's and then the archive's.
 #[tokio::test]
 async fn search_finds_a_key_in_the_hot_store_and_the_archive() {
     use ductus_store::Search;
@@ -6658,35 +6658,78 @@ async fn search_finds_a_key_in_the_hot_store_and_the_archive() {
     sqlx::query("DELETE FROM messages WHERE id = $1").bind(old).execute(&pool).await.unwrap();
 
     let by_key = Search { key: Some(key.clone()), limit: 50, ..Default::default() };
+    let ids = |s: &ductus_store::Searched| s.found.iter().map(|f| f.id).collect::<Vec<_>>();
     let found = store.search(&by_key).await.unwrap();
-    let ids: Vec<i64> = found.iter().map(|f| f.id).collect();
-    assert_eq!(ids, [recent, quarantined, old], "newest first, each once, never the other key's ({other})");
+    assert_eq!(ids(&found), [recent, quarantined, old], "newest first, each once, never the other key's ({other})");
+    let found = found.found;
     assert!(found[0].hot && found[0].archived && found[0].payload_kept, "{:?}", found[0]);
-    assert_eq!(found[0].message_type.as_deref(), Some("ADT^A08"), "its type from the archive");
+    assert_eq!(found[0].message_type.as_deref(), Some("ADT^A08"), "the hot store's type, read from its MSH");
     assert!(!found[2].hot && found[2].archived && found[2].payload_kept, "archived only: {:?}", found[2]);
 
-    // Past its payload window (as a window of 0 writes it): only that it came.
+    let by_control = Search { control_id: Some(format!("{key}-c1")), limit: 50, ..Default::default() };
+    assert_eq!(ids(&store.search(&by_control).await.unwrap()), [old]);
+    let quarantined_only = Search { status: Some(Status::Quarantined), ..by_key.clone() };
+    assert_eq!(ids(&store.search(&quarantined_only).await.unwrap()), [quarantined]);
+    let lately = Search { from: Some(chrono::Utc::now() - chrono::TimeDelta::days(10)), ..by_key.clone() };
+    assert_eq!(ids(&store.search(&lately).await.unwrap()), [recent]);
+    let typed = Search { message_type: Some("ADT^*".into()), ..by_key.clone() };
+    assert_eq!(ids(&store.search(&typed).await.unwrap()), [recent, quarantined, old]);
+    let other_type = Search { message_type: Some("ORM^*".into()), ..by_key.clone() };
+    assert!(store.search(&other_type).await.unwrap().found.is_empty());
+    // A page at a time.
+    let first = store.search(&Search { limit: 1, ..by_key.clone() }).await.unwrap();
+    assert_eq!(ids(&first), [recent]);
+    let next = Search { limit: 1, page: first.next, ..by_key.clone() };
+    assert_eq!(ids(&store.search(&next).await.unwrap()), [quarantined]);
+
+    // 1.3.4b: without a key or control id, a scan of the dates (at most 31 days): the hot store's
+    // newest first, then the archive's (those not hot any more).
+    let now = chrono::Utc::now();
+    let scan = Search { interface: Some(a.name.clone()), limit: 50, ..Default::default() };
+    let all = store.search(&scan).await.unwrap();
+    assert_eq!(ids(&all), [other, recent, quarantined], "the last 31 days; the 40-day-old one is outside");
+    assert!(all.next.is_none() && all.found.iter().all(|f| f.hot), "{all:?}");
+    let by_text = Search { text: Some(format!("{key}-c2")), ..scan.clone() };
+    assert_eq!(ids(&store.search(&by_text).await.unwrap()), [quarantined], "the payload's bytes");
+    let in_archive = Search {
+        text: Some(format!("{key}-c1")),
+        from: Some(now - chrono::TimeDelta::days(45)),
+        to: Some(now - chrono::TimeDelta::days(30)),
+        ..scan.clone()
+    };
+    let archived = store.search(&in_archive).await.unwrap();
+    assert_eq!(ids(&archived), [old], "read from its segment");
+    assert!(archived.found[0].archived && !archived.found[0].hot);
+    assert!(
+        store.search(&Search { text: Some("not in any".into()), ..in_archive.clone() }).await.unwrap().found.is_empty()
+    );
+    let types = Search { message_type: Some("ADT^A08".into()), ..scan.clone() };
+    assert_eq!(ids(&store.search(&types).await.unwrap()), [other, recent, quarantined]);
+    let too_long = Search { from: Some(now - chrono::TimeDelta::days(40)), ..scan.clone() };
+    assert!(format!("{:#}", store.search(&too_long).await.unwrap_err()).contains("at most 31 days"));
+    // Paged: one at a time through the hot store, then on into the archive.
+    let wide = Search {
+        from: Some(now - chrono::TimeDelta::days(41)),
+        to: Some(now - chrono::TimeDelta::days(10)),
+        limit: 1,
+        ..scan.clone()
+    };
+    let one = store.search(&wide).await.unwrap();
+    assert_eq!(ids(&one), [quarantined]);
+    assert!(matches!(one.next, Some(ductus_store::Page::Hot(_)) | Some(ductus_store::Page::Archive(..))), "{one:?}");
+    let two = store.search(&Search { page: one.next, ..wide.clone() }).await.unwrap();
+    assert_eq!(ids(&two), [old], "the archive's");
+    let mixed = Search { page: one.next, ..by_key.clone() };
+    assert!(format!("{:#}", store.search(&mixed).await.unwrap_err()).contains("another search's"));
+
+    // Past its payload window (as a window of 0 writes it): only that it came, and no content.
     sqlx::query("UPDATE archive_index SET segment_id = NULL WHERE message_id = $1")
         .bind(old)
         .execute(&pool)
         .await
         .unwrap();
-    let found = store.search(&by_key).await.unwrap();
+    let found = store.search(&by_key).await.unwrap().found;
     assert!(!found[2].payload_kept, "{:?}", found[2]);
-
-    let by_control = Search { control_id: Some(format!("{key}-c1")), limit: 50, ..Default::default() };
-    assert_eq!(store.search(&by_control).await.unwrap().iter().map(|f| f.id).collect::<Vec<_>>(), [old]);
-    let quarantined_only = Search { status: Some(Status::Quarantined), ..by_key.clone() };
-    assert_eq!(store.search(&quarantined_only).await.unwrap().iter().map(|f| f.id).collect::<Vec<_>>(), [quarantined]);
-    let lately = Search { from: Some(chrono::Utc::now() - chrono::TimeDelta::days(10)), ..by_key.clone() };
-    assert_eq!(store.search(&lately).await.unwrap().iter().map(|f| f.id).collect::<Vec<_>>(), [recent]);
-    // A page at a time.
-    let first = store.search(&Search { limit: 1, ..by_key.clone() }).await.unwrap();
-    assert_eq!(first.iter().map(|f| f.id).collect::<Vec<_>>(), [recent]);
-    let next = Search { limit: 1, before: Some((first[0].received_at, first[0].id)), ..by_key.clone() };
-    assert_eq!(store.search(&next).await.unwrap().iter().map(|f| f.id).collect::<Vec<_>>(), [quarantined]);
-    let nothing = store.search(&Search { interface: Some(a.name.clone()), limit: 50, ..Default::default() }).await;
-    assert!(format!("{:#}", nothing.unwrap_err()).contains("say what to search for"));
 
     store.set_archiving(&[(a.name.clone(), false)]).await.unwrap();
     sqlx::query("DELETE FROM messages WHERE interface = $1").bind(&a.name).execute(&pool).await.unwrap();
@@ -6726,6 +6769,11 @@ async fn the_search_indexes_are_built_on_the_partitions_made_before_them() {
         assert!(ours.iter().all(|i| i.ours));
         let missing: Vec<(String, ductus_store::MissingIndex)> =
             ours.iter().flat_map(|i| i.missing.iter().map(|m| (i.name.clone(), m.clone()))).collect();
+        // A search by key says how many partitions it read without the index.
+        let by_key = ductus_store::Search { key: Some("no-such-key".into()), limit: 1, ..Default::default() };
+        let unindexed = store.search(&by_key).await.unwrap().unindexed;
+        let keyless = missing.iter().filter(|(root, _)| root == "messages_by_key").count() as i64;
+        assert_eq!(unindexed, keyless, "{missing:?}");
         if missing.is_empty() {
             assert!(ours.iter().all(|i| i.valid), "valid once every partition has them: {ours:?}");
             break;
@@ -6848,4 +6896,28 @@ async fn maintenance_tasks_are_kept_until_done_or_no_longer_needed() {
     lock.release().await;
     let again = maintenance_lock(&store).await;
     again.release().await;
+}
+
+/// The hot store's type (`ductus_message_type`, migration 0057, SQL) reads MSH-9 as the archive's
+/// does (`message_type`, Rust): a search by type finds the same messages in either.
+#[tokio::test]
+async fn the_sql_message_type_reads_msh_9_as_the_archive_does() {
+    let Some(_store) = store().await else { return };
+    let pool = sqlx::PgPool::connect(&std::env::var("DUCTUS_TEST_DATABASE_URL").unwrap()).await.unwrap();
+    let payloads: [&[u8]; 9] = [
+        b"MSH|^~\\&|A|B|C|D|20261225||ADT^A08^ADT_A01|1|P|2.5\rPID|1",
+        b"MSH|^~\\&|A|B|C|D|20261225||ORM|1|P|2.5\r",
+        b"MSH#^~\\&#A#B#C#D#20261225##ORU^R01#1#P#2.5\n",
+        b"MSH|^~\\&|A|B|C|D|20261225||^A01|1",
+        b"MSH|^~\\&|A|B|C|D|20261225||",
+        b"MSH|",
+        b"{\"resourceType\":\"Patient\"}",
+        b"MSH|^~\\&|A|B|C|D|20261225||ADT^A08",
+        b"",
+    ];
+    for p in payloads {
+        let sql: Option<String> =
+            sqlx::query_scalar("SELECT ductus_message_type($1)").bind(p).fetch_one(&pool).await.unwrap();
+        assert_eq!(sql, ductus_store::message_type(p), "{:?}", String::from_utf8_lossy(p));
+    }
 }

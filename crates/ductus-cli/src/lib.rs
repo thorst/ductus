@@ -1086,17 +1086,26 @@ enum Command {
         #[command(flatten)]
         api: ApiArgs,
     },
-    /// Find messages by their key (the MRN, for HL7 by default) or control id (MSH-10), in the hot
-    /// store and the archive (1.3.4), newest first: when, which interface, status, where it is
-    /// (`hot`, `archived`, or both) and whether its payload is still kept. Through the running
-    /// engine's REST API (a token with the `payloads` permission: a key is usually an MRN). Each
-    /// search is in the audit log.
+    /// Find messages in the hot store and the archive (1.3.4), newest first: when, which interface,
+    /// status, where it is (`hot`, `archived`, or both) and whether its payload is still kept. By
+    /// key (the MRN, for HL7: `ordering.key`) or control id (MSH-10), an index lookup over any
+    /// dates; by `--text`, `--type`, or interface, status and dates alone, a scan of at most 31
+    /// days, printed as the engine reads (about a second a page). Through the running engine's
+    /// REST API; a key, control id or text needs a token with the `payloads` permission (a key is
+    /// usually an MRN). Each search is in the audit log.
     Search {
         /// The ordering key's value, exactly (`1000034`).
         key: Option<String>,
         /// MSH-10, exactly, instead of (or as well as) the key.
         #[arg(long)]
         control_id: Option<String>,
+        /// Text the message contains, as received (case matters): reads every message in the
+        /// dates, at most 31 days (by default the last 31).
+        #[arg(long)]
+        text: Option<String>,
+        /// MSH-9's code and event (`ADT^A08`); `*` matches any run of characters (`ADT^*`).
+        #[arg(long = "type", value_name = "TYPE")]
+        message_type: Option<String>,
         /// Only this interface's.
         #[arg(long)]
         interface: Option<String>,
@@ -2436,8 +2445,8 @@ async fn run(cli: Cli) -> Result<()> {
         Command::Hotspots { interface: Some(interface), lanes, traffic: true, last, api } => {
             admin::traffic(admin::Remote::new(&api.api, api.token)?, &interface, lanes, last).await
         }
-        Command::Search { key, control_id, interface, status, from, to, limit, json, api } => {
-            let terms = admin::SearchTerms { key, control_id, interface, status, from, to, limit };
+        Command::Search { key, control_id, text, message_type, interface, status, from, to, limit, json, api } => {
+            let terms = admin::SearchTerms { key, control_id, text, message_type, interface, status, from, to, limit };
             admin::search(admin::Remote::new(&api.api, api.token)?, &terms, json).await
         }
         Command::Hotspots { interface, lanes, api, .. } => {

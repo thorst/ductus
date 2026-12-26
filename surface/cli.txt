@@ -425,9 +425,11 @@ ductus search --interface <INTERFACE>
 ductus search --json
 ductus search --limit <LIMIT>
 ductus search --status <STATUS>
+ductus search --text <TEXT>
 ductus search --to <TO>
 ductus search --token <TOKEN>
 ductus search --token from DUCTUS_API_TOKEN
+ductus search --type <TYPE>
 ductus search <KEY>
 ductus secret
 ductus secret init

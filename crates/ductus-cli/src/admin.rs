@@ -1029,11 +1029,12 @@ pub async fn traffic(remote: Remote, interface: &str, lanes: Option<usize>, last
     Ok(())
 }
 
-/// `ductus hotspots [interface]`: where each destination's backlog sits, lane by lane.
 /// `ductus search`'s terms, as given.
 pub struct SearchTerms {
     pub key: Option<String>,
     pub control_id: Option<String>,
+    pub text: Option<String>,
+    pub message_type: Option<String>,
     pub interface: Option<String>,
     pub status: Option<String>,
     pub from: Option<String>,
@@ -1049,55 +1050,83 @@ fn search_time(at: &str) -> String {
     }
 }
 
-/// `ductus search`: a key's or a control id's messages, hot and archived, newest first.
+/// `ductus search`: messages, hot and archived, newest first. By key or control id one page; a
+/// scan (by text, type, or interface, status and dates alone) page after page as the engine reads
+/// (about a second each), printed as they come, until `--limit` are found or its dates are read.
 pub async fn search(remote: Remote, t: &SearchTerms, json: bool) -> Result<()> {
-    if t.key.is_none() && t.control_id.is_none() {
-        bail!("say what to search for: a key (`ductus search 1000034`) or `--control-id`");
+    let (from, to) = (t.from.as_deref().map(search_time), t.to.as_deref().map(search_time));
+    let limit = t.limit.unwrap_or(50).clamp(1, 500) as usize;
+    let scans = t.text.is_some() || (t.key.is_none() && t.control_id.is_none());
+    let mut found = 0;
+    let mut page: Option<String> = None;
+    loop {
+        let rest = (limit - found).to_string();
+        let mut query: Vec<(&str, &str)> = vec![("limit", &rest)];
+        query.extend(t.key.as_deref().map(|k| ("key", k)));
+        query.extend(t.control_id.as_deref().map(|c| ("control_id", c)));
+        query.extend(t.text.as_deref().map(|x| ("text", x)));
+        query.extend(t.message_type.as_deref().map(|x| ("type", x)));
+        query.extend(t.interface.as_deref().map(|i| ("interface", i)));
+        query.extend(t.status.as_deref().map(|s| ("status", s)));
+        query.extend(from.as_deref().map(|f| ("from", f)));
+        query.extend(to.as_deref().map(|t| ("to", t)));
+        query.extend(page.as_deref().map(|p| ("page", p)));
+        let answer = remote.get_with("/search", &query).await?;
+        if json {
+            println!("{}", serde_json::to_string_pretty(&answer)?);
+            return Ok(());
+        }
+        let messages = answer["messages"].as_array().cloned().unwrap_or_default();
+        found += messages.len();
+        for m in &messages {
+            print_found(m);
+        }
+        if let Some(n) = answer["unindexed"].as_i64().filter(|n| *n > 0) {
+            eprintln!(
+                "{n} partition(s) made before 1.3.4 searched without the index, slower: database maintenance builds it (DOC023)"
+            );
+        }
+        page = answer["next"].as_str().map(String::from);
+        match (&page, found >= limit, scans) {
+            (None, _, _) => break,
+            (Some(_), true, _) | (Some(_), _, false) => {
+                println!("… more: narrow it with --from/--to, or raise --limit (at most 500)");
+                break;
+            }
+            (Some(_), false, true) => {
+                if let Some(at) = answer["scanned_to"].as_str() {
+                    eprintln!("… searched back to {}", at.get(..19).unwrap_or(at).replace('T', " "));
+                }
+            }
+        }
     }
-    let (from, to, limit) =
-        (t.from.as_deref().map(search_time), t.to.as_deref().map(search_time), t.limit.unwrap_or(50).to_string());
-    let mut query: Vec<(&str, &str)> = vec![("limit", &limit)];
-    query.extend(t.key.as_deref().map(|k| ("key", k)));
-    query.extend(t.control_id.as_deref().map(|c| ("control_id", c)));
-    query.extend(t.interface.as_deref().map(|i| ("interface", i)));
-    query.extend(t.status.as_deref().map(|s| ("status", s)));
-    query.extend(from.as_deref().map(|f| ("from", f)));
-    query.extend(to.as_deref().map(|t| ("to", t)));
-    let found = remote.get_with("/search", &query).await?;
-    if json {
-        println!("{}", serde_json::to_string_pretty(&found)?);
-        return Ok(());
-    }
-    let messages = found["messages"].as_array().cloned().unwrap_or_default();
-    if messages.is_empty() {
+    if found == 0 {
         println!("nothing found");
-        return Ok(());
-    }
-    let text = |v: &Value| v.as_str().unwrap_or("").to_string();
-    for m in &messages {
-        let at = m["received_at"].as_str().and_then(|a| a.get(..19)).unwrap_or("?").replace('T', " ");
-        let place = match (m["hot"].as_bool() == Some(true), m["archived"].as_bool() == Some(true)) {
-            (true, true) => "hot, archived",
-            (true, false) => "hot",
-            _ => "archived",
-        };
-        let kept = if m["payload_kept"].as_bool() == Some(true) { "" } else { "; payload no longer kept" };
-        println!(
-            "{at}  {:<20} {:>8}  {:<12} {:<10} {:<12} {}  ({place}{kept})",
-            text(&m["interface"]),
-            m["id"].as_i64().unwrap_or(0),
-            text(&m["ordering_key"]),
-            text(&m["control_id"]),
-            text(&m["message_type"]),
-            text(&m["status"]),
-        );
-    }
-    if found["next"].is_object() {
-        println!("… more: narrow it with --from/--to, or raise --limit (at most 500)");
     }
     Ok(())
 }
 
+fn print_found(m: &Value) {
+    let text = |v: &Value| v.as_str().unwrap_or("").to_string();
+    let at = m["received_at"].as_str().and_then(|a| a.get(..19)).unwrap_or("?").replace('T', " ");
+    let place = match (m["hot"].as_bool() == Some(true), m["archived"].as_bool() == Some(true)) {
+        (true, true) => "hot, archived",
+        (true, false) => "hot",
+        _ => "archived",
+    };
+    let kept = if m["payload_kept"].as_bool() == Some(true) { "" } else { "; payload no longer kept" };
+    println!(
+        "{at}  {:<20} {:>8}  {:<12} {:<10} {:<12} {}  ({place}{kept})",
+        text(&m["interface"]),
+        m["id"].as_i64().unwrap_or(0),
+        text(&m["ordering_key"]),
+        text(&m["control_id"]),
+        text(&m["message_type"]),
+        text(&m["status"]),
+    );
+}
+
+/// `ductus hotspots [interface]`: where each destination's backlog sits, lane by lane.
 pub async fn hotspots(remote: Remote, interface: Option<&str>, lanes: Option<usize>) -> Result<()> {
     let lanes = lanes.map(|n| n.to_string());
     let mut query = Vec::new();

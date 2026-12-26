@@ -77,7 +77,7 @@ pub use replay::{Original, Recorded};
 pub use resend_period::{Counts, MAX_PERIOD_RESEND, PeriodResend, PeriodResent, Which};
 pub use retention::{Expired, HELD, HeldArea, HeldInterface, HeldMonth, Kept, RetentionState, Step, TIERS, Tier};
 pub use scheduled::{NewScheduled, Scheduled};
-pub use search::{Found, SEARCH_LIMIT, Search};
+pub use search::{Found, Page, SCAN_DAYS, SEARCH_LIMIT, Search, Searched};
 pub use second_factor::SecondFactorState;
 pub use traffic::{Arrival, Reader};
 pub use users::{

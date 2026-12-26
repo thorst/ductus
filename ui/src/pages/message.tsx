@@ -482,7 +482,8 @@ function History({ actions }: { actions: Schemas["ActionInfo"][] }) {
   );
 }
 
-function Payload({ payload }: { payload: string }) {
+/** A payload, formatted (HL7 fields, JSON) or raw; the archive's on the Search page too. */
+export function Payload({ payload }: { payload: string }) {
   const hl7 = isHl7(payload);
   const json = useMemo(() => prettyJson(payload), [payload]);
   const [raw, setRaw] = useState(false);

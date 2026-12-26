@@ -341,8 +341,22 @@ test("search finds a message by its control id, in the hot store, and keeps the 
   await expect(row).toContainText("Hot store");
   const { violations } = await new AxeBuilder({ page }).include("main").analyze();
   expect(violations.map((v) => v.id)).toEqual([]);
+  // By content (1.3.4b): a scan of the last 31 days, saying how far back it read. Patient 100003's
+  // are gen's 3, 8, 13 and 18.
+  await form.getByLabel("Control id").fill("");
+  await form.getByLabel("Text (as received)").fill("100003^^^MRN");
+  await form.getByRole("button", { name: "Search" }).click();
+  await expect(page).toHaveURL(/text=100003/);
+  await expect(found.getByRole("row", { name: /orders/ })).toHaveCount(4);
+  await expect(page.getByRole("status").filter({ hasText: "Searched all back to" })).toBeVisible();
+  const scanned = await new AxeBuilder({ page }).include("main").analyze();
+  expect(scanned.violations.map((v) => v.id)).toEqual([]);
   // A hot message opens its page.
-  await row.getByRole("link").click();
+  await found
+    .getByRole("row", { name: /orders/ })
+    .first()
+    .getByRole("link")
+    .click();
   await expect(page).toHaveURL(/\/messages\/\d+/);
 });
 

@@ -37,10 +37,13 @@ export function LoadMore({
   query,
   shown,
   of,
+  label = "Load more",
 }: {
   query: { hasNextPage: boolean; isFetchingNextPage: boolean; fetchNextPage: () => unknown };
   shown: number;
   of?: number;
+  /** The button's words ("Keep searching" for a search that reads as it goes). */
+  label?: string;
 }) {
   if (!query.hasNextPage) return null;
   return (
@@ -51,7 +54,7 @@ export function LoadMore({
         disabled={query.isFetchingNextPage}
         onClick={() => void query.fetchNextPage()}
       >
-        {query.isFetchingNextPage ? "Loading…" : "Load more"}
+        {query.isFetchingNextPage ? "Loading…" : label}
       </Button>
       {of !== undefined && (
         <span className="text-sm text-muted">

@@ -458,6 +458,23 @@ impl Store {
         raw.get(from..to).map(|b| Some(b.to_vec())).context("an archive index row points past its segment")
     }
 
+    /// A segment, decompressed (`received_from` finds its month). `None`: gone (its payload
+    /// window passed).
+    pub(crate) async fn segment_bytes(&self, id: i64, received_from: DateTime<Utc>) -> Result<Option<Vec<u8>>> {
+        let found: Option<(i16, Vec<u8>, i32)> =
+            sqlx::query_as("SELECT format, data, raw_bytes FROM archive_segments WHERE id = $1 AND received_from = $2")
+                .bind(id)
+                .bind(received_from)
+                .fetch_optional(&self.pool)
+                .await
+                .context("reading an archive segment")?;
+        let Some((format, data, raw)) = found else { return Ok(None) };
+        if format != FORMAT {
+            bail!("archive segment format {format} is newer than this engine reads (1)");
+        }
+        zstd::bulk::decompress(&data, raw as usize).map(Some).context("decompressing an archive segment")
+    }
+
     /// Archiving interfaces with messages in partition `leaf` (`[from, until)`) not all archived
     /// yet: one after the walk's place (`after_id`: the walk goes in `id` order), or one passed
     /// while pending that's finished now (archived within a minute). Those still pending don't

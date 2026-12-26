@@ -261,7 +261,7 @@ Quarantined deliveries across this engine's interfaces (or one interface or dest
 
 ## `GET /api/v1/search`
 
-A key's or a control id's messages, newest first, from the hot store and the archive (a message in both is listed once). Needs the `payloads` permission: a key is usually an MRN. Each search is in the audit log (`message.search`, its terms in `detail`) before it answers.
+Messages across the hot store and the archive, newest first (a message in both is listed once). By `key` or `control_id`, an index lookup; by `text`, `type`, or `interface`, `status` and dates alone, a scan of at most 31 days that works about a second a call and says how far it got. A key, control id or text needs the `payloads` permission; without it the keys found are left out. Each search is in the audit log (`message.search`, its terms in `detail`) before it answers.
 
 **Who may call it:** anyone signed in (a person or a token).
 
@@ -269,14 +269,15 @@ A key's or a control id's messages, newest first, from the hot store and the arc
 
 | | In | Type | |
 |---|---|---|---|
-| `key` | query | text | The ordering key's value, exactly (the MRN, for HL7 by default: `ordering.key`). |
-| `control_id` | query | text | MSH-10, exactly. |
+| `key` | query | text | The ordering key's value, exactly (the MRN, for HL7: `ordering.key`). Needs `payloads`. |
+| `control_id` | query | text | MSH-10, exactly. Needs `payloads`. |
+| `text` | query | text | Text the message contains, as it was received (case matters): a scan. Needs `payloads`. |
+| `type` | query | text | MSH-9's code and event (`ADT^A08`); `*` matches any run of characters (`ADT^*`). |
 | `interface` | query | text | Only this interface's. |
 | `status` | query | text | Only this status: `pending`, `sent`, `quarantined`, `filtered` or `duplicate`. |
 | `from` | query | time (RFC 3339) | Received at or after (RFC 3339). |
 | `to` | query | time (RFC 3339) | Received before (RFC 3339). |
-| `before_at` | query | time (RFC 3339) | The next page: the last result's `received_at` and `id`, from the previous page's `next`. |
-| `before_id` | query | number |  |
+| `page` | query | text | The previous page's `next`, with the same terms. |
 | `limit` | query | number | At most this many (default 50, at most 500). |
 
 **Answers**
@@ -429,13 +430,13 @@ A fixture's text.
 
 | Field | Type | |
 |---|---|---|
-| `archived` | true or false | In the archive: `GET /archive/{interface}/{id}` reads it. |
+| `archived` | true or false | In the archive: `GET /archive/{interface}/{id}` reads it. A scan doesn't look for a hot message in the archive: false for those. |
 | `control_id` (optional) | text or null |  |
 | `hot` | true or false | In the hot store: `GET /messages/{id}` reads it, with its deliveries. |
 | `id` | number |  |
 | `interface` | text |  |
-| `message_type` (optional) | text or null | MSH-9's code and event (`ADT^A08`), when it's archived (the hot store doesn't keep it). |
-| `ordering_key` (optional) | text or null |  |
+| `message_type` (optional) | text or null | MSH-9's code and event (`ADT^A08`); none for a message that isn't HL7 v2. |
+| `ordering_key` (optional) | text or null | Absent for callers without the `payloads` permission (keys are usually patient identifiers). |
 | `payload_kept` | true or false | Its payload can still be read. False: archived without it, or past its payload window (`archive.payloads`): only that it came is kept. |
 | `received_at` | time (RFC 3339) |  |
 | `size` | number | Its size as received, in bytes. |
@@ -495,13 +496,6 @@ Where a message a Ductus link brought came from.
 | `size` | number | Payload size in bytes. |
 | `status` | text | `pending`, `sent`, `filtered`, `quarantined` or `duplicate`: the overall status (pending until every destination is done). |
 | `updated_at` | time (RFC 3339) |  |
-
-### `NextPage`
-
-| Field | Type | |
-|---|---|---|
-| `before_at` | time (RFC 3339) |  |
-| `before_id` | number |  |
 
 ### `PeriodResendRequest`
 
@@ -588,8 +582,10 @@ Which of a period's deliveries to send again.
 
 | Field | Type | |
 |---|---|---|
-| `messages` | list of [`FoundMessage`](#foundmessage) | Newest first. |
-| `next` (optional) | [`NextPage`](#nextpage) or null |  |
+| `messages` | list of [`FoundMessage`](#foundmessage) | Newest first (a scan: the hot store's, then the archive's). |
+| `next` (optional) | text or null | There may be more: pass it as `page`, with the same terms. A scan stops after about a second's work, so a page of a scan can be short, even empty, with a `next`. |
+| `scanned_to` (optional) | time (RFC 3339) or null | A scan: how far back it has read (everything received from here to `to` was searched). |
+| `unindexed` | number | By key or control id: the hot store's partitions read without that index, made before 1.3.4 (slower, still searched); 0 once database maintenance has built it on them (DOC023). |
 
 ### `ThenInfo`
 

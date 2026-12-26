@@ -68,7 +68,7 @@ fn glob(pattern: &str, text: &str) -> bool {
 }
 
 /// `pattern` (with `*`) for SQL's `LIKE`, its own `%`, `_` and `\` escaped.
-fn like_pattern(pattern: &str) -> String {
+pub(crate) fn like_pattern(pattern: &str) -> String {
     let mut out = String::new();
     for c in pattern.chars() {
         match c {

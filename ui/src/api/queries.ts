@@ -199,27 +199,34 @@ export const traffic = (name: string, last = 1000) =>
 export type MessageSearch = {
   key?: string;
   control_id?: string;
+  text?: string;
+  type?: string;
   interface?: string;
   status?: string;
   from?: string;
   to?: string;
 };
 
-/** A key's or a control id's messages, hot and archived, newest first (1.3.4): audited, so only when asked. */
+/** Something to search by: a search with none isn't run (each one is audited). */
+export const searchAsked = (s: MessageSearch) => Object.values(s).some((v) => typeof v === "string" && v !== "");
+
+/**
+ * Messages, hot and archived, newest first (1.3.4): by key or control id an index lookup; otherwise
+ * a scan of at most 31 days, a second's work a page (a page can be short or empty, with `next`).
+ * Audited, so only when asked.
+ */
 export const messageSearch = (search: MessageSearch) =>
   infiniteQueryOptions({
     queryKey: ["search", search],
     queryFn: async ({ pageParam }) =>
       unwrap(
         await api.GET("/search", {
-          params: {
-            query: { ...search, before_at: pageParam?.before_at, before_id: pageParam?.before_id, limit: PAGE },
-          },
+          params: { query: { ...search, page: pageParam ?? undefined, limit: PAGE } },
         }),
       ),
-    initialPageParam: null as Schemas["NextPage"] | null,
+    initialPageParam: null as string | null,
     getNextPageParam: (page: Schemas["SearchResults"]) => page.next ?? null,
-    enabled: Boolean(search.key || search.control_id),
+    enabled: searchAsked(search),
     staleTime: Infinity,
   });
 

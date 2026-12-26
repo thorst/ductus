@@ -874,8 +874,6 @@ NewUserRequest.password: text
 NewUserRequest.permissions: list of text
 NewUserRequest.role: text
 NewUserRequest.username: text
-NextPage.before_at: text
-NextPage.before_id: integer
 OldLanes.key: text
 OldLanes.lanes: integer
 OtherEngine.cluster: text
@@ -1173,7 +1171,9 @@ ScheduledInfo.short: text
 ScheduledInfo.state: text
 ScheduledList.scheduled: list of ScheduledInfo
 SearchResults.messages: list of FoundMessage
-SearchResults.next: NextPage
+SearchResults.next: text
+SearchResults.scanned_to: text
+SearchResults.unindexed: integer
 SecondFactorStatus.enabled_at: text
 SecondFactorStatus.local: boolean
 SecondFactorStatus.recovery_codes_left: integer
@@ -1777,15 +1777,16 @@ search_messages answers 200 application/json: SearchResults
 search_messages answers 400 application/json: ErrorBody
 search_messages answers 403 application/json: ErrorBody
 search_messages answers 503 application/json: ErrorBody
-search_messages query before_at: text
-search_messages query before_id: integer
 search_messages query control_id: text
 search_messages query from: text
 search_messages query interface: text
 search_messages query key: text
 search_messages query limit: integer
+search_messages query page: text
 search_messages query status: text
+search_messages query text: text
 search_messages query to: text
+search_messages query type: text
 set_console answers 200 application/json: ConsoleStatus
 set_console answers 400 application/json: ErrorBody
 set_console answers 403 application/json: ErrorBody

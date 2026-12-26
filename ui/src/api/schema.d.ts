@@ -1570,9 +1570,12 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * A key's or a control id's messages, newest first, from the hot store and the archive (a message
-         *     in both is listed once). Needs the `payloads` permission: a key is usually an MRN. Each search
-         *     is in the audit log (`message.search`, its terms in `detail`) before it answers.
+         * Messages across the hot store and the archive, newest first (a message in both is listed
+         *     once). By `key` or `control_id`, an index lookup; by `text`, `type`, or `interface`, `status`
+         *     and dates alone, a scan of at most 31 days that works about a second a call and says how far it
+         *     got. A key, control id or text needs the `payloads` permission; without it the keys found are
+         *     left out. Each search is in the audit log (`message.search`, its terms in `detail`) before it
+         *     answers.
          */
         get: operations["search_messages"];
         put?: never;
@@ -3144,7 +3147,10 @@ export interface components {
             text: string;
         };
         FoundMessage: {
-            /** @description In the archive: `GET /archive/{interface}/{id}` reads it. */
+            /**
+             * @description In the archive: `GET /archive/{interface}/{id}` reads it. A scan doesn't look for a hot
+             *     message in the archive: false for those.
+             */
             archived: boolean;
             control_id?: string | null;
             /** @description In the hot store: `GET /messages/{id}` reads it, with its deliveries. */
@@ -3152,8 +3158,9 @@ export interface components {
             /** Format: int64 */
             id: number;
             interface: string;
-            /** @description MSH-9's code and event (`ADT^A08`), when it's archived (the hot store doesn't keep it). */
+            /** @description MSH-9's code and event (`ADT^A08`); none for a message that isn't HL7 v2. */
             message_type?: string | null;
+            /** @description Absent for callers without the `payloads` permission (keys are usually patient identifiers). */
             ordering_key?: string | null;
             /**
              * @description Its payload can still be read. False: archived without it, or past its payload window
@@ -4329,12 +4336,6 @@ export interface components {
             role?: string | null;
             username: string;
         };
-        NextPage: {
-            /** Format: date-time */
-            before_at: string;
-            /** Format: int64 */
-            before_id: number;
-        };
         OldLanes: {
             /** @description `ordering.key` then (`""` without one); none: not recorded. */
             key?: string | null;
@@ -5114,9 +5115,24 @@ export interface components {
             scheduled: components["schemas"]["ScheduledInfo"][];
         };
         SearchResults: {
-            /** @description Newest first. */
+            /** @description Newest first (a scan: the hot store's, then the archive's). */
             messages: components["schemas"]["FoundMessage"][];
-            next?: components["schemas"]["NextPage"] | null;
+            /**
+             * @description There may be more: pass it as `page`, with the same terms. A scan stops after about a
+             *     second's work, so a page of a scan can be short, even empty, with a `next`.
+             */
+            next?: string | null;
+            /**
+             * Format: date-time
+             * @description A scan: how far back it has read (everything received from here to `to` was searched).
+             */
+            scanned_to?: string | null;
+            /**
+             * Format: int64
+             * @description By key or control id: the hot store's partitions read without that index, made before
+             *     1.3.4 (slower, still searched); 0 once database maintenance has built it on them (DOC023).
+             */
+            unindexed: number;
         };
         /** @description Where your second factor stands. */
         SecondFactorStatus: {
@@ -9095,10 +9111,14 @@ export interface operations {
     search_messages: {
         parameters: {
             query?: {
-                /** @description The ordering key's value, exactly (the MRN, for HL7 by default: `ordering.key`). */
+                /** @description The ordering key's value, exactly (the MRN, for HL7: `ordering.key`). Needs `payloads`. */
                 key?: string;
-                /** @description MSH-10, exactly. */
+                /** @description MSH-10, exactly. Needs `payloads`. */
                 control_id?: string;
+                /** @description Text the message contains, as it was received (case matters): a scan. Needs `payloads`. */
+                text?: string;
+                /** @description MSH-9's code and event (`ADT^A08`); `*` matches any run of characters (`ADT^*`). */
+                type?: string;
                 /** @description Only this interface's. */
                 interface?: string;
                 /** @description Only this status: `pending`, `sent`, `quarantined`, `filtered` or `duplicate`. */
@@ -9107,9 +9127,8 @@ export interface operations {
                 from?: string;
                 /** @description Received before (RFC 3339). */
                 to?: string;
-                /** @description The next page: the last result's `received_at` and `id`, from the previous page's `next`. */
-                before_at?: string;
-                before_id?: number;
+                /** @description The previous page's `next`, with the same terms. */
+                page?: string;
                 /** @description At most this many (default 50, at most 500). */
                 limit?: number;
             };

@@ -172,6 +172,8 @@ const search = createRoute({
     // a hand-typed link of over 15 digits needs too (`?control_id="..."`): as a number it loses digits.
     key: text(s.key),
     control_id: text(s.control_id),
+    text: text(s.text),
+    type: str(s.type),
     interface: str(s.interface),
     status: str(s.status),
     from: str(s.from),

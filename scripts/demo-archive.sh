@@ -13,7 +13,9 @@
 #    database with nothing but psql, base64 and the plain zstd tool (docs/reference/archive.md).
 # 3. Next retention run: the partition, archived now, drops; the archive still has its messages.
 #    (1.3.4) Searched by control id and by MRN: the history is found in the archive alone, the
-#    live messages in both; an archived one is read back through the API.
+#    live messages in both; an archived one is read back through the API. (1.3.4b) By content
+#    (the history's `|H1234|`, read from its segment) and by type (`ADT^*`, the hot store's live
+#    messages), and a scan of more than 31 days refused.
 # 4. (1.3.3) Windows deployed: `archive: { payloads: 10d, index: 20d }`. They'd delete archived
 #    messages, so they wait for `ductus retention confirm arch` and nothing is deleted meanwhile;
 #    confirmed, the purge runs at once: the history (30 days old) leaves the archive, the live
@@ -154,6 +156,16 @@ SEARCH_AT=$(q "SELECT to_char(received_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH
 read -r AT MID <<<"$SEARCH_AT"
 read_back=$(api "archive/arch/$MID?received_at=$AT" | grep -c 'H1234' || true)
 searched=$(q "SELECT count(*) FROM audit_log WHERE action = 'message.search' AND at > now() - interval '10 minutes' AND detail->>'control_id' = 'H1234'")
+echo "== search by content and type (1.3.4b): a scan of at most 31 days, the archive a segment at a time"
+FROM=$(date -u -d '35 days ago' +%F); TO=$(date -u -d '25 days ago' +%F)
+echo "   \$ ductus search --text '|H1234|' --interface arch --from <35 days ago> --to <25 days ago>"
+"$BIN" search --text '|H1234|' --interface arch --from "$FROM" --to "$TO" 2>&1 | sed 's/^/     /'
+by_text=$("$BIN" search --text '|H1234|' --interface arch --from "$FROM" --to "$TO" --json)
+text_found=$(grep -c '"archived": true' <<<"$by_text" || true)
+echo "   \$ ductus search --type 'ADT^*' --interface arch --limit 3"
+"$BIN" search --type 'ADT^*' --interface arch --limit 3 2>&1 | sed 's/^/     /'
+typed_hot=$("$BIN" search --type 'ADT^*' --interface arch --limit 3 | grep -c 'ADT^A08' || true)
+too_long=$("$BIN" search --text H1 --from "$(date -u -d '40 days ago' +%F)" 2>&1 | grep -c "at most 31 days" || true)
 stop_engine
 
 echo "== 4. windows deployed (1.3.3): shorter than forever, so they wait for a confirmation"
@@ -198,6 +210,9 @@ fail=""
 [ "$by_key" = "$expected_key" ] && [ "$by_key" -gt 0 ] || fail+=" search-key($by_key/$expected_key)"
 [ "$read_back" -ge 1 ] || fail+=" archived-read-back"
 [ "$searched" -ge 1 ] || fail+=" search-not-audited"
+[ "$text_found" = 1 ] || fail+=" search-text($text_found)"
+[ "$typed_hot" = 3 ] || fail+=" search-type($typed_hot)"
+[ "$too_long" = 1 ] || fail+=" search-31-days($too_long)"
 [ "$waited" = "$((HISTORY + LIVE))" ] || fail+=" deleted-while-waiting($waited)"
 [ "$shown_waiting" -ge 1 ] || fail+=" waiting-not-shown"
 [ "$told" -ge 1 ] || fail+=" validate-didnt-tell"
