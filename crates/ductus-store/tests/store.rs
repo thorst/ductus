@@ -2171,6 +2171,11 @@ async fn partition_maintenance_waits_when_the_day_is_close() {
     assert!(store.first_missing_partition_day(day).await.unwrap() <= day, "there's a day to create");
     assert_eq!(store.first_missing_partition_day(0).await.unwrap(), 1, "today's partitions exist");
 
+    // Days count from today: one that ends meanwhile (CI ran it at 00:00:03 UTC) moves `day` one
+    // further than maintenance went, so the check below counts from the day it started.
+    let today =
+        || async { sqlx::query_scalar::<_, chrono::NaiveDate>("SELECT current_date").fetch_one(&pool).await.unwrap() };
+    let started = today().await;
     // Short, so tests running alongside wait no longer than this for their inserts.
     let mut report = pool.begin().await.unwrap();
     sqlx::query("SELECT count(*) FROM messages").execute(&mut *report).await.unwrap();
@@ -2182,7 +2187,8 @@ async fn partition_maintenance_waits_when_the_day_is_close() {
     let waited = !maintenance.is_finished();
     report.rollback().await.unwrap();
     let result = tokio::time::timeout(std::time::Duration::from_secs(10), maintenance).await;
-    let exists = store.first_missing_partition_day(day).await.unwrap() > day;
+    let since = day - (today().await - started).num_days() as i32;
+    let exists = store.first_missing_partition_day(since).await.unwrap() > since;
     drop_test_partitions(&pool).await;
     assert!(waited, "past the 2 s lock timeout, still waiting for the read");
     result.expect("done once the read ended").unwrap().unwrap();
@@ -6195,6 +6201,7 @@ async fn received_at(pool: &sqlx::PgPool, id: i64) -> chrono::DateTime<chrono::U
 #[tokio::test]
 async fn the_archive_keeps_finished_messages_and_fetches_pending_ones_once_they_finish() {
     let Some(store) = store().await else { return };
+    let _serial = LONG_LOCKS.lock().await; // insert_at may make a past day's partition
     let pool = sqlx::PgPool::connect(&std::env::var("DUCTUS_TEST_DATABASE_URL").unwrap()).await.unwrap();
     let a = Iface::single(&store, "archive-keeps").await;
     store.set_archiving(&[(a.name.clone(), true)]).await.unwrap();
@@ -6270,6 +6277,7 @@ async fn nothing_leaves_the_hot_store_before_it_is_archived() {
 #[tokio::test]
 async fn the_archive_never_passes_a_message_too_new_for_it() {
     let Some(store) = store().await else { return };
+    let _serial = LONG_LOCKS.lock().await; // insert_at may make a past day's partition
     let pool = sqlx::PgPool::connect(&std::env::var("DUCTUS_TEST_DATABASE_URL").unwrap()).await.unwrap();
     let a = Iface::single(&store, "archive-order").await;
     store.set_archiving(&[(a.name.clone(), true)]).await.unwrap();
@@ -6289,6 +6297,7 @@ async fn the_archive_never_passes_a_message_too_new_for_it() {
 #[tokio::test]
 async fn one_engine_at_a_time_archives_an_interface_and_off_means_off() {
     let Some(store) = store().await else { return };
+    let _serial = LONG_LOCKS.lock().await; // insert_at may make a past day's partition
     let pool = sqlx::PgPool::connect(&std::env::var("DUCTUS_TEST_DATABASE_URL").unwrap()).await.unwrap();
     let a = Iface::single(&store, "archive-one").await;
     store.set_archiving(&[(a.name.clone(), true)]).await.unwrap();
@@ -6316,6 +6325,7 @@ async fn one_engine_at_a_time_archives_an_interface_and_off_means_off() {
 #[tokio::test]
 async fn an_archive_segment_holds_one_month() {
     let Some(store) = store().await else { return };
+    let _serial = LONG_LOCKS.lock().await; // insert_at may make a past day's partition
     let pool = sqlx::PgPool::connect(&std::env::var("DUCTUS_TEST_DATABASE_URL").unwrap()).await.unwrap();
     let day: i32 = sqlx::query_scalar("SELECT extract(day FROM current_date)::int").fetch_one(&pool).await.unwrap();
     if day < 2 {
