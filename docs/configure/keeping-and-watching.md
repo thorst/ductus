@@ -75,6 +75,21 @@ what's already past its windows
 works and what to watch: [the archive](../operate/retention.md#the-archive) and [its
 windows](../operate/retention.md#the-archives-windows).
 
+**The cold tier** (1.3.6, the official build) moves segments older than `after` out of Postgres to
+an object store named in [`ductus.yaml`'s `cold_stores`](ductus-yaml.md#the-cold-tiers-stores),
+with the index left behind, so searches still find everything:
+
+```yaml
+# interfaces/quest-results/interface.yaml, in part
+archive:
+  payloads: 7y
+  cold: { after: 90d, store: offsite }   # older segments to S3; the index stays in Postgres
+```
+
+Reading a moved message fetches its segment from the store, a few milliseconds on a LAN
+([nuance](../nuances/retention.md#a-cold-segment-is-read-from-its-store-each-time-level-3)). How
+it works: [the cold tier](../operate/retention.md#the-cold-tier).
+
 None of these apply to an HTTP source in `respond` mode: it keeps nothing.
 
 ## What's expected: `monitor`

@@ -682,6 +682,18 @@ pub const CODES: &[Code] = &[
         "An owner doesn't match one account",
         "Checked against the database's accounts: renamed, disabled, several accounts, or nobody. The message gives the fix (`ductus owners reassign`).",
     ),
+    code(
+        "DUC245",
+        "error",
+        "An interface's cold tier names a store ductus.yaml doesn't have",
+        "`archive.cold.store` (the interface's, or ductus.yaml's `archive.cold`) must be a name in ductus.yaml's `cold_stores`. The official build wouldn't start: add the store, or name one that's there.",
+    ),
+    code(
+        "DUC246",
+        "note",
+        "An interface's cold tier needs the official build",
+        "`archive.cold` is set, and this build has no cold tier: its segments stay in Postgres, where searches and reads find them as before. The official build moves them.",
+    ),
     code("DUC250", "error", "docs-schema.yaml doesn't load", "It doesn't parse, or declares a field it can't use."),
     code(
         "DUC251",

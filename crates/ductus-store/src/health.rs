@@ -47,6 +47,11 @@ pub struct TableHealth {
     /// the heap's size now and the columns' average widths (before its first analyze, the dead
     /// rows' share of all rows); `None` when Postgres has no count of it yet.
     pub free_share: Option<f64>,
+    /// An archive segments month (`archive_segments_202611`): what its segments' bytes take now,
+    /// as the archive counts them (`archive_months`: stored, minus what moved to the cold tier).
+    /// They're in its TOAST, which `free_share` doesn't see: a segment moved to the cold tier
+    /// (1.3.6) leaves its row, so only this says its bytes are free.
+    pub kept_bytes: Option<i64>,
 }
 
 /// One index on the engine's tables (a partitioned index counts once: its partitions' sizes and
@@ -274,7 +279,10 @@ WITH s AS (
            CASE WHEN c.relispartition THEN
                substring(pg_get_expr(c.relpartbound, c.oid) FROM 'TO \\(''([0-9][^'']*)''\\)')::timestamptz END AS ends,
            (SELECT sum(ps.avg_width)::float8 FROM pg_stats ps
-             WHERE ps.schemaname = n.nspname AND ps.tablename = c.relname AND NOT ps.inherited) AS width
+             WHERE ps.schemaname = n.nspname AND ps.tablename = c.relname AND NOT ps.inherited) AS width,
+           CASE WHEN c.relname ~ '^archive_segments_[0-9]{6}$' THEN
+               (SELECT coalesce(sum(m.stored_bytes - m.cold_bytes), 0)::bigint FROM archive_months m
+                 WHERE to_char(m.month, 'YYYYMM') = substring(c.relname FROM 18)) END AS kept_bytes
     FROM pg_class c
     JOIN pg_namespace n ON n.oid = c.relnamespace
     LEFT JOIN pg_stat_user_tables st ON st.relid = c.oid
@@ -285,7 +293,7 @@ SELECT t.name, t.family, coalesce(t.bytes, 0) AS bytes, coalesce(t.heap_bytes, 0
        t.dead_rows, t.changed_since_analyze, t.last_vacuum, t.last_analyze,
        coalesce(t.o_vt::float8, s.vt) + coalesce(t.o_vs::float8, s.vs) * greatest(t.reltuples, 0) AS vacuum_trigger,
        coalesce(t.o_at::float8, s.at) + coalesce(t.o_as::float8, s.as_) * greatest(t.reltuples, 0) AS analyze_trigger,
-       t.autovacuum_off, t.ends,
+       t.autovacuum_off, t.ends, t.kept_bytes,
        -- A row takes its columns' widths, a 24-byte header and a 4-byte pointer; a page holds
        -- 8,168 bytes of them. What the pages hold beyond that is free (dead rows, emptied space).
        -- Never analyzed (no widths), the dead rows' share of all rows stands in.

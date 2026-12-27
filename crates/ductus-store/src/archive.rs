@@ -30,6 +30,26 @@ pub const STEP_MESSAGES: i64 = 4_000;
 /// interface's segments stay worth compressing; it's archived an hour later at most).
 pub const FILL_FOR: chrono::TimeDelta = chrono::TimeDelta::hours(1);
 
+/// A segment's row as the read paths need it.
+#[derive(sqlx::FromRow)]
+struct Stored {
+    id: i64,
+    format: i16,
+    data: Vec<u8>,
+    raw_bytes: i32,
+    cold_store: Option<String>,
+    cold_key: Option<String>,
+}
+
+/// A message's segment, and where the message is in it.
+#[derive(sqlx::FromRow)]
+struct Located {
+    #[sqlx(flatten)]
+    stored: Stored,
+    seg_offset: i32,
+    length: i32,
+}
+
 /// One interface's archive, as `archive_progress` keeps it.
 #[derive(Debug, Clone, PartialEq, sqlx::FromRow)]
 pub struct ArchiveProgress {
@@ -44,6 +64,10 @@ pub struct ArchiveProgress {
     pub raw_bytes: i64,
     pub stored_bytes: i64,
     pub segments: i64,
+    /// Of those, in the cold tier (1.3.6): segments, and what they take there (counted in
+    /// `stored_bytes` too).
+    pub cold_segments: i64,
+    pub cold_bytes: i64,
     /// Passed while pending, archived once they're finished.
     pub skipped: i64,
     /// The windows applied (JSON, `ArchiveWindows`; `None`: everything kept forever).
@@ -142,7 +166,7 @@ impl Store {
     pub async fn archive_progress(&self) -> Result<Vec<ArchiveProgress>> {
         sqlx::query_as(
             "SELECT a.interface, a.enabled, a.through, a.messages, a.raw_bytes, a.stored_bytes, a.segments,
-                    (SELECT count(*) FROM archive_skipped s WHERE s.interface = a.interface) AS skipped,
+                    a.cold_segments, a.cold_bytes, (SELECT count(*) FROM archive_skipped s WHERE s.interface = a.interface) AS skipped,
                     a.policy, a.policy_waiting, a.purged_at
              FROM archive_progress a ORDER BY a.interface",
         )
@@ -437,8 +461,8 @@ impl Store {
     /// A message from the archive, as received: its segment read and decompressed. `None`: not
     /// archived (or not this interface's).
     pub async fn read_archived(&self, interface: &str, id: i64, received_at: DateTime<Utc>) -> Result<Option<Vec<u8>>> {
-        let found: Option<(i16, Vec<u8>, i32, i32, i32)> = sqlx::query_as(
-            "SELECT s.format, s.data, s.raw_bytes, i.seg_offset, i.length
+        let found: Option<Located> = sqlx::query_as(
+            "SELECT s.id, s.format, s.data, s.raw_bytes, s.cold_store, s.cold_key, i.seg_offset, i.length
              FROM archive_index i JOIN archive_segments s ON s.id = i.segment_id
              WHERE i.interface = $1 AND i.message_id = $2 AND i.received_at = $3
                AND s.received_from <= $3 AND s.received_from > $3 - interval '32 days'",
@@ -449,11 +473,8 @@ impl Store {
         .fetch_optional(&self.pool)
         .await
         .context("reading the archive")?;
-        let Some((format, data, raw, offset, length)) = found else { return Ok(None) };
-        if format != FORMAT {
-            bail!("archive segment format {format} is newer than this engine reads (1)");
-        }
-        let raw = zstd::bulk::decompress(&data, raw as usize).context("decompressing an archive segment")?;
+        let Some(Located { stored, seg_offset: offset, length }) = found else { return Ok(None) };
+        let raw = self.decompress(stored).await?;
         let (from, to) = (offset as usize, offset as usize + length as usize);
         raw.get(from..to).map(|b| Some(b.to_vec())).context("an archive index row points past its segment")
     }
@@ -461,18 +482,42 @@ impl Store {
     /// A segment, decompressed (`received_from` finds its month). `None`: gone (its payload
     /// window passed).
     pub(crate) async fn segment_bytes(&self, id: i64, received_from: DateTime<Utc>) -> Result<Option<Vec<u8>>> {
-        let found: Option<(i16, Vec<u8>, i32)> =
-            sqlx::query_as("SELECT format, data, raw_bytes FROM archive_segments WHERE id = $1 AND received_from = $2")
-                .bind(id)
-                .bind(received_from)
-                .fetch_optional(&self.pool)
-                .await
-                .context("reading an archive segment")?;
-        let Some((format, data, raw)) = found else { return Ok(None) };
-        if format != FORMAT {
-            bail!("archive segment format {format} is newer than this engine reads (1)");
-        }
-        zstd::bulk::decompress(&data, raw as usize).map(Some).context("decompressing an archive segment")
+        let found: Option<Stored> = sqlx::query_as(
+            "SELECT id, format, data, raw_bytes, cold_store, cold_key FROM archive_segments
+             WHERE id = $1 AND received_from = $2",
+        )
+        .bind(id)
+        .bind(received_from)
+        .fetch_optional(&self.pool)
+        .await
+        .context("reading an archive segment")?;
+        let Some(stored) = found else { return Ok(None) };
+        self.decompress(stored).await.map(Some)
+    }
+
+    /// A segment's bytes as received: from its row (format 1), or from the cold tier (format 2,
+    /// 1.3.6: the same bytes in an object store).
+    async fn decompress(&self, s: Stored) -> Result<Vec<u8>> {
+        let data = match s.format {
+            FORMAT => s.data,
+            crate::cold::FORMAT => {
+                let (Some(store), Some(key)) = (s.cold_store.as_deref(), s.cold_key.as_deref()) else {
+                    bail!("archive segment {} is in the cold tier but its row names no store or key", s.id);
+                };
+                let unreadable = |store_failed| crate::cold::Unreadable {
+                    segment: s.id,
+                    store: store.to_owned(),
+                    key: key.to_owned(),
+                    store_failed,
+                };
+                let Some(cold) = self.cold() else {
+                    return Err(unreadable(false).into());
+                };
+                cold.get(store, key).await.context(unreadable(true))?
+            }
+            f => bail!("archive segment format {f} is newer than this engine reads (1, 2)"),
+        };
+        zstd::bulk::decompress(&data, s.raw_bytes as usize).context("decompressing an archive segment")
     }
 
     /// Archiving interfaces with messages in partition `leaf` (`[from, until)`) not all archived

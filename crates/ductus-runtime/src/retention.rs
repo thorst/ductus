@@ -46,6 +46,8 @@ pub struct Retention {
     defaults: Defaults,
     /// The archive's task (1.3.1): started once an interface archives.
     archiver: Arc<crate::archive::Archiver>,
+    /// The cold tier's task (1.3.6): started where the store has the cold tier's objects.
+    pub mover: Arc<crate::cold::Mover>,
     /// `archive:` per interface, set by `apply`: its windows when it archives.
     archive: Vec<(String, Option<ductus_store::ArchiveWindows>)>,
     /// Database health (1.3.2): run at the end of each hourly run.
@@ -70,6 +72,8 @@ pub struct Configured {
     pub purge_quarantined: bool,
     /// `archive:` (1.3.1), with its windows (1.3.3) when on.
     pub archive: Option<ductus_store::ArchiveWindows>,
+    /// `archive.cold` (1.3.6), when it archives.
+    pub cold: Option<ductus_core::cold::ColdPolicy>,
 }
 
 /// What ductus.yaml says for interfaces that don't say (`retention:`, `quarantined:`).
@@ -92,6 +96,13 @@ impl Configured {
                 .archive
                 .enabled()
                 .then(|| store_windows(&config.name, config.archive.policy(), &defaults.archive)),
+            cold: config
+                .archive
+                .enabled()
+                .then(|| {
+                    ductus_core::archive::ArchivePolicy::cold_of(config.archive.policy(), &defaults.archive).cloned()
+                })
+                .flatten(),
         }
     }
 }
@@ -167,8 +178,12 @@ impl Retention {
         configured: Vec<Configured>,
         defaults: Defaults,
         maintenance: Arc<crate::maintenance::Maintenance>,
+        mover: Arc<crate::cold::Mover>,
         ended: tokio_util::sync::CancellationToken,
     ) -> Result<Arc<Self>> {
+        for c in &configured {
+            mover.set(&c.name, c.cold.clone());
+        }
         let stored: std::collections::HashMap<String, Tier> =
             store.retention().await?.into_iter().map(|s| (s.interface, s.days)).collect();
         let interfaces = configured
@@ -192,6 +207,7 @@ impl Retention {
             ended,
             defaults,
             maintenance,
+            mover,
         }))
     }
 
@@ -226,6 +242,7 @@ impl Retention {
                 }
             });
         }
+        self.mover.start();
         tokio::spawn(self.ended.clone().run_until_cancelled_owned(run_changes(Arc::downgrade(self))));
         tokio::spawn(self.ended.clone().run_until_cancelled_owned(drop_expired(Arc::downgrade(self))));
         Ok(())
@@ -296,6 +313,8 @@ impl Retention {
             self.archive_windows(&c.name, w).await;
             self.archiver.start();
         }
+        self.mover.set(&c.name, c.cold.clone());
+        self.mover.start();
         let m = {
             let mut interfaces = self.interfaces.write().unwrap_or_else(|e| e.into_inner());
             match interfaces.iter_mut().find(|m| m.name == c.name) {

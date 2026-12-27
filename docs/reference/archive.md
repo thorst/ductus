@@ -30,6 +30,27 @@ repeated for every message in the segment, nothing before the first and nothing 
 
 Every segment was decompressed and compared with what went in before it was written, in the same transaction as its index rows: an index row always points at a segment that holds its message.
 
+## A segment, format 2: in the cold tier
+
+`format` = `2` (1.3.6, the official build's cold tier) is a format-1 segment whose bytes were moved to an object store: `data` is empty, and **the object holds exactly what `data` held** (the same zstd frame). Where it is: `cold_store` (the store's name in ductus.yaml's [`cold_stores`](../operate/retention.md#the-cold-tier)) and `cold_key`, the object's key in that store:
+
+```text
+<interface>/<yyyy-mm>/<segment id>.dseg        e.g. adt-in/2026-09/48213.dseg
+```
+
+under the store's `prefix` when it has one, the month being the segment's partition's (its first message's). Read one with the store's own tools (`aws s3 cp`, `az storage blob download`, or a plain copy from the folder) and then as format 1: the index rows still point into it with `seg_offset` and `length`.
+
+```bash
+# The same message as above, its segment in a folder store at /mnt/archive/ductus.
+read -r KEY OFF LEN < <(psql -tA -c "SELECT s.cold_key, i.seg_offset, i.length FROM archive_index i
+                                     JOIN archive_segments s ON s.id = i.segment_id AND s.received_from <= i.received_at
+                                     WHERE i.interface = 'arch' AND i.control_id = 'H1234'" | tr '|' ' ')
+zstd -dc "/mnt/archive/ductus/$KEY" >segment
+tail -c +$((OFF + 1)) segment | head -c "$LEN" | tr '\r' '\n' | head -3
+```
+
+A segment is written to its store, read back and compared before its row says format 2, so a row in format 2 always names an object that held its bytes when it moved. (The enterprise repository's `demo-cold.sh` reads a moved segment this way with the plain `zstd` tool.)
+
 ## Reading one message
 
 The segment and the place from the index (here by control id; by `ordering_key` and `received_at` for a patient's messages, which is what the index is for):

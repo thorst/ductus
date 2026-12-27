@@ -37,6 +37,20 @@ pub struct RetentionReport {
     /// The held area as of the last drop: messages past their retention that someone still
     /// needs (pending for a destination, or quarantined and kept until resolved).
     held: Held,
+    /// Objects of purged cold segments (1.3.6) not deleted from their store yet: the cold tier's
+    /// task deletes them within ten minutes, and tries a failed one again hourly.
+    cold_deletes: ColdDeletes,
+}
+
+/// What waits to be deleted from the cold tier.
+#[derive(Serialize, ToSchema)]
+pub struct ColdDeletes {
+    objects: i64,
+    /// When the oldest was queued.
+    oldest: Option<DateTime<Utc>>,
+    /// Why the latest try failed: a store that can't be reached, or a store this engine's
+    /// ductus.yaml doesn't name. Absent when none failed.
+    last_error: Option<String>,
 }
 
 #[derive(Serialize, ToSchema, Default)]
@@ -146,6 +160,12 @@ pub struct Archive {
     raw_bytes: i64,
     stored_bytes: i64,
     segments: i64,
+    /// Of `segments`, in the cold tier (1.3.6), and what they take there (counted in
+    /// `stored_bytes` too: what's in Postgres is the difference).
+    cold_segments: i64,
+    cold_bytes: i64,
+    /// Its `archive.cold`, when this engine runs it with one, in a line: `after 90d to offsite`.
+    cold: Option<String>,
     /// Passed while waiting for a destination: archived once they're finished.
     waiting: i64,
     /// Its windows as applied (1.3.3), in a line: `payloads 1y, index 7y; filtered: payloads 0`
@@ -169,6 +189,9 @@ impl From<ductus_store::ArchiveProgress> for Archive {
             raw_bytes: p.raw_bytes,
             stored_bytes: p.stored_bytes,
             segments: p.segments,
+            cold_segments: p.cold_segments,
+            cold_bytes: p.cold_bytes,
+            cold: None,
             waiting: p.skipped,
             windows: crate::retention::describe_windows(&p.windows()),
             windows_waiting: p.waiting().map(|w| crate::retention::describe_windows(&w)),
@@ -218,7 +241,10 @@ async fn describe(
         waiting: state.waiting,
         needs_confirmation: state.needs_confirmation(),
         would_delete,
-        archive: archive.map(Archive::from),
+        archive: archive.map(|a| Archive {
+            cold: retention.mover.policy(&state.interface).map(|c| format!("after {} to {}", c.after, c.store)),
+            ..Archive::from(a)
+        }),
         name: state.interface,
     })
 }
@@ -271,7 +297,9 @@ async fn retention(
         interfaces.push(describe(r, state, archive).await?);
     }
     let last = r.last_drop();
+    let deletes = engine.store.cold_deletes_waiting().await?;
     Ok(Json(RetentionReport {
+        cold_deletes: ColdDeletes { objects: deletes.objects, oldest: deletes.oldest, last_error: deletes.last_error },
         interfaces,
         next_before,
         matched,

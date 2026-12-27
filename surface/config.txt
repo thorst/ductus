@@ -82,6 +82,9 @@ ductus.yaml api.tls.clients.subjects: list of text
 ductus.yaml api.tls.clients: Clients
 ductus.yaml api.tls: ListenTls
 ductus.yaml api: ApiSettings
+ductus.yaml archive.cold.after: 90d, 12w, 18mo, 7y, forever, or 0
+ductus.yaml archive.cold.store: text
+ductus.yaml archive.cold: ColdPolicy
 ductus.yaml archive.index: 90d, 12w, 18mo, 7y, forever, or 0
 ductus.yaml archive.payloads: 90d, 12w, 18mo, 7y, forever, or 0
 ductus.yaml archive.rules: list of ArchiveRule
@@ -134,6 +137,22 @@ ductus.yaml auth.session: SessionSettings
 ductus.yaml auth.token_sign_in: yes/no
 ductus.yaml auth.user_tokens: yes/no
 ductus.yaml auth: AuthSettings
+ductus.yaml cold_stores.<name>.azure.account: text
+ductus.yaml cold_stores.<name>.azure.container: text
+ductus.yaml cold_stores.<name>.azure.endpoint: text
+ductus.yaml cold_stores.<name>.azure.key: text
+ductus.yaml cold_stores.<name>.azure.prefix: text
+ductus.yaml cold_stores.<name>.azure: AzureStore
+ductus.yaml cold_stores.<name>.folder.path: text
+ductus.yaml cold_stores.<name>.folder: FolderStore
+ductus.yaml cold_stores.<name>.s3.access_key: text
+ductus.yaml cold_stores.<name>.s3.bucket: text
+ductus.yaml cold_stores.<name>.s3.endpoint: text
+ductus.yaml cold_stores.<name>.s3.prefix: text
+ductus.yaml cold_stores.<name>.s3.region: text
+ductus.yaml cold_stores.<name>.s3.secret_key: text
+ductus.yaml cold_stores.<name>.s3: S3Store
+ductus.yaml cold_stores: map of ColdStoreConfig
 ductus.yaml database.maintenance = auto
 ductus.yaml database.maintenance = report
 ductus.yaml database.maintenance: choice
@@ -798,6 +817,9 @@ interfaces/**/interface.yaml about: About
 interfaces/**/interface.yaml alert.mute: yes/no
 interfaces/**/interface.yaml alert.to: list of text
 interfaces/**/interface.yaml alert: AlertOptions
+interfaces/**/interface.yaml archive.cold.after: 90d, 12w, 18mo, 7y, forever, or 0
+interfaces/**/interface.yaml archive.cold.store: text
+interfaces/**/interface.yaml archive.cold: ColdPolicy
 interfaces/**/interface.yaml archive.index: 90d, 12w, 18mo, 7y, forever, or 0
 interfaces/**/interface.yaml archive.payloads: 90d, 12w, 18mo, 7y, forever, or 0
 interfaces/**/interface.yaml archive.rules: list of ArchiveRule

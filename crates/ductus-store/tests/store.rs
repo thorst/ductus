@@ -6999,3 +6999,159 @@ async fn message_days_add_up_and_preview_the_archive_purge() {
     sqlx::query("DELETE FROM message_days WHERE interface = $1").bind(&t.name).execute(&pool).await.unwrap();
     sqlx::query("DELETE FROM archive_progress WHERE interface = $1").bind(&t.name).execute(&pool).await.unwrap();
 }
+
+/// A store that can't be reached.
+struct DownCold;
+
+impl ductus_store::cold::ColdStore for DownCold {
+    fn put<'a>(&'a self, _: &'a str, _: &'a str, _: Vec<u8>) -> ductus_store::cold::ColdFuture<'a, ()> {
+        Box::pin(async { anyhow::bail!("connection refused") })
+    }
+    fn get<'a>(&'a self, _: &'a str, _: &'a str) -> ductus_store::cold::ColdFuture<'a, Vec<u8>> {
+        Box::pin(async { anyhow::bail!("connection refused") })
+    }
+    fn delete<'a>(&'a self, _: &'a str, _: &'a str) -> ductus_store::cold::ColdFuture<'a, ()> {
+        Box::pin(async { anyhow::bail!("connection refused") })
+    }
+}
+
+/// The cold tier's objects for a test: kept in memory, by store and key.
+#[derive(Default)]
+struct MemoryCold(std::sync::Mutex<std::collections::HashMap<(String, String), Vec<u8>>>);
+
+impl ductus_store::cold::ColdStore for MemoryCold {
+    fn put<'a>(&'a self, store: &'a str, key: &'a str, bytes: Vec<u8>) -> ductus_store::cold::ColdFuture<'a, ()> {
+        self.0.lock().unwrap().insert((store.into(), key.into()), bytes);
+        Box::pin(async { Ok(()) })
+    }
+    fn get<'a>(&'a self, store: &'a str, key: &'a str) -> ductus_store::cold::ColdFuture<'a, Vec<u8>> {
+        let found = self.0.lock().unwrap().get(&(store.into(), key.into())).cloned();
+        Box::pin(async move { found.ok_or_else(|| anyhow::anyhow!("no object {key}")) })
+    }
+    fn delete<'a>(&'a self, store: &'a str, key: &'a str) -> ductus_store::cold::ColdFuture<'a, ()> {
+        self.0.lock().unwrap().remove(&(store.into(), key.into()));
+        Box::pin(async { Ok(()) })
+    }
+}
+
+/// A segment moved to the cold tier (1.3.6) keeps its row and index: read back and searched through
+/// the store's objects, refused in words by a build without them, counted, and purged with its
+/// object queued for deletion in the purge's transaction.
+#[tokio::test]
+async fn a_cold_segment_is_read_from_its_object_and_its_purge_queues_the_object() {
+    use ductus_store::{ArchiveWindows, Search};
+    let Some(plain) = store().await else { return };
+    let Some(cold) = store().await else { return };
+    let objects = std::sync::Arc::new(MemoryCold::default());
+    cold.set_cold(objects.clone());
+    let _serial = LONG_LOCKS.lock().await; // insert_at makes past days' partitions
+    let pool = sqlx::PgPool::connect(&std::env::var("DUCTUS_TEST_DATABASE_URL").unwrap()).await.unwrap();
+    let a = Iface::single(&cold, "archive-cold").await;
+    cold.set_archiving(&[(a.name.clone(), true)]).await.unwrap();
+    let body = "MSH|^~\\&|A|B|C|D|1||ADT^A08|C1|P|2.5\rPID|1||COLDNEEDLE-1\r";
+    let id = insert_at(&pool, &a, 40, 49, Status::Sent, body).await;
+    let at = received_at(&pool, id).await;
+    assert_eq!(archive_all(&cold, &a.name).await, (1, 0));
+    // Only the archive has it now, so a content search reads the segment.
+    sqlx::query("DELETE FROM messages WHERE id = $1").bind(id).execute(&pool).await.unwrap();
+
+    let none = cold.cold_candidates(&a.name, chrono::Utc::now() - chrono::TimeDelta::days(41), 10).await.unwrap();
+    assert!(none.is_empty(), "newer than `before`: stays");
+    let moving = cold.cold_candidates(&a.name, chrono::Utc::now() - chrono::TimeDelta::days(30), 10).await.unwrap();
+    assert_eq!(moving.len(), 1);
+    let c = &moving[0];
+    let key = c.key(&a.name);
+    assert!(key.starts_with(&format!("{}/", a.name)) && key.ends_with(&format!("/{}.dseg", c.id)), "{key}");
+    let before = cold.archive_progress().await.unwrap().into_iter().find(|p| p.interface == a.name).unwrap();
+    ductus_store::cold::ColdStore::put(objects.as_ref(), "nas", &key, c.data.clone()).await.unwrap();
+    assert!(cold.mark_cold(&a.name, c, "nas", &key).await.unwrap());
+    assert!(!cold.mark_cold(&a.name, c, "nas", &key).await.unwrap(), "moved already: nothing changes");
+    let after = cold.archive_progress().await.unwrap().into_iter().find(|p| p.interface == a.name).unwrap();
+    assert_eq!((after.cold_segments, after.cold_bytes), (1, c.data.len() as i64));
+    assert_eq!(after.stored_bytes, before.stored_bytes, "stored_bytes counts both tiers");
+    let (format, data_len): (i16, i32) =
+        sqlx::query_as("SELECT format, octet_length(data) FROM archive_segments WHERE id = $1 AND received_from = $2")
+            .bind(c.id)
+            .bind(c.received_from)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!((format, data_len), (2, 0), "format 2, its bytes gone from Postgres (NOT NULL kept)");
+    assert!(cold.cold_candidates(&a.name, chrono::Utc::now(), 10).await.unwrap().is_empty(), "moved: no candidate");
+
+    assert_eq!(cold.read_archived(&a.name, id, at).await.unwrap().as_deref(), Some(body.as_bytes()));
+    let e = plain.read_archived(&a.name, id, at).await.unwrap_err();
+    let u = e.downcast_ref::<ductus_store::cold::Unreadable>().expect("the API finds which store and segment");
+    assert!(!u.store_failed && u.store == "nas", "{u:?}");
+    let e = format!("{e:#}");
+    assert!(e.contains("is in the cold tier (store `nas`") && e.contains("the official build does"), "{e}");
+    let Some(down) = store().await else { return };
+    down.set_cold(std::sync::Arc::new(DownCold));
+    let e = down.read_archived(&a.name, id, at).await.unwrap_err();
+    let u = e.downcast_ref::<ductus_store::cold::Unreadable>().expect("a failed store's read carries it too");
+    assert!(u.store_failed && u.store == "nas" && u.key.ends_with(".dseg"), "{u:?}");
+    assert!(format!("{e:#}").contains("connection refused"), "the store's reason stays under it, for the log: {e:#}");
+    let scan = Search {
+        text: Some("COLDNEEDLE".into()),
+        interface: Some(a.name.clone()),
+        from: Some(chrono::Utc::now() - chrono::TimeDelta::days(45)),
+        to: Some(chrono::Utc::now() - chrono::TimeDelta::days(35)),
+        limit: 10,
+        ..Default::default()
+    };
+    let found = cold.search(&scan).await.unwrap();
+    assert_eq!(found.found.iter().map(|f| f.id).collect::<Vec<_>>(), [id], "a scan reads the cold segment");
+    assert!(plain.search(&scan).await.is_err(), "without the cold tier, a scan into it says so");
+
+    // Purged past its payload window: the row goes, its object is queued in the same transaction.
+    let windows = ArchiveWindows { payloads: Some(20), index: Some(400), rules: vec![] };
+    cold.set_archive_windows(&a.name, &windows).await.unwrap();
+    cold.confirm_archive_windows(&a.name).await.unwrap();
+    let purged = cold.archive_purge(&a.name, chrono::Utc::now()).await.unwrap();
+    assert_eq!(purged.segments, 1, "{purged:?}");
+    assert_eq!(purged.stored_bytes, c.data.len() as u64, "a cold segment's bytes are counted as purged");
+    let p = cold.archive_progress().await.unwrap().into_iter().find(|p| p.interface == a.name).unwrap();
+    assert_eq!((p.segments, p.cold_segments, p.cold_bytes, p.stored_bytes), (0, 0, 0, 0));
+    let queued = |store: Store, key: String| async move {
+        store.cold_deletes(1000, chrono::TimeDelta::hours(1)).await.unwrap().into_iter().find(|d| d.cold_key == key)
+    };
+    let d = queued(cold.clone(), key.clone()).await.expect("queued for deletion");
+    assert_eq!((d.cold_store.as_str(), d.attempts), ("nas", 0));
+    assert!(cold.cold_deletes_waiting().await.unwrap().objects >= 1);
+    cold.cold_delete_failed("nas", &key, "the share isn't mounted").await.unwrap();
+    assert!(queued(cold.clone(), key.clone()).await.is_none(), "a failed one waits an hour");
+    let retried = cold.cold_deletes(1000, chrono::TimeDelta::zero()).await.unwrap();
+    let d = retried.iter().find(|d| d.cold_key == key).unwrap();
+    assert_eq!((d.attempts, d.last_error.as_deref()), (1, Some("the share isn't mounted")));
+    cold.cold_deleted("nas", &key).await.unwrap();
+    assert!(cold.cold_deletes(1000, chrono::TimeDelta::zero()).await.unwrap().iter().all(|d| d.cold_key != key));
+}
+
+/// Segments move only while every running engine is 1.3.6 or later: an older one's row (no
+/// `cold_tier`) holds them back while its lock is held, and not once it stopped.
+#[tokio::test]
+async fn an_engine_older_than_1_3_6_holds_the_cold_tier_back() {
+    let Some(store) = store().await else { return };
+    let pool = sqlx::PgPool::connect(&std::env::var("DUCTUS_TEST_DATABASE_URL").unwrap()).await.unwrap();
+    // A key no engine takes: the clock's nanoseconds, below 2^61.
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos() as i64;
+    let key: i64 = (nanos & ((1 << 61) - 1)).max(1);
+    let instance = format!("test-cold-old-{key}");
+    let mut held = pool.acquire().await.unwrap();
+    sqlx::query("SELECT pg_advisory_lock($1)").bind(key).execute(&mut *held).await.unwrap();
+    sqlx::query(
+        "INSERT INTO engines (instance, lock_key, host, pid, version, environment) VALUES ($1, $2, $3, 1, '1.3.5', 'test')",
+    )
+    .bind(&instance)
+    .bind(key)
+    .bind(format!("old-host-{key}"))
+    .execute(&pool)
+    .await
+    .unwrap();
+    let blocked = store.cold_tier_blocked().await.unwrap();
+    assert!(blocked.is_some(), "an older engine runs");
+    sqlx::query("SELECT pg_advisory_unlock($1)").bind(key).execute(&mut *held).await.unwrap();
+    let after = store.cold_tier_blocked().await.unwrap();
+    assert_ne!(after.as_deref(), Some(format!("old-host-{key} (1.3.5)").as_str()), "it stopped: no longer counted");
+    sqlx::query("DELETE FROM engines WHERE instance = $1").bind(&instance).execute(&pool).await.unwrap();
+}

@@ -1389,6 +1389,24 @@ How long these messages' payloads are kept; `0` keeps none (only their index row
 
 How long these messages' index rows are kept: at least as long as their payloads. Default: the interface's `index`. Example: `index: 1y`.
 
+### `archive.cold`
+
+**Type:** settings, below
+
+Move segments older than `after` to an object store named in ductus.yaml's `cold_stores` (1.3.6, the official build; the community edition keeps them in Postgres and says so). The index stays in Postgres, so searches still find everything; reading a cold message fetches its segment's object. Given here, it replaces ductus.yaml's `archive.cold`. Default: none (everything stays in Postgres). Example: `cold: { after: 90d, store: offsite }`.
+
+### `archive.cold.after`
+
+**Type:** 90d, 12w, 18mo, 7y, forever, or 0 · **Required**
+
+How old a segment's newest message must be before the segment moves: a length in days, weeks, months or years, at least `1d`. Searches and reads of what's older fetch an object a segment from the store (milliseconds on a LAN, more over the internet), so pick a length past which people rarely look. Shorter than the interface's `payloads`, or nothing would ever move (payloads past that window are deleted instead). Required. Example: `after: 90d`.
+
+### `archive.cold.store`
+
+**Type:** text · **Required**
+
+The store to move them to: a name in ductus.yaml's `cold_stores`. Required. Example: `store: offsite`.
+
 ### `monitor`
 
 **Type:** settings, below

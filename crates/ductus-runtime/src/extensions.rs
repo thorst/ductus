@@ -42,6 +42,10 @@ pub struct Extensions {
     /// API operations of this build's own (the official build's paid pages call them). None (the
     /// community edition): the core's operations only.
     pub api: Option<Api>,
+    /// The archive's cold tier (1.3.6): the object stores ductus.yaml's `cold_stores` name. None
+    /// (the community edition): segments stay in Postgres, an interface's `archive.cold` is said
+    /// to need the official build, and a cold segment's read says the same.
+    pub cold: Option<Arc<dyn ColdTier>>,
 }
 
 /// API operations a build adds to the core's: served under `/api/v1` beside them, in the API
@@ -58,7 +62,14 @@ pub struct Api {
 impl Extensions {
     /// The open core's: no paid features, no clusters, no standby.
     pub fn community() -> Self {
-        Self { edition: "community", licenses: Arc::new(NoLicenses), coordinator: None, failover: None, api: None }
+        Self {
+            edition: "community",
+            licenses: Arc::new(NoLicenses),
+            coordinator: None,
+            failover: None,
+            api: None,
+            cold: None,
+        }
     }
 }
 
@@ -212,6 +223,18 @@ pub trait Coordinator: Send + Sync {
     fn coordinate(&self, member: Arc<crate::cluster::Member>) -> Boxed<'static, ()>;
 }
 
+/// The archive's cold tier (1.3.6): makes the object stores, and says whether segments may move.
+/// The engine moves them itself (`crate::cold`), reads them back, and queues what the purge deletes.
+pub trait ColdTier: Send + Sync {
+    /// The stores ductus.yaml names (secrets filled in), at the start: an error stops it, saying
+    /// which store and why (nothing is contacted yet: a store that can't be reached is said by the
+    /// task, and its segments stay where they are).
+    fn open(&self, stores: &ductus_core::cold::ColdStores) -> anyhow::Result<Arc<dyn ductus_store::cold::ColdStore>>;
+    /// Whether an engine of `environment` may move segments (the license, in production): asked
+    /// before each pass; an error leaves them in Postgres, said once. Reading is never refused.
+    fn allowed<'a>(&'a self, store: &'a ductus_store::Store, environment: &'a str) -> Boxed<'a, anyhow::Result<()>>;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -227,6 +250,7 @@ mod tests {
         assert!(Share::All.runs(7) && Share::Only([1, 3].into()).runs(3) && !Share::Only([1, 3].into()).runs(2));
         assert!(community.failover.is_none(), "no standby in the community edition");
         assert!(community.api.is_none(), "no API operations of its own in the community edition");
+        assert!(community.cold.is_none(), "no cold tier in the community edition");
     }
 
     mod plugged {

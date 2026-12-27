@@ -196,6 +196,25 @@ pub struct ArchivePolicy {
     /// filtered, payloads: 0 }]`.
     #[serde(default)]
     pub rules: Option<Vec<ArchiveRule>>,
+    /// Move segments older than `after` to an object store named in ductus.yaml's `cold_stores`
+    /// (1.3.6, the official build; the community edition keeps them in Postgres and says so).
+    /// The index stays in Postgres, so searches still find everything; reading a cold message
+    /// fetches its segment's object. Given here, it replaces ductus.yaml's `archive.cold`.
+    /// Default: none (everything stays in Postgres). Example: `cold: { after: 90d, store:
+    /// offsite }`.
+    #[serde(default)]
+    pub cold: Option<crate::cold::ColdPolicy>,
+}
+
+impl ArchivePolicy {
+    /// `interface`'s cold tier (`None`: `archive: true`), ductus.yaml's `defaults` where it doesn't
+    /// say.
+    pub fn cold_of<'a>(
+        interface: Option<&'a ArchivePolicy>,
+        defaults: &'a ArchivePolicy,
+    ) -> Option<&'a crate::cold::ColdPolicy> {
+        interface.and_then(|p| p.cold.as_ref()).or(defaults.cold.as_ref())
+    }
 }
 
 /// `archive:` in interface.yaml: `true`, `false`, or the windows (which turn it on).
@@ -231,7 +250,7 @@ impl<'de> Deserialize<'de> for Archive {
         impl<'de> serde::de::Visitor<'de> for Visit {
             type Value = Archive;
             fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-                f.write_str("true, false, or { payloads, index, rules }")
+                f.write_str("true, false, or { payloads, index, rules, cold }")
             }
             fn visit_bool<E: serde::de::Error>(self, v: bool) -> std::result::Result<Archive, E> {
                 Ok(Archive::On(v))
@@ -389,11 +408,17 @@ mod tests {
                 payloads: Some(KeepFor::parse("0").unwrap()),
                 index: None,
             }]),
+            cold: None,
         };
         let all = Windows::resolve(None, &defaults);
         assert_eq!(all.describe(), "payloads 1y, index 7y; filtered: payloads 0");
         assert_eq!(all.rules[0].index.to_string(), "7y", "a rule's missing window is the interface's");
-        let own = ArchivePolicy { payloads: Some(KeepFor::parse("90d").unwrap()), index: None, rules: Some(vec![]) };
+        let own = ArchivePolicy {
+            payloads: Some(KeepFor::parse("90d").unwrap()),
+            index: None,
+            rules: Some(vec![]),
+            cold: None,
+        };
         let w = Windows::resolve(Some(&own), &defaults);
         assert_eq!(w.describe(), "payloads 90d, index 7y", "its own rules (none) replace the defaults'");
         assert!(w.problems().is_empty());
@@ -414,6 +439,7 @@ mod tests {
                     index: Some(KeepFor::parse("2y").unwrap()),
                 },
             ]),
+            cold: None,
         };
         let problems = Windows::resolve(Some(&p), &ArchivePolicy::default()).problems();
         assert_eq!(problems.len(), 4, "{problems:#?}");

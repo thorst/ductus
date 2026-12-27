@@ -279,6 +279,8 @@ validate DUC241
 validate DUC242
 validate DUC243
 validate DUC244
+validate DUC245
+validate DUC246
 validate DUC250
 validate DUC251
 validate DUC300

@@ -193,7 +193,9 @@ pub struct ArchivedMessage {
 
 /// An archived message's payload, as received. Needs the `payloads` permission; the read is in the
 /// audit log before it's returned, as `GET /messages/{id}`'s is. 404 when the archive doesn't
-/// have it, or no longer keeps its payload (past its payload window).
+/// have it, or no longer keeps its payload (past its payload window). 503 when the audit log
+/// can't be written, or the message's segment is in the cold tier and its store can't be read now
+/// (the answer names the store, segment and object; the store's reason is in the log).
 #[utoipa::path(
     get, path = "/archive/{interface}/{id}", operation_id = "get_archived_message", tag = "messages",
     params(("interface" = String, Path, description = "Interface name"), ("id" = i64, Path, description = "Message id"), ArchivedQuery),

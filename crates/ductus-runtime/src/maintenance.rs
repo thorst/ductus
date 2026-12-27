@@ -63,7 +63,7 @@ pub const CODES: &[Code] = &[
         "DOC017",
         "note",
         "A partition is mostly empty space",
-        "A partition whose period is over holds half or more empty space, at least 64 MB (estimated from its row count and its columns' widths): usually a shorter retention deleted most of its rows. Postgres reuses that space only for new rows, and none come to a partition whose period is over, so the disk stays used until it expires. With `maintenance: auto` the engine compacts it (`VACUUM FULL`) in `database.window`: it holds the partition for as long as the rewrite takes, so only there, and gives up if it can't get the partition within 2 s. With `report`, run that statement in a quiet hour. A partition expiring within two days is left to expire. An archive month (`archive_index_YYYYMM`, `archive_segments_YYYYMM`) has no expiry: its rows go by the archive's windows, so one they mostly emptied is compacted once its month is over.",
+        "A partition whose period is over holds half or more empty space, at least 64 MB (estimated from its row count and its columns' widths; for an archive segments month, from what the archive counts its segments take): usually a shorter retention deleted most of its rows, or (1.3.6) the archive's segments moved to the cold tier. Postgres reuses that space only for new rows, and none come to a partition whose period is over, so the disk stays used until it expires. With `maintenance: auto` the engine compacts it (`VACUUM FULL`) in `database.window`: it holds the partition for as long as the rewrite takes, so only there, and gives up if it can't get the partition within 2 s. With `report`, run that statement in a quiet hour. A partition expiring within two days is left to expire. An archive month (`archive_index_YYYYMM`, `archive_segments_YYYYMM`) has no expiry: its rows go by the archive's windows, so one they mostly emptied is compacted once its month is over.",
     ),
     code(
         "DOC018",
@@ -488,8 +488,18 @@ fn compaction(t: &TableHealth, now: DateTime<Utc>) -> Option<Planned> {
         None if archive_month(&t.name) => None,
         None => return None,
     };
-    let share = t.free_share?;
-    let free = share * t.bytes as f64;
+    // An archive segments month: what its segments take, counted, against its size (their bytes
+    // are in its TOAST, which the heap's estimate doesn't see; a move to the cold tier leaves rows).
+    let (share, free) = match t.kept_bytes {
+        Some(kept) if t.bytes > 0 => {
+            let free = (t.bytes - kept).max(0) as f64;
+            (free / t.bytes as f64, free)
+        }
+        _ => {
+            let share = t.free_share?;
+            (share, share * t.bytes as f64)
+        }
+    };
     if ends > now || expires.is_some_and(|e| e - now < EXPIRES_SOON) || share < COMPACT_SHARE || free < COMPACT_BYTES {
         return None;
     }
@@ -649,6 +659,7 @@ mod tests {
             autovacuum_off: false,
             ends: None,
             free_share: None,
+            kept_bytes: None,
         }
     }
 
@@ -756,6 +767,17 @@ mod tests {
         let p = plan(&survey(vec![archived.clone()], vec![]), now);
         assert_eq!(actions(&p), ["compact archive_segments_202611"]);
         assert!(p[0].needed.why.ends_with("the archive's windows delete its rows"), "{}", p[0].needed.why);
+        // Its segments moved to the cold tier (1.3.6): the rows stay and the heap looks full, but
+        // the counted bytes say most of it (its TOAST) is free.
+        let mut moved = archived.clone();
+        moved.free_share = Some(0.1);
+        moved.bytes = 200 << 20;
+        moved.kept_bytes = Some(20 << 20);
+        let p = plan(&survey(vec![moved.clone()], vec![]), now);
+        assert_eq!(actions(&p), ["compact archive_segments_202611"], "moved: compacted");
+        assert!(p[0].needed.why.starts_with("about 90% of its 200 MB is free"), "{}", p[0].needed.why);
+        moved.kept_bytes = Some(150 << 20);
+        assert!(plan(&survey(vec![moved], vec![]), now).is_empty(), "most of it still in Postgres");
         archived.ends = Some("2027-01-01T00:00:00Z".parse().unwrap()); // this month: rows still come
         assert!(plan(&survey(vec![archived], vec![]), now).is_empty());
     }

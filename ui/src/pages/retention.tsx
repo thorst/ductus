@@ -51,6 +51,7 @@ export function RetentionPage() {
               <Interfaces query={query} />
               <HeldArea held={r.held} lastDrop={r.last_drop_at} />
               {r.kept.length > 0 && <Kept kept={r.kept} />}
+              {r.cold_deletes.objects > 0 && <ColdDeletes waiting={r.cold_deletes} />}
               <Upcoming />
             </div>
           )
@@ -183,7 +184,34 @@ function ArchiveText({ archive: a }: { archive?: Schemas["InterfaceRetention"]["
       {a.windows_waiting != null && (
         <span className="font-medium text-warn"> · {a.windows_waiting} waits for a confirmation</span>
       )}
+      {a.cold_segments > 0 ? (
+        <>
+          {" "}
+          · cold tier: {count(a.cold_segments)} of {count(a.segments)} segments, {bytes(a.cold_bytes)}
+          {a.cold != null && <> ({a.cold})</>}
+        </>
+      ) : (
+        a.cold != null && <> · cold tier: {a.cold}, none moved yet</>
+      )}
     </>
+  );
+}
+
+/** Objects of purged cold segments (1.3.6) not deleted from their store yet, and why the last try failed. */
+function ColdDeletes({ waiting }: { waiting: Schemas["ColdDeletes"] }) {
+  return (
+    <Card aria-label="Cold tier deletes">
+      <CardHeader>
+        <CardTitle>Cold tier: deletes waiting</CardTitle>
+      </CardHeader>
+      <CardBody className="text-sm">
+        <p>
+          {count(waiting.objects)} objects of purged segments wait to be deleted from their store
+          {waiting.oldest != null && <>, the oldest since {new Date(waiting.oldest).toLocaleString()}</>}.
+        </p>
+        {waiting.last_error != null && <p className="mt-1 text-warn">The last try failed: {waiting.last_error}</p>}
+      </CardBody>
+    </Card>
   );
 }
 

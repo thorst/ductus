@@ -1586,6 +1586,45 @@ async fn check_project(
         }
     }
 
+    // The cold tier (1.3.6): `cold_stores` with this environment's secrets, and each interface's
+    // `archive.cold.store` among them; a broken file is reported above.
+    if let Ok(settings) = ductus_core::settings::Settings::load(root) {
+        match settings.cold_stores(&env) {
+            Err(e) => {
+                let finding = report.load_error(130, Severity::Error, format!("{e:#}"), &e, SETTINGS);
+                report.add(finding);
+            }
+            Ok(stores) => {
+                for (name, store) in &stores {
+                    report.ok(format!("cold store `{name}`: {}", store.describe()));
+                }
+                let official = ductus_runtime::extensions::get().cold.is_some();
+                for c in configs().filter(|c| c.archive.enabled()) {
+                    let Some(cold) =
+                        ductus_core::archive::ArchivePolicy::cold_of(c.archive.policy(), &settings.archive)
+                    else {
+                        continue;
+                    };
+                    if !official {
+                        report.add(
+                            Finding::note(
+                                "DUC246",
+                                format!(
+                                    "archive.cold (after {} to `{}`): this build has no cold tier, so its segments stay in Postgres",
+                                    cold.after, cold.store
+                                ),
+                            )
+                            .interface(&c.name)
+                            .hint("the official build moves them; nothing else changes"),
+                        );
+                    } else if let Err(e) = ductus_core::cold::check_named(&cold.store, &stores) {
+                        report.add(Finding::error("DUC245", format!("{e:#}")).interface(&c.name));
+                    }
+                }
+            }
+        }
+    }
+
     // Against the database the engines use, reading only: what the next start would refuse or
     // change. Without one, say what wasn't checked.
     let configs: Vec<&InterfaceConfig> = configs().collect();

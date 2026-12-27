@@ -98,6 +98,44 @@ archive:
 
 How the windows work and what to watch: [the archive's windows](../operate/retention.md#the-archives-windows).
 
+## The cold tier's stores
+
+[`cold_stores`](../reference/config/ductus.md#cold_stores) (1.3.6, the official build) names the
+object stores the archive's [cold tier](../operate/retention.md#the-cold-tier) moves old segments
+to, and `archive.cold` (here, for every archiving interface, or an interface's own) says when and
+where:
+
+```yaml
+# ductus.yaml, in part
+cold_stores:
+  offsite:
+    s3:
+      bucket: hospital-ductus-archive        # made beforehand
+      region: us-east-2
+      access_key: "${secret:ARCHIVE_S3_KEY}"
+      secret_key: "${secret:ARCHIVE_S3_SECRET}"
+  nas:
+    folder: { path: /mnt/archive/ductus }    # a mounted share, the same path on every engine
+archive:
+  payloads: 7y
+  cold: { after: 90d, store: offsite }       # segments older than 90 days leave Postgres
+```
+
+- **Three kinds**: `s3` (Amazon S3, or MinIO, Wasabi, Ceph with their `endpoint`), `azure` (Azure
+  Blob Storage: `account`, `container`, `key`) and `folder` (a NAS share mounted on the server).
+  Without keys, the engine signs in with what its environment provides (`AWS_ACCESS_KEY_ID`, an
+  instance's or pod's role; `AZURE_STORAGE_ACCOUNT_KEY`, a managed identity).
+- **Keys in secrets**: `cold_stores` may use `${secret:NAME}` and `${NAME}`, read for the
+  environment the engine runs in.
+- **The same stores on every engine** that uses the database: a segment's row names its store, and
+  each engine reads it through its own ductus.yaml's
+  ([nuance](../nuances/retention.md#every-engine-on-the-database-needs-the-same-cold_stores-level-3)).
+- **`after` comes before the payloads go**: an `after` at or past `payloads` would move nothing,
+  and `ductus validate` refuses it.
+- **The community edition** reads the settings and keeps every segment in Postgres, saying so
+  (`ductus validate`'s DUC246, and the engine's log).
+
+
 ## The web UI and the API
 
 [`api`](../reference/config/ductus.md#api) is where the REST API and the web UI listen (one port

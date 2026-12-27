@@ -81,6 +81,7 @@ archive:
   rules:
     - { type: "ADT^A08", payloads: 2w, index: 7y }
     - { type: "ORU^*", status: quarantined, payloads: 6mo }
+  cold: { after: 30d, store: offsite }
 monitor:
   active_within: 30m
   between: "06:00-22:00"

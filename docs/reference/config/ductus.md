@@ -2,7 +2,7 @@
 
 `ductus.yaml`: the project's settings, for every interface in it and the engine that runs them: how long messages are kept, the REST API and web UI, how people sign in, the audit log, alerts, and the engine's own connection checks.
 
-The file sits at the top of the project and is optional: every setting has a default, which `ductus init` writes out for the main ones. Only `alerts:` and `telemetry:` may use the environment's `${NAME}` and `${secret:NAME}`; everything else is read as written.
+The file sits at the top of the project and is optional: every setting has a default, which `ductus init` writes out for the main ones. Only `alerts:`, `telemetry:` and `cold_stores:` may use the environment's `${NAME}` and `${secret:NAME}`; everything else is read as written.
 
 Schema for editors: `docs/schema/ductus.json` (written into a project by `ductus types`). Files: `ductus.yaml`.
 
@@ -223,6 +223,120 @@ How long these messages' payloads are kept; `0` keeps none (only their index row
 **Type:** 90d, 12w, 18mo, 7y, forever, or 0
 
 How long these messages' index rows are kept: at least as long as their payloads. Default: the interface's `index`. Example: `index: 1y`.
+
+### `archive.cold`
+
+**Type:** settings, below
+
+Move segments older than `after` to an object store named in ductus.yaml's `cold_stores` (1.3.6, the official build; the community edition keeps them in Postgres and says so). The index stays in Postgres, so searches still find everything; reading a cold message fetches its segment's object. Given here, it replaces ductus.yaml's `archive.cold`. Default: none (everything stays in Postgres). Example: `cold: { after: 90d, store: offsite }`.
+
+### `archive.cold.after`
+
+**Type:** 90d, 12w, 18mo, 7y, forever, or 0 · **Required**
+
+How old a segment's newest message must be before the segment moves: a length in days, weeks, months or years, at least `1d`. Searches and reads of what's older fetch an object a segment from the store (milliseconds on a LAN, more over the internet), so pick a length past which people rarely look. Shorter than the interface's `payloads`, or nothing would ever move (payloads past that window are deleted instead). Required. Example: `after: 90d`.
+
+### `archive.cold.store`
+
+**Type:** text · **Required**
+
+The store to move them to: a name in ductus.yaml's `cold_stores`. Required. Example: `store: offsite`.
+
+### `cold_stores`
+
+**Type:** names, each with settings, below
+
+The archive's cold tier (1.3.6, the official build): object stores by name, for `archive.cold.store`. Each is S3 or S3-compatible (`s3: { bucket, region, endpoint, access_key, secret_key, prefix }`), Azure Blob Storage (`azure: { account, container, key, endpoint, prefix }`) or a folder such as a mounted NAS share (`folder: { path }`). Every engine on the database reads cold segments through the stores its own ductus.yaml names, so give them all the same. May use `${NAME}` and `${secret:NAME}` (keys belong in secrets). Default: none. Example: `cold_stores: { offsite: { s3: { bucket: hospital-ductus-archive, region: us-east-2, access_key: "${secret:ARCHIVE_S3_KEY}", secret_key: "${secret:ARCHIVE_S3_SECRET}" } } }`.
+
+### `cold_stores.<name>.s3`
+
+**Type:** settings, below
+
+Amazon S3, or a store that speaks its protocol (give its `endpoint`). Example: `s3: { bucket: hospital-ductus-archive, region: us-east-2 }`.
+
+### `cold_stores.<name>.s3.bucket`
+
+**Type:** text · **Required**
+
+The bucket, made beforehand (the engine doesn't make it). Required. Example: `bucket: hospital-ductus-archive`.
+
+### `cold_stores.<name>.s3.region`
+
+**Type:** text
+
+The bucket's region. Default: `AWS_REGION` from the engine's environment, else `us-east-1`. Example: `region: us-east-2`.
+
+### `cold_stores.<name>.s3.endpoint`
+
+**Type:** text
+
+The address of an S3-compatible store (MinIO, Wasabi, Ceph): `https://minio.hospital.org:9000`. An `http://` address is allowed (inside a hospital network), and sends the archive unencrypted: use it only where that network is trusted. Default: Amazon's. Example: `endpoint: https://s3.wasabisys.com`.
+
+### `cold_stores.<name>.s3.access_key`
+
+**Type:** text
+
+The access key's id, from a secret. Give both keys or neither: without them the engine uses what its environment provides (`AWS_ACCESS_KEY_ID`, an instance's or a pod's role). Default: none. Example: `access_key: "${secret:ARCHIVE_S3_KEY}"`.
+
+### `cold_stores.<name>.s3.secret_key`
+
+**Type:** text
+
+The secret access key, from a secret. Default: none. Example: `secret_key: "${secret:ARCHIVE_S3_SECRET}"`.
+
+### `cold_stores.<name>.s3.prefix`
+
+**Type:** text
+
+A folder inside the bucket to keep the archive under, so one bucket can serve several sites. Default: none (the bucket's top). Example: `prefix: prod`.
+
+### `cold_stores.<name>.azure`
+
+**Type:** settings, below
+
+Azure Blob Storage. Example: `azure: { account: hospitalarchive, container: ductus, key: "${secret:ARCHIVE_AZURE_KEY}" }`.
+
+### `cold_stores.<name>.azure.account`
+
+**Type:** text · **Required**
+
+The storage account's name. Required. Example: `account: hospitalarchive`.
+
+### `cold_stores.<name>.azure.container`
+
+**Type:** text · **Required**
+
+The container, made beforehand (the engine doesn't make it). Required. Example: `container: ductus`.
+
+### `cold_stores.<name>.azure.key`
+
+**Type:** text
+
+The account's access key, from a secret. Default: none (the engine's environment provides the sign-in: `AZURE_STORAGE_ACCOUNT_KEY`, a managed identity). Example: `key: "${secret:ARCHIVE_AZURE_KEY}"`.
+
+### `cold_stores.<name>.azure.endpoint`
+
+**Type:** text
+
+The address of the Blob service when it isn't Azure's public one (a sovereign cloud, or the Azurite emulator for a test: `http://127.0.0.1:10000/devstoreaccount1`). Default: Azure's. Example: `endpoint: https://hospitalarchive.blob.core.usgovcloudapi.net`.
+
+### `cold_stores.<name>.azure.prefix`
+
+**Type:** text
+
+A folder inside the container to keep the archive under. Default: none. Example: `prefix: prod`.
+
+### `cold_stores.<name>.folder`
+
+**Type:** settings, below
+
+A folder on the engine's server, such as a mounted NAS share: every engine on the database must see the same folder at the same path. Example: `folder: { path: /mnt/archive/ductus }`.
+
+### `cold_stores.<name>.folder.path`
+
+**Type:** text · **Required**
+
+The folder, made beforehand, which the engine's account may write: an absolute path (`/mnt/archive/ductus`, `\\nas\archive\ductus` on Windows). Required. Example: `path: /mnt/archive/ductus`.
 
 ### `auth`
 

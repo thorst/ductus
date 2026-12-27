@@ -46,8 +46,8 @@ pub const FILE: &str = "ductus.yaml";
 /// alerts, and the engine's own connection checks.
 ///
 /// The file sits at the top of the project and is optional: every setting has a default, which
-/// `ductus init` writes out for the main ones. Only `alerts:` and `telemetry:` may use the
-/// environment's `${NAME}` and `${secret:NAME}`; everything else is read as written.
+/// `ductus init` writes out for the main ones. Only `alerts:`, `telemetry:` and `cold_stores:` may
+/// use the environment's `${NAME}` and `${secret:NAME}`; everything else is read as written.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
@@ -132,6 +132,18 @@ pub struct Settings {
     /// index: 7y, rules: [{ status: filtered, payloads: 0 }] }`.
     #[serde(default)]
     pub archive: crate::archive::ArchivePolicy,
+    /// The archive's cold tier (1.3.6, the official build): object stores by name, for
+    /// `archive.cold.store`. Each is S3 or S3-compatible (`s3: { bucket, region, endpoint,
+    /// access_key, secret_key, prefix }`), Azure Blob Storage (`azure: { account, container, key,
+    /// endpoint, prefix }`) or a folder such as a mounted NAS share (`folder: { path }`). Every
+    /// engine on the database reads cold segments through the stores its own ductus.yaml names,
+    /// so give them all the same. May use `${NAME}` and `${secret:NAME}` (keys belong in
+    /// secrets). Default: none. Example: `cold_stores: { offsite: { s3: { bucket:
+    /// hospital-ductus-archive, region: us-east-2, access_key: "${secret:ARCHIVE_S3_KEY}",
+    /// secret_key: "${secret:ARCHIVE_S3_SECRET}" } } }`.
+    #[serde(default)]
+    #[cfg_attr(test, schemars(with = "Option<crate::cold::ColdStores>"))]
+    cold_stores: Option<serde_yaml_ng::Value>,
     /// How people sign in to the web UI and the API: sessions, passwords, lockout, API tokens,
     /// and a directory (Active Directory, OpenLDAP). Local accounts are made with `ductus user`
     /// on the server. Default: local accounts and tokens, with the session and password rules
@@ -905,6 +917,11 @@ impl Settings {
         if let Some(problem) = archive.problems().into_iter().next() {
             return refuse(&["archive"], &problem);
         }
+        if let Some(cold) = &settings.archive.cold
+            && let Some(problem) = cold.problems(archive.payloads).into_iter().next()
+        {
+            return refuse(&["archive", "cold"], &problem);
+        }
         Ok(settings)
     }
 
@@ -920,6 +937,26 @@ impl Settings {
         crate::yaml::at(&["alerts"], alerts.check().with_context(|| format!("in {FILE}")))?;
         alerts.zone = self.timezone;
         Ok(Some(alerts))
+    }
+
+    /// `cold_stores:`, with the environment's variables and secrets filled in and checked; none
+    /// when ductus.yaml has none.
+    pub fn cold_stores(&self, env: &crate::Environment) -> Result<crate::cold::ColdStores> {
+        let Some(raw) = &self.cold_stores else { return Ok(Default::default()) };
+        let mut value = raw.clone();
+        crate::yaml::substitute(env, &mut value).with_context(|| format!("in {FILE}: cold_stores"))?;
+        let stores: crate::cold::ColdStores = crate::yaml::from_value(value)
+            .map_err(|e| crate::yaml::under(&["cold_stores"], e))
+            .with_context(|| format!("in {FILE}: cold_stores"))?;
+        if let Some(problem) = crate::cold::problems(&stores).into_iter().next() {
+            return Err(crate::yaml::Located::rule(&["cold_stores"], format!("in {FILE}: {problem}")).into());
+        }
+        Ok(stores)
+    }
+
+    /// Whether ductus.yaml names cold stores (without reading their secrets).
+    pub fn has_cold_stores(&self) -> bool {
+        self.cold_stores.is_some()
     }
 
     /// `telemetry:`, with the environment's variables and secrets filled in and checked; the

@@ -407,6 +407,19 @@ impl From<anyhow::Error> for ApiError {
         // unreachable database is said: it's the usual one, and whoever asked can act on it.
         let reference = format!("{:x}", Utc::now().timestamp_micros());
         tracing::error!(reference, error = %format!("{e:#}"), "API call failed");
+        // A cold-tier segment that can't be read: which store and segment is said (the reader
+        // can act on it, and the rest of the archive still reads), its store's reason logged.
+        if let Some(u) = e.downcast_ref::<ductus_store::cold::Unreadable>() {
+            let message = match u.store_failed {
+                true => format!(
+                    "cold store `{}` can't be read now (archive segment {}, object `{}`): its log says why (look for \
+                     reference={reference}); the segment reads again once the store answers",
+                    u.store, u.segment, u.key
+                ),
+                false => u.to_string(),
+            };
+            return Self::new(StatusCode::SERVICE_UNAVAILABLE, message);
+        }
         let unreachable = e.chain().filter_map(|c| c.downcast_ref::<sqlx::Error>()).any(|e| {
             matches!(e, sqlx::Error::Io(_) | sqlx::Error::PoolTimedOut | sqlx::Error::PoolClosed | sqlx::Error::Tls(_))
         });

@@ -63,14 +63,14 @@ COPY . .
 COPY --from=ui /src/ui/dist ui/dist
 COPY --from=enterprise / /work/enterprise/
 # The official binary is the enterprise workspace's (its README): the core is a path dependency
-# beside it, `../ductus` at a release's tag or `../ductus-1.2` while 1.2 is built, so both names
-# lead here. /licenses: each license the binary is under, shipped beside it in every format.
+# beside it, `../ductus` at a release's tag, or `../ductus-1.2` or `../ductus-1.3` while that version
+# is built, so every name leads here. /licenses: each license the binary is under, shipped beside it in every format.
 RUN --mount=type=cache,target=/root/.cargo/registry \
     --mount=type=cache,target=/target \
     mkdir /licenses && install -m 0644 LICENSE /licenses/LICENSE \
     && if [ -f /work/enterprise/Cargo.toml ]; then \
          [ "$LICENSE" != Apache-2.0 ] || { echo "the official build isn't Apache-2.0: pass --build-arg LICENSE=LicenseRef-Ductus-Enterprise" >&2; exit 1; }; \
-         ln -s /src /work/ductus && ln -s /src /work/ductus-1.2 && install -m 0644 /work/enterprise/LICENSE /licenses/LICENSE-OFFICIAL \
+         ln -s /src /work/ductus && ln -s /src /work/ductus-1.2 && ln -s /src /work/ductus-1.3 && install -m 0644 /work/enterprise/LICENSE /licenses/LICENSE-OFFICIAL \
          && cd /work/enterprise && cargo auditable build --release --locked -p ductus-enterprise --bin ductus; \
        else \
          [ "$LICENSE" = Apache-2.0 ] || { echo "the community edition is Apache-2.0, not $LICENSE (an official build passes --build-context enterprise=...)" >&2; exit 1; }; \

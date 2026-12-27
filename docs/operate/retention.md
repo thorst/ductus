@@ -236,6 +236,73 @@ arch                         1w  archived: 500 messages, 75.7 KB as received in 
 times.) `months` names each month dropped whole by its index table (its segments' table went with
 it); `index_rows`, `segments` and `stored_bytes` count what was deleted row by row.
 
+### The cold tier
+
+The **cold tier** (1.3.6, the official build) moves an archive's older segments out of Postgres
+to an object store: S3 or an S3-compatible store (MinIO, Wasabi, Ceph), Azure Blob Storage, or a
+folder (a mounted NAS share). The index stays in Postgres, so every search still finds every
+message; reading one that moved fetches its segment from the store. Configured with
+`archive: { cold: { after: 90d, store: offsite } }` and ductus.yaml's
+[`cold_stores`](../configure/ductus-yaml.md#the-cold-tiers-stores).
+
+- **Moved beside everything else**: one task per engine moves its interfaces' segments whose newest
+  message is older than `after`, oldest first, busy at most half the time; caught up, it looks
+  again every ten minutes. An engine with no `cold_stores` starts no task.
+- **Never lost on the way**: each segment is written to the store, read back and compared before
+  its row says it moved; a move cut off anywhere leaves it readable where it was. A store that
+  can't be reached leaves segments in Postgres, said in the log, and tried again ten minutes later.
+- **The same bytes**: an object is exactly what the row held, one zstd frame, at
+  `<interface>/<yyyy-mm>/<segment id>.dseg`: readable with the store's own tools and the plain
+  `zstd` tool ([the format](../reference/archive.md#a-segment-format-2-in-the-cold-tier)).
+- **Purged as before**: the archive's windows delete a cold segment's row and queue its object for
+  deletion in the same transaction; the task deletes it within ten minutes, and keeps trying hourly
+  if the store refuses (`ductus retention` and the Retention page list what waits).
+- **Only once every engine is 1.3.6 or later**, so an older engine's purge never leaves objects
+  behind ([nuance](../nuances/retention.md#segments-move-to-the-cold-tier-only-while-every-engine-on-the-database-is-136-or-later-level-3)).
+- **Postgres gives the disk back at its next compaction** in `database.window`, not as segments
+  move ([nuance](../nuances/retention.md#moving-to-the-cold-tier-frees-postgress-disk-at-the-next-compaction-level-4)).
+- **In production it needs a license that includes `cold`**; without one, segments stay in
+  Postgres and the log says why. Reading cold segments is never refused.
+
+What it looks like, from the official build's end-to-end demo (`scripts/demo-cold.sh`: 6,000 ADT
+messages 40 days old in each of two interfaces, one moving to S3, one to a folder):
+
+```console
+$ ductus retention
+cold-nas                     7w  archived: 6000 messages, 1.3 MB as received in 373.6 KB (3.4x), through now; cold tier: 2 of 2 segments, 373.6 KB (after 1d to nas)
+cold-s3                      7w  archived: 6000 messages, 1.3 MB as received in 373.6 KB (3.4x), through now; cold tier: 2 of 2 segments, 373.6 KB (after 1d to offsite)
+```
+
+An engine older than 1.3.6 on the same database holds the moves, and the log says so once:
+
+```text
+segments stay in Postgres while an engine older than 1.3.6 runs on this database (old-host (1.3.5)): its purge would leave their objects behind. Upgrade it, and they move
+```
+
+A read while the store is down answers 503 with the store, segment and object; the store's own
+reason (which can name an internal host) is in the log under the reference. The rest of the
+archive still reads, and the segment reads again once the store answers:
+
+```json
+{"error":"cold store `offsite` can't be read now (archive segment 2229, object `cold-s3/2026-11/2229.dseg`): its log says why (look for reference=663a446579c29); the segment reads again once the store answers"}
+```
+
+S3-compatible stores are retried for a few seconds first (about 3 s against a store that refuses
+connections), so such a read is slow to fail, not quick.
+
+How fast, measured against stores on the same machine (200 objects of 200 KB): S3 (SeaweedFS)
+writes in 4.2 ms and reads in 1.7 ms, Azure Blob (Azurite) 7.8 ms and 2.2 ms, a folder on a local
+disk 0.2 ms and 0.1 ms. A segment holds up to 1 MB compressed (a few thousand ADT messages), so
+an interface receiving a million messages a day makes a few hundred to a thousand segments a day:
+at most about 5 seconds of moving a day. A store across a network adds its round trips to each
+(at 100 ms a write, under 2 minutes a day).
+
+**When to act:** a `cold tier: moving segments failed` warning that repeats means the store
+can't be written (its credentials, its network, a share not mounted): segments wait in Postgres
+meanwhile, so the database keeps growing as if the tier were off. Objects waiting to be deleted
+for more than a day mean the store refuses deletes (its permissions) or an engine
+lacks the store: the Retention page's card gives the last reason.
+
 ## How much space
 
 Roughly: **messages a day × their average size × the days kept**, plus a small row per

@@ -4,6 +4,7 @@ pub mod about;
 pub mod alerts;
 pub mod allow;
 pub mod archive;
+pub mod cold;
 pub mod config;
 pub mod console;
 pub mod deprecated;

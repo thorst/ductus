@@ -5,8 +5,8 @@
 #   bash scripts/dev/official.sh FROM TO KIND VERSION
 #
 # FROM is the private ductus-enterprise checkout (actions/checkout can only put it inside this
-# one). It's moved to TO/ductus-enterprise, beside two links to this checkout, TO/ductus and
-# TO/ductus-1.2: the names its Cargo.toml gives the core (a path dependency, `../ductus`). Outside
+# one). It's moved to TO/ductus-enterprise, beside links to this checkout, TO/ductus, TO/ductus-1.2
+# and TO/ductus-1.3: the names its Cargo.toml gives the core (a path dependency, `../ductus`). Outside
 # this checkout, so nothing that walks this one (Docker's context, a glob, `find`) meets the paid
 # code, or a link back into itself.
 #
@@ -31,7 +31,7 @@ to=$(cd "$to" && pwd)
 dir=$to/ductus-enterprise
 [ ! -e "$dir" ] || { echo "$dir is there already" >&2; exit 1; }
 mv "$from" "$dir"
-for name in ductus ductus-1.2; do
+for name in ductus ductus-1.2 ductus-1.3; do
   if [[ "$(uname -s)" == MINGW* || "$(uname -s)" == MSYS* ]]; then
     # Git Bash's ln copies; a junction needs no privilege and cargo follows it. Its arguments as
     # they are: Git Bash would take /J for a path and rewrite it.

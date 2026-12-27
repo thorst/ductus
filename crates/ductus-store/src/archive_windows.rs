@@ -424,12 +424,19 @@ impl Store {
             let ids: Vec<i64> = gone.iter().map(|s| s.id).collect();
             let froms: Vec<DateTime<Utc>> = gone.iter().map(|s| s.received_from).collect();
             let mut tx = self.pool.begin().await?;
-            let deleted: Vec<(chrono::NaiveDate, i64, i64, i64)> = sqlx::query_as(
+            // A segment in the cold tier (1.3.6) leaves its object queued for deletion, in this
+            // transaction: none is forgotten if the engine stops before the object goes.
+            let deleted: Vec<(chrono::NaiveDate, i64, i64, i64, i64, i64)> = sqlx::query_as(
                 "WITH d AS (DELETE FROM archive_segments s USING unnest($2::bigint[], $3::timestamptz[]) AS g(id, f)
                             WHERE s.interface = $1 AND s.id = g.id AND s.received_from = g.f
                             RETURNING date_trunc('month', s.received_from AT TIME ZONE 'UTC')::date AS m, s.raw_bytes,
-                                      octet_length(s.data) AS stored)
-                 SELECT m, count(*), sum(raw_bytes)::bigint, sum(stored)::bigint FROM d GROUP BY m",
+                                      octet_length(s.data) + coalesce(s.cold_bytes, 0) AS stored,
+                                      s.cold_store, s.cold_key, s.cold_bytes),
+                      q AS (INSERT INTO archive_cold_deletes (cold_store, cold_key)
+                            SELECT cold_store, cold_key FROM d WHERE cold_key IS NOT NULL ON CONFLICT DO NOTHING)
+                 SELECT m, count(*), sum(raw_bytes)::bigint, sum(stored)::bigint, count(cold_key),
+                        coalesce(sum(cold_bytes), 0)::bigint
+                 FROM d GROUP BY m",
             )
             .bind(interface)
             .bind(&ids)
@@ -438,29 +445,37 @@ impl Store {
             .await
             .context("deleting archive segments past their window")?;
             // The progress row before the months' (the order a step takes them in: no deadlock).
-            let (n, raw, stored) =
-                deleted.iter().fold((0, 0, 0), |(n, r, s), (_, dn, dr, ds)| (n + dn, r + dr, s + ds));
+            let (n, raw, stored, cold, cold_bytes) =
+                deleted.iter().fold((0, 0, 0, 0, 0), |(n, r, s, c, cb), (_, dn, dr, ds, dc, dcb)| {
+                    (n + dn, r + dr, s + ds, c + dc, cb + dcb)
+                });
             sqlx::query(
                 "UPDATE archive_progress SET segments = segments - $2, raw_bytes = raw_bytes - $3,
-                     stored_bytes = stored_bytes - $4, updated_at = now() WHERE interface = $1",
+                     stored_bytes = stored_bytes - $4, cold_segments = cold_segments - $5,
+                     cold_bytes = cold_bytes - $6, updated_at = now() WHERE interface = $1",
             )
             .bind(interface)
             .bind(n)
             .bind(raw)
             .bind(stored)
+            .bind(cold)
+            .bind(cold_bytes)
             .execute(&mut *tx)
             .await
             .context("counting the archive's purge")?;
-            for (month, n, raw, stored) in &deleted {
+            for (month, n, raw, stored, cold, cold_bytes) in &deleted {
                 sqlx::query(
                     "UPDATE archive_months SET segments = segments - $3, raw_bytes = raw_bytes - $4,
-                         stored_bytes = stored_bytes - $5 WHERE month = $1 AND interface = $2",
+                         stored_bytes = stored_bytes - $5, cold_segments = cold_segments - $6,
+                         cold_bytes = cold_bytes - $7 WHERE month = $1 AND interface = $2",
                 )
                 .bind(month)
                 .bind(interface)
                 .bind(n)
                 .bind(raw)
                 .bind(stored)
+                .bind(cold)
+                .bind(cold_bytes)
                 .execute(&mut *tx)
                 .await
                 .context("counting the archive's purge")?;
@@ -582,6 +597,23 @@ impl Store {
                 continue;
             }
             let suffix = month.format("%Y%m").to_string();
+            // Its segments in the cold tier (1.3.6) leave their objects queued for deletion first,
+            // read from the month's table whether it's still attached or an earlier run detached it.
+            let segments = format!("archive_segments_{suffix}");
+            let exists: bool = sqlx::query_scalar("SELECT to_regclass($1) IS NOT NULL")
+                .bind(&segments)
+                .fetch_one(&self.pool)
+                .await
+                .context("reading the catalog")?;
+            if exists {
+                sqlx::query(sqlx::AssertSqlSafe(format!(
+                    "INSERT INTO archive_cold_deletes (cold_store, cold_key)
+                     SELECT cold_store, cold_key FROM {segments} WHERE cold_key IS NOT NULL ON CONFLICT DO NOTHING"
+                )))
+                .execute(&self.pool)
+                .await
+                .with_context(|| format!("queueing {segments}'s cold objects for deletion"))?;
+            }
             for table in ["archive_segments", "archive_index"] {
                 let leaf = format!("{table}_{suffix}");
                 let attached: bool = sqlx::query_scalar(
@@ -618,6 +650,7 @@ impl Store {
                 "WITH m AS (DELETE FROM archive_months WHERE month = $1 RETURNING *)
                  UPDATE archive_progress a SET messages = a.messages - m.messages, segments = a.segments - m.segments,
                      raw_bytes = a.raw_bytes - m.raw_bytes, stored_bytes = a.stored_bytes - m.stored_bytes,
+                     cold_segments = a.cold_segments - m.cold_segments, cold_bytes = a.cold_bytes - m.cold_bytes,
                      updated_at = now()
                  FROM m WHERE a.interface = m.interface",
             )

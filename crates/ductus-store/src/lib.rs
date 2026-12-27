@@ -15,6 +15,7 @@ mod archive_windows;
 mod audit;
 mod certificates;
 mod clusters;
+pub mod cold;
 mod deployments;
 mod directory;
 mod docs;
@@ -339,6 +340,9 @@ pub struct Store {
     /// The engine is a member of a cluster (1.2.3): each delivery's status also passes its lane's
     /// fence (`ductus_lane_fence`, migration 0049), so a member whose lane moved stops sending it.
     clustered: bool,
+    /// The cold tier's objects (1.3.6, the official build's), shared by every clone of this store:
+    /// set once at the engine's start (`set_cold`). Unset: a cold segment is refused, saying so.
+    cold: std::sync::Arc<std::sync::OnceLock<std::sync::Arc<dyn cold::ColdStore>>>,
 }
 
 /// The fence's error (SQLSTATE DU001, `ductus_fence`): another engine took this one's interface
@@ -365,7 +369,12 @@ impl Store {
     /// engine still owns the destination's interface (no owner passes too), else the save fails
     /// with the fence's error (`fenced`). One check per flush, in the same statement.
     pub fn for_engine(&self, instance: &str) -> Self {
-        Self { pool: self.pool.clone(), engine: Some(instance.into()), clustered: self.clustered }
+        Self {
+            pool: self.pool.clone(),
+            engine: Some(instance.into()),
+            clustered: self.clustered,
+            cold: self.cold.clone(),
+        }
     }
 
     /// This store as a cluster member's (1.2.3): each saved status also passes its lane's fence,
@@ -384,7 +393,7 @@ impl Store {
         // expand-only, so older binaries keep working: that's what makes rollback safe.
         migrator.set_ignore_missing(true);
         migrations::run(&pool, &migrator).await?;
-        let store = Self { pool, engine: None, clustered: false };
+        let store = Self { pool, engine: None, clustered: false, cold: Default::default() };
         // Today's partition must exist before anything is received, so keep trying for a while
         // if a long query holds the tables (each try gives up quickly; see ensure_partitions).
         let mut tries = 0;
@@ -404,13 +413,18 @@ impl Store {
     /// engines on that database, before it is deployed.
     pub async fn connect_read_only(url: &str) -> Result<Self> {
         let pool = tls::connect_pool(url, tls::pool_options().max_connections(2)).await?;
-        Ok(Self { pool, engine: None, clustered: false })
+        Ok(Self { pool, engine: None, clustered: false, cold: Default::default() })
     }
 
     /// A store that connects on its first query, with nothing checked, migrated or made: for
     /// tests of code that holds a store but doesn't reach the database.
     pub fn lazy(url: &str) -> Result<Self> {
-        Ok(Self { pool: PgPoolOptions::new().max_connections(1).connect_lazy(url)?, engine: None, clustered: false })
+        Ok(Self {
+            pool: PgPoolOptions::new().max_connections(1).connect_lazy(url)?,
+            engine: None,
+            clustered: false,
+            cold: Default::default(),
+        })
     }
 
     /// The pool's connections: `(open, idle)` (the stall detector's report, `ductus_runtime::stall`).

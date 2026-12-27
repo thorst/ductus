@@ -71,8 +71,8 @@ The official binary (decisions.md "Repository split") is this engine with the pa
 implementations registered, built in the private `ductus-enterprise` repo. Its Linux files come
 out of **this Dockerfile**, so they are made exactly as the community edition's: the workspace is
 a second build context, which replaces the Dockerfile's empty `enterprise` stage, and the engine
-stage then builds that workspace's `ductus` instead (the core beside it at `/work/ductus` and
-`/work/ductus-1.2`, the two names its `Cargo.toml` may use):
+stage then builds that workspace's `ductus` instead (the core beside it at `/work/ductus`,
+`/work/ductus-1.2` and `/work/ductus-1.3`, the names its `Cargo.toml` may use):
 
 ```sh
 docker build --target packages --build-arg VERSION=1.2.0 --output dist \

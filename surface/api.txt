@@ -57,6 +57,9 @@ Appearance.colors: object
 Appearance.saved: boolean
 Appearance.theme: text
 Archive.behind_s: integer
+Archive.cold: text
+Archive.cold_bytes: integer
+Archive.cold_segments: integer
 Archive.enabled: boolean
 Archive.messages: integer
 Archive.purged_at: text
@@ -199,6 +202,9 @@ CodeCheck.code: text
 CodeInfo.hash: text
 CodeInfo.since: DeploymentRef
 CodeInfo.version: text
+ColdDeletes.last_error: text
+ColdDeletes.objects: integer
+ColdDeletes.oldest: text
 ComposedInfo.from: text
 ComposedInfo.from_short: text
 ComposedInfo.interfaces: map of text
@@ -1176,6 +1182,7 @@ ResourceCalls.errors: integer
 ResourceCalls.kind: text
 ResourceCalls.name: text
 RetentionReport.changing: integer
+RetentionReport.cold_deletes: ColdDeletes
 RetentionReport.held: Held
 RetentionReport.interfaces: list of InterfaceRetention
 RetentionReport.kept: list of KeptPartition

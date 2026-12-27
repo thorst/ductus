@@ -885,8 +885,18 @@ fn archive_words(a: &serde_json::Map<String, Value>) -> String {
         Some(w) => format!("; configured {w}: needs `ductus retention confirm`"),
         None => String::new(),
     };
+    let cold = match (n("cold_segments"), text("cold")) {
+        (0, None) => String::new(),
+        (0, Some(c)) => format!("; cold tier: {c}, none moved yet"),
+        (s, c) => format!(
+            "; cold tier: {s} of {} segments, {}{}",
+            n("segments"),
+            size(n("cold_bytes")),
+            c.map(|c| format!(" ({c})")).unwrap_or_default()
+        ),
+    };
     format!(
-        "archived: {} messages, {} as received in {}{ratio}{through}{waiting}{windows}{confirm}",
+        "archived: {} messages, {} as received in {}{ratio}{through}{waiting}{windows}{confirm}{cold}",
         n("messages"),
         size(n("raw_bytes")),
         size(n("stored_bytes"))
@@ -951,6 +961,15 @@ expired partitions kept:"
                 count(i, "quarantined")
             );
         }
+    }
+    let deletes = &report["cold_deletes"];
+    if count(deletes, "objects") > 0 {
+        println!(
+            "\ncold tier: {} objects of purged segments waiting to be deleted from their store, the oldest since {}{}",
+            count(deletes, "objects"),
+            local_time(&deletes["oldest"]),
+            deletes["last_error"].as_str().map(|e| format!("; the last try failed: {e}")).unwrap_or_default()
+        );
     }
     let upcoming = remote.get("/retention/upcoming").await?;
     for line in upcoming_lines(&upcoming) {

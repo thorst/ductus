@@ -2005,6 +2005,11 @@ impl InterfaceConfig {
             if let Some(problem) = own.problems().into_iter().next() {
                 refuse!(["archive"], "{problem}");
             }
+            if let Some(cold) = &policy.cold
+                && let Some(problem) = cold.problems(own.payloads).into_iter().next()
+            {
+                refuse!(["archive", "cold"], "{problem}");
+            }
         }
         for (name, d) in self.destinations() {
             let what = || format!("destination `{name}`");

@@ -15,6 +15,7 @@ pub mod changes;
 pub mod child;
 pub mod cluster;
 pub mod code;
+pub mod cold;
 pub mod compose;
 pub mod control;
 pub mod deploy;
@@ -453,6 +454,18 @@ async fn run_engine(root: &Path, database_url: &str, mut options: EngineOptions)
     let settings = ductus_core::settings::Settings::from_text(root, project_files.text(SETTINGS))?;
     let alert_settings = settings.alerts(&env)?;
     let otlp_settings = settings.telemetry(&env)?.otlp;
+    // The cold tier's stores (1.3.6), with their secrets: a broken one stops the start here, and
+    // so does an interface naming a store that isn't there (the official build; the community
+    // edition says it keeps their segments in Postgres).
+    let cold_stores = settings.cold_stores(&env)?;
+    if extensions::get().cold.is_some() {
+        for c in configs.iter().filter(|c| c.archive.enabled()) {
+            if let Some(cold) = ductus_core::archive::ArchivePolicy::cold_of(c.archive.policy(), &settings.archive) {
+                ductus_core::cold::check_named(&cold.store, &cold_stores)
+                    .with_context(|| format!("interface `{}`", c.name))?;
+            }
+        }
+    }
     // Before any listener is made: each takes the limit when made.
     accepting::set_max_connections(settings.listeners.max_connections);
     let heap_mb = settings.isolates.heap_mb;
@@ -606,6 +619,14 @@ async fn run_engine(root: &Path, database_url: &str, mut options: EngineOptions)
     // engine took one of its interfaces over while it was cut off, the save fails and it stops. A
     // cluster member's passes its lane's fence too.
     let store = store.for_engine(&instance);
+    // Reads of cold segments go through these; the mover starts with retention (`settle_in`).
+    if let Some(tier) = &extensions::get().cold
+        && !cold_stores.is_empty()
+    {
+        store.set_cold(
+            tier.open(&cold_stores).context("opening the cold tier's stores (`cold_stores` in ductus.yaml)")?,
+        );
+    }
     let store = if coordinator.is_some() { store.in_cluster() } else { store };
     let queued: Vec<String> = configs.iter().filter(|c| !c.responds()).map(|c| c.name.clone()).collect();
     let wanted: Vec<_> = configs.iter().filter_map(lanes::Wanted::of).collect();
@@ -668,7 +689,8 @@ async fn run_engine(root: &Path, database_url: &str, mut options: EngineOptions)
     // What the audit log's hourly job needs: how long each interface keeps its messages.
     let retention_days: Vec<(String, i32)> = configured.iter().map(|c| (c.name.clone(), i32::from(c.days))).collect();
     let maintenance = maintenance::Maintenance::new(store.clone(), settings.database, settings.timezone);
-    let retention = retention::Retention::new(store.clone(), configured, defaults, maintenance, ended.clone())
+    let mover = cold::Mover::new(store.clone(), &options.env, ended.clone());
+    let retention = retention::Retention::new(store.clone(), configured, defaults, maintenance, mover, ended.clone())
         .await
         .context("reading retention")?;
     // Which interfaces have messages waiting, known once they're this engine's (`take_charge`).

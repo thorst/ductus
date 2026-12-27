@@ -1,4 +1,4 @@
-# Every setting. Only `alerts:` and `telemetry:` are read per environment, so only they use references.
+# Every setting. Only `alerts:`, `telemetry:` and `cold_stores:` are read per environment, so only they use references.
 ports: { mllp: 7000-7099, http: 9080-9099 }
 isolates: { heap_mb: 1024, superseded_mb: 128 }
 require_about: true
@@ -20,6 +20,7 @@ archive:
   payloads: 1y
   index: 7y
   rules: [{ status: filtered, payloads: 0, index: 1y }, { type: "ADT^*", payloads: 30d }]
+  cold: { after: 90d, store: offsite }
 auth:
   session: { idle: 30m, max: 1d }
   password: { min_length: 16, words: [stmarys, smh] }
@@ -88,3 +89,21 @@ telemetry:
     headers: { authorization: "Bearer ${secret:OTLP_TOKEN}" }
     ca: hospital-ca
     certificate: ductus-client
+cold_stores:
+  offsite:
+    s3:
+      bucket: hospital-ductus-archive
+      region: us-east-2
+      endpoint: https://s3.us-east-2.amazonaws.com
+      access_key: "${secret:ARCHIVE_S3_KEY}"
+      secret_key: "${secret:ARCHIVE_S3_SECRET}"
+      prefix: prod
+  azure-archive:
+    azure:
+      account: hospitalarchive
+      container: ductus
+      key: "${secret:ARCHIVE_AZURE_KEY}"
+      endpoint: https://hospitalarchive.blob.core.windows.net
+      prefix: prod
+  nas:
+    folder: { path: /mnt/archive-nas/ductus }

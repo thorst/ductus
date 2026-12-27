@@ -304,6 +304,7 @@ Every run of an engine on this database (migration 0023). While it runs, an engi
 | `cluster` | text | The cluster it's a member of (`ductus run --cluster`, the official build, migration 0049); NULL: an engine on its own. |
 | `pools` | text[] | The pools a cluster member runs (`ductus run --pool`, migration 0050): it claimed only the interfaces whose `pool:` is one of them. NULL: started without `--pool` (the pool `default`), or not in a cluster. |
 | `role` | text | What a cluster member does (`ductus run --role`, migration 0050): `intake` (listens and stores, reads no lane) or `deliver` (reads lanes, listens for nothing). NULL: both. The coordinator leases lanes only to members that deliver, and an interface's owner row (its file pickup and schedules) only to members that take input. |
+| `cold_tier` | boolean | An engine of 1.3.6 or later (migration 0059): its purge queues a cold segment's object for deletion. Older engines' rows keep `false`, and the archive's cold tier moves nothing while one of them runs (its purge would delete a cold segment's row and leave the object behind). |
 
 Indexes: primary key `instance`; unique `lock_key`.
 
@@ -824,6 +825,8 @@ Where each interface's archive stands (migration 0053, 1.3.1; [the archive](refe
 | `raw_bytes` | bigint | What they took as received. |
 | `stored_bytes` | bigint | What they take in the archive, compressed. |
 | `segments` | bigint | Segments in the archive now. |
+| `cold_segments` | bigint | Of those, in the cold tier (migration 0059, 1.3.6). |
+| `cold_bytes` | bigint | What they take there (counted in `stored_bytes` too: what's in Postgres is `stored_bytes - cold_bytes`). |
 | `enabled_at` | timestamptz | When the archive was last turned on. |
 | `updated_at` | timestamptz | Last change. |
 | `policy` | jsonb | The windows applied (migration 0055, 1.3.3): `{"payloads": 90, "index": null, "rules": [{"type": "ADT^A08", "status": null, "payloads": 14, "index": 2557}]}`, in days, `null` meaning forever; the first rule a message matches decides, else the interface's own. NULL: everything kept forever (`archive: true`, and every archive written before 1.3.3). Turning the archive off leaves it: what's archived keeps being purged by it. |
@@ -845,6 +848,8 @@ Each interface's part of each archive month (migration 0055, 1.3.3), counted as 
 | `segments` | bigint | Its segments of that month. |
 | `raw_bytes` | bigint | What those segments' messages took as received. |
 | `stored_bytes` | bigint | What the segments take. |
+| `cold_segments` | bigint | Of its segments, those in the cold tier (migration 0059, 1.3.6). |
+| `cold_bytes` | bigint | What they take there. |
 
 Index: primary key `(month, interface)`.
 
@@ -872,12 +877,30 @@ The archive's messages, compressed (migration 0053): one interface's messages of
 | `received_to` | timestamptz | Of its last. |
 | `messages` | integer | How many it holds. |
 | `raw_bytes` | integer | Their size uncompressed, with each one's 4-byte length. |
-| `format` | smallint | `1`: one zstd frame (with its content checksum) of each message as a `u32` little-endian length then its bytes, in `id` order. |
+| `format` | smallint | `1`: one zstd frame (with its content checksum) of each message as a `u32` little-endian length then its bytes, in `id` order. `2` (1.3.6): the same bytes, in the cold tier (`cold_store`, `cold_key`); `data` is empty. |
 | `data` | bytea | The frame. Stored as it is (`STORAGE EXTERNAL`): Postgres compressing it again would only cost CPU. |
 | `written_at` | timestamptz | When the archive wrote it. |
+| `cold_store` | text | In the cold tier (format 2, migration 0059, 1.3.6): the store's name in ductus.yaml's `cold_stores`. NULL: in Postgres. |
+| `cold_key` | text | The object's key in it: `<interface>/<yyyy-mm>/<id>.dseg`, under the store's `prefix`. The object holds exactly what `data` held. |
+| `cold_bytes` | integer | The object's size. |
 | `kinds` | text[] | Each message type and status in it once, as `ADT^A08\|1` (`\|1` alone for a message that isn't HL7: no type): how the purge reads the segment's payload window, the longest of its messages', without its index rows (migration 0055, 1.3.3). Each payload window gets its own segments, so one rarely mixes windows. Empty on a segment written before 1.3.3: kept as long as its interface's longest payload window. |
 
 Indexes: primary key `(id, received_from)`; `archive_segments_by_time` (BRIN on `received_to`, migration 0055: the daily purge finds a day's segments by it).
+
+## `archive_cold_deletes`
+
+Objects of cold segments the archive's purge deleted (or whose month it dropped), waiting to be deleted from their store (migration 0059, 1.3.6). Written in the purge's own transaction, so an object is never forgotten; the cold tier's task deletes each within ten minutes, and keeps a failure's reason here and tries again an hour later. `ductus retention` says how many wait.
+
+| column | type | |
+|---|---|---|
+| `cold_store` | text | The store's name in `cold_stores`. |
+| `cold_key` | text | The object's key. |
+| `queued_at` | timestamptz | When the purge queued it. |
+| `attempts` | integer | Deletes tried and failed. |
+| `tried_at` | timestamptz | The last failed try. NULL: not tried yet. |
+| `last_error` | text | Why it failed (a store that can't be reached, one this engine's ductus.yaml doesn't name). |
+
+Index: primary key `(cold_store, cold_key)`.
 
 ## `archive_index`
 

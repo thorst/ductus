@@ -76,6 +76,9 @@ An interface's archive: its messages kept past their retention, compressed (1.3.
 | Field | Type | |
 |---|---|---|
 | `behind_s` (optional) | number or null | How far `through` is behind now, in seconds: about 5 minutes when it keeps up (a message is archived 5 minutes after it's received, and a quiet interface's segment waits up to an hour to fill). Hours mean it's catching up, or no engine runs its archive. |
+| `cold` (optional) | text or null | Its `archive.cold`, when this engine runs it with one, in a line: `after 90d to offsite`. |
+| `cold_bytes` | number |  |
+| `cold_segments` | number | Of `segments`, in the cold tier (1.3.6), and what they take there (counted in `stored_bytes` too: what's in Postgres is the difference). |
 | `enabled` | true or false | `archive: true` now. Off: what it archived stays; its partitions no longer wait for it. |
 | `messages` | number | Messages in the archive now (their index rows), what the payloads kept took as received, what they take in the archive (the compressed segments; the index rows add about 164 bytes each), and in how many segments. Counted as written and as purged. |
 | `purged_at` (optional) | time (RFC 3339) or null | When what passed its windows was last deleted (daily). Absent before the first purge, and after the windows change (the next purge looks at all of it). |
@@ -126,6 +129,16 @@ An interface's archive: its messages kept past their retention, compressed (1.3.
 | `rows_left` (optional) | number or null | Messages still to move or delete (an estimate). |
 | `started_at` | time (RFC 3339) |  |
 | `to` | number |  |
+
+### `ColdDeletes`
+
+What waits to be deleted from the cold tier.
+
+| Field | Type | |
+|---|---|---|
+| `last_error` (optional) | text or null | Why the latest try failed: a store that can't be reached, or a store this engine's ductus.yaml doesn't name. Absent when none failed. |
+| `objects` | number |  |
+| `oldest` (optional) | time (RFC 3339) or null | When the oldest was queued. |
 
 ### `Counted`
 
@@ -242,6 +255,7 @@ An interface's archive: its messages kept past their retention, compressed (1.3.
 | Field | Type | |
 |---|---|---|
 | `changing` | number |  |
+| `cold_deletes` | [`ColdDeletes`](#colddeletes) | Objects of purged cold segments (1.3.6) not deleted from their store yet: the cold tier's task deletes them within ten minutes, and tries a failed one again hourly. |
 | `held` | [`Held`](#held) | The held area as of the last drop: messages past their retention that someone still needs (pending for a destination, or quarantined and kept until resolved). |
 | `interfaces` | list of [`InterfaceRetention`](#interfaceretention) | A page of the interfaces, by name. |
 | `kept` | list of [`KeptPartition`](#keptpartition) | Expired partitions kept at the last drop, and why. |

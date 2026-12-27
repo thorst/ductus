@@ -4,7 +4,7 @@ The message browser, the quarantine, and resending or correcting messages.
 
 ## `GET /api/v1/archive/{interface}/{id}`
 
-An archived message's payload, as received. Needs the `payloads` permission; the read is in the audit log before it's returned, as `GET /messages/{id}`'s is. 404 when the archive doesn't have it, or no longer keeps its payload (past its payload window).
+An archived message's payload, as received. Needs the `payloads` permission; the read is in the audit log before it's returned, as `GET /messages/{id}`'s is. 404 when the archive doesn't have it, or no longer keeps its payload (past its payload window). 503 when the audit log can't be written, or the message's segment is in the cold tier and its store can't be read now (the answer names the store, segment and object; the store's reason is in the log).
 
 **Who may call it:** anyone signed in (a person or a token).
 

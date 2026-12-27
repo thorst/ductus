@@ -68,6 +68,8 @@ Codes are stable: a check keeps its code, a new check gets a new one, and a reti
 | `DUC242` | error | **alert.to names a channel alerts don't have.** Add the channel under `alerts.channels`, or fix the name. |
 | `DUC243` | warning | **An owner alerts can't reach.** Alerts go to `owner`, but the owner isn't an email address or a team in `owners:` (without a database, accounts can't be checked). |
 | `DUC244` | warning | **An owner doesn't match one account.** Checked against the database's accounts: renamed, disabled, several accounts, or nobody. The message gives the fix (`ductus owners reassign`). |
+| `DUC245` | error | **An interface's cold tier names a store ductus.yaml doesn't have.** `archive.cold.store` (the interface's, or ductus.yaml's `archive.cold`) must be a name in ductus.yaml's `cold_stores`. The official build wouldn't start: add the store, or name one that's there. |
+| `DUC246` | note | **An interface's cold tier needs the official build.** `archive.cold` is set, and this build has no cold tier: its segments stay in Postgres, where searches and reads find them as before. The official build moves them. |
 | `DUC250` | error | **docs-schema.yaml doesn't load.** It doesn't parse, or declares a field it can't use. |
 | `DUC251` | error | **A documentation field's value is wrong or missing.** A `custom:` value isn't declared in docs-schema.yaml, isn't one of its values, or a required one is missing. |
 | `DUC300` | error | **The database can't be checked.** `--database-url` (or DUCTUS_DATABASE_URL) was given, but it can't be connected to or read. |

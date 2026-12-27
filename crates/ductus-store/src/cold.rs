@@ -1,0 +1,250 @@
+//! The archive's cold tier (1.3.6, migration 0059): segments past an interface's `archive.cold.after`
+//! moved to an object store, their rows and the whole index kept here. The official build supplies
+//! the stores (`ColdStore`: S3, Azure Blob, a folder); this crate keeps the rows that say where each
+//! segment is, reads one back for a search or a read, and queues the objects a purge deletes.
+//!
+//! A segment in the cold tier: `format` 2, `data` empty, `cold_store` and `cold_key` saying where
+//! its bytes are (exactly what `data` held, format 1), `cold_bytes` their size. It moves in three
+//! steps: the object written, read back and compared, then the row changed (`mark_cold`, guarded
+//! by `format = 1`): a move cut off anywhere leaves the segment readable where it was.
+
+use super::Store;
+use anyhow::{Context, Result};
+use chrono::{DateTime, Datelike, Utc};
+use std::future::Future;
+use std::pin::Pin;
+
+/// `archive_segments.format` for a segment whose bytes (format 1's) are in the cold tier.
+pub const FORMAT: i16 = 2;
+
+/// What a store's call returns.
+pub type ColdFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T>> + Send + 'a>>;
+
+/// The cold tier's object stores, by the name ductus.yaml's `cold_stores` gives each.
+pub trait ColdStore: Send + Sync {
+    /// Write `bytes` as `key` in store `store` (replacing an object of that key: a move cut off
+    /// after its write is written again).
+    fn put<'a>(&'a self, store: &'a str, key: &'a str, bytes: Vec<u8>) -> ColdFuture<'a, ()>;
+    /// The object's bytes.
+    fn get<'a>(&'a self, store: &'a str, key: &'a str) -> ColdFuture<'a, Vec<u8>>;
+    /// Delete the object; one that isn't there is deleted already (not an error).
+    fn delete<'a>(&'a self, store: &'a str, key: &'a str) -> ColdFuture<'a, ()>;
+}
+
+/// A cold-tier segment that can't be read now: its store failed (`cause` set, the error under this
+/// context), or this build has no cold tier. Carried as the error's context, so the API can say
+/// which store and segment in its answer, 503, instead of a bare internal error; the store's own
+/// reason stays in the log, since it can name an internal host.
+#[derive(Debug, Clone)]
+pub struct Unreadable {
+    pub segment: i64,
+    pub store: String,
+    pub key: String,
+    /// False when this build reads no cold tier at all (the community build).
+    pub store_failed: bool,
+}
+
+impl std::fmt::Display for Unreadable {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let Self { segment, store, key, .. } = self;
+        match self.store_failed {
+            true => write!(f, "reading archive segment {segment} from cold store `{store}` ({key})"),
+            false => write!(
+                f,
+                "archive segment {segment} is in the cold tier (store `{store}`, object `{key}`): this build doesn't \
+                 read the cold tier; the official build does"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for Unreadable {}
+
+/// A segment old enough to move, with its bytes.
+#[derive(Debug, sqlx::FromRow)]
+pub struct ColdCandidate {
+    pub id: i64,
+    pub received_from: DateTime<Utc>,
+    pub data: Vec<u8>,
+}
+
+impl ColdCandidate {
+    /// Its object's key: `<interface>/<yyyy-mm>/<id>.dseg` (the month of its first message, as its
+    /// partition), so a store's listing reads like the archive's months.
+    pub fn key(&self, interface: &str) -> String {
+        let at = self.received_from;
+        format!("{interface}/{:04}-{:02}/{}.dseg", at.year(), at.month(), self.id)
+    }
+}
+
+/// An object waiting to be deleted from its store (its segment was purged).
+#[derive(Debug, Clone, PartialEq, sqlx::FromRow)]
+pub struct ColdDelete {
+    pub cold_store: String,
+    pub cold_key: String,
+    pub queued_at: DateTime<Utc>,
+    pub attempts: i32,
+    pub last_error: Option<String>,
+}
+
+/// What waits to be deleted from the cold tier, for `ductus retention`.
+#[derive(Debug, Clone, Default, PartialEq, sqlx::FromRow)]
+pub struct ColdDeletesWaiting {
+    pub objects: i64,
+    pub oldest: Option<DateTime<Utc>>,
+    /// The latest failure's reason (`None`: none failed yet).
+    pub last_error: Option<String>,
+}
+
+impl Store {
+    /// Give this store (and every clone of it) the cold tier's objects: once, at the start.
+    pub fn set_cold(&self, cold: std::sync::Arc<dyn ColdStore>) {
+        let _ = self.cold.set(cold);
+    }
+
+    /// The cold tier's objects, when this build and ductus.yaml give them.
+    pub fn cold(&self) -> Option<&std::sync::Arc<dyn ColdStore>> {
+        self.cold.get()
+    }
+
+    /// A running engine older than 1.3.6 (`engines.cold_tier` false), as `host (version)`: while
+    /// one runs, nothing moves (its purge would delete a cold segment's row and leave the object).
+    pub async fn cold_tier_blocked(&self) -> Result<Option<String>> {
+        sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+            "SELECT e.host || ' (' || e.version || ')' FROM engines e
+             WHERE NOT e.cold_tier AND e.stopped_at IS NULL AND {} ORDER BY e.started_at LIMIT 1",
+            super::engines::ALIVE
+        )))
+        .fetch_optional(&self.pool)
+        .await
+        .context("looking for engines older than 1.3.6")
+    }
+
+    /// `interface`'s segments still in Postgres whose last message was received before `before`,
+    /// oldest first, at most `limit`.
+    pub async fn cold_candidates(
+        &self,
+        interface: &str,
+        before: DateTime<Utc>,
+        limit: i64,
+    ) -> Result<Vec<ColdCandidate>> {
+        sqlx::query_as(
+            "SELECT id, received_from, data FROM archive_segments
+             WHERE interface = $1 AND format = 1 AND received_to < $2
+             ORDER BY received_from, id LIMIT $3",
+        )
+        .bind(interface)
+        .bind(before)
+        .bind(limit)
+        .fetch_all(&self.pool)
+        .await
+        .context("reading segments old enough for the cold tier")
+    }
+
+    /// Segment `c` is in store `store` now (written, read back and compared): its row says so and
+    /// its bytes leave Postgres, counted on its interface and month. False: it had moved (or gone)
+    /// meanwhile, and nothing changed.
+    pub async fn mark_cold(&self, interface: &str, c: &ColdCandidate, store: &str, key: &str) -> Result<bool> {
+        let mut tx = self.pool.begin().await?;
+        // The progress row first, as an archive step takes it (no deadlock with the walk).
+        sqlx::query("SELECT 1 FROM archive_progress WHERE interface = $1 FOR UPDATE")
+            .bind(interface)
+            .execute(&mut *tx)
+            .await
+            .context("locking the archive's progress")?;
+        let moved = sqlx::query(
+            "UPDATE archive_segments SET format = $4, data = '', cold_store = $5, cold_key = $6, cold_bytes = $7
+             WHERE interface = $1 AND id = $2 AND received_from = $3 AND format = 1",
+        )
+        .bind(interface)
+        .bind(c.id)
+        .bind(c.received_from)
+        .bind(FORMAT)
+        .bind(store)
+        .bind(key)
+        .bind(c.data.len() as i32)
+        .execute(&mut *tx)
+        .await
+        .context("marking a segment as in the cold tier")?
+        .rows_affected()
+            == 1;
+        if moved {
+            let bytes = c.data.len() as i64;
+            sqlx::query(
+                "UPDATE archive_progress SET cold_segments = cold_segments + 1, cold_bytes = cold_bytes + $2,
+                     updated_at = now() WHERE interface = $1",
+            )
+            .bind(interface)
+            .bind(bytes)
+            .execute(&mut *tx)
+            .await
+            .context("counting the cold tier")?;
+            sqlx::query(
+                "UPDATE archive_months SET cold_segments = cold_segments + 1, cold_bytes = cold_bytes + $3
+                 WHERE month = date_trunc('month', $2 AT TIME ZONE 'UTC')::date AND interface = $1",
+            )
+            .bind(interface)
+            .bind(c.received_from)
+            .bind(bytes)
+            .execute(&mut *tx)
+            .await
+            .context("counting the cold tier's month")?;
+        }
+        tx.commit().await.context("committing a segment's move to the cold tier")?;
+        Ok(moved)
+    }
+
+    /// Objects to delete from the cold tier, least tried first, at most `limit`; those that failed
+    /// wait `retry` since their last try.
+    pub async fn cold_deletes(&self, limit: i64, retry: chrono::TimeDelta) -> Result<Vec<ColdDelete>> {
+        sqlx::query_as(
+            "SELECT cold_store, cold_key, queued_at, attempts, last_error FROM archive_cold_deletes
+             WHERE tried_at IS NULL OR tried_at < now() - $2
+             ORDER BY attempts, queued_at LIMIT $1",
+        )
+        .bind(limit)
+        .bind(retry)
+        .fetch_all(&self.pool)
+        .await
+        .context("reading the cold tier's deletes")
+    }
+
+    /// The object is deleted (or wasn't there): off the list.
+    pub async fn cold_deleted(&self, store: &str, key: &str) -> Result<()> {
+        sqlx::query("DELETE FROM archive_cold_deletes WHERE cold_store = $1 AND cold_key = $2")
+            .bind(store)
+            .bind(key)
+            .execute(&self.pool)
+            .await
+            .context("noting a cold object deleted")?;
+        Ok(())
+    }
+
+    /// Deleting the object failed: kept, with why, and tried again later.
+    pub async fn cold_delete_failed(&self, store: &str, key: &str, error: &str) -> Result<()> {
+        sqlx::query(
+            "UPDATE archive_cold_deletes SET attempts = attempts + 1, tried_at = now(), last_error = $3
+             WHERE cold_store = $1 AND cold_key = $2",
+        )
+        .bind(store)
+        .bind(key)
+        .bind(error)
+        .execute(&self.pool)
+        .await
+        .context("noting a cold object's delete failed")?;
+        Ok(())
+    }
+
+    /// What waits to be deleted from the cold tier.
+    pub async fn cold_deletes_waiting(&self) -> Result<ColdDeletesWaiting> {
+        sqlx::query_as(
+            "SELECT count(*) AS objects, min(queued_at) AS oldest,
+                    (SELECT last_error FROM archive_cold_deletes WHERE last_error IS NOT NULL
+                     ORDER BY tried_at DESC LIMIT 1) AS last_error
+             FROM archive_cold_deletes",
+        )
+        .fetch_one(&self.pool)
+        .await
+        .context("counting the cold tier's deletes")
+    }
+}

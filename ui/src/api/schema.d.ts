@@ -130,7 +130,9 @@ export interface paths {
         /**
          * An archived message's payload, as received. Needs the `payloads` permission; the read is in the
          *     audit log before it's returned, as `GET /messages/{id}`'s is. 404 when the archive doesn't
-         *     have it, or no longer keeps its payload (past its payload window).
+         *     have it, or no longer keeps its payload (past its payload window). 503 when the audit log
+         *     can't be written, or the message's segment is in the cold tier and its store can't be read now
+         *     (the answer names the store, segment and object; the store's reason is in the log).
          */
         get: operations["get_archived_message"];
         put?: never;
@@ -2031,6 +2033,16 @@ export interface components {
              *     hour to fill). Hours mean it's catching up, or no engine runs its archive.
              */
             behind_s?: number | null;
+            /** @description Its `archive.cold`, when this engine runs it with one, in a line: `after 90d to offsite`. */
+            cold?: string | null;
+            /** Format: int64 */
+            cold_bytes: number;
+            /**
+             * Format: int64
+             * @description Of `segments`, in the cold tier (1.3.6), and what they take there (counted in
+             *     `stored_bytes` too: what's in Postgres is the difference).
+             */
+            cold_segments: number;
             /** @description `archive: true` now. Off: what it archived stays; its partitions no longer wait for it. */
             enabled: boolean;
             /**
@@ -2462,6 +2474,21 @@ export interface components {
              *     first 12 hex characters (the same for the same files on any machine).
              */
             version: string;
+        };
+        /** @description What waits to be deleted from the cold tier. */
+        ColdDeletes: {
+            /**
+             * @description Why the latest try failed: a store that can't be reached, or a store this engine's
+             *     ductus.yaml doesn't name. Absent when none failed.
+             */
+            last_error?: string | null;
+            /** Format: int64 */
+            objects: number;
+            /**
+             * Format: date-time
+             * @description When the oldest was queued.
+             */
+            oldest?: string | null;
         };
         /** @description A release composed for a deploy of some interfaces (`DeployRequest::interfaces`). */
         ComposedInfo: {
@@ -5210,6 +5237,11 @@ export interface components {
         };
         RetentionReport: {
             changing: number;
+            /**
+             * @description Objects of purged cold segments (1.3.6) not deleted from their store yet: the cold tier's
+             *     task deletes them within ten minutes, and tries a failed one again hourly.
+             */
+            cold_deletes: components["schemas"]["ColdDeletes"];
             /**
              * @description The held area as of the last drop: messages past their retention that someone still
              *     needs (pending for a destination, or quarantined and kept until resolved).

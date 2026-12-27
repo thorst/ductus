@@ -20,7 +20,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [Messages and delivery](delivery.md) (7)
 - [The store (Postgres)](store.md) (13)
 - [Several engines on one database](engines.md) (17)
-- [Retention](retention.md) (19)
+- [Retention](retention.md) (23)
 - [Several destinations](destinations.md) (13)
 - [Order, retries and durability](ordering.md) (13)
 - [Resending and correcting messages](resend.md) (5)
@@ -292,7 +292,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [What goes to the Event Log, and what only to the files](windows.md#what-goes-to-the-event-log-and-what-only-to-the-files-level-2) (Windows)
 - [The Windows service can only touch what you give it](windows.md#the-windows-service-can-only-touch-what-you-give-it-level-2) (Windows)
 
-## Level 3: Professional (160)
+## Level 3: Professional (163)
 
 - [A message can be delivered twice](delivery.md#a-message-can-be-delivered-twice-level-3) (Messages and delivery)
 - [Your transform can run more than once for the same message](delivery.md#your-transform-can-run-more-than-once-for-the-same-message-level-3) (Messages and delivery)
@@ -324,6 +324,9 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [An archived message keeps the status it had then](retention.md#an-archived-message-keeps-the-status-it-had-then-level-3) (Retention)
 - [An interface removed with the archive on is still archived](retention.md#an-interface-removed-with-the-archive-on-is-still-archived-level-3) (Retention)
 - [The archive's preview counts every message as sent, and sees 400 days back](retention.md#the-archives-preview-counts-every-message-as-sent-and-sees-400-days-back-level-3) (Retention)
+- [Segments move to the cold tier only while every engine on the database is 1.3.6 or later](retention.md#segments-move-to-the-cold-tier-only-while-every-engine-on-the-database-is-136-or-later-level-3) (Retention)
+- [Every engine on the database needs the same `cold_stores`](retention.md#every-engine-on-the-database-needs-the-same-cold_stores-level-3) (Retention)
+- [A cold segment is read from its store each time](retention.md#a-cold-segment-is-read-from-its-store-each-time-level-3) (Retention)
 - [A destination's own file has its own module-level values](destinations.md#a-destinations-own-file-has-its-own-module-level-values-level-3) (Several destinations)
 - [Pausing one key: that patient waits, in order, and everyone else goes on](destinations.md#pausing-one-key-that-patient-waits-in-order-and-everyone-else-goes-on-level-3) (Several destinations)
 - [Each engine decides by itself when its receiver is down](destinations.md#each-engine-decides-by-itself-when-its-receiver-is-down-level-3) (Several destinations)
@@ -455,7 +458,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [A refused connection takes about a second on Windows, and `localhost` may be `::1` first](windows.md#a-refused-connection-takes-about-a-second-on-windows-and-localhost-may-be-1-first-level-3) (Windows)
 - [Writing many small files is several times slower on Windows](windows.md#writing-many-small-files-is-several-times-slower-on-windows-level-3) (Windows)
 
-## Level 4: Advanced (52)
+## Level 4: Advanced (53)
 
 - [A query that holds the message tables for days can pause intake](store.md#a-query-that-holds-the-message-tables-for-days-can-pause-intake-level-4) (The store (Postgres))
 - [A synchronous standby adds its flush and round trip to every strict ACK](store.md#a-synchronous-standby-adds-its-flush-and-round-trip-to-every-strict-ack-level-4) (The store (Postgres))
@@ -465,6 +468,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [A lane moves only once its member saved what it had in hand](engines.md#a-lane-moves-only-once-its-member-saved-what-it-had-in-hand-level-4) (Several engines on one database)
 - [A member cut off from the database stops at its first save in a lane that moved](engines.md#a-member-cut-off-from-the-database-stops-at-its-first-save-in-a-lane-that-moved-level-4) (Several engines on one database)
 - [Shortening frees disk when partitions go, not at once](retention.md#shortening-frees-disk-when-partitions-go-not-at-once-level-4) (Retention)
+- [Moving to the cold tier frees Postgres's disk at the next compaction](retention.md#moving-to-the-cold-tier-frees-postgress-disk-at-the-next-compaction-level-4) (Retention)
 - [After a change of `ordering`, new messages of a key wait for its older ones](ordering.md#after-a-change-of-ordering-new-messages-of-a-key-wait-for-its-older-ones-level-4) (Order, retries and durability)
 - [`durability: relaxed` can lose the last fraction of a second](ordering.md#durability-relaxed-can-lose-the-last-fraction-of-a-second-level-4) (Order, retries and durability)
 - [Order holds across a route when the sender keeps it](routes.md#order-holds-across-a-route-when-the-sender-keeps-it-level-4) (Routing between interfaces)
