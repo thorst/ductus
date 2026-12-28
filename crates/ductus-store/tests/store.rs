@@ -6788,7 +6788,9 @@ async fn the_search_indexes_are_built_on_the_partitions_made_before_them() {
             }
         }
     }
-    sqlx::query(sqlx::AssertSqlSafe(format!("DROP TABLE {partition}"))).execute(&pool).await.unwrap();
+    // IF EXISTS: another test's `drop_test_partitions` drops every partition past 3 days ahead,
+    // this one included, whenever it runs (seen on CI's arm64 runner).
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP TABLE IF EXISTS {partition}"))).execute(&pool).await.unwrap();
 }
 
 /// Compacting a partition most of whose rows were deleted gives the space back; plain vacuum and
