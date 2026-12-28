@@ -1,6 +1,6 @@
 # Resend, replay and correct
 
-Five things can be done with messages that have already been handled, from the message's page in
+Six things can be done with messages that have already been handled, from the message's page in
 the console, the Quarantine page (many at once), a destination's card (a period), the CLI or the API. Each is an operator's action,
 recorded in the audit log with who, when and the reason. A fifth, `ductus replay`, is different:
 it runs a period's messages through code to *compare*, and sends nothing.
@@ -11,6 +11,7 @@ it runs a period's messages through code to *compare*, and sends nothing.
 | **Replay** | a sent or filtered delivery | sends the same message to that destination again | a receiver lost what it got, or a destination was filtering wrongly |
 | **Edit and resend** | a quarantined message | sends a corrected copy; the original's quarantined deliveries are marked replaced | the message itself is wrong and the sender can't send it again |
 | **Resend a period** | one destination, a period (maybe one key) | sends again what it quarantined, what it didn't get, or everything | a receiver was down or lost a day; a destination was added and needs what came before |
+| **Replay from the archive** | archived messages past the hot window (the official build) | queues them again as new messages, to their interface or another one | a receiver lost a month that's gone from the hot store; a new feed needs a year's history |
 | **Dismiss** | a quarantined delivery | takes it out of the quarantine without sending, with a reason | nobody should get it: a test message, a duplicate already handled by hand |
 
 ## Resend
@@ -93,6 +94,63 @@ It leaves one audit row for the whole request (`destination.resend`, with what w
 was done) and a row per message in its **History**, like any resend. Run it again with the same
 period and it sends what's still missing, nothing twice
 ([nuance](../nuances/resend.md#a-period-resend-is-done-in-batches-not-all-or-nothing-level-3)).
+
+## Replay from the archive
+
+A period resend works while the messages are in the hot store. Once their partitions drop (past
+`retention`), an interface with [the archive](retention.md#the-archive) still has them, and the
+official build can queue them again: when a receiver lost a month, or a new feed needs a year of
+history.
+
+From the official build's demo (`scripts/demo-replay.sh`: 2,000 ADT messages 40 days old, archived,
+moved to the cold tier and gone from the hot store), one patient's history replayed into another
+interface, a new feed's backfill:
+
+```text
+$ ductus archive replay replay-from --from 2026-11-13 --to 2026-11-23 --dry-run
+2000 archived messages to replay into `replay-from` (destination `lab`), 2000 found, received 2026-11-18 03:00 to 2026-11-18 03:33
+nothing queued (--dry-run)
+$ ductus archive replay replay-from --from 2026-11-13 --to 2026-11-23 --key 2000007 --to-interface replay-to --reason "backfill the new feed"
+67 archived messages to replay into `replay-to` (destination `backfill`), 67 found, received 2026-11-18 03:00 to 2026-11-18 03:33
+queued 67 new messages (ids 8409709 to 8409775) into `replay-to`, at the back of their lanes
+$ ductus archive replay replay-from --from 2026-11-13 --to 2026-11-23 --key 2000007 --to-interface replay-to --skip-replayed --reason "again"
+0 archived messages to replay into `replay-to` (destination `backfill`), 67 found
+  left out: 67 replayed before (--skip-replayed)
+nothing to replay
+```
+
+Each copy's page (`GET /api/v1/messages/{id}`) says where it came from:
+`"replayed_from":{"interface":"replay-from","id":8407715,"received_at":"2026-11-18T08:00:07Z","at":"2026-12-28T14:51:27.733098Z","audit_id":32266}`.
+Messages still in the hot store are left out and counted ("left out: 20 still in the hot
+store"), and in production without the license the replay is refused in words; the count still
+works.
+
+- **New messages, not the originals again**: each gets a new id, goes to the back of its lane,
+  and runs through the destinations' code **as deployed now**. Its page says which archived
+  message it came from. It's never deduplicated: running the same replay twice sends twice,
+  which `--skip-replayed` prevents
+  ([nuance](../nuances/resend.md#a-replay-from-the-archive-is-a-new-message-and-running-it-twice-sends-twice-level-3)).
+- **Which messages**: an interface's, received in `--from` to `--to` (a date or a time), narrowed
+  with `--key`, `--control-id`, `--type` and `--status` as [`ductus search`](messages.md#searching) does by
+  the index. Content search isn't one of them: a scan can't be counted ahead.
+- **Where to**: the same interface and all its destinations by default; `--destination` (repeat
+  it) for some, `--to-interface` for another interface, whose code and keys then apply
+  ([nuance](../nuances/resend.md#a-replay-into-another-interface-runs-that-interfaces-code-and-keys-level-3)).
+- **Left out and counted**: messages still in the hot store (resend those in place:
+  [nuance](../nuances/resend.md#messages-still-in-the-hot-store-arent-replayed-from-the-archive-level-2)),
+  messages past their archive payload window (only their index is kept), and with
+  `--skip-replayed` those replayed before.
+- **It counts first**: the CLI always prints what would go; `--dry-run` stops there. At most
+  100,000 messages a replay: split a longer period with `--from` and `--to`. They're queued
+  1,000 at a time, each batch its own transaction, in the order they arrived; a segment in the
+  [cold tier](retention.md#the-cold-tier) is fetched once for all its messages.
+- **Who may**: an operator whose token has the `payloads` permission; a reason is required, and
+  the replay is one `archive.replay` row in the audit log. In production the license needs
+  `replay`; counting is never refused. The API: `POST /api/v1/archive/replay` (the official
+  build's), with the same fields and `dry_run`.
+- **In the console**: **Replay from the archive**, under Reports (the official build): the
+  filters, **Preview**, then **Replay** with a reason. It leaves out messages replayed before
+  unless you clear that box (the CLI and API send them again unless asked not to).
 
 ## Edit and resend
 

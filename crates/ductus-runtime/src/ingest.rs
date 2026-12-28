@@ -383,6 +383,54 @@ impl Intake {
         Ok(Ok(edited))
     }
 
+    /// Queue archived messages again into this interface for `destinations` (1.3.7, see
+    /// `Store::queue_replays`): each a new message, its lane, ordering key and control id read
+    /// from its payload as this interface reads them now, never deduplicated, not counted as
+    /// received, not held back by the drain gate (as an edited copy). `originals` and `payloads`
+    /// go together. Answers the new messages, and the originals whose key couldn't be read (a key
+    /// function failed: not queued, with why).
+    pub async fn queue_replays(
+        &self,
+        originals: &[ductus_store::ReplayCandidate],
+        payloads: &[Vec<u8>],
+        destinations: &[DestinationId],
+        audit_id: Option<i64>,
+    ) -> Result<(Vec<ductus_store::MessageRef>, Vec<(i64, String)>)> {
+        let settings = self.settings();
+        let texts: Vec<&[u8]> = payloads.iter().map(Vec::as_slice).collect();
+        let keys = settings.keys(&texts).await?;
+        let mut unreadable = Vec::new();
+        let mut copies = Vec::with_capacity(originals.len());
+        for ((original, payload), k) in originals.iter().zip(payloads).zip(&keys) {
+            if let Some(why) = &k.quarantine {
+                unreadable.push((original.message_id, why.clone()));
+                continue;
+            }
+            copies.push(ductus_store::ReplayCopy {
+                original,
+                partition_key: k.partition,
+                ordering_key: k.ordering_key.as_deref(),
+                control_id: k.control_id.as_deref(),
+                payload,
+            });
+        }
+        let queued = self
+            .store
+            .queue_replays(ductus_store::ReplayBatch {
+                to_interface: &self.name,
+                tier: settings.tier(),
+                destinations,
+                audit_id,
+                copies: &copies,
+            })
+            .await?;
+        let lanes: std::collections::BTreeSet<i32> = copies.iter().map(|c| c.partition_key).collect();
+        for lane in lanes {
+            settings.targets.wake.lane(lane);
+        }
+        Ok((queued, unreadable))
+    }
+
     /// Count what storing gave: `queued` new messages, `duplicates`, or a failure (not a closed
     /// gate: that's a drain, not a problem).
     fn count<T>(&self, result: &Result<T>, queued: impl Fn(&T) -> (u64, u64)) {

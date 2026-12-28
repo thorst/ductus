@@ -4,6 +4,7 @@ audit alert.ack
 audit alert.silence
 audit alert.test
 audit alert.unsilence
+audit archive.replay
 audit audit.export
 audit database.maintenance
 audit destination.pause

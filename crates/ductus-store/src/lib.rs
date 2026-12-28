@@ -11,6 +11,7 @@ mod activity;
 mod alerts;
 mod api;
 mod archive;
+mod archive_replay;
 mod archive_windows;
 mod audit;
 mod certificates;
@@ -51,6 +52,7 @@ pub use api::{
     TOKEN_PREFIX, Token, allowed_for, clean_permissions,
 };
 pub use archive::{ArchiveProgress, ArchiveStep, FILL_FOR as ARCHIVE_FILL_FOR, message_type};
+pub use archive_replay::{MAX_REPLAY, ReplayBatch, ReplayCandidate, ReplayCopy, ReplayedFrom};
 pub use archive_windows::{ArchivePurged, ArchiveRule, ArchiveWindows, WindowsApplied};
 pub use audit::{ACTIONS as AUDIT_ACTIONS, Audit, AuditFilter, AuditRow, By, PreviousRun};
 pub use certificates::{CertificateRow, DOCTOR_RUNS_KEPT, DoctorRunRow};

@@ -173,6 +173,22 @@ pub struct MessageDetail {
     copy_of: Option<i64>,
     /// Brought by a Ductus link: where it came from, and where its journey began.
     link: Option<LinkFrom>,
+    /// Queued by a replay from the archive (1.3.7, the official build): the archived message it
+    /// was replayed from. Read it with `GET /archive/{interface}/{id}?received_at=...`.
+    replayed_from: Option<ReplayedFrom>,
+}
+
+/// The archived message a replay copied.
+#[derive(Serialize, ToSchema)]
+pub struct ReplayedFrom {
+    /// The archived message's interface, id and when it was received.
+    interface: String,
+    id: i64,
+    received_at: DateTime<Utc>,
+    /// When the replay queued this copy.
+    at: DateTime<Utc>,
+    /// The replay's audit row (`archive.replay`: who, why, what it asked for).
+    audit_id: Option<i64>,
 }
 
 /// Where a message a Ductus link brought came from.
@@ -298,7 +314,23 @@ async fn message(engine: Eng, caller: Caller, Path(id): Path<i64>) -> ApiResult<
             resend: o.resend,
         }
     });
+    let replayed_from = engine.store.replayed_from(id).await?.map(|r| ReplayedFrom {
+        interface: r.interface,
+        id: r.message_id,
+        received_at: r.received_at,
+        at: r.at,
+        audit_id: r.audit_id,
+    });
     let payload = may_read.then(|| String::from_utf8_lossy(&payload).into_owned());
     let message = MessageSummary::for_caller(row, &caller);
-    Ok(Json(MessageDetail { message, payload, payload_hidden: !may_read, deliveries, actions, copy_of, link }))
+    Ok(Json(MessageDetail {
+        message,
+        payload,
+        payload_hidden: !may_read,
+        deliveries,
+        actions,
+        copy_of,
+        link,
+        replayed_from,
+    }))
 }

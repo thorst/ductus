@@ -29,6 +29,7 @@ The audit log records who did what, to what, from where, and how it ended: on th
 | `message.try` | Someone tried a message through an interface's code from the console or the API (`POST /interfaces/{name}/try`), sending nothing: `detail.source` `pasted` or `stored` (then `message_id` is the stored message, whose payload was read), `detail.destination` when only one destination's code ran. |
 | `message.replay` | Someone sent a message again to a destination that had already had it (sent or filtered). |
 | `message.edit` | Someone corrected a message and sent the corrected copy in its place. |
+| `archive.replay` | Someone queued archived messages again as new messages (the official build, 1.3.7): what was asked, where they went and how many. |
 | `message.dismiss` | Someone closed a quarantined delivery without sending it, with a reason. |
 | `destination.pause` | Someone paused a destination (with a reason, or added one later), or the engine did for its `hold_after`. |
 | `destination.resume` | Someone resumed a paused destination. |

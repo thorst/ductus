@@ -403,7 +403,7 @@ impl Store {
 
 /// `s`'s conditions but the key's and control id's when scanning by content, on either side
 /// (`payload`: the hot store's payload column, for the type; empty: the archive's `message_type`).
-fn filters(q: &mut QueryBuilder<Postgres>, s: &Search, payload: &str) {
+pub(crate) fn filters(q: &mut QueryBuilder<Postgres>, s: &Search, payload: &str) {
     if let Some(key) = s.key.as_deref().filter(|k| !k.is_empty()) {
         q.push(" AND ordering_key = ").push_bind(key.to_string());
     }

@@ -114,6 +114,9 @@ last weeks for the console, resends and the queues; the archive keeps the rest.
   ([nuance](../nuances/retention.md#an-archived-message-keeps-the-status-it-had-then-level-3)).
 - **Readable without Ductus**: [the format](../reference/archive.md) is written down, and a segment
   is a plain zstd frame.
+- **Found and sent again**: [`ductus search`](messages.md#searching) finds archived messages and
+  reads them; the official build can queue them again as new messages
+  ([replay from the archive](resend.md#replay-from-the-archive), 1.3.7).
 
 `ductus retention` adds each archiving interface's archive. From `scripts/demo-archive.sh` (which
 archives 2 seconds after receipt instead of 5 minutes), once 2,000 messages of history and 500 new

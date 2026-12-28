@@ -7157,3 +7157,80 @@ async fn an_engine_older_than_1_3_6_holds_the_cold_tier_back() {
     assert_ne!(after.as_deref(), Some(format!("old-host-{key} (1.3.5)").as_str()), "it stopped: no longer counted");
     sqlx::query("DELETE FROM engines WHERE instance = $1").bind(&instance).execute(&pool).await.unwrap();
 }
+
+/// Replay from the archive (1.3.7): what the filters find (hot ones and payloads gone said),
+/// payloads read a segment at a time, the copies queued as new messages in the originals' order
+/// to another interface's destinations, each recorded with where it came from.
+#[tokio::test]
+async fn archived_messages_replay_as_new_messages_that_name_where_they_came_from() {
+    use ductus_store::{ReplayBatch, ReplayCopy, Search};
+    let Some(store) = store().await else { return };
+    let _serial = LONG_LOCKS.lock().await; // insert_at makes past days' partitions
+    let pool = sqlx::PgPool::connect(&std::env::var("DUCTUS_TEST_DATABASE_URL").unwrap()).await.unwrap();
+    let a = Iface::single(&store, "replay-from").await;
+    let b = Iface::new(&store, "replay-to", &["lab", "billing"]).await;
+    store.set_archiving(&[(a.name.clone(), true)]).await.unwrap();
+    let bodies: Vec<String> =
+        (1..=3).map(|n| format!("MSH|^~\\&|A|B|C|D|1||ADT^A08|R{n}|P|2.5\rPID|1||{n}\r")).collect();
+    let mut ids = Vec::new();
+    for body in &bodies {
+        ids.push(insert_at(&pool, &a, 40, 49, Status::Sent, body).await);
+    }
+    assert_eq!(archive_all(&store, &a.name).await, (3, 0));
+    // The first two only in the archive now (their partition dropped, as it would be); the third
+    // still hot.
+    sqlx::query("DELETE FROM messages WHERE id = ANY($1)").bind(&ids[..2]).execute(&pool).await.unwrap();
+
+    let search = Search {
+        interface: Some(a.name.clone()),
+        from: Some(chrono::Utc::now() - chrono::TimeDelta::days(45)),
+        to: Some(chrono::Utc::now() - chrono::TimeDelta::days(35)),
+        ..Default::default()
+    };
+    let found = store.replay_candidates(&search, 10).await.unwrap();
+    assert_eq!(found.iter().map(|c| c.message_id).collect::<Vec<_>>(), ids, "oldest first");
+    assert_eq!(found.iter().map(|c| c.hot).collect::<Vec<_>>(), [false, false, true]);
+    assert!(found.iter().all(|c| c.payload_kept() && c.replayed == 0));
+    let go = &found[..2];
+    let payloads = store.replay_payloads(go).await.unwrap();
+    let read: Vec<&[u8]> = payloads.iter().map(|p| p.as_deref().unwrap()).collect();
+    assert_eq!(read, [bodies[0].as_bytes(), bodies[1].as_bytes()], "read from the one segment they share");
+
+    let copies: Vec<ReplayCopy> = go
+        .iter()
+        .zip(&payloads)
+        .map(|(c, p)| ReplayCopy {
+            original: c,
+            partition_key: 0,
+            ordering_key: None,
+            control_id: None,
+            payload: p.as_deref().unwrap(),
+        })
+        .collect();
+    let batch = ReplayBatch { to_interface: &b.name, tier: 7, destinations: &b.ids, audit_id: None, copies: &copies };
+    let queued = store.queue_replays(batch).await.unwrap();
+    assert_eq!(queued.len(), 2);
+    assert!(queued[0].id < queued[1].id, "the copies keep the originals' order");
+    let rows: Vec<(String, Vec<u8>, i16, i64)> = sqlx::query_as(
+        "SELECT m.interface, m.payload, m.status, (SELECT count(*) FROM deliveries d WHERE d.message_id = m.id
+                                                   AND d.received_at = m.received_at AND d.status = 0)
+         FROM messages m WHERE m.id = ANY($1) ORDER BY m.id",
+    )
+    .bind(queued.iter().map(|m| m.id).collect::<Vec<_>>())
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    for (row, body) in rows.iter().zip(&bodies) {
+        assert_eq!((row.0.as_str(), row.1.as_slice(), row.2, row.3), (b.name.as_str(), body.as_bytes(), 0, 2));
+    }
+    let from = store.replayed_from(queued[1].id).await.unwrap().expect("recorded");
+    assert_eq!(
+        (from.interface.as_str(), from.message_id, from.received_at),
+        (a.name.as_str(), ids[1], go[1].received_at)
+    );
+    assert!(store.replayed_from(ids[2]).await.unwrap().is_none(), "a message no replay made");
+    let again = store.replay_candidates(&search, 10).await.unwrap();
+    assert_eq!(again.iter().map(|c| c.replayed).collect::<Vec<_>>(), [1, 1, 0], "replayed before: counted");
+
+    sqlx::query("DELETE FROM archive_replays WHERE interface = $1").bind(&a.name).execute(&pool).await.unwrap();
+}

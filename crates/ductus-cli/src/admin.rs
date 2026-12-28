@@ -1200,6 +1200,117 @@ fn search_time(at: &str) -> String {
     }
 }
 
+/// `ductus archive replay`'s request.
+pub struct ArchiveReplay {
+    pub interface: String,
+    pub from: String,
+    pub to: String,
+    pub key: Option<String>,
+    pub control_id: Option<String>,
+    pub message_type: Option<String>,
+    pub status: Option<String>,
+    pub to_interface: Option<String>,
+    pub destinations: Vec<String>,
+    pub skip_replayed: bool,
+    pub dry_run: bool,
+    pub reason: Option<String>,
+}
+
+/// `ductus archive replay`: what would go (always printed first), then, unless `--dry-run`, the
+/// replay. A community engine has no such operation (404): said in words.
+pub async fn archive_replay(remote: Remote, r: &ArchiveReplay) -> Result<()> {
+    if !r.dry_run && r.reason.as_deref().is_none_or(|s| s.trim().is_empty()) {
+        bail!("say why with --reason (a replay is kept in the audit log), or count with --dry-run");
+    }
+    let body = |dry_run: bool| {
+        serde_json::json!({
+            "interface": r.interface, "from": search_time(&r.from), "to": search_time(&r.to), "key": r.key,
+            "control_id": r.control_id, "type": r.message_type, "status": r.status, "to_interface": r.to_interface,
+            "destinations": (!r.destinations.is_empty()).then_some(&r.destinations), "skip_replayed": r.skip_replayed,
+            "dry_run": dry_run, "reason": r.reason,
+        })
+    };
+    let community = |e: anyhow::Error| match e.to_string().starts_with("404") {
+        true => anyhow::anyhow!(
+            "this engine can't replay from the archive: that's the official build's (its own `ductus search` still \
+             finds and reads archived messages)"
+        ),
+        false => e,
+    };
+    let preview = remote.call(reqwest::Method::POST, "/archive/replay", Some(body(true))).await.map_err(community)?;
+    println!("{}", replay_preview(&preview));
+    let messages = preview["messages"].as_u64().unwrap_or(0);
+    if messages == 0 {
+        println!("nothing to replay");
+        return Ok(());
+    }
+    if r.dry_run {
+        println!("nothing queued (--dry-run)");
+        return Ok(());
+    }
+    let done = remote.call(reqwest::Method::POST, "/archive/replay", Some(body(false))).await.map_err(community)?;
+    let queued = done["queued"].as_u64().unwrap_or(0);
+    let ids = match (done["first_id"].as_i64(), done["last_id"].as_i64()) {
+        (Some(first), Some(last)) if first != last => format!(" (ids {first} to {last})"),
+        (Some(id), _) => format!(" (id {id})"),
+        _ => String::new(),
+    };
+    println!(
+        "queued {queued} new messages{ids} into `{}`, at the back of their lanes",
+        done["to_interface"].as_str().unwrap_or("?")
+    );
+    let late = &done["skipped"];
+    let unreadable = late["key_unreadable"].as_u64().unwrap_or(0);
+    if unreadable > 0 {
+        println!("  {unreadable} not queued: a key function failed on them (the engine's log names each)");
+    }
+    Ok(())
+}
+
+/// What a replay's dry run says: how many, from when, where to, and what's left out and why.
+fn replay_preview(p: &Value) -> String {
+    let n = |v: &Value| v.as_u64().unwrap_or(0);
+    let to = p["to_interface"].as_str().unwrap_or("?");
+    let destinations: Vec<&str> =
+        p["destinations"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+    let mut out = format!(
+        "{} archived messages to replay into `{to}` ({}), {} found",
+        n(&p["messages"]),
+        match destinations.as_slice() {
+            [] => "no destinations".to_string(),
+            [one] => format!("destination `{one}`"),
+            many => format!("destinations {}", many.iter().map(|d| format!("`{d}`")).collect::<Vec<_>>().join(", ")),
+        },
+        n(&p["found"])
+    );
+    if p["first"].is_string() && p["last"].is_string() {
+        out += &format!(", received {} to {}", local_time(&p["first"]), local_time(&p["last"]));
+    }
+    let months: Vec<String> =
+        p["months"].as_object().into_iter().flatten().map(|(month, count)| format!("{month}: {}", n(count))).collect();
+    if months.len() > 1 {
+        out += &format!("\n  by month: {}", months.join(", "));
+    }
+    let s = &p["skipped"];
+    let skipped: Vec<String> = [
+        (n(&s["hot"]), "still in the hot store (resend those: `ductus resend`)"),
+        (n(&s["no_payload"]), "past their payload window (only their index is kept)"),
+        (n(&s["replayed"]), "replayed before (--skip-replayed)"),
+    ]
+    .into_iter()
+    .filter(|(count, _)| *count > 0)
+    .map(|(count, why)| format!("{count} {why}"))
+    .collect();
+    if !skipped.is_empty() {
+        out += &format!("\n  left out: {}", skipped.join("; "));
+    }
+    let before = n(&p["replayed_before"]);
+    if before > 0 && n(&s["replayed"]) == 0 {
+        out += &format!("\n  {before} of them were replayed before: they go again (--skip-replayed leaves them out)");
+    }
+    out
+}
+
 /// `ductus search`: messages, hot and archived, newest first. By key or control id one page; a
 /// scan (by text, type, or interface, status and dates alone) page after page as the engine reads
 /// (about a second each), printed as they come, until `--limit` are found or its dates are read.
@@ -1453,6 +1564,25 @@ mod tests {
         assert_eq!(
             super::health_text(&interfaces),
             "adt                  ok\n  ! memory           the heap kept after each full collection rose\n  → lab              ok: 0 waiting\norders               ok\n"
+        );
+    }
+
+    /// A replay's dry run, as `ductus archive replay` prints it: where to, how many and from
+    /// when, by month when there are several, and what's left out and why.
+    #[test]
+    fn a_replays_preview_says_where_how_many_and_what_is_left_out() {
+        let p = serde_json::json!({
+            "to_interface": "lab-backfill", "destinations": ["lab"], "found": 130, "messages": 100,
+            "months": { "2026-02": 40, "2026-03": 60 }, "first": null, "last": null, "replayed_before": 5,
+            "skipped": { "hot": 20, "no_payload": 10, "replayed": 0, "key_unreadable": 0 },
+        });
+        assert_eq!(
+            super::replay_preview(&p),
+            "100 archived messages to replay into `lab-backfill` (destination `lab`), 130 found\n  \
+             by month: 2026-02: 40, 2026-03: 60\n  \
+             left out: 20 still in the hot store (resend those: `ductus resend`); 10 past their payload window (only \
+             their index is kept)\n  \
+             5 of them were replayed before: they go again (--skip-replayed leaves them out)"
         );
     }
 

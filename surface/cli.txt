@@ -30,6 +30,24 @@ ductus api jwks --root from DUCTUS_PROJECT
 ductus api jwks <API>
 ductus api key
 ductus api-spec
+ductus archive
+ductus archive replay
+ductus archive replay --api <API>
+ductus archive replay --api from DUCTUS_API_URL
+ductus archive replay --control-id <CONTROL_ID>
+ductus archive replay --destination <DESTINATION>
+ductus archive replay --dry-run
+ductus archive replay --from <FROM>
+ductus archive replay --key <KEY>
+ductus archive replay --reason <REASON>
+ductus archive replay --skip-replayed
+ductus archive replay --status <STATUS>
+ductus archive replay --to <TO>
+ductus archive replay --to-interface <TO_INTERFACE>
+ductus archive replay --token <TOKEN>
+ductus archive replay --token from DUCTUS_API_TOKEN
+ductus archive replay --type <TYPE>
+ductus archive replay <INTERFACE>
 ductus audit
 ductus audit export
 ductus audit export --action <ACTION>

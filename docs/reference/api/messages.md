@@ -548,6 +548,18 @@ Where a message a Ductus link brought came from.
 | `received_at` | time (RFC 3339) |  |
 | `size` | number | Payload size in bytes. |
 
+### `ReplayedFrom`
+
+The archived message a replay copied.
+
+| Field | Type | |
+|---|---|---|
+| `at` | time (RFC 3339) | When the replay queued this copy. |
+| `audit_id` (optional) | number or null | The replay's audit row (`archive.replay`: who, why, what it asked for). |
+| `id` | number |  |
+| `interface` | text | The archived message's interface, id and when it was received. |
+| `received_at` | time (RFC 3339) |  |
+
 ### `ResendRequest`
 
 | Field | Type | |

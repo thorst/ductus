@@ -71,6 +71,15 @@ export function MessagePage() {
                 , queued by an operator. The original is kept as it was received.
               </p>
             )}
+            {m.replayed_from && (
+              <p role="note" className="rounded-md border border-accent/40 bg-accent-soft p-3 text-sm">
+                Replayed from the archive {timestamp(m.replayed_from.at)}: a copy of{" "}
+                <span className="font-mono">{m.replayed_from.interface}</span>'s archived message{" "}
+                <span className="font-mono">{m.replayed_from.id}</span>, received{" "}
+                {timestamp(m.replayed_from.received_at)}. Search finds the original; the audit log has who replayed it
+                and why.
+              </p>
+            )}
             <Card>
               <CardBody>
                 <dl className="grid grid-cols-2 gap-x-6 gap-y-4 md:grid-cols-4">

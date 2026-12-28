@@ -4475,6 +4475,7 @@ export interface components {
             payload?: string | null;
             /** @description The payload, saved outputs and ordering key were left out: the caller may not read them. */
             payload_hidden: boolean;
+            replayed_from?: components["schemas"]["ReplayedFrom"] | null;
         };
         MessagePage: {
             /** @description The caller may not read payloads, so `ordering_key` is left out of every message. */
@@ -5182,6 +5183,25 @@ export interface components {
              *     changed whoever asks; `systemctl reload` gives none).
              */
             reason?: string | null;
+        };
+        /** @description The archived message a replay copied. */
+        ReplayedFrom: {
+            /**
+             * Format: date-time
+             * @description When the replay queued this copy.
+             */
+            at: string;
+            /**
+             * Format: int64
+             * @description The replay's audit row (`archive.replay`: who, why, what it asked for).
+             */
+            audit_id?: number | null;
+            /** Format: int64 */
+            id: number;
+            /** @description The archived message's interface, id and when it was received. */
+            interface: string;
+            /** Format: date-time */
+            received_at: string;
         };
         /** @description The whole report: what `ductus doctor` prints and `--report` saves. */
         Report: {

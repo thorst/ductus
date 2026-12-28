@@ -82,6 +82,10 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ),
     ("message.replay", "Someone sent a message again to a destination that had already had it (sent or filtered)."),
     ("message.edit", "Someone corrected a message and sent the corrected copy in its place."),
+    (
+        "archive.replay",
+        "Someone queued archived messages again as new messages (the official build, 1.3.7): what was asked, where they went and how many.",
+    ),
     ("message.dismiss", "Someone closed a quarantined delivery without sending it, with a reason."),
     (
         "destination.pause",
@@ -455,12 +459,13 @@ impl Store {
             .context("reading the audit log")
     }
 
-    /// Delete what is older than `keep`: `message_actions` and `audit_log` rows, in batches, at
-    /// most `max_batches` of each per call (an hourly job: the next call continues). Returns
-    /// (actions, audit rows) deleted.
+    /// Delete what is older than `keep`: `message_actions`, `archive_replays` (1.3.7: where a
+    /// replay's copies came from) and `audit_log` rows, in batches, at most `max_batches` of each
+    /// per call (an hourly job: the next call continues). Returns (actions and replays, audit rows)
+    /// deleted.
     pub async fn trim_audit(&self, keep: Duration, batch: i64, max_batches: u32) -> Result<(u64, u64)> {
         let mut deleted = [0u64; 2];
-        for (n, table) in ["message_actions", "audit_log"].into_iter().enumerate() {
+        for (n, table) in [(0, "message_actions"), (0, "archive_replays"), (1, "audit_log")] {
             let sql = format!(
                 "DELETE FROM {table} WHERE id IN (
                      SELECT id FROM {table} WHERE at < now() - make_interval(secs => $1) ORDER BY id LIMIT $2)"

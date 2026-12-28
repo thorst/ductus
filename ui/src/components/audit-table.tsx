@@ -32,6 +32,7 @@ export const ACTIONS: Record<string, string> = {
   "message.try": "Tried a message",
   "message.replay": "Replayed a message",
   "message.edit": "Edited and resent a message",
+  "archive.replay": "Replayed archived messages",
   "message.dismiss": "Dismissed a quarantined message",
   "destination.pause": "Paused a destination",
   "destination.resume": "Resumed a destination",

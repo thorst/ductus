@@ -23,7 +23,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [Retention](retention.md) (23)
 - [Several destinations](destinations.md) (13)
 - [Order, retries and durability](ordering.md) (13)
-- [Resending and correcting messages](resend.md) (5)
+- [Resending and correcting messages](resend.md) (8)
 - [Routing between interfaces](routes.md) (6)
 - [The Ductus link](link.md) (11)
 - [Writing transforms](transforms.md) (24)
@@ -114,7 +114,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [The Windows files aren't signed: SmartScreen says "unknown publisher"](windows.md#the-windows-files-arent-signed-smartscreen-says-unknown-publisher-level-1) (Windows)
 - [Certificate files: write the drive](windows.md#certificate-files-write-the-drive-level-1) (Windows)
 
-## Level 2: Practitioner (175)
+## Level 2: Practitioner (176)
 
 - [Stopping the engine: what finishes and what waits](delivery.md#stopping-the-engine-what-finishes-and-what-waits-level-2) (Messages and delivery)
 - [A start waits 30 s for a database that refuses, then says why](store.md#a-start-waits-30-s-for-a-database-that-refuses-then-says-why-level-2) (The store (Postgres))
@@ -140,6 +140,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [An empty ordering key is a lane of its own](ordering.md#an-empty-ordering-key-is-a-lane-of-its-own-level-2) (Order, retries and durability)
 - [A key with several parts is empty when any part is; a filter that matches nothing reads empty](ordering.md#a-key-with-several-parts-is-empty-when-any-part-is-a-filter-that-matches-nothing-reads-empty-level-2) (Order, retries and durability)
 - [Resend sends a message again in place: first in its lane, not last](resend.md#resend-sends-a-message-again-in-place-first-in-its-lane-not-last-level-2) (Resending and correcting messages)
+- [Messages still in the hot store aren't replayed from the archive](resend.md#messages-still-in-the-hot-store-arent-replayed-from-the-archive-level-2) (Resending and correcting messages)
 - [The receiving interface's keys, dedupe and destinations apply](routes.md#the-receiving-interfaces-keys-dedupe-and-destinations-apply-level-2) (Routing between interfaces)
 - [Routes are fixed in interface.yaml, and loops are refused](routes.md#routes-are-fixed-in-interfaceyaml-and-loops-are-refused-level-2) (Routing between interfaces)
 - [A contract is what each side declares, not a check of each message](link.md#a-contract-is-what-each-side-declares-not-a-check-of-each-message-level-2) (The Ductus link)
@@ -292,7 +293,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [What goes to the Event Log, and what only to the files](windows.md#what-goes-to-the-event-log-and-what-only-to-the-files-level-2) (Windows)
 - [The Windows service can only touch what you give it](windows.md#the-windows-service-can-only-touch-what-you-give-it-level-2) (Windows)
 
-## Level 3: Professional (163)
+## Level 3: Professional (165)
 
 - [A message can be delivered twice](delivery.md#a-message-can-be-delivered-twice-level-3) (Messages and delivery)
 - [Your transform can run more than once for the same message](delivery.md#your-transform-can-run-more-than-once-for-the-same-message-level-3) (Messages and delivery)
@@ -344,6 +345,8 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [A message still pending can't be replaced yet](resend.md#a-message-still-pending-cant-be-replaced-yet-level-3) (Resending and correcting messages)
 - [A period resend goes ahead of the destination's new messages until it's through](resend.md#a-period-resend-goes-ahead-of-the-destinations-new-messages-until-its-through-level-3) (Resending and correcting messages)
 - [A period resend is done in batches, not all or nothing](resend.md#a-period-resend-is-done-in-batches-not-all-or-nothing-level-3) (Resending and correcting messages)
+- [A replay from the archive is a new message, and running it twice sends twice](resend.md#a-replay-from-the-archive-is-a-new-message-and-running-it-twice-sends-twice-level-3) (Resending and correcting messages)
+- [A replay into another interface runs that interface's code and keys](resend.md#a-replay-into-another-interface-runs-that-interfaces-code-and-keys-level-3) (Resending and correcting messages)
 - [A route is exactly once inside the engine, not beyond it](routes.md#a-route-is-exactly-once-inside-the-engine-not-beyond-it-level-3) (Routing between interfaces)
 - [A receiver's pause holds your messages, without counting a failure](link.md#a-receivers-pause-holds-your-messages-without-counting-a-failure-level-3) (The Ductus link)
 - [A link interface paused on purpose isn't silent](link.md#a-link-interface-paused-on-purpose-isnt-silent-level-3) (The Ductus link)

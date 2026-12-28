@@ -896,6 +896,7 @@ MessageDetail.deliveries: list of DeliveryInfo
 MessageDetail.link: LinkFrom
 MessageDetail.payload: text
 MessageDetail.payload_hidden: boolean
+MessageDetail.replayed_from: ReplayedFrom
 MessagePage.keys_hidden: boolean
 MessagePage.messages: list of MessageSummary
 MessagePage.next_before: integer
@@ -1158,6 +1159,11 @@ ReloadReport.took_ms: integer
 ReloadReport.warnings: map of text
 ReloadRequest.in_place_only: boolean
 ReloadRequest.reason: text
+ReplayedFrom.at: text
+ReplayedFrom.audit_id: integer
+ReplayedFrom.id: integer
+ReplayedFrom.interface: text
+ReplayedFrom.received_at: text
 Report.checks: list of Check
 Report.environment: text
 Report.generated_at: text

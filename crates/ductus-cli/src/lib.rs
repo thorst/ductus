@@ -1161,6 +1161,13 @@ enum Command {
         #[command(flatten)]
         api: ApiArgs,
     },
+    /// The archive (`archive:` on an interface): `ductus archive replay` queues archived messages
+    /// again as new messages (the official build, 1.3.7). Searching it is `ductus search`; its
+    /// sizes and windows, `ductus retention`.
+    Archive {
+        #[command(subcommand)]
+        action: ArchiveAction,
+    },
     /// Alerts (`alerts:` in ductus.yaml): what is open, from the running engine's REST API (viewer
     /// token); or `ductus alerts test <channel>`, which sends a test notification straight from
     /// ductus.yaml (no engine needed: check the mail server or webhook before going live).
@@ -1508,6 +1515,58 @@ enum ReportWhat {
         /// Log lines to include, the newest (default 400).
         #[arg(long, default_value_t = 400)]
         lines: usize,
+    },
+}
+
+#[derive(Subcommand)]
+enum ArchiveAction {
+    /// Queue archived messages again as new messages: an interface's, received in a period, maybe
+    /// one key, control id, type or status; into that interface (or --to-interface) for its
+    /// destinations (or --destination), through their code as deployed now. For messages past the
+    /// hot window: a receiver lost them, a new destination needs the history. Each is a new
+    /// message (new id, at the back of its lane, never deduplicated) whose page says where it came
+    /// from. Prints what would go first; --dry-run stops there. Messages still in the hot store
+    /// are skipped (`ductus resend` those). At most 100,000 a replay. The official build; in
+    /// production its license needs `replay`. Through the running engine's REST API (operator,
+    /// with `payloads`).
+    Replay {
+        /// The archived messages' interface.
+        interface: String,
+        /// Received on or after: a date (`2026-03-01`, midnight UTC) or a time (RFC 3339).
+        #[arg(long)]
+        from: String,
+        /// Received before: a date or a time, as `--from`.
+        #[arg(long)]
+        to: String,
+        /// Only this ordering key's messages (the MRN, for HL7 by default).
+        #[arg(long)]
+        key: Option<String>,
+        /// Only this MSH-10.
+        #[arg(long)]
+        control_id: Option<String>,
+        /// Only this MSH-9 type (`ADT^A08`; `*` matches any run of characters: `ADT^*`).
+        #[arg(long = "type", value_name = "TYPE")]
+        message_type: Option<String>,
+        /// Only messages archived with this status: sent, filtered or quarantined.
+        #[arg(long)]
+        status: Option<String>,
+        /// Queue them into this interface instead (its code and destinations).
+        #[arg(long)]
+        to_interface: Option<String>,
+        /// Only to this destination (repeat it for more). Default: all of the interface's.
+        #[arg(long = "destination", value_name = "DESTINATION")]
+        destinations: Vec<String>,
+        /// Leave out messages a replay queued before (by default they go again, counted).
+        #[arg(long)]
+        skip_replayed: bool,
+        /// Print what would go and queue nothing.
+        #[arg(long)]
+        dry_run: bool,
+        /// Why (kept in the audit log). Required to queue.
+        #[arg(long)]
+        reason: Option<String>,
+        #[command(flatten)]
+        api: ApiArgs,
     },
 }
 
@@ -2462,6 +2521,40 @@ async fn run(cli: Cli) -> Result<()> {
         Command::Search { key, control_id, text, message_type, interface, status, from, to, limit, json, api } => {
             let terms = admin::SearchTerms { key, control_id, text, message_type, interface, status, from, to, limit };
             admin::search(admin::Remote::new(&api.api, api.token)?, &terms, json).await
+        }
+        Command::Archive {
+            action:
+                ArchiveAction::Replay {
+                    interface,
+                    from,
+                    to,
+                    key,
+                    control_id,
+                    message_type,
+                    status,
+                    to_interface,
+                    destinations,
+                    skip_replayed,
+                    dry_run,
+                    reason,
+                    api,
+                },
+        } => {
+            let request = admin::ArchiveReplay {
+                interface,
+                from,
+                to,
+                key,
+                control_id,
+                message_type,
+                status,
+                to_interface,
+                destinations,
+                skip_replayed,
+                dry_run,
+                reason,
+            };
+            admin::archive_replay(admin::Remote::new(&api.api, api.token)?, &request).await
         }
         Command::Hotspots { interface, lanes, api, .. } => {
             admin::hotspots(admin::Remote::new(&api.api, api.token)?, interface.as_deref(), lanes).await
