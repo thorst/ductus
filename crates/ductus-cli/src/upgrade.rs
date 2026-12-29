@@ -440,6 +440,9 @@ fn replay(options: &Options, since: &str, report: &mut Report) {
     if let Some(warning) = document["outputs_not_compared"].as_str() {
         report.add(Level::Warning, format!("replay: {warning}"), Vec::new());
     }
+    if let Some(warning) = document["archive_not_replayed"].as_str() {
+        report.add(Level::Warning, format!("replay: {warning}"), Vec::new());
+    }
     if count("not_comparable") + count("drift") > 0 {
         report.add(
             Level::Warning,

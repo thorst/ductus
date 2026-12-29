@@ -239,6 +239,12 @@ report: replay.html (sha256:858e953079565cdbaf0e7a063215d5e9e0b44bb40bef4a993249
 Here the earlier project ran beside this one, so every output was compared: the change shows
 field by field, on the same messages that passed by decision above.
 
+**Older periods:** messages past their retention are read from the archive, for interfaces that
+have one, whenever another version runs beside this one (`--baseline`, `--against`, or the
+installed version). The report says how many came from there, and warns when some of the period
+couldn't be compared
+([nuance](nuances/upgrades.md#past-the-hot-store-a-replay-needs-another-version-to-compare-with-level-2)).
+
 More on replay, with what the clock and `Math.random` do in it:
 [Replay a period before a change](operate/resend.md#replay-a-period-before-a-change).
 

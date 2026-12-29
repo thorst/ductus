@@ -6841,6 +6841,81 @@ async fn upgrade_check_reads_the_database_and_the_project() {
     assert!(!root.join(".ductus").exists(), "the check wrote into the project");
 }
 
+/// `ductus replay` over a period that's partly past the hot store (1.3.7b): with another version of the
+/// project beside it, archived and hot messages are compared alike, in arrival order; alone, the
+/// archived ones are said not to be replayed (the archive has no record of what was done with them),
+/// never passed over in silence.
+#[tokio::test(flavor = "multi_thread")]
+async fn replay_reads_the_archive_when_another_version_runs_beside() {
+    let Ok(db) = std::env::var("DUCTUS_TEST_DATABASE_URL") else { return };
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+    let name = format!("replay-archive-test-{nanos}");
+    let yaml = format!(
+        "name: {name}\nsource: {{ mllp: {{ port: 6799 }} }}\nscript: transform.ts\nretention: 7w\narchive: true\ndestinations:\n  lab: {{ file: {{ dir: out/lab }} }}\n"
+    );
+    let files = |code: &str| {
+        project(&[
+            (format!("interfaces/{name}/interface.yaml").as_str(), yaml.as_str()),
+            (format!("interfaces/{name}/transform.ts").as_str(), code),
+        ])
+    };
+    let code = "import { type Message } from \"@ductus/sdk\";\nexport function transform(m: Message) { m.set(\"PID-8\", \"U\"); return m; }\n";
+    let (now, before) = (files(&code.replace("\"U\"", "m.PID[3][1] === \"2\" ? \"F\" : \"U\"")), files(code));
+
+    // Five messages of 40 days ago, archived; 1, 2 and 4 then gone from the hot store, so the two
+    // stores take turns in arrival order.
+    let store = ductus_store::Store::connect(&db, 2).await.unwrap();
+    let sql = async |text: String| ductus_store::testing::execute(&db, &text).await.unwrap();
+    store.set_archiving(&[(name.clone(), true)]).await.unwrap();
+    sql("SELECT ductus_create_tier_partition('messages', 49, current_date - 40)".into()).await;
+    sql(format!(
+        "INSERT INTO messages (received_at, interface, partition_key, payload, status, tier, control_id)
+         SELECT current_date - 40 + interval '12 hours' + g * interval '1 second', '{name}', 0,
+                convert_to('MSH|^~\\&|A|B|C|D|1||ADT^A08|C' || g || '|P|2.5' || chr(13) || 'PID|1||' || g || chr(13), 'UTF8'),
+                1, 49, 'C' || g
+         FROM generate_series(1, 5) g"
+    ))
+    .await;
+    while !store.archive_step(&name, chrono::Utc::now(), ductus_store::ARCHIVE_FILL_FOR).await.unwrap().caught_up {}
+    sql(format!("DELETE FROM messages WHERE interface = '{name}' AND control_id IN ('C1', 'C2', 'C4')")).await;
+
+    let day = |back: i64| (chrono::Utc::now() - chrono::TimeDelta::days(back)).format("%Y-%m-%d").to_string();
+    let (since, until) = (day(42), day(38));
+    let replay = |args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_ductus"))
+            .args(["replay", "--since", &since, "--until", &until, "--root"])
+            .arg(now.path())
+            .args(args)
+            .env("DUCTUS_DATABASE_URL", &db)
+            .env_remove("DUCTUS_PROJECT")
+            .env_remove("DUCTUS_ENV")
+            .output()
+            .unwrap();
+        let (text, err) = (String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+        (out.status.code(), format!("{text}{err}"))
+    };
+    let baseline = before.path().to_string_lossy().to_string();
+    let (code, out) = replay(&["--baseline", &baseline]);
+    assert_eq!(code, Some(1), "{out}");
+    assert!(out.contains(&format!("{name}: 5 message(s) (3 from the archive) in")), "{out}");
+    assert!(out.contains("✗ lab: 5 compared, 4 identical, 1 different"), "{out}");
+    assert!(out.contains("PID-8 differs in 1 message(s)") && out.contains("\"U\" → \"F\""), "{out}");
+    assert!(!out.contains("⚠ not replayed"), "{out}");
+    // A sample takes the first in arrival order, whichever store they're in.
+    let (code, out) = replay(&["--baseline", &baseline, "--limit", "3"]);
+    assert_eq!(code, Some(1), "{out}");
+    assert!(out.contains(&format!("{name}: 3 message(s) (2 from the archive) in")), "{out}");
+    assert!(out.contains("✗ lab: 3 compared, 2 identical, 1 different"), "{out}");
+
+    let (_, out) = replay(&["--against", "stored"]);
+    assert!(out.contains(&format!("{name}: 2 message(s) in")), "{out}");
+    assert!(out.contains("⚠ not replayed: 3 message(s) of the period are only in the archive"), "{out}");
+
+    for table in ["archive_index", "archive_segments", "archive_months", "archive_progress", "messages"] {
+        sql(format!("DELETE FROM {table} WHERE interface = '{name}'")).await;
+    }
+}
+
 const REPLAYED: &str = r#"import { db, kill, type Message } from "@ductus/sdk";
 
 export function transform(m: Message) {

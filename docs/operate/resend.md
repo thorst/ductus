@@ -239,6 +239,26 @@ quarantine, which have none). [What each count means](../upgrade.md#ductus-repla
   data out of it) ([nuance](../nuances/upgrades.md#ductus-replay-shows-what-a-change-would-do-to-real-traffic-before-you-make-it-level-1)).
 - **Before a code change**, `--baseline <git revision>` compares the project as it is with an
   earlier one: every message whose output the change alters is listed, field by field.
+- **Last year's traffic, too**: for an interface that archives, messages past their retention are
+  read from the archive when another version runs beside this one (1.3.7b). What a changed mapping
+  would have done to a month that's only in the archive (from `scripts/demo-replay.sh`, its
+  segments in the cold tier, with the earlier project in the folder `v1`):
+
+  ```text
+  $ ductus replay --interface replay-from --since 2026-11-13 --until 2026-11-23 --baseline v1
+  replay-from: 2000 message(s) replayed in 0.1 s
+  ductus replay: version 0.9.0 against the project at v1, 2026-11-13 00:00 to 2026-11-23 00:00 UTC, environment dev (nothing was sent)
+
+  replay-from: 2,000 message(s) (2,000 from the archive) in 0.1 s
+    ✗ lab: 2,000 compared, 2,000 different
+        vs the project at v1: MSH-5 differs in 2,000 message(s) (e.g. message 9236216: "DUCTUS" → "LAB")
+
+  2,000 message(s), 2,000 comparison(s): 0 identical, 2,000 different, 0 drift, 0 not comparable, 0 waiting (0.3 s)
+  ```
+
+  Without another version there's nothing to hold an archived message against (the archive has no
+  record of what each destination did), so it's counted and the report ends with "⚠ not replayed"
+  ([nuance](../nuances/upgrades.md#past-the-hot-store-a-replay-needs-another-version-to-compare-with-level-2)).
 - **It can't compare what code writes** (`db().execute`, an API `POST`): those calls are refused
   in a replay, and the message is marked not comparable
   ([nuance](../nuances/upgrades.md#a-replay-doesnt-write-those-messages-cant-be-compared-level-3)).

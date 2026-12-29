@@ -622,8 +622,11 @@ enum Command {
     /// Run a period's messages through this version's code again, sending nothing, and compare what
     /// each destination's code decides (sent and what, filtered, quarantined) with the installed
     /// version run beside it, with what was recorded, and with kept outputs (`save_output`): the
-    /// evidence a change board asks for before an upgrade or a code change. Reads only (a read-only
-    /// login or a replica is enough). Exits 1 when anything differs.
+    /// evidence a change board asks for before an upgrade or a code change. Messages past their
+    /// retention are read from the archive (`archive:`) when another version runs beside this one:
+    /// last year's traffic through today's code. Reads only (a read-only login or a replica is
+    /// enough). Exits 1 when anything differs. Example:
+    /// `ductus replay --baseline v12 --since 2026-03-01 --until 2026-04-01`.
     Replay {
         /// The project folder: the one with `interfaces/` and ductus.yaml.
         #[arg(long, env = "DUCTUS_PROJECT", default_value = ".")]
@@ -634,10 +637,11 @@ enum Command {
         /// The engine's database, as a PostgreSQL URL: `postgres://ductus@db1/ductus?sslmode=verify-full`.
         #[arg(long, env = "DUCTUS_DATABASE_URL")]
         database_url: Option<String>,
-        /// The period's start: a duration back from its end (`24h`, `7d`) or a time (RFC 3339).
+        /// The period's start: a duration back from its end (`24h`, `7d`), a date (`2026-03-01`,
+        /// midnight UTC) or a time (RFC 3339).
         #[arg(long, default_value = "24h")]
         since: String,
-        /// The period's end, a time (RFC 3339); default now.
+        /// The period's end, a date or a time, as `--since`; default now.
         #[arg(long)]
         until: Option<String>,
         /// Only this interface (repeat it for more).
@@ -2311,8 +2315,17 @@ async fn run(cli: Cli) -> Result<()> {
             let database_url = tools::database_url(database_url)?;
             if emit {
                 let (from, to) = replay::period(&since, until.as_deref())?;
-                let options =
-                    ductus_runtime::replay::Options { root, env, database_url, from, to, interfaces: interface, limit };
+                let archive = std::env::var_os(ductus_runtime::replay::ARCHIVE_ENV).map(PathBuf::from);
+                let options = ductus_runtime::replay::Options {
+                    root,
+                    env,
+                    database_url,
+                    from,
+                    to,
+                    interfaces: interface,
+                    limit,
+                    archive,
+                };
                 return replay::emit(options).await;
             }
             let options = replay::Options {

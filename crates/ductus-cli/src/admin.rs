@@ -1193,7 +1193,7 @@ pub struct SearchTerms {
 }
 
 /// A date (`2026-11-01`) as midnight UTC; a time as given.
-fn search_time(at: &str) -> String {
+pub(crate) fn search_time(at: &str) -> String {
     match at.len() == 10 && at.as_bytes()[4] == b'-' {
         true => format!("{at}T00:00:00Z"),
         false => at.to_string(),

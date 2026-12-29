@@ -51,7 +51,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [OpenPGP on files](pgp.md) (9)
 - [People and access](people.md) (21)
 - [Local development](dev.md) (3)
-- [Upgrades](upgrades.md) (19)
+- [Upgrades](upgrades.md) (20)
 - [Moving an engine](moving.md) (5)
 - [What runs, recorded](deployments.md) (19)
 - [Releases](releases.md) (44)
@@ -114,7 +114,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [The Windows files aren't signed: SmartScreen says "unknown publisher"](windows.md#the-windows-files-arent-signed-smartscreen-says-unknown-publisher-level-1) (Windows)
 - [Certificate files: write the drive](windows.md#certificate-files-write-the-drive-level-1) (Windows)
 
-## Level 2: Practitioner (176)
+## Level 2: Practitioner (177)
 
 - [Stopping the engine: what finishes and what waits](delivery.md#stopping-the-engine-what-finishes-and-what-waits-level-2) (Messages and delivery)
 - [A start waits 30 s for a database that refuses, then says why](store.md#a-start-waits-30-s-for-a-database-that-refuses-then-says-why-level-2) (The store (Postgres))
@@ -243,6 +243,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [`systemctl reload` hands over: receiving never stops, sending pauses briefly](upgrades.md#systemctl-reload-hands-over-receiving-never-stops-sending-pauses-briefly-level-2) (Upgrades)
 - [A new version or project that can't start leaves the running one serving](upgrades.md#a-new-version-or-project-that-cant-start-leaves-the-running-one-serving-level-2) (Upgrades)
 - [A replay compares outputs with the installed version from 0.6.6.4 on](upgrades.md#a-replay-compares-outputs-with-the-installed-version-from-0664-on-level-2) (Upgrades)
+- [Past the hot store, a replay needs another version to compare with](upgrades.md#past-the-hot-store-a-replay-needs-another-version-to-compare-with-level-2) (Upgrades)
 - [A replay's report holds patient data unless you hide it](upgrades.md#a-replays-report-holds-patient-data-unless-you-hide-it-level-2) (Upgrades)
 - [A stopped service, a failed start and a drain refuse connections, on purpose](upgrades.md#a-stopped-service-a-failed-start-and-a-drain-refuse-connections-on-purpose-level-2) (Upgrades)
 - [Windows and containers: a restart is a short gap](upgrades.md#windows-and-containers-a-restart-is-a-short-gap-level-2) (Upgrades)

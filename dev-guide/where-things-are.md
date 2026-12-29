@@ -51,7 +51,7 @@ crates/ductus-runtime  engine: lib.rs (startup, its phases timed), code.rs (code
                        store across restarts and crashes, passed on by a handover; READY/STOPPING/MAINPID),
                        handover.rs (`systemctl reload`: the control socket, the successor, the takeover; handover/windows.rs:
                        the same over a named pipe), launcher.rs (the Windows service's launcher in systemd's part),
-                       replay.rs + replay/report.rs (`ductus replay`: the code over a period's originals, sending
+                       replay.rs + replay/{originals,report}.rs (`ductus replay`: the code over a period's originals, sending
                        nothing; the comparison with the record, kept outputs and another version; the report),
                        tls.rs (our listeners' TLS: certificates loaded and reloaded, client certificates,
                        the HTTP `Listener`, the MLLP handshake, refusals; `self_signed`; outbound: `Trust`,

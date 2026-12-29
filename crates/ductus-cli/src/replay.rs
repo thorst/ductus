@@ -33,9 +33,11 @@ pub struct Options {
 /// The period from `--since` (a duration back from `--until`, or a time) and `--until` (default now).
 pub fn period(since: &str, until: Option<&str>) -> Result<(DateTime<Utc>, DateTime<Utc>)> {
     let time = |text: &str| {
-        DateTime::parse_from_rfc3339(text.trim())
+        DateTime::parse_from_rfc3339(&crate::admin::search_time(text.trim()))
             .map(|t| t.with_timezone(&Utc))
-            .with_context(|| format!("`{text}`: a time like 2026-10-29T08:00:00Z, or a duration like 24h"))
+            .with_context(|| {
+                format!("`{text}`: a date like 2026-10-29, a time like 2026-10-29T08:00:00Z, or a duration like 24h")
+            })
     };
     let to = match until {
         Some(text) => time(text)?,
@@ -68,16 +70,6 @@ pub async fn run(o: Options) -> Result<bool> {
     let (from, to) = period(&o.since, o.until.as_deref())?;
     let mut notes = Vec::new();
     let (spec, _baseline) = other_side(&o, &mut notes)?;
-    let (names, mut mine) = replay::start(replay::Options {
-        root: o.root.clone(),
-        env: o.env.clone(),
-        database_url: o.database_url.clone(),
-        from,
-        to,
-        interfaces: o.interfaces.clone(),
-        limit: o.limit,
-    })
-    .await?;
     let mut theirs = match spec {
         None => None,
         Some(spec) => match Theirs::start(&spec, &o, from, to).await {
@@ -88,6 +80,19 @@ pub async fn run(o: Options) -> Result<bool> {
             }
         },
     };
+    // The archive has nothing to compare with but another version that replays it too.
+    let archive = theirs.as_ref().is_some_and(|t| t.archive).then(|| o.root.clone());
+    let (names, mut mine) = replay::start(replay::Options {
+        root: o.root.clone(),
+        env: o.env.clone(),
+        database_url: o.database_url.clone(),
+        from,
+        to,
+        interfaces: o.interfaces.clone(),
+        limit: o.limit,
+        archive,
+    })
+    .await?;
     let other = theirs.as_ref().map(|t| t.other.clone());
     let mut report = Report::new(&o.env, from, to, other, o.hide_values);
     let names: HashSet<String> = names.into_iter().collect();
@@ -98,7 +103,7 @@ pub async fn run(o: Options) -> Result<bool> {
     while let Some(event) = mine.recv().await {
         let event = event?;
         let Event::Row(row) = &event else {
-            if let Event::Done { interface, messages, seconds } = &event {
+            if let Event::Done { interface, messages, seconds, .. } = &event {
                 eprintln!("{interface}: {messages} message(s) replayed in {seconds:.1} s");
             }
             report.event(&event);
@@ -338,6 +343,8 @@ fn baseline(root: &Path, given: &str) -> Result<(PathBuf, Option<Temporary>)> {
 /// The other version, running as `ductus replay --emit`.
 struct Theirs {
     other: Other,
+    /// It replays the archive too.
+    archive: bool,
     child: tokio::process::Child,
     lines: tokio::io::Lines<BufReader<tokio::process::ChildStdout>>,
     stderr: tokio::task::JoinHandle<String>,
@@ -362,6 +369,7 @@ impl Theirs {
         if let Some(limit) = o.limit {
             command.args(["--limit", &limit.to_string()]);
         }
+        command.env(replay::ARCHIVE_ENV, &o.root);
         // The URL goes in the environment: on a command line, other users could read its password.
         command.env("DUCTUS_DATABASE_URL", &o.database_url).env_remove("DUCTUS_PROJECT");
         command
@@ -380,8 +388,8 @@ impl Theirs {
         });
         let mut lines = BufReader::new(stdout).lines();
         let first = lines.next_line().await.ok().flatten();
-        let version = match first.as_deref().map(serde_json::from_str::<Event>) {
-            Some(Ok(Event::Start { version })) => version,
+        let (version, archive) = match first.as_deref().map(serde_json::from_str::<Event>) {
+            Some(Ok(Event::Start { version, archive })) => (version, archive),
             _ => {
                 let _ = child.wait().await;
                 let said = stderr.await.unwrap_or_default();
@@ -405,6 +413,7 @@ impl Theirs {
         let other = Other { label, version, binary: shown, project: spec.project.display().to_string() };
         Ok(Self {
             other,
+            archive,
             child,
             lines,
             stderr,
@@ -470,6 +479,8 @@ mod tests {
         );
         let (from, _) = period("2026-10-29T08:00:00+02:00", Some("2026-10-29T12:00:00Z")).unwrap();
         assert_eq!(from.to_rfc3339(), "2026-10-29T06:00:00+00:00");
+        let (from, to) = period("2026-03-01", Some("2026-04-01")).unwrap();
+        assert_eq!((from.to_rfc3339(), (to - from).num_days()), ("2026-03-01T00:00:00+00:00".into(), 31));
         let err = period("2026-10-30T00:00:00Z", Some("2026-10-29T12:00:00Z")).unwrap_err().to_string();
         assert!(err.contains("the period is empty"), "{err}");
         let err = period("yesterday", None).unwrap_err().to_string();

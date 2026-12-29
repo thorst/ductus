@@ -1,7 +1,8 @@
 //! Replay from the archive (1.3.7, migration 0060): archived messages queued again as new
 //! messages (new ids, at the back of their lanes, never deduplicated), each recorded in
 //! `archive_replays` with the message it came from. The official build's `POST /archive/replay`
-//! drives it (`ductus_runtime::archive_replay`); this keeps the rows.
+//! drives it (`ductus_runtime::archive_replay`); this keeps the rows. `ductus replay` (1.3.7b), which
+//! compares and queues nothing, reads its archived originals here too.
 //!
 //! Three steps, so a request can be counted before anything is queued: the candidates (the
 //! archive's index, a search's filters, in arrival order), their payloads (read a segment at a
@@ -12,6 +13,7 @@ use super::{DestinationId, MessageRef, Store, Tier, retrying};
 use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
 use sqlx::{Postgres, QueryBuilder};
+use std::collections::VecDeque;
 
 /// The most messages one replay request queues: a longer period is refused with its count (split
 /// it by time), as a period resend's is (`MAX_PERIOD_RESEND`).
@@ -81,6 +83,37 @@ pub struct ReplayedFrom {
     pub audit_id: Option<i64>,
 }
 
+/// Segments kept decompressed while messages are read in order (about 1 MB each). More than one: an
+/// interface whose message types have payload windows of their own fills a segment per window at
+/// once, so messages in arrival order take turns between them.
+const SEGMENTS_KEPT: usize = 8;
+
+/// The segments read last, decompressed: each is read (or fetched from the cold tier) once while
+/// messages are taken in arrival order. None: gone.
+#[derive(Default)]
+pub struct Segments(VecDeque<(i64, Option<Vec<u8>>)>);
+
+/// An interface's archive, as `ductus replay` needs to know it.
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct ArchiveOf {
+    pub interface: String,
+    /// The first month it has anything in.
+    pub first_month: chrono::NaiveDate,
+    /// Some of it is in the cold tier.
+    pub cold: bool,
+}
+
+/// Where an archived message is.
+#[derive(Debug, Clone, Default, sqlx::FromRow)]
+pub struct Archived {
+    pub message_id: i64,
+    pub received_at: DateTime<Utc>,
+    pub segment_id: Option<i64>,
+    pub segment_from: Option<DateTime<Utc>>,
+    pub seg_offset: i32,
+    pub length: i32,
+}
+
 impl Store {
     /// The archive's messages that `s` finds (its index filters; never a content scan), oldest
     /// first, at most `limit` (ask for one more to know there are more). Hot or not, payload kept
@@ -108,27 +141,97 @@ impl Store {
     }
 
     /// The payloads of `candidates`, in their order: None for one whose payload is gone (its
-    /// segment purged meanwhile). Each segment is read once, in Postgres or the cold tier, as long
-    /// as its messages come together (arrival order keeps them together).
-    pub async fn replay_payloads(&self, candidates: &[ReplayCandidate]) -> Result<Vec<Option<Vec<u8>>>> {
+    /// segment purged meanwhile). `segments` keeps the segments read last, for the next batch.
+    pub async fn replay_payloads(
+        &self,
+        candidates: &[ReplayCandidate],
+        segments: &mut Segments,
+    ) -> Result<Vec<Option<Vec<u8>>>> {
         let mut out = Vec::with_capacity(candidates.len());
-        let mut segment: Option<(i64, Option<Vec<u8>>)> = None;
         for c in candidates {
-            let (Some(id), Some(from)) = (c.segment_id, c.segment_from) else {
-                out.push(None);
-                continue;
-            };
-            if segment.as_ref().is_none_or(|(s, _)| *s != id) {
-                segment = Some((id, self.segment_bytes(id, from).await?));
-            }
-            let bytes = segment.as_ref().and_then(|(_, b)| b.as_deref());
-            let (start, end) = (c.seg_offset as usize, c.seg_offset as usize + c.length as usize);
-            out.push(match bytes {
-                Some(b) => Some(b.get(start..end).context("an archive index row points past its segment")?.to_vec()),
-                None => None,
-            });
+            let segment = c.segment_id.zip(c.segment_from);
+            out.push(self.payload_in(segment, c.seg_offset, c.length, segments).await?);
         }
         Ok(out)
+    }
+
+    /// The bytes at `offset` of `segment` (its id and `received_from`), read through `segments`.
+    /// None: no segment, or it's gone (its payload window passed).
+    async fn payload_in(
+        &self,
+        segment: Option<(i64, DateTime<Utc>)>,
+        offset: i32,
+        length: i32,
+        segments: &mut Segments,
+    ) -> Result<Option<Vec<u8>>> {
+        let Some((id, from)) = segment else { return Ok(None) };
+        let at = match segments.0.iter().position(|(kept, _)| *kept == id) {
+            Some(at) => at,
+            None => {
+                let bytes = self.segment_bytes(id, from).await?;
+                if segments.0.len() == SEGMENTS_KEPT {
+                    segments.0.pop_front();
+                }
+                segments.0.push_back((id, bytes));
+                segments.0.len() - 1
+            }
+        };
+        let Some(bytes) = &segments.0[at].1 else { return Ok(None) };
+        let (start, end) = (offset as usize, offset as usize + length as usize);
+        let found = bytes.get(start..end).context("an archive index row points past its segment")?;
+        Ok(Some(found.to_vec()))
+    }
+
+    /// Which of `interfaces` have an archive, for `ductus replay` (1.3.7b). Empty on a database from
+    /// before the archive (a new version's binary replays before the upgrade migrates it).
+    pub async fn archives_of(&self, interfaces: &[String]) -> Result<Vec<ArchiveOf>> {
+        let has: bool = sqlx::query_scalar("SELECT to_regclass('archive_cold_deletes') IS NOT NULL")
+            .fetch_one(&self.pool)
+            .await
+            .context("looking for the archive")?;
+        if !has {
+            return Ok(Vec::new());
+        }
+        sqlx::query_as(
+            "SELECT p.interface, min(m.month) AS first_month, p.cold_segments > 0 AS cold
+             FROM archive_progress p JOIN archive_months m ON m.interface = p.interface
+             WHERE p.interface = ANY($1) GROUP BY p.interface, p.cold_segments",
+        )
+        .bind(interfaces)
+        .fetch_all(&self.pool)
+        .await
+        .context("reading which interfaces have an archive")
+    }
+
+    /// `interface`'s archived messages received in `[from, to)`, in id order, duplicates left out as
+    /// in `originals`: where each payload is, not the payload. Whether a message is still hot isn't
+    /// asked (`ductus replay` has the hot ones beside these, and takes those).
+    pub async fn archived_between(
+        &self,
+        interface: &str,
+        from: DateTime<Utc>,
+        to: DateTime<Utc>,
+    ) -> Result<Vec<Archived>> {
+        sqlx::query_as(
+            "SELECT a.message_id, a.received_at, a.segment_id, g.received_from AS segment_from, a.seg_offset, a.length
+             FROM archive_index a
+             LEFT JOIN archive_segments g ON g.id = a.segment_id
+                  AND g.received_from <= a.received_at AND g.received_from > a.received_at - interval '32 days'
+                  AND g.received_from < $3 AND g.received_from > $2::timestamptz - interval '32 days'
+             WHERE a.interface = $1 AND a.received_at >= $2 AND a.received_at < $3 AND a.status <> 4
+             ORDER BY a.message_id",
+        )
+        .bind(interface)
+        .bind(from)
+        .bind(to)
+        .fetch_all(&self.pool)
+        .await
+        .context("finding archived messages to replay")
+    }
+
+    /// An archived message's payload, through `segments`. None: it's past the archive's payload window.
+    pub async fn archived_payload(&self, a: &Archived, segments: &mut Segments) -> Result<Option<Vec<u8>>> {
+        self.payload_in(a.segment_id.zip(a.segment_from), a.seg_offset, a.length, segments).await
     }
 
     /// Queue `b`'s copies as new messages (new ids, at the back of their lanes, never

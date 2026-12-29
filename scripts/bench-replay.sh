@@ -2,12 +2,14 @@
 # What `ductus replay` costs: an engine records COUNT ADT messages through one interface with three
 # destinations (an HL7 mapping kept with `save_output`, a JSON mapping, the message as is); then the
 # replay reads them back and runs them again, alone (against the record and kept outputs) and with a
-# second version run beside it. Prints messages per second for each.
+# second version run beside it. The interface archives, so the same messages are then replayed once
+# more with only the archive having them (1.3.7b). Prints messages per second for each.
 #
 #   COUNT=100000 bash scripts/bench-replay.sh
 #
 # Not a pass/fail demo, but it fails if a replay of unchanged code finds a difference. Its messages
-# stay in the database under their own interface name (retention removes them).
+# are deleted from the hot store by the last measure; the archive keeps them under their own interface
+# name (~10 MB per 100,000).
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/dev/db.sh"
 
@@ -24,6 +26,7 @@ name: $NAME
 source: { mllp: { port: $PORT } }
 script: transform.ts
 durability: relaxed
+archive: true
 destinations:
   lab: { file: { dir: out/lab }, save_output: true }
   billing: { file: { dir: out/billing }, transform: toBilling, output: json }
@@ -49,13 +52,14 @@ export function asIs(m: Message) {
 EOF
 
 cd "$P"
-"$BIN" run --api-listen off >"$P/run.log" 2>&1 &
+DUCTUS_TEST_ARCHIVE_AFTER=2 "$BIN" run --api-listen off >"$P/run.log" 2>&1 &
 ENGINE=$!
 until grep -q "started interfaces=" "$P/run.log"; do kill -0 $ENGINE || { cat "$P/run.log"; exit 1; }; sleep 0.2; done
 since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 "$BIN" gen --to 127.0.0.1:$PORT --count "$COUNT" --patients 5000 --connections "$CONNECTIONS" | tail -1 >&2
 q() { psql -tA "$DUCTUS_DATABASE_URL" -c "$1"; }
 until [ "$(q "SELECT count(*) FROM messages WHERE interface = '$NAME' AND status = 0")" = 0 ]; do sleep 0.5; done
+until [ "$(q "SELECT messages FROM archive_progress WHERE interface = '$NAME'")" = "$COUNT" ]; do sleep 0.5; done
 kill -INT $ENGINE; wait $ENGINE 2>/dev/null || true
 cp "$BIN" "$P/other-ductus"
 
@@ -75,3 +79,7 @@ measure() {
 }
 measure "alone (record, kept outputs)" --against stored
 measure "beside a second version" --against "$P/other-ductus"
+q "DELETE FROM deliveries WHERE destination_id IN (SELECT id FROM destinations WHERE interface = '$NAME')" >/dev/null
+q "DELETE FROM messages WHERE interface = '$NAME'" >/dev/null
+measure "the same, from the archive" --against "$P/other-ductus"
+grep -q "\"archived\": $COUNT" "$P/replay.json" || { echo "FAIL: not all from the archive"; exit 1; }

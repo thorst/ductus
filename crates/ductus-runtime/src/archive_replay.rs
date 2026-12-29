@@ -182,8 +182,9 @@ pub async fn replay(engine: &Engine, r: &Request, audit: Audit<'_>) -> anyhow::R
     });
     let audit_id = engine.store.record(&audit.interface(&to_interface).detail(detail)).await?;
     out.audit_id = Some(audit_id);
+    let mut segments = ductus_store::Segments::default();
     for batch in go.chunks(BATCH) {
-        let payloads = engine.store.replay_payloads(batch).await?;
+        let payloads = engine.store.replay_payloads(batch, &mut segments).await?;
         // A segment purged since the count: its messages are past their payload window now.
         let (kept, payloads): (Vec<ReplayCandidate>, Vec<Vec<u8>>) =
             batch.iter().cloned().zip(payloads).filter_map(|(c, p)| p.map(|p| (c, p))).unzip();

@@ -7019,7 +7019,11 @@ impl ductus_store::cold::ColdStore for DownCold {
 
 /// The cold tier's objects for a test: kept in memory, by store and key.
 #[derive(Default)]
-struct MemoryCold(std::sync::Mutex<std::collections::HashMap<(String, String), Vec<u8>>>);
+struct MemoryCold(
+    std::sync::Mutex<std::collections::HashMap<(String, String), Vec<u8>>>,
+    /// How many objects were read.
+    std::sync::atomic::AtomicUsize,
+);
 
 impl ductus_store::cold::ColdStore for MemoryCold {
     fn put<'a>(&'a self, store: &'a str, key: &'a str, bytes: Vec<u8>) -> ductus_store::cold::ColdFuture<'a, ()> {
@@ -7027,6 +7031,7 @@ impl ductus_store::cold::ColdStore for MemoryCold {
         Box::pin(async { Ok(()) })
     }
     fn get<'a>(&'a self, store: &'a str, key: &'a str) -> ductus_store::cold::ColdFuture<'a, Vec<u8>> {
+        self.1.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let found = self.0.lock().unwrap().get(&(store.into(), key.into())).cloned();
         Box::pin(async move { found.ok_or_else(|| anyhow::anyhow!("no object {key}")) })
     }
@@ -7034,6 +7039,57 @@ impl ductus_store::cold::ColdStore for MemoryCold {
         self.0.lock().unwrap().remove(&(store.into(), key.into()));
         Box::pin(async { Ok(()) })
     }
+}
+
+/// Message types with payload windows of their own fill a segment each, so messages in arrival order
+/// take turns between them: each segment is still fetched from its store once (1.3.7b).
+#[tokio::test]
+async fn messages_that_take_turns_between_segments_fetch_each_segment_once() {
+    use ductus_store::{ArchiveRule, ArchiveWindows};
+    let Some(store) = store().await else { return };
+    let objects = std::sync::Arc::new(MemoryCold::default());
+    store.set_cold(objects.clone());
+    let _serial = LONG_LOCKS.lock().await; // insert_at makes past days' partitions
+    let pool = sqlx::PgPool::connect(&std::env::var("DUCTUS_TEST_DATABASE_URL").unwrap()).await.unwrap();
+    let a = Iface::single(&store, "archive-turns").await;
+    store.set_archiving(&[(a.name.clone(), true)]).await.unwrap();
+    let windows = ArchiveWindows {
+        payloads: Some(400),
+        index: Some(800),
+        rules: vec![ArchiveRule {
+            message_type: Some("ORU^R01".into()),
+            status: None,
+            payloads: Some(100),
+            index: Some(800),
+        }],
+    };
+    store.set_archive_windows(&a.name, &windows).await.unwrap();
+    store.confirm_archive_windows(&a.name).await.unwrap();
+    let mut bodies = Vec::new();
+    for n in 0..6 {
+        let kind = if n % 2 == 0 { "ADT^A08" } else { "ORU^R01" };
+        let body = format!("MSH|^~\\&|A|B|C|D|1||{kind}|T{n}|P|2.5\rPID|1||{n}\r");
+        insert_at(&pool, &a, 40, 49, Status::Sent, &body).await;
+        bodies.push(body.into_bytes());
+    }
+    assert_eq!(archive_all(&store, &a.name).await, (6, 0));
+    let moving = store.cold_candidates(&a.name, chrono::Utc::now(), 10).await.unwrap();
+    assert_eq!(moving.len(), 2, "a segment per payload window");
+    for c in &moving {
+        let key = c.key(&a.name);
+        ductus_store::cold::ColdStore::put(objects.as_ref(), "nas", &key, c.data.clone()).await.unwrap();
+        assert!(store.mark_cold(&a.name, c, "nas", &key).await.unwrap());
+    }
+    let day = chrono::TimeDelta::days(1);
+    let (from, to) = (chrono::Utc::now() - day * 45, chrono::Utc::now() - day * 35);
+    let mut segments = ductus_store::Segments::default();
+    let mut read = Vec::new();
+    for m in store.archived_between(&a.name, from, to).await.unwrap() {
+        read.push(store.archived_payload(&m, &mut segments).await.unwrap().unwrap());
+    }
+    assert_eq!(read, bodies, "in arrival order");
+    assert_eq!(objects.1.load(std::sync::atomic::Ordering::Relaxed), 2, "each segment fetched once");
+    assert!(store.archives_of(std::slice::from_ref(&a.name)).await.unwrap()[0].cold);
 }
 
 /// A segment moved to the cold tier (1.3.6) keeps its row and index: read back and searched through
@@ -7192,7 +7248,7 @@ async fn archived_messages_replay_as_new_messages_that_name_where_they_came_from
     assert_eq!(found.iter().map(|c| c.hot).collect::<Vec<_>>(), [false, false, true]);
     assert!(found.iter().all(|c| c.payload_kept() && c.replayed == 0));
     let go = &found[..2];
-    let payloads = store.replay_payloads(go).await.unwrap();
+    let payloads = store.replay_payloads(go, &mut Default::default()).await.unwrap();
     let read: Vec<&[u8]> = payloads.iter().map(|p| p.as_deref().unwrap()).collect();
     assert_eq!(read, [bodies[0].as_bytes(), bodies[1].as_bytes()], "read from the one segment they share");
 
@@ -7223,6 +7279,21 @@ async fn archived_messages_replay_as_new_messages_that_name_where_they_came_from
     for (row, body) in rows.iter().zip(&bodies) {
         assert_eq!((row.0.as_str(), row.1.as_slice(), row.2, row.3), (b.name.as_str(), body.as_bytes(), 0, 2));
     }
+    // What `ductus replay` reads of the archive: where each message is, hot or not, by id.
+    let archive = store.archives_of(&[a.name.clone(), b.name.clone()]).await.unwrap();
+    assert_eq!(archive.iter().map(|x| (x.interface.as_str(), x.cold)).collect::<Vec<_>>(), [(a.name.as_str(), false)]);
+    let month_starts = archive[0].first_month.and_time(chrono::NaiveTime::MIN).and_utc();
+    assert!(month_starts <= found[0].received_at && found[0].received_at < month_starts + chrono::TimeDelta::days(31));
+    let (since, until) = (search.from.unwrap(), search.to.unwrap());
+    let archived = store.archived_between(&a.name, since, until).await.unwrap();
+    assert_eq!(archived.iter().map(|x| x.message_id).collect::<Vec<_>>(), ids);
+    let mut segments = ductus_store::Segments::default();
+    for (x, body) in archived.iter().zip(&bodies) {
+        let payload = store.archived_payload(x, &mut segments).await.unwrap();
+        assert_eq!(payload.as_deref(), Some(body.as_bytes()));
+    }
+    assert!(store.archived_between(&a.name, until, until + chrono::TimeDelta::days(1)).await.unwrap().is_empty());
+
     let from = store.replayed_from(queued[1].id).await.unwrap().expect("recorded");
     assert_eq!(
         (from.interface.as_str(), from.message_id, from.received_at),

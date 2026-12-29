@@ -57,7 +57,7 @@ impl Store {
 
     /// What each of an interface's destinations recorded for `messages` (as `originals` returned
     /// them: their time range keeps the lookup in their partitions).
-    pub async fn recorded(&self, interface: &str, messages: &[Original]) -> Result<Vec<Recorded>> {
+    pub async fn recorded(&self, interface: &str, messages: &[&Original]) -> Result<Vec<Recorded>> {
         let (Some(first), Some(last)) =
             (messages.iter().map(|m| m.received_at).min(), messages.iter().map(|m| m.received_at).max())
         else {

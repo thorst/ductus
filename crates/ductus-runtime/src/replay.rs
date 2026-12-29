@@ -8,7 +8,12 @@
 //! `Math.random` seeded per message (`Isolate::pin_clock`). Nothing leaves: no destination is
 //! connected, routes aren't stored, Postgres sessions are read-only, and writes (`db().execute`,
 //! `fetch()` other than GET or HEAD) aren't made: the message is reported "not comparable".
+//!
+//! Messages past their retention come from the archive (1.3.7b, `originals.rs`) when another
+//! version runs beside this one. The archive keeps messages, not what each destination did with
+//! them, so without another version there is nothing to hold them against: they're counted and said.
 
+mod originals;
 mod report;
 
 pub use report::{Other, OtherSide, OutputKind, Report};
@@ -28,6 +33,12 @@ use std::rc::Rc;
 use std::sync::Arc;
 use tokio::sync::mpsc;
 
+/// Set for the version run beside: replay the archive too, with the cold tier's stores of the
+/// project this names (`Options::archive`). In the environment, not an option: a version from before
+/// 1.3.7b would refuse an option it doesn't know, and this way answers without the archive instead
+/// (`Event::Start`'s `archive`).
+pub const ARCHIVE_ENV: &str = "DUCTUS_REPLAY_ARCHIVE";
+
 /// Messages read per statement.
 const PAGE: i64 = 500;
 
@@ -42,6 +53,9 @@ pub struct Options {
     pub interfaces: Vec<String>,
     /// At most this many messages per interface, the first ones in the period.
     pub limit: Option<u64>,
+    /// Replay what only the archive has too: the project whose ductus.yaml names the cold tier's
+    /// stores (the one asking: a baseline from last year may not know them). None: counted only.
+    pub archive: Option<PathBuf>,
 }
 
 /// What a destination's code decided for one message.
@@ -76,6 +90,10 @@ pub struct Row {
     /// output may be the data, not the code.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub looked_up: bool,
+    /// From the archive, which has no record of what the destination did (as `recorded`: read by
+    /// the side that compares).
+    #[serde(skip)]
+    pub archived: bool,
     /// What the destination recorded then (read by the side that compares; never emitted).
     #[serde(skip)]
     pub recorded: Option<Recorded>,
@@ -95,6 +113,9 @@ pub enum Event {
     /// First: who replays.
     Start {
         version: String,
+        /// It replays the archive's messages too, as it was asked. False from a version before 1.3.7b.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        archive: bool,
     },
     /// Before an interface's rows. `skipped`: why it isn't replayed. `outputs`: each destination's
     /// output format (how differences are shown).
@@ -114,7 +135,20 @@ pub enum Event {
         interface: String,
         messages: u64,
         seconds: f64,
+        /// Of `messages`, those read from the archive (1.3.7b).
+        #[serde(default, skip_serializing_if = "none")]
+        archived: u64,
+        /// Only in the archive and not replayed: no other version to compare them with.
+        #[serde(default, skip_serializing_if = "none")]
+        archived_left: u64,
+        /// Only in the archive, their payloads past its window.
+        #[serde(default, skip_serializing_if = "none")]
+        archived_gone: u64,
     },
+}
+
+fn none(n: &u64) -> bool {
+    *n == 0
 }
 
 /// Start replaying; the events arrive on the receiver (an error ends them). Also returns the
@@ -143,7 +177,15 @@ pub async fn start(options: Options) -> Result<(Vec<String>, mpsc::Receiver<Resu
         SharedServices::read_only(env, &resources, &certificates)?.fetch_allow(settings.fetch_destinations()?),
     );
     let store = Store::connect_read_only(&options.database_url).await?;
-    let names = configs.iter().map(|c| c.name.clone()).collect();
+    let names: Vec<String> = configs.iter().map(|c| c.name.clone()).collect();
+    let archives = store.archives_of(&names).await?;
+    if let Some(root) = &options.archive
+        && archives.iter().any(|a| a.cold)
+    {
+        open_cold(&store, root, &options.env)?;
+    }
+    let archives =
+        archives.into_iter().map(|a| (a.interface, a.first_month.and_time(chrono::NaiveTime::MIN).and_utc())).collect();
 
     let (events, received) = mpsc::channel(1024);
     let io = tokio::runtime::Handle::current();
@@ -154,7 +196,7 @@ pub async fn start(options: Options) -> Result<(Vec<String>, mpsc::Receiver<Resu
                 tokio::runtime::Builder::new_current_thread().enable_all().build().expect("building replay runtime");
             let local = tokio::task::LocalSet::new();
             local.block_on(&runtime, async move {
-                let replay = Replay { store, io, events: events.clone(), options };
+                let replay = Replay { store, io, events: events.clone(), options, archives };
                 if let Err(e) = replay.run(configs, shared, heap_mb).await {
                     let _ = events.send(Err(e)).await;
                 }
@@ -164,12 +206,26 @@ pub async fn start(options: Options) -> Result<(Vec<String>, mpsc::Receiver<Resu
     Ok((names, received))
 }
 
+/// Let `store` read the cold tier: the stores `root`'s ductus.yaml names. Nothing to do in a build
+/// without one (reading a cold segment then says which build does).
+fn open_cold(store: &Store, root: &std::path::Path, env: &str) -> Result<()> {
+    let Some(tier) = &crate::extensions::get().cold else { return Ok(()) };
+    let env = Environment::load(root, env)?;
+    let stores = ductus_core::settings::Settings::load(root)?.cold_stores(&env)?;
+    if !stores.is_empty() {
+        store.set_cold(tier.open(&stores).context("opening the cold tier's stores (`cold_stores` in ductus.yaml)")?);
+    }
+    Ok(())
+}
+
 struct Replay {
     store: Store,
     /// The main runtime: database calls run there (see `Worker::db`).
     io: tokio::runtime::Handle,
     events: mpsc::Sender<Result<Event>>,
     options: Options,
+    /// The interfaces that have an archive: the start of its first month.
+    archives: HashMap<String, DateTime<Utc>>,
 }
 
 impl Replay {
@@ -191,7 +247,8 @@ impl Replay {
         isolate.pin_clock()?;
         // Top-level code of the interfaces' modules runs as the period starts.
         isolate.set_clock(self.options.from.timestamp_millis() as f64, 0)?;
-        self.send(Event::Start { version: env!("CARGO_PKG_VERSION").into() }).await?;
+        let archive = self.options.archive.is_some();
+        self.send(Event::Start { version: env!("CARGO_PKG_VERSION").into(), archive }).await?;
         for config in &configs {
             let started = std::time::Instant::now();
             let outputs = config
@@ -224,31 +281,33 @@ impl Replay {
             let destinations: Vec<&str> = config.destinations().map(|(name, _)| name).collect();
             // Each destination's `when:`, as its worker checks it before its code.
             let whens = config.whens();
-            let (mut after, mut count) = (0i64, 0u64);
+            let mut originals = originals::Originals::new(
+                self.store.clone(),
+                interface.clone(),
+                (self.options.from, self.options.to),
+                self.options.limit,
+                self.archives.get(&interface).copied(),
+                archive,
+            );
+            let mut count = 0u64;
             loop {
-                let take = match self.options.limit {
-                    Some(limit) => PAGE.min(limit.saturating_sub(count) as i64),
-                    None => PAGE,
-                };
-                if take == 0 {
-                    break;
-                }
-                let (store, name, from, to) =
-                    (self.store.clone(), interface.clone(), self.options.from, self.options.to);
-                let page = self
+                let (store, name) = (self.store.clone(), interface.clone());
+                let (next, page, recorded) = self
                     .db(async move {
-                        let page = store.originals(&name, from, to, after, take).await?;
-                        let recorded = store.recorded(&name, &page).await?;
-                        Ok((page, recorded))
+                        let page = originals.next().await?;
+                        let hot: Vec<_> = page.iter().filter(|m| !m.archived).map(|m| &m.original).collect();
+                        let recorded = store.recorded(&name, &hot).await?;
+                        Ok((originals, page, recorded))
                     })
                     .await?;
-                let (page, recorded) = page;
-                let Some(last) = page.last() else { break };
-                after = last.id;
+                originals = next;
+                if page.is_empty() {
+                    break;
+                }
                 count += page.len() as u64;
                 let mut recorded: HashMap<(i64, String), Recorded> =
                     recorded.into_iter().map(|r| ((r.id, r.destination.clone()), r)).collect();
-                for message in page {
+                for originals::Read { original: message, archived } in page {
                     let input = String::from_utf8_lossy(&message.payload);
                     let reference = MessageRef { id: message.id, received_at: message.received_at };
                     let mut rows = Vec::with_capacity(destinations.len());
@@ -275,6 +334,7 @@ impl Replay {
                             destination: destination.to_string(),
                             decision,
                             looked_up,
+                            archived,
                             recorded: recorded.remove(&(message.id, destination.to_string())),
                         });
                     }
@@ -285,7 +345,16 @@ impl Replay {
                 }
             }
             let seconds = started.elapsed().as_secs_f64();
-            self.send(Event::Done { interface, messages: count, seconds }).await?;
+            let c = originals.counts;
+            self.send(Event::Done {
+                interface,
+                messages: count,
+                seconds,
+                archived: c.archived,
+                archived_left: c.left,
+                archived_gone: c.gone,
+            })
+            .await?;
         }
         Ok(())
     }
@@ -428,6 +497,7 @@ mod tests {
             destination: "lab".into(),
             decision: Decision::Sent { output: "MSH|^~\\&|".into() },
             looked_up: false,
+            archived: true,
             recorded: None,
         };
         let line = serde_json::to_string(&Event::Row(row)).unwrap();

@@ -116,6 +116,11 @@ struct Interface {
     other_skipped: Option<String>,
     messages: u64,
     seconds: f64,
+    /// Of `messages`, those only the archive had; and those of the period it has that weren't
+    /// replayed: with nothing to compare them with, and past its payload window.
+    archived: u64,
+    archived_left: u64,
+    archived_gone: u64,
     /// The code version replayed (hex), when known.
     code_version: Option<String>,
     /// Records compared that another code version decided, by that version (12 hex characters).
@@ -124,6 +129,25 @@ struct Interface {
 }
 
 impl Interface {
+    /// How many messages and how long, as the text and the page say it.
+    fn replayed(&self) -> String {
+        let archived = match self.archived {
+            0 => String::new(),
+            n => format!(" ({} from the archive)", number(n)),
+        };
+        format!("{} message(s){archived}", number(self.messages))
+    }
+
+    /// Archived messages of the period whose payloads are gone: the text's and the page's note.
+    fn archived_gone_note(&self) -> Option<String> {
+        (self.archived_gone > 0).then(|| {
+            format!(
+                "{} archived message(s) weren't replayed: they're past the archive's payload window",
+                number(self.archived_gone)
+            )
+        })
+    }
+
     /// How many records compared another code version decided, and which: the text's and the page's
     /// note. None when every record known was decided by the code replayed.
     fn other_code_note(&self) -> Option<String> {
@@ -190,10 +214,13 @@ impl Report {
                     entry.destinations.entry(name.clone()).or_default().output = *kind;
                 }
             }
-            Event::Done { interface, messages, seconds } => {
+            Event::Done { interface, messages, seconds, archived, archived_left, archived_gone } => {
                 let entry = self.interfaces.entry(interface.clone()).or_default();
                 entry.messages = *messages;
                 entry.seconds = *seconds;
+                entry.archived = *archived;
+                entry.archived_left = *archived_left;
+                entry.archived_gone = *archived_gone;
             }
             Event::Start { .. } | Event::Row(_) => {}
         }
@@ -255,6 +282,13 @@ impl Report {
             }
         }
         match &row.recorded {
+            None if !ran && row.archived => {
+                return d.not_comparable(
+                    "from the archive, which keeps no record of what a destination did, and no other version ran it"
+                        .into(),
+                    row.id,
+                );
+            }
             None if !ran => {
                 return d.not_comparable("no record: the destination is newer than the message".into(), row.id);
             }
@@ -359,6 +393,31 @@ impl Report {
         })
     }
 
+    /// What the reader must not miss: the text's last lines, the page's boxes.
+    fn warnings(&self) -> impl Iterator<Item = String> {
+        self.outputs_not_compared().into_iter().chain(self.archive_not_replayed())
+    }
+
+    /// When messages of the period are only in the archive and weren't replayed: how many, why and
+    /// what replays them. The same words in the text, the JSON (`archive_not_replayed`) and the page,
+    /// and `upgrade --check` shows them as its ⚠: a period past the hot window must not read as one
+    /// that was checked.
+    pub fn archive_not_replayed(&self) -> Option<String> {
+        let left: u64 = self.interfaces.values().map(|i| i.archived_left).sum();
+        (left > 0).then(|| {
+            let why = match &self.other {
+                Some(o) => format!("{} doesn't replay the archive (versions before 1.3 don't)", o.label),
+                None => "no version ran beside this one".into(),
+            };
+            format!(
+                "not replayed: {} message(s) of the period are only in the archive, which keeps messages but no \
+                 record of what each destination did with them, so only another version compares them, and {why}; \
+                 name a code change with --baseline REVISION, or a binary with --against PATH",
+                number(left)
+            )
+        })
+    }
+
     fn destinations(&self) -> impl Iterator<Item = (&str, &str, &Destination)> {
         self.interfaces
             .iter()
@@ -407,6 +466,8 @@ impl Report {
                     .collect();
                 json!({
                     "name": name, "messages": i.messages, "seconds": round(i.seconds), "skipped": i.skipped,
+                    "archived": i.archived, "archived_not_replayed": i.archived_left,
+                    "archived_payload_gone": i.archived_gone,
                     "other_skipped": i.other_skipped, "code_version": i.code_version,
                     "records_by_other_code": i.other_code, "destinations": destinations,
                 })
@@ -430,6 +491,7 @@ impl Report {
             "not_comparable": self.total(|d| d.not_comparable),
             "waiting": self.total(|d| d.waiting),
             "outputs_not_compared": self.outputs_not_compared(),
+            "archive_not_replayed": self.archive_not_replayed(),
             "values_hidden": self.hide_values,
             "notes": self.notes,
             "seconds": round(self.seconds),
@@ -461,7 +523,7 @@ impl Report {
             let _ = writeln!(out, "note: {note}");
         }
         for (name, i) in &self.interfaces {
-            let _ = writeln!(out, "\n{name}: {} message(s) in {:.1} s", number(i.messages), i.seconds);
+            let _ = writeln!(out, "\n{name}: {} in {:.1} s", i.replayed(), i.seconds);
             if let Some(why) = &i.skipped {
                 let mark = if why.starts_with("its code") { "✗" } else { "note:" };
                 let _ = writeln!(out, "  {mark} not replayed: {why}");
@@ -469,7 +531,7 @@ impl Report {
             if let Some(why) = &i.other_skipped {
                 let _ = writeln!(out, "  note: {} didn't replay it: {why}", self.other_label());
             }
-            if let Some(note) = i.other_code_note() {
+            for note in i.other_code_note().into_iter().chain(i.archived_gone_note()) {
                 let _ = writeln!(out, "  note: {note}");
             }
             for (destination, d) in &i.destinations {
@@ -531,7 +593,7 @@ impl Report {
             number(self.total(|d| d.waiting)),
             self.seconds
         );
-        if let Some(warning) = self.outputs_not_compared() {
+        for warning in self.warnings() {
             let _ = writeln!(out, "⚠ {warning}");
         }
         let broken = self.broken();
@@ -576,6 +638,7 @@ impl Report {
             ("Environment", self.environment.clone()),
             ("Interfaces", number(self.interfaces.len() as u64)),
             ("Messages", number(self.interfaces.values().map(|i| i.messages).sum())),
+            ("Of those, from the archive", number(self.interfaces.values().map(|i| i.archived).sum())),
             ("Comparisons (message × destination)", number(self.total(|d| d.compared))),
             ("Identical", number(self.total(|d| d.identical))),
             ("Same decision (outputs not compared)", number(self.total(|d| d.same_decision))),
@@ -591,7 +654,7 @@ impl Report {
             let _ = write!(out, "<tr><th>{}</th><td>{}</td></tr>", escape(k), escape(&v));
         }
         out.push_str("</table>\n");
-        if let Some(warning) = self.outputs_not_compared() {
+        for warning in self.warnings() {
             let _ = writeln!(out, "<p class=\"warn\">⚠ {}</p>", escape(&warning));
         }
         if !self.hide_values {
@@ -601,8 +664,7 @@ impl Report {
             let _ = writeln!(out, "<p class=\"note\">{}</p>", escape(note));
         }
         for (name, i) in &self.interfaces {
-            let _ =
-                writeln!(out, "<h2>{}</h2><p>{} message(s), {:.1} s</p>", escape(name), number(i.messages), i.seconds);
+            let _ = writeln!(out, "<h2>{}</h2><p>{}, {:.1} s</p>", escape(name), i.replayed(), i.seconds);
             if let Some(why) = &i.skipped {
                 let _ = writeln!(out, "<p class=\"note\">Not replayed: {}</p>", escape(why));
             }
@@ -614,7 +676,7 @@ impl Report {
                     escape(why)
                 );
             }
-            if let Some(note) = i.other_code_note() {
+            for note in i.other_code_note().into_iter().chain(i.archived_gone_note()) {
                 let _ = writeln!(out, "<p class=\"note\">{}</p>", escape(&note));
             }
             if i.destinations.is_empty() {
@@ -1063,6 +1125,44 @@ mod tests {
         }
     }
 
+    /// What the archive had: read, left for want of another version, and past its payload window,
+    /// each said wherever the report is read. A period only the archive has isn't a clean pass.
+    #[test]
+    fn what_the_archive_had_is_said() {
+        let from = Utc::now();
+        let done = |archived, archived_left, archived_gone| Event::Done {
+            interface: "adt".into(),
+            messages: archived,
+            seconds: 0.1,
+            archived,
+            archived_left,
+            archived_gone,
+        };
+        let mut alone = Report::new("prod", from, from, None, false);
+        alone.event(&done(0, 1200, 0));
+        let (text, document) = (alone.text(), alone.document());
+        assert!(text.contains("⚠ not replayed: 1,200 message(s) of the period are only in the archive"), "{text}");
+        assert!(text.contains("no version ran beside this one; name a code change with --baseline"), "{text}");
+        assert!(document["archive_not_replayed"].as_str().unwrap().starts_with("not replayed: 1,200"));
+        assert!(alone.html().contains("⚠ not replayed: 1,200"));
+
+        let other =
+            Other { label: "version 1.4".into(), version: "1.4".into(), binary: "b".into(), project: "p".into() };
+        let mut beside = Report::new("prod", from, from, Some(other), false);
+        let mut archived = row(1, sent(ADT), None);
+        archived.archived = true;
+        beside.add(&archived, OtherSide::Row(&row(1, sent(ADT), None)));
+        beside.add(&archived, OtherSide::NotRun);
+        beside.event(&done(2, 0, 3));
+        let text = beside.text();
+        assert!(text.contains("adt: 2 message(s) (2 from the archive) in 0.1 s"), "{text}");
+        assert!(text.contains("note: 3 archived message(s) weren't replayed: they're past the archive's"), "{text}");
+        assert!(text.contains("1 identical, 1 not comparable"), "{text}");
+        assert!(text.contains("from the archive, which keeps no record"), "{text}");
+        assert!(!text.contains("⚠ not replayed"), "{text}");
+        assert_eq!(beside.document()["interfaces"][0]["archived"], 2);
+    }
+
     /// Records another code version decided are counted per interface and said, by version; those
     /// the replayed code decided, and those with no version known, aren't.
     #[test]
@@ -1141,7 +1241,15 @@ mod tests {
     }
 
     fn row(id: i64, decision: Decision, recorded: Option<ductus_store::Recorded>) -> Row {
-        Row { interface: "adt".into(), id, destination: "lab".into(), decision, looked_up: false, recorded }
+        Row {
+            interface: "adt".into(),
+            id,
+            destination: "lab".into(),
+            decision,
+            looked_up: false,
+            archived: false,
+            recorded,
+        }
     }
 
     fn sent(output: &str) -> Decision {

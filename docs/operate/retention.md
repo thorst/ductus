@@ -117,6 +117,9 @@ last weeks for the console, resends and the queues; the archive keeps the rest.
 - **Found and sent again**: [`ductus search`](messages.md#searching) finds archived messages and
   reads them; the official build can queue them again as new messages
   ([replay from the archive](resend.md#replay-from-the-archive), 1.3.7).
+- **Evidence for a change**: `ductus replay --baseline v12 --since 2026-03-01 --until 2026-04-01`
+  runs an archived month through today's code and an earlier version of it, sends nothing, and says
+  what differs ([how](resend.md#replay-a-period-before-a-change), 1.3.7b).
 
 `ductus retention` adds each archiving interface's archive. From `scripts/demo-archive.sh` (which
 archives 2 seconds after receipt instead of 5 minutes), once 2,000 messages of history and 500 new
