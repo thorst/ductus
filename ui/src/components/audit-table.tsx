@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import type { Schemas } from "@/api/client";
 import { Table, Td, Th } from "@/components/ui/table";
-import { ms, timestamp } from "@/lib/format";
+import { bytes, count, ms, timestamp } from "@/lib/format";
 
 type Entry = Schemas["AuditEntry"];
 
@@ -45,7 +45,11 @@ export const ACTIONS: Record<string, string> = {
   "interface.console_end": "Ended a console level",
   "engine.drain": "Started a drain",
   "engine.resume": "Resumed taking messages",
-  "retention.change": "Retention or archive windows changed",
+  "retention.change": "Retention or archive settings changed",
+  "retention.purge": "Deleted what was past its retention",
+  "archive.move": "Moved archived segments to the cold tier",
+  "archive.lock": "Locked archived segments",
+  "archive.object_delete": "Deleted purged objects from the cold tier",
   "retention.confirm": "Confirmed shorter retention or archive windows",
   "database.maintenance": "Maintained the database",
   "doctor.run": "Ran connection checks",
@@ -125,6 +129,58 @@ function reload(d: Record<string, unknown>): string {
   return `${first}${by}${why}`;
 }
 
+/** "2,500 messages", "1 segment"; nothing for none. */
+function some(n: unknown, one: string, many = `${one}s`): string[] {
+  return typeof n === "number" && n > 0 ? [`${count(n)} ${n === 1 ? one : many}`] : [];
+}
+
+/** What the engine deleted, moved or locked (1.3.9), from the row's detail. */
+function lifecycle(d: Record<string, unknown>): string {
+  const day = (v: unknown) => (typeof v === "string" ? v.slice(0, 10) : "");
+  const parts = [
+    ...some(d.messages, "message"),
+    ...(typeof d.messages_estimate === "number" ? [`about ${count(d.messages_estimate)} messages`] : []),
+    ...some(d.index_rows, "index row"),
+    ...some(d.segments, "segment"),
+    ...some(d.objects, "object"),
+  ];
+  if (typeof d.bytes === "number" && d.bytes > 0) parts.push(bytes(d.bytes));
+  if (d.from) parts.push(`${day(d.from)} to ${day(d.to)}`);
+  else if (d.oldest) parts.push(`received ${day(d.oldest)} to ${day(d.newest)}`);
+  if (Array.isArray(d.interfaces)) parts.push((d.interfaces as string[]).join(", "));
+  if (Array.isArray(d.archived) && d.archived.length > 0)
+    parts.push(`archived: ${(d.archived as string[]).join(", ")}`);
+  if (typeof d.locked_until === "string") {
+    parts.push(
+      `${typeof d.locked === "number" ? `${count(d.locked)} locked, the last` : "locked"} until ${day(d.locked_until)}`,
+    );
+  }
+  if (typeof d.why === "string") parts.push(d.why);
+  return parts.join(" · ");
+}
+
+/** `retention.change`'s settings (1.3.9), from and to; "" for a retention in days (its own words). */
+function kept(d: Record<string, unknown>): string {
+  const side = (key: string, name: string, word: (v: unknown) => string) => {
+    const change = d[key] as Record<string, unknown> | undefined;
+    return change
+      ? `${name}: ${word(change.from)} → ${word(change.to)}${change.waiting === true ? " (waits for a confirmation)" : ""}`
+      : "";
+  };
+  const cold = (v: unknown) => {
+    if (!v) return "none";
+    const c = v as Record<string, unknown>;
+    return `${String(c.store)} after ${String(c.after)}${c.lock ? `, locked for ${String(c.lock)}` : ""}`;
+  };
+  return (
+    side("archive", "archive windows", String) ||
+    side("archiving", "archive", (v) => (v ? "on" : "off")) ||
+    side("cold", "cold tier", cold) ||
+    side("quarantined", "quarantined messages", String) ||
+    (d.to !== undefined ? `${String(d.from ?? "?")} → ${String(d.to)} days` : "")
+  );
+}
+
 const VIA: Record<string, string> = { session: "web UI", token: "API token", cli: "command line", engine: "engine" };
 
 /** The most useful line about an entry: the reason if there is one, else what the detail says. */
@@ -133,6 +189,10 @@ export function summary(e: Entry): string {
   if (e.action === "engine.refused") return refusal(d);
   if (e.action === "engine.handover") return handover(d);
   if (e.action === "engine.reload") return reload(d);
+  if (["retention.purge", "archive.move", "archive.lock", "archive.object_delete"].includes(e.action)) {
+    return lifecycle(d);
+  }
+  if (e.action === "retention.change") return kept(d);
   if (e.action === "interface.partitions_raised") {
     return `${String(d.before)} → ${String(d.now)} lanes with ${String(d.waiting)} waiting`;
   }

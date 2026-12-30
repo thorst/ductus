@@ -1823,10 +1823,11 @@ enum AuditAction {
         /// A user's or token's name.
         #[arg(long)]
         actor: Option<String>,
-        /// An action (`message.dismiss`) or a group (`message`, `user`, `session`).
+        /// Actions (`message.dismiss`) or groups (`message`, `user`, `session`), by commas:
+        /// `retention,archive` is what was deleted, moved and replayed.
         #[arg(long)]
         action: Option<String>,
-        /// Only what concerns this interface.
+        /// Only what concerns this interface, partitions dropped with its messages in them too.
         #[arg(long)]
         interface: Option<String>,
         /// A message id.

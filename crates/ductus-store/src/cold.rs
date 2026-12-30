@@ -13,6 +13,7 @@
 //! its month until then. `cold_version` is the object's version where the store keeps them.
 
 use super::Store;
+use super::lifecycle::{self, Kind, Tally};
 use anyhow::{Context, Result};
 use chrono::{DateTime, Datelike, Utc};
 use std::future::Future;
@@ -216,17 +217,29 @@ impl Store {
 
     /// The segment's object is held until `at.lock_until` now, as its store says.
     pub async fn mark_locked(&self, c: &ColdToLock, version: Option<&str>, until: DateTime<Utc>) -> Result<()> {
-        sqlx::query(
+        let mut tx = self.pool.begin().await?;
+        let locked: Option<(String, String)> = sqlx::query_as(
             "UPDATE archive_segments SET lock_until = greatest(lock_until, $3), cold_version = coalesce($4, cold_version)
-             WHERE id = $1 AND received_from = $2",
+             WHERE id = $1 AND received_from = $2 RETURNING interface, coalesce(cold_store, '')",
         )
         .bind(c.id)
         .bind(c.received_from)
         .bind(until)
         .bind(version)
-        .execute(&self.pool)
+        .fetch_optional(&mut *tx)
         .await
         .context("marking a cold segment as locked")?;
+        if let Some((interface, store)) = locked {
+            let t = Tally {
+                segments: 1,
+                lock_until: Some(until),
+                oldest: Some(c.received_from),
+                newest: Some(c.received_to),
+                ..Tally::default()
+            };
+            lifecycle::add(&mut tx, &interface, Kind::Lock, &store, &t).await?;
+        }
+        tx.commit().await.context("marking a cold segment as locked")?;
         Ok(())
     }
 
@@ -313,6 +326,16 @@ impl Store {
             .execute(&mut *tx)
             .await
             .context("counting the cold tier's month")?;
+            let t = Tally {
+                segments: 1,
+                bytes,
+                locked: i64::from(at.lock_until.is_some()),
+                lock_until: at.lock_until,
+                oldest: Some(c.received_from),
+                newest: Some(c.received_to),
+                ..Tally::default()
+            };
+            lifecycle::add(&mut tx, interface, Kind::Move, at.store, &t).await?;
         }
         tx.commit().await.context("committing a segment's move to the cold tier")?;
         Ok(moved)
@@ -335,12 +358,21 @@ impl Store {
 
     /// The object is deleted (or wasn't there): off the list.
     pub async fn cold_deleted(&self, store: &str, key: &str) -> Result<()> {
-        sqlx::query("DELETE FROM archive_cold_deletes WHERE cold_store = $1 AND cold_key = $2")
+        let mut tx = self.pool.begin().await?;
+        let gone = sqlx::query("DELETE FROM archive_cold_deletes WHERE cold_store = $1 AND cold_key = $2")
             .bind(store)
             .bind(key)
-            .execute(&self.pool)
+            .execute(&mut *tx)
             .await
-            .context("noting a cold object deleted")?;
+            .context("noting a cold object deleted")?
+            .rows_affected();
+        if gone > 0 {
+            // `<interface>/<yyyy-mm>/<id>.dseg` (`ColdCandidate::key`).
+            let interface = key.rsplitn(3, '/').nth(2).unwrap_or(key);
+            let t = Tally { objects: 1, ..Tally::default() };
+            lifecycle::add(&mut tx, interface, Kind::Objects, store, &t).await?;
+        }
+        tx.commit().await.context("noting a cold object deleted")?;
         Ok(())
     }
 

@@ -79,8 +79,11 @@ pub struct AuditPage {
 pub struct AuditQuery {
     /// A user's or token's name (a user's tokens count as theirs).
     actor: Option<String>,
-    /// An action (`message.dismiss`) or a group of them (`message`, `user`, `session`).
+    /// Actions (`message.dismiss`) or groups of them (`message`, `user`, `session`), by commas:
+    /// `retention,archive` is what was deleted, moved and replayed.
     action: Option<String>,
+    /// What concerns this interface, partitions dropped with its messages in them too
+    /// (`retention.purge`, whose `detail.interfaces` names them).
     interface: Option<String>,
     /// A message id.
     message: Option<i64>,

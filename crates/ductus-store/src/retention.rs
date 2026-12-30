@@ -14,6 +14,8 @@
 //! (a change still moving them) waits for the change.
 
 use super::Store;
+use crate::audit::{self, Audit, By};
+use crate::lifecycle;
 use anyhow::{Context, Result, bail};
 use chrono::{DateTime, Utc};
 
@@ -409,7 +411,8 @@ impl Store {
     pub async fn retention_step(&self, interface: &str, days: Tier, limit: i64) -> Result<Step> {
         check_tier(days)?;
         // Retried when a row moved under it (to the held area, say): see `super::retrying`.
-        let deleted = super::retrying(|| sqlx::query(
+        // Counted for the audit log in the same statement.
+        let deleted: i64 = super::retrying(|| sqlx::query_scalar(
             "WITH victims AS (
                  SELECT id, received_at, tier FROM messages
                  WHERE interface = $1 AND tier <> $2 AND received_at < current_date - $2::integer AND status IN (1, 2, 4)
@@ -423,17 +426,25 @@ impl Store {
              ), deliveries_gone AS (
                  DELETE FROM deliveries d USING victims v
                  WHERE d.message_id = v.id AND d.received_at = v.received_at AND d.tier = v.tier
+             ), gone AS (
+                 DELETE FROM messages m USING victims v
+                 WHERE m.id = v.id AND m.received_at = v.received_at AND m.tier = v.tier RETURNING m.received_at
+             ), tallied AS (
+                 INSERT INTO lifecycle_tallies AS t (interface, kind, messages, oldest, newest, since)
+                 SELECT $1, 'retention', count(*), min(received_at), max(received_at), now() FROM gone HAVING count(*) > 0
+                 ON CONFLICT (interface, kind, store) DO UPDATE SET messages = t.messages + excluded.messages,
+                     oldest = least(t.oldest, excluded.oldest), newest = greatest(t.newest, excluded.newest),
+                     since = coalesce(t.since, excluded.since)
              )
-             DELETE FROM messages m USING victims v
-             WHERE m.id = v.id AND m.received_at = v.received_at AND m.tier = v.tier",
+             SELECT count(*) FROM gone",
         )
         .bind(interface)
         .bind(days)
         .bind(limit)
-        .execute(&self.pool))
+        .fetch_one(&self.pool))
         .await
-        .context("deleting messages past the retention window")?
-        .rows_affected();
+        .context("deleting messages past the retention window")?;
+        let deleted = deleted as u64;
         let moved = if deleted > 0 {
             0
         } else {
@@ -514,16 +525,24 @@ impl Store {
     /// (`quarantined: purge`); the others keep them in the held area. After `apply_retention`.
     pub async fn set_quarantined(&self, purge: &[(String, bool)]) -> Result<()> {
         let (interfaces, flags): (Vec<&str>, Vec<bool>) = purge.iter().map(|(i, p)| (i.as_str(), *p)).unzip();
-        sqlx::query(
+        let mut tx = self.pool.begin().await?;
+        let changed: Vec<(String, bool)> = sqlx::query_as(
             "UPDATE retention r SET purge_quarantined = c.purge, updated_at = now()
              FROM unnest($1::text[], $2::bool[]) AS c(interface, purge)
-             WHERE r.interface = c.interface AND r.purge_quarantined <> c.purge",
+             WHERE r.interface = c.interface AND r.purge_quarantined <> c.purge
+             RETURNING r.interface, r.purge_quarantined",
         )
         .bind(&interfaces)
         .bind(&flags)
-        .execute(&self.pool)
+        .fetch_all(&mut *tx)
         .await
         .context("saving what happens to quarantined messages")?;
+        for (interface, purge) in &changed {
+            let word = |purge: bool| if purge { "purge" } else { "keep" };
+            let change = serde_json::json!({ "from": word(!purge), "to": word(*purge) });
+            lifecycle::changed_setting(&mut tx, interface, "quarantined", change).await?;
+        }
+        tx.commit().await.context("saving what happens to quarantined messages")?;
         Ok(())
     }
 
@@ -856,10 +875,21 @@ impl Store {
             );
             return Ok(false);
         }
+        // With its messages, the audit log's row, in the same transaction.
+        let period = self.period_of(name).await?; // before the transaction: it takes a connection of its own
+        let mut tx = self.pool.begin().await?;
+        let gone = match name.starts_with("messages") {
+            true => dropping(&mut tx, name, period).await?,
+            false => None,
+        };
         sqlx::query(sqlx::AssertSqlSafe(format!("DROP TABLE {name}")))
-            .execute(&self.pool)
+            .execute(&mut *tx)
             .await
             .with_context(|| format!("dropping {name}"))?;
+        if let Some(detail) = gone {
+            audit::insert(&mut tx, &Audit::new(By::engine(), "retention.purge").subject(name).detail(detail)).await?;
+        }
+        tx.commit().await.with_context(|| format!("dropping {name}"))?;
         Ok(true)
     }
 
@@ -899,6 +929,50 @@ impl Store {
         }
         Ok(())
     }
+}
+
+/// What the audit log says of a detached `messages` partition about to be dropped: its period,
+/// whose messages were in it, which of those archive, and Postgres's own estimate of how many
+/// (counting them would read the whole partition). `None`: it's empty.
+async fn dropping(
+    conn: &mut sqlx::PgConnection,
+    name: &str,
+    (from, to): (DateTime<Utc>, DateTime<Utc>),
+) -> Result<Option<serde_json::Value>> {
+    let any: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT EXISTS (SELECT 1 FROM {name})")))
+        .fetch_one(&mut *conn)
+        .await
+        .with_context(|| format!("looking into {name}"))?;
+    if !any {
+        return Ok(None);
+    }
+    let interfaces: Vec<(String, bool)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT r.interface, coalesce(a.enabled, false)
+         FROM (SELECT interface FROM retention UNION SELECT interface FROM destinations) r
+         LEFT JOIN archive_progress a USING (interface)
+         WHERE EXISTS (SELECT 1 FROM {name} m WHERE m.interface = r.interface) ORDER BY 1"
+    )))
+    .fetch_all(&mut *conn)
+    .await
+    .with_context(|| format!("reading whose messages {name} holds"))?;
+    let (messages, bytes): (Option<i64>, i64) = sqlx::query_as(
+        "SELECT CASE WHEN reltuples >= 0 THEN reltuples::bigint END, pg_total_relation_size(oid)
+         FROM pg_class WHERE oid = to_regclass($1)",
+    )
+    .bind(name)
+    .fetch_one(&mut *conn)
+    .await
+    .with_context(|| format!("reading {name}'s size"))?;
+    let why = match tier_of(name)? {
+        HELD => "held messages, all finished".to_string(),
+        days => format!("past its {days} days"),
+    };
+    let archived: Vec<&str> = interfaces.iter().filter(|(_, on)| *on).map(|(i, _)| i.as_str()).collect();
+    let interfaces: Vec<&str> = interfaces.iter().map(|(i, _)| i.as_str()).collect();
+    Ok(Some(serde_json::json!({
+        "why": why, "from": from.to_rfc3339(), "to": to.to_rfc3339(), "interfaces": interfaces,
+        "archived": archived, "messages_estimate": messages, "bytes": bytes,
+    })))
 }
 
 #[cfg(test)]

@@ -4618,6 +4618,16 @@ async fn expired_partitions_are_dropped_unless_something_must_stay() {
     let q = held(&quarantined).expect("quarantined messages keep their partition");
     assert_eq!((q.tier, q.pending, q.quarantined, q.kept_for.len()), (7, 0, 1, 0));
     assert_eq!(held(&kept).expect("b keeps it").kept_for, [b.name.as_str()]);
+    // The audit log says so (1.3.9), and filtering by an interface finds the partition it was in.
+    let f = ductus_store::AuditFilter {
+        action: Some("retention"),
+        interface: Some(&a.name),
+        limit: 10,
+        ..ductus_store::AuditFilter::default()
+    };
+    let said = store.audit_log(&f).await.unwrap();
+    assert_eq!(said.iter().filter(|r| r.subject.as_deref() == Some(gone.as_str())).count(), 1, "{said:?}");
+    assert!(!said.iter().any(|r| r.subject.as_deref() == Some(quarantined.as_str())), "not dropped yet");
     assert!(!exists(&pool, &gone).await && !exists(&pool, &gone.replace("messages", "deliveries")).await);
     assert!(exists(&pool, &quarantined).await && exists(&pool, &quarantined.replace("messages", "deliveries")).await);
 
@@ -7275,6 +7285,111 @@ async fn a_locked_segment_stays_until_its_date_and_goes_after_it() {
     assert_eq!(d.cold_version.as_deref(), Some("v1"), "its version, or the store would only hide it");
     store.cold_deleted("s3", &key).await.unwrap();
     sqlx::query("DELETE FROM messages WHERE id = $1").bind(id).execute(&pool).await.unwrap();
+}
+
+/// What the engine deletes, moves and locks reaches the audit log (1.3.9): counted with the work,
+/// written once, found by interface even in a partition's row, which names many.
+#[tokio::test]
+async fn the_audit_log_says_what_was_deleted_moved_and_locked() {
+    use chrono::{TimeDelta, Utc};
+    use ductus_store::{ArchiveWindows, AuditFilter, LifecycleKind as Kind};
+    let Some(store) = store().await else { return };
+    let _serial = LONG_LOCKS.lock().await; // insert_at makes past days' partitions, and one is dropped
+    let pool = sqlx::PgPool::connect(&std::env::var("DUCTUS_TEST_DATABASE_URL").unwrap()).await.unwrap();
+    let a = Iface::single(&store, "audit-lifecycle").await;
+    // Every row about `a` of these actions, oldest first: `(action, subject, detail)`.
+    let said = async |action: &str| {
+        let f = AuditFilter {
+            action: Some(action),
+            interface: Some(&a.name),
+            after: Some(0),
+            limit: 100,
+            ..AuditFilter::default()
+        };
+        let rows = store.audit_log(&f).await.unwrap();
+        let detail = |d: Option<String>| serde_json::from_str::<serde_json::Value>(&d.unwrap()).unwrap();
+        rows.into_iter().map(|r| (r.action, r.subject, detail(r.detail))).collect::<Vec<_>>()
+    };
+
+    // The settings: once each, and nothing for the same again.
+    let cold = serde_json::json!({ "store": "s3", "after": "90d", "lock": "7y" });
+    for _ in 0..2 {
+        store.set_archiving(&[(a.name.clone(), true)]).await.unwrap();
+        store.set_cold_policies(&[(a.name.clone(), Some(cold.clone()))]).await.unwrap();
+    }
+    store.set_cold_policies(&[(a.name.clone(), None)]).await.unwrap();
+    let settings: Vec<_> = said("retention.change").await.into_iter().map(|r| r.2).collect();
+    assert_eq!(
+        settings,
+        [
+            serde_json::json!({ "archiving": { "from": false, "to": true } }),
+            serde_json::json!({ "cold": { "from": null, "to": cold } }),
+            serde_json::json!({ "cold": { "from": cold, "to": null } }),
+        ]
+    );
+
+    // A move, a lock, a purge and its object, each a row; none before it's asked for, none twice.
+    let body = "MSH|^~\\&|A|B|C|D|1||ADT^A08|L1|P|2.5\rPID|1||9\r";
+    let id = insert_at(&pool, &a, 40, 49, Status::Sent, body).await;
+    assert_eq!(archive_all(&store, &a.name).await, (1, 0));
+    let c = &store.cold_candidates(&a.name, Utc::now(), 10).await.unwrap()[0];
+    let key = c.key(&a.name);
+    let at = ColdObject { store: "s3", key: &key, version: Some("v1"), lock_until: None };
+    assert!(store.mark_cold(&a.name, c, at).await.unwrap());
+    let to_lock = store.cold_to_lock(&a.name, "s3", TimeDelta::days(366), 0, 10).await.unwrap();
+    store.mark_locked(&to_lock[0], Some("v1"), Utc::now() + TimeDelta::days(300)).await.unwrap();
+    assert!(said("archive").await.is_empty());
+    let all = [Kind::Retention, Kind::Windows, Kind::Move, Kind::Lock, Kind::Objects];
+    for _ in 0..2 {
+        store.log_lifecycle(&all).await.unwrap();
+    }
+    let rows = said("archive").await;
+    let actions = |rows: &[(String, Option<String>, serde_json::Value)]| {
+        rows.iter().map(|r| (r.0.clone(), r.1.clone().unwrap_or_default())).collect::<Vec<_>>()
+    };
+    assert_eq!(actions(&rows), [("archive.lock".into(), "s3".into()), ("archive.move".into(), "s3".into())]);
+    assert!(rows[0].2["locked_until"].is_string(), "{rows:?}");
+    assert_eq!((&rows[1].2["segments"], &rows[1].2["bytes"]), (&1.into(), &c.data.len().into()));
+
+    sqlx::query("UPDATE archive_segments SET lock_until = NULL WHERE interface = $1")
+        .bind(&a.name)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let windows = ArchiveWindows { payloads: Some(1), index: Some(1), rules: vec![] };
+    store.set_archive_windows(&a.name, &windows).await.unwrap();
+    store.confirm_archive_windows(&a.name).await.unwrap();
+    store.archive_purge(&a.name, Utc::now()).await.unwrap();
+    store.cold_deleted("s3", &key).await.unwrap();
+    store.log_lifecycle(&all).await.unwrap();
+    // Several actions at once, by commas; the purge's row whichever way it went (its month dropped
+    // whole names the interface in its detail).
+    let rows = said("retention.purge,archive.object_delete").await;
+    let purged = rows.iter().find(|r| r.0 == "retention.purge").expect("the purge");
+    assert_eq!((&purged.2["segments"], &purged.2["index_rows"]), (&1.into(), &1.into()), "{rows:?}");
+    let objects = rows.iter().find(|r| r.0 == "archive.object_delete").expect("the object");
+    assert_eq!((objects.1.as_deref(), &objects.2["objects"]), (Some("s3"), &1.into()));
+
+    // A shorter retention deletes the message itself; a longer look at the same tally finds nothing.
+    assert_eq!(store.retention_step(&a.name, 21, 100).await.unwrap().deleted, 1);
+    let before = said("retention.purge").await.len();
+    for _ in 0..2 {
+        store.log_lifecycle(&all).await.unwrap();
+    }
+    let rows = said("retention.purge").await;
+    assert_eq!(rows.len(), before + 1);
+    assert_eq!(rows[before].2["messages"], 1, "{rows:?}");
+
+    // The interface's history shows the settings, not the engine's daily work.
+    let page = ductus_store::HistoryPage { interface: &a.name, until: None, limit: 50, below: None };
+    let history = store.history_audit(page, false, None).await.unwrap();
+    assert!(history.iter().all(|e| e.row.action == "retention.change" || e.row.action == "archive.lock"));
+    assert_eq!(history.len(), 4);
+    sqlx::query("DELETE FROM messages WHERE id = $1").bind(id).execute(&pool).await.unwrap();
+    for table in ["lifecycle_tallies", "audit_log"] {
+        let sql = format!("DELETE FROM {table} WHERE interface = $1");
+        sqlx::query(sqlx::AssertSqlSafe(sql)).bind(&a.name).execute(&pool).await.unwrap();
+    }
 }
 
 /// Segments move only while every running engine is 1.3.6 or later: an older one's row (no

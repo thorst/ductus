@@ -130,3 +130,8 @@ What could surprise you here, why it is so, and what to do. Each entry has a lev
 - **What:** a search into cold segments (by content, or a type with no key) fetches each segment's object, and reading a cold message fetches its segment's: a few milliseconds each on a LAN (measured: S3-compatible 1.7 ms, Azure's emulator 2.2 ms, a folder 0.1–3 ms for a 200 KB segment), tens of milliseconds over the internet. Nothing is cached. A store that can't be reached fails the read with its name and why ("reading archive segment … from cold store `offsite`"); lookups by MRN or control id still answer from the index, which stays in Postgres.
 - **Why:** caching segments would keep the bytes the cold tier exists to move out of the database or the server's disk.
 - **What to do:** pick `after` past the age people usually search; keep content searches into the cold tier to the dates you need.
+
+## A dropped partition's message count is an estimate (level 3)
+- **What:** when retention drops a partition of the hot store, the audit log's `retention.purge` row says how many messages it held as `detail.messages_estimate`: Postgres's own estimate (what the last autovacuum or ANALYZE counted): close, not exact, and missing for a small partition neither ever looked at. Everything else in the log's deletions is counted: the archive's rows and segments, objects, and the messages a shortened retention deletes.
+- **Why:** an exact count reads the whole partition, tens of gigabytes on a busy database, right before throwing it away; dropping it reads nothing.
+- **What to do:** for exact numbers per interface and day, use `ductus storage` (`message_days`, kept past the messages), or archive the interface: the archive counts every message.

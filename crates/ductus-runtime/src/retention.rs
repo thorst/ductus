@@ -5,7 +5,7 @@
 
 use anyhow::Result;
 use chrono::{DateTime, Utc};
-use ductus_store::{HeldArea, Kept, RetentionState, Store, Tier};
+use ductus_store::{HeldArea, Kept, LifecycleKind, RetentionState, Store, Tier};
 use std::sync::atomic::{AtomicI16, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
@@ -223,6 +223,9 @@ impl Retention {
         self.store.set_quarantined(&self.purge).await?;
         let on: Vec<(String, bool)> = self.archive.iter().map(|(n, w)| (n.clone(), w.is_some())).collect();
         self.store.set_archiving(&on).await?;
+        let cold: Vec<_> =
+            on.into_iter().map(|(n, _)| (self.mover.policy(&n), n)).map(|(p, n)| (n, p.map(applied_cold))).collect();
+        self.store.set_cold_policies(&cold).await?;
         for (name, windows) in &self.archive {
             if let Some(w) = windows {
                 self.archive_windows(name, w).await;
@@ -309,6 +312,7 @@ impl Retention {
         let state = self.store.apply_retention(&c.name, c.days).await?;
         self.store.set_quarantined(&[(c.name.clone(), c.purge_quarantined)]).await?;
         self.store.set_archiving(&[(c.name.clone(), c.archive.is_some())]).await?;
+        self.store.set_cold_policies(&[(c.name.clone(), c.cold.clone().map(applied_cold))]).await?;
         if let Some(w) = &c.archive {
             self.archive_windows(&c.name, w).await;
             self.archiver.start();
@@ -548,6 +552,11 @@ impl Retention {
     }
 }
 
+/// `archive.cold` as the audit log compares and says it.
+fn applied_cold(p: ductus_core::cold::ColdPolicy) -> serde_json::Value {
+    serde_json::json!({ "store": p.store, "after": p.after.to_string(), "lock": p.lock.map(|l| l.to_string()) })
+}
+
 /// Log what applying a retention did, when there's something to say.
 fn report(state: &RetentionState, configured: Tier) {
     let name = &state.interface;
@@ -632,6 +641,11 @@ async fn drop_expired(retention: std::sync::Weak<Retention>) {
         // The archive's daily purge (1.3.3), before the health look counts what it freed.
         if let Err(e) = r.purge_archive().await {
             tracing::warn!(error = %format!("{e:#}"), "archive: the purge failed; trying again in an hour (nothing is deleted before its window)");
+        }
+        // What those deleted, in the audit log (1.3.9).
+        let kinds = [LifecycleKind::Retention, LifecycleKind::Windows];
+        if let Err(e) = r.store.log_lifecycle(&kinds).await {
+            tracing::error!(error = %format!("{e:#}"), "could not write the audit log (what was deleted); it stays counted, trying again in an hour");
         }
         // Database health after the drops (1.3.2): what they freed isn't counted as needing work.
         match r.maintenance.run().await {

@@ -118,7 +118,23 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ("engine.resume", "Someone ended a drain: the engine takes messages again."),
     (
         "retention.change",
-        "The engine started applying a new retention to an interface's stored messages, or new windows to its archive (`detail.archive`: `from`, `to`, and `waiting` when they wait for a confirmation).",
+        "The engine started applying a new retention to an interface's stored messages, or new windows to its archive (`detail.archive`: `from`, `to`, and `waiting` when they wait for a confirmation). Also (1.3.9) a setting that decides what is kept changed: `detail.archiving` (the archive turned on or off), `detail.cold` (`archive.cold`: the store, `after` and `lock`; null: none) or `detail.quarantined` (`keep` or `purge`), each with `from` and `to`.",
+    ),
+    (
+        "retention.purge",
+        "The engine deleted messages past what they're kept for (1.3.9). A partition or an archive month dropped whole (`subject`: its table) names every interface with messages in it (`detail.interfaces`, which filtering by interface finds), its period (`detail.from`, `detail.to`), the interfaces of them that archive (`detail.archived`) and how many messages (`detail.messages_estimate`, Postgres's own estimate; a month's `detail.index_rows` is exact). An interface's archive purge or shortened retention says what was deleted from it, with the oldest and newest message. `detail.why`: which rule.",
+    ),
+    (
+        "archive.move",
+        "The engine moved archived segments to the cold tier (`subject`: the store; the official build, 1.3.9): `detail.segments`, `detail.bytes`, how many are locked and until when (`detail.locked`, `detail.locked_until`). At most one row a day per interface and store, for everything since `detail.since`.",
+    ),
+    (
+        "archive.lock",
+        "The engine locked segments that had moved before their interface asked for a lock (`archive.cold.lock`; `subject`: the store): `detail.segments`, and the last date, `detail.locked_until`.",
+    ),
+    (
+        "archive.object_delete",
+        "The engine deleted purged segments' objects from their cold store (`subject`): `detail.objects`. What the purge deleted is in its own `retention.purge` row.",
     ),
     (
         "retention.confirm",
@@ -332,8 +348,10 @@ pub struct AuditFilter<'a> {
     pub actor: Option<&'a str>,
     /// The person: their own and their tokens' rows.
     pub user_id: Option<i32>,
-    /// An action (`message.dismiss`) or a group of them (`message`).
+    /// Actions (`message.dismiss`) and groups of them (`message`), by commas.
     pub action: Option<&'a str>,
+    /// What concerns it, partitions dropped with its messages in them too (`retention.purge`'s
+    /// `detail.interfaces`).
     pub interface: Option<&'a str>,
     pub message_id: Option<i64>,
     pub from: Option<DateTime<Utc>>,
@@ -431,13 +449,16 @@ impl Store {
     /// A page of the log: newest first (`before`), or oldest first from `after`.
     pub async fn audit_log(&self, f: &AuditFilter<'_>) -> Result<Vec<AuditRow>> {
         let order = if f.after.is_some() { "ASC" } else { "DESC" };
+        let actions: Option<Vec<&str>> =
+            f.action.map(|a| a.split(',').map(str::trim).filter(|a| !a.is_empty()).collect());
         let sql = format!(
             "SELECT {COLUMNS} FROM audit_log
              WHERE ($1::text IS NULL OR lower(actor_name) = lower($1)
                     OR left(lower(actor_name), length($1) + 1) = lower($1) || '/')
                AND ($2::int IS NULL OR user_id = $2)
-               AND ($3::text IS NULL OR action = $3 OR left(action, length($3) + 1) = $3 || '.')
-               AND ($4::text IS NULL OR interface = $4)
+               AND ($3::text[] IS NULL OR EXISTS (SELECT 1 FROM unnest($3) a
+                                                  WHERE action = a OR left(action, length(a) + 1) = a || '.'))
+               AND ($4::text IS NULL OR interface = $4 OR (action = 'retention.purge' AND detail->'interfaces' ? $4))
                AND ($5::bigint IS NULL OR message_id = $5)
                AND ($6::timestamptz IS NULL OR at >= $6) AND ($7::timestamptz IS NULL OR at < $7)
                AND ($8::bigint IS NULL OR id < $8) AND ($9::bigint IS NULL OR id > $9)
@@ -446,7 +467,7 @@ impl Store {
         sqlx::query_as::<_, AuditRow>(sqlx::AssertSqlSafe(sql))
             .bind(f.actor)
             .bind(f.user_id)
-            .bind(f.action)
+            .bind(actions.filter(|a| !a.is_empty()))
             .bind(f.interface)
             .bind(f.message_id)
             .bind(f.from)

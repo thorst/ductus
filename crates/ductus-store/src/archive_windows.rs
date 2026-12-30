@@ -13,6 +13,8 @@
 //! both). Longer ones apply at once.
 
 use super::Store;
+use super::lifecycle::{self, Kind, Tally};
+use crate::audit::{self, Audit, By};
 use anyhow::{Context, Result};
 use chrono::{DateTime, TimeDelta, Utc};
 use std::time::{Duration, Instant};
@@ -525,6 +527,16 @@ impl Store {
                 .await
                 .context("counting the archive's purge")?;
             }
+            let t = Tally {
+                segments: n,
+                bytes: stored,
+                oldest: gone.iter().map(|s| s.received_from).min(),
+                newest: gone.iter().map(|s| s.received_to).max(),
+                ..Tally::default()
+            };
+            if n > 0 {
+                lifecycle::add(&mut tx, interface, Kind::Windows, "", &t).await?;
+            }
             out.segments += n as u64;
             out.stored_bytes += stored as u64;
             tx.commit().await.context("committing the archive's purge")?;
@@ -569,8 +581,8 @@ impl Store {
             let sql = format!(
                 "WITH d AS (DELETE FROM archive_index i
                             WHERE i.interface = $1 AND i.received_at > $2 AND i.received_at <= $3 AND {} {unlocked}
-                            RETURNING date_trunc('month', i.received_at AT TIME ZONE 'UTC')::date AS m)
-                 SELECT m, count(*) FROM d GROUP BY m",
+                            RETURNING date_trunc('month', i.received_at AT TIME ZONE 'UTC')::date AS m, i.received_at)
+                 SELECT m, count(*), min(received_at), max(received_at) FROM d GROUP BY m",
                 w.class_sql(class, 4, 5)
             );
             while from < upto {
@@ -586,9 +598,9 @@ impl Store {
                 if locks {
                     delete = delete.bind(now);
                 }
-                let deleted: Vec<(chrono::NaiveDate, i64)> =
+                let deleted: Vec<(chrono::NaiveDate, i64, DateTime<Utc>, DateTime<Utc>)> =
                     delete.fetch_all(&mut *tx).await.context("deleting archive index rows past their window")?;
-                let total: i64 = deleted.iter().map(|(_, n)| n).sum();
+                let total: i64 = deleted.iter().map(|(_, n, ..)| n).sum();
                 if total > 0 {
                     // The progress row before the months' (a step's order).
                     sqlx::query(
@@ -600,7 +612,7 @@ impl Store {
                     .await
                     .context("counting the archive's purge")?;
                 }
-                for (month, n) in &deleted {
+                for (month, n, ..) in &deleted {
                     sqlx::query(
                         "UPDATE archive_months SET messages = messages - $3 WHERE month = $1 AND interface = $2",
                     )
@@ -610,6 +622,15 @@ impl Store {
                     .execute(&mut *tx)
                     .await
                     .context("counting the archive's purge")?;
+                }
+                if total > 0 {
+                    let t = Tally {
+                        messages: total,
+                        oldest: deleted.iter().map(|d| d.2).min(),
+                        newest: deleted.iter().map(|d| d.3).max(),
+                        ..Tally::default()
+                    };
+                    lifecycle::add(&mut tx, interface, Kind::Windows, "", &t).await?;
                 }
                 out.index_rows += total as u64;
                 tx.commit().await.context("committing the archive's purge")?;
@@ -714,6 +735,25 @@ impl Store {
             .execute(&mut *tx)
             .await
             .context("locking the archive's progress")?;
+            // The audit log's row, in the transaction that takes the month's counts off: a run cut off
+            // before it drops the month's tables again (they're gone) and writes it then.
+            let (messages, segments, bytes): (i64, i64, i64) = sqlx::query_as(
+                "SELECT coalesce(sum(messages), 0)::bigint, coalesce(sum(segments), 0)::bigint,
+                        coalesce(sum(stored_bytes), 0)::bigint FROM archive_months WHERE month = $1",
+            )
+            .bind(month)
+            .fetch_one(&mut *tx)
+            .await
+            .context("reading the archive's dropped month")?;
+            let from = end.checked_sub_months(chrono::Months::new(1)).unwrap_or(end);
+            let detail = serde_json::json!({
+                "why": "an archive month past every window in it", "interfaces": interfaces,
+                "from": from.to_rfc3339(), "to": end.to_rfc3339(),
+                "index_rows": messages, "segments": segments, "bytes": bytes,
+            });
+            let index = format!("archive_index_{suffix}");
+            let row = Audit::new(By::engine(), "retention.purge").subject(&index).detail(detail);
+            audit::insert(&mut tx, &row).await?;
             sqlx::query(
                 "WITH m AS (DELETE FROM archive_months WHERE month = $1 RETURNING *)
                  UPDATE archive_progress a SET messages = a.messages - m.messages, segments = a.segments - m.segments,
@@ -726,8 +766,8 @@ impl Store {
             .execute(&mut *tx)
             .await
             .context("counting the archive's dropped month")?;
-            tx.commit().await?;
-            dropped.push(format!("archive_index_{suffix}"));
+            tx.commit().await.context("committing the archive's dropped month")?;
+            dropped.push(index);
         }
         Ok(dropped)
     }

@@ -241,8 +241,14 @@ impl Store {
     pub async fn history_audit(&self, page: Page<'_>, all: bool, part: Option<Part<'_>>) -> Result<Vec<AuditEntry>> {
         // Two statements, not one with a flag: the changes-only one must match the partial index
         // `audit_log_interface_changes` (migration 0028) as written, or an interface's payload reads
-        // (often most of its rows) are read through to find a page of changes.
-        let only = if all { "" } else { "AND action <> 'message.payload.read' AND outcome = 'ok'" };
+        // (often most of its rows) are read through to find a page of changes. The engine's daily
+        // purges and moves (1.3.9) aren't changes either.
+        let only = if all {
+            ""
+        } else {
+            "AND action <> 'message.payload.read' AND outcome = 'ok'
+                AND action NOT IN ('retention.purge', 'archive.move', 'archive.object_delete')"
+        };
         // A part's entries (0.7.4.2), as `ductus_runtime::history` tags them: a pause, a resume or a
         // destination's alert by its subject; a resend, correction or dismissal by the destinations
         // its message actions name, or under every destination when none were recorded with it (a

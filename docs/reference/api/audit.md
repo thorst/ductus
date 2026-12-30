@@ -13,8 +13,8 @@ The audit log, filtered. Needs the `audit` permission.
 | | In | Type | |
 |---|---|---|---|
 | `actor` | query | text | A user's or token's name (a user's tokens count as theirs). |
-| `action` | query | text | An action (`message.dismiss`) or a group of them (`message`, `user`, `session`). |
-| `interface` | query | text |  |
+| `action` | query | text | Actions (`message.dismiss`) or groups of them (`message`, `user`, `session`), by commas: `retention,archive` is what was deleted, moved and replayed. |
+| `interface` | query | text | What concerns this interface, partitions dropped with its messages in them too (`retention.purge`, whose `detail.interfaces` names them). |
 | `message` | query | number | A message id. |
 | `since` | query | time (RFC 3339) | From this time (inclusive). |
 | `until` | query | time (RFC 3339) | Until this time (exclusive). |

@@ -17,6 +17,8 @@ const GROUPS: [string, string][] = [
   ["user", "Accounts (all)"],
   ["token", "Tokens (all)"],
   ["message", "Messages (all)"],
+  ["retention", "Retention and deletions (all)"],
+  ["archive", "Archive (all)"],
 ];
 
 /** The API's query for a date typed in the filter (local days). */

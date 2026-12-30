@@ -494,7 +494,7 @@
           {
             "name": "action",
             "in": "query",
-            "description": "An action (`message.dismiss`) or a group of them (`message`, `user`, `session`).",
+            "description": "Actions (`message.dismiss`) or groups of them (`message`, `user`, `session`), by commas:\n`retention,archive` is what was deleted, moved and replayed.",
             "required": false,
             "schema": {
               "type": "string"
@@ -503,6 +503,7 @@
           {
             "name": "interface",
             "in": "query",
+            "description": "What concerns this interface, partitions dropped with its messages in them too\n(`retention.purge`, whose `detail.interfaces` names them).",
             "required": false,
             "schema": {
               "type": "string"

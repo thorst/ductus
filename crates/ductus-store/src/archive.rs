@@ -138,28 +138,38 @@ impl Store {
     /// hot store of it then).
     pub async fn set_archiving(&self, interfaces: &[(String, bool)]) -> Result<()> {
         let (names, on): (Vec<&str>, Vec<bool>) = interfaces.iter().map(|(n, b)| (n.as_str(), *b)).unzip();
-        sqlx::query(
+        let mut tx = self.pool.begin().await?;
+        let started: Vec<String> = sqlx::query_scalar(
             "INSERT INTO archive_progress (interface, enabled)
              SELECT n, o FROM unnest($1::text[], $2::boolean[]) AS t(n, o) WHERE o
              ON CONFLICT (interface) DO UPDATE SET enabled = true,
                  enabled_at = CASE WHEN archive_progress.enabled THEN archive_progress.enabled_at ELSE now() END,
                  updated_at = now()
-             WHERE NOT archive_progress.enabled",
+             WHERE NOT archive_progress.enabled
+             RETURNING interface",
         )
         .bind(&names)
         .bind(&on)
-        .execute(&self.pool)
+        .fetch_all(&mut *tx)
         .await
         .context("turning the archive on")?;
-        sqlx::query(
+        let stopped: Vec<String> = sqlx::query_scalar(
             "UPDATE archive_progress a SET enabled = false, updated_at = now()
-             FROM unnest($1::text[], $2::boolean[]) AS t(n, o) WHERE a.interface = t.n AND NOT t.o AND a.enabled",
+             FROM unnest($1::text[], $2::boolean[]) AS t(n, o) WHERE a.interface = t.n AND NOT t.o AND a.enabled
+             RETURNING a.interface",
         )
         .bind(&names)
         .bind(&on)
-        .execute(&self.pool)
+        .fetch_all(&mut *tx)
         .await
         .context("turning the archive off")?;
+        for (interfaces, to) in [(&started, true), (&stopped, false)] {
+            for interface in interfaces {
+                let change = serde_json::json!({ "from": !to, "to": to });
+                super::lifecycle::changed_setting(&mut tx, interface, "archiving", change).await?;
+            }
+        }
+        tx.commit().await.context("saving which interfaces archive")?;
         Ok(())
     }
 

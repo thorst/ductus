@@ -21,7 +21,7 @@ ductus audit export [OPTIONS]
 | `--since <SINCE>` | From this day (`2026-01-31`, UTC) or time (`2026-01-31T08:00:00Z`). |  |  |
 | `--until <UNTIL>` | Until this day or time (exclusive). |  |  |
 | `--actor <ACTOR>` | A user's or token's name. |  |  |
-| `--action <ACTION>` | An action (`message.dismiss`) or a group (`message`, `user`, `session`). |  |  |
-| `--interface <INTERFACE>` | Only what concerns this interface. |  |  |
+| `--action <ACTION>` | Actions (`message.dismiss`) or groups (`message`, `user`, `session`), by commas: `retention,archive` is what was deleted, moved and replayed. |  |  |
+| `--interface <INTERFACE>` | Only what concerns this interface, partitions dropped with its messages in them too. |  |  |
 | `--message <MESSAGE>` | A message id. |  |  |
 

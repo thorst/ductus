@@ -299,7 +299,9 @@ $ ductus audit export --since 2026-12-08
 One JSON object per line, oldest first: for a SIEM, or an auditor's question ("who resent
 messages for this patient last month?" is `--action message --interface adt-in --since …`).
 Filters: `--since`, `--until`, `--actor`, `--action` (an action or a group: `message`, `user`,
-`session`), `--interface`, `--message`. The export is itself logged. Every action is listed in
+`session`; several by commas, 1.3.9), `--interface` (the partitions dropped with its messages in
+them too), `--message`. `--action retention,archive` is
+[what was deleted, moved and locked](retention.md#the-record-what-was-deleted-moved-and-locked). The export is itself logged. Every action is listed in
 [audit actions](../reference/audit.md).
 
 ## Retention

@@ -541,6 +541,24 @@ fn deployment(d: DeploymentEntry, touches: Touches) -> Entry {
     }
 }
 
+/// A changed setting that decides what is kept (1.3.9), in words: the archive turned on or off, its
+/// cold tier, what becomes of quarantined messages.
+fn kept_change(d: &serde_json::Value) -> Option<String> {
+    if let Some(on) = d["archiving"]["to"].as_bool() {
+        return Some(format!("turned the archive {}", if on { "on" } else { "off" }));
+    }
+    if d["cold"].is_object() {
+        let to = &d["cold"]["to"];
+        let (Some(store), Some(after)) = (to["store"].as_str(), to["after"].as_str()) else {
+            return Some("turned the cold tier off".into());
+        };
+        let lock = to["lock"].as_str().map(|l| format!(", locked for {l}")).unwrap_or_default();
+        return Some(format!("set the cold tier: to `{store}` after {after}{lock}"));
+    }
+    let to = d["quarantined"]["to"].as_str()?;
+    Some(format!("set quarantined messages past the retention to `{to}`"))
+}
+
 /// What an audit row touches (as `Store::history_audit` narrows them): a pause, a resume or a
 /// destination's alert by its subject; a resend, correction or dismissal by the destinations its
 /// message actions name (none recorded: not known); changed lanes are the source's (`ordering`).
@@ -631,7 +649,11 @@ fn audit_entry(entry: AuditEntry) -> Entry {
                 false => format!("applied archive windows {to}"),
             }
         }
-        "retention.change" => "began applying a new retention".into(),
+        "retention.change" => match detail.as_ref().and_then(kept_change) {
+            Some(words) => words,
+            None => "began applying a new retention".into(),
+        },
+        "archive.lock" => format!("locked archived segments in `{subject}`"),
         "retention.confirm" => "confirmed a shorter retention or archive windows".into(),
         "alert.ack" => format!("acknowledged an alert ({subject})"),
         "alert.silence" => format!("silenced an alert ({subject})"),

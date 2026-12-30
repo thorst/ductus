@@ -24,7 +24,8 @@ interface's).
   the **held area** first, with their deliveries, and stay in their queue and in the console
   ([nuance](../nuances/retention.md#pending-messages-are-never-purged-past-the-window-theyre-held-level-2)).
   A month of the held area is dropped once it's over and nothing in it is waiting.
-- **The audit log is kept apart**, six years by default (`audit.keep`), and trimmed hourly.
+- **The audit log is kept apart**, six years by default (`audit.keep`), and trimmed hourly. It says
+  what was deleted ([below](#the-record-what-was-deleted-moved-and-locked)).
 
 ## Looking at it
 
@@ -378,6 +379,49 @@ Ductus records and waits for.
 **When to act:** `accepted the lock … but doesn't hold it` means the store can't be trusted for this,
 or the engine's key may not read locks (`s3:GetObjectRetention`): fix the permission, or use another
 store. An object that must go before its date can't: the account would have to be closed.
+
+## The record: what was deleted, moved and locked
+
+"What became of this interface's messages from March?" is answered from the
+[audit log](../reference/audit.md) (1.3.9), which outlives them:
+
+```text
+$ ductus audit export --action retention,archive --interface adt-in --since 2026-12-01
+```
+
+(or the Audit page, "Retention and deletions (all)", with the interface's name; needs the `audit`
+permission there). The engine writes:
+
+| action | a row for |
+|---|---|
+| `retention.purge` | each partition dropped, each archive month dropped, each interface's daily archive purge, and the messages a shortened retention deleted: how many, from when to when, how many bytes, and why |
+| `archive.move` | what moved to the cold tier: at most one row a day per interface and store |
+| `archive.lock` | segments locked after they had moved |
+| `archive.object_delete` | purged segments' objects deleted from their store |
+| `archive.replay` | archived messages queued again, and who asked |
+| `retention.change` | the engine applying a new retention, new archive windows, the archive turned on or off, `archive.cold` (its `lock` too) or `quarantined` changed: from what, to what |
+| `retention.confirm` | who confirmed a shorter one |
+
+From `scripts/demo-retention.sh`, two rows' `detail`: a week's partition dropped, then an interface
+shortened from 7 to 3 weeks (`messages_estimate` is `null` there: the partition was minutes old and
+Postgres had never counted it):
+
+```json
+{"why":"past its 49 days","from":"2026-08-31T00:00:00+00:00","to":"2026-09-07T00:00:00+00:00","interfaces":["adt"],"archived":[],"messages_estimate":null,"bytes":548864}
+{"why":"a shorter retention","messages":2000,"oldest":"2026-11-25T10:00:01+00:00","newest":"2026-11-25T10:33:20+00:00","since":"2026-12-30T03:48:22.868658+00:00"}
+```
+
+- **A partition holds many interfaces' messages**, so its row names them all (`detail.interfaces`),
+  and which of them archive (`detail.archived`: a copy is, or was, in the archive). Filtering by
+  one interface finds those rows too.
+- **Counts are exact except a hot partition's** (`detail.messages_estimate`): Postgres's own
+  estimate, since counting would read the whole partition right before it's dropped
+  ([nuance](../nuances/retention.md#a-dropped-partitions-message-count-is-an-estimate-level-3)).
+- **Nothing deleted goes unsaid.** A dropped table's row is written in the transaction that drops
+  it; the rest is counted in the transaction that deletes, so an engine that's killed halfway says
+  it after its next start.
+- **For an auditor**, ship the log to a SIEM as it grows (`--since`): someone who can write to the
+  database can change its audit log, and can't change that copy.
 
 ## How much space
 

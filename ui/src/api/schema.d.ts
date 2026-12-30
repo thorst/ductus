@@ -6327,8 +6327,15 @@ export interface operations {
             query?: {
                 /** @description A user's or token's name (a user's tokens count as theirs). */
                 actor?: string;
-                /** @description An action (`message.dismiss`) or a group of them (`message`, `user`, `session`). */
+                /**
+                 * @description Actions (`message.dismiss`) or groups of them (`message`, `user`, `session`), by commas:
+                 *     `retention,archive` is what was deleted, moved and replayed.
+                 */
                 action?: string;
+                /**
+                 * @description What concerns this interface, partitions dropped with its messages in them too
+                 *     (`retention.purge`, whose `detail.interfaces` names them).
+                 */
                 interface?: string;
                 /** @description A message id. */
                 message?: number;

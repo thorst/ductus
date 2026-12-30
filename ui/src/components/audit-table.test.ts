@@ -46,4 +46,29 @@ describe("summary", () => {
       "a handover can't lower lanes (adt: 64 → 32): restart instead",
     );
   });
+
+  it("says what the engine deleted, moved and locked", () => {
+    const dropped = {
+      why: "past its 21 days",
+      from: "2026-11-02T00:00:00+00:00",
+      to: "2026-11-09T00:00:00+00:00",
+      interfaces: ["adt-in", "lab-in"],
+      archived: ["adt-in"],
+      messages_estimate: 12000,
+      bytes: 0,
+    };
+    expect(summary(entry("retention.purge", dropped))).toBe(
+      "about 12,000 messages · 2026-11-02 to 2026-11-09 · adt-in, lab-in · archived: adt-in · past its 21 days",
+    );
+    const moved = { segments: 3, locked: 3, locked_until: "2033-11-02T00:00:00+00:00" };
+    expect(summary(entry("archive.move", moved))).toBe("3 segments · 3 locked, the last until 2033-11-02");
+  });
+
+  it("says which retention setting changed, from what to what", () => {
+    const cold = { cold: { from: null, to: { store: "offsite", after: "90d", lock: "7y" } } };
+    expect(summary(entry("retention.change", cold))).toBe("cold tier: none → offsite after 90d, locked for 7y");
+    const off = { archiving: { from: true, to: false } };
+    expect(summary(entry("retention.change", off))).toBe("archive: on → off");
+    expect(summary(entry("retention.change", { from: 49, to: 21, waiting: null }))).toBe("49 → 21 days");
+  });
 });

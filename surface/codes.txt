@@ -4,6 +4,9 @@ audit alert.ack
 audit alert.silence
 audit alert.test
 audit alert.unsilence
+audit archive.lock
+audit archive.move
+audit archive.object_delete
 audit archive.replay
 audit audit.export
 audit database.maintenance
@@ -52,6 +55,7 @@ audit release.store
 audit release.unschedule
 audit retention.change
 audit retention.confirm
+audit retention.purge
 audit second_factor.enrol
 audit second_factor.recovery_codes
 audit second_factor.remove

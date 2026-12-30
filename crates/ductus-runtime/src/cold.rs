@@ -15,8 +15,8 @@
 
 use chrono::Utc;
 use ductus_core::cold::ColdPolicy;
-use ductus_store::Store;
 use ductus_store::cold::{ColdObject, ColdState, ColdStore, lock_until};
+use ductus_store::{LifecycleKind, Store};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
@@ -172,6 +172,10 @@ async fn run(mover: std::sync::Weak<Mover>) {
         let Some(m) = mover.upgrade() else { return };
         if let Some(cold) = m.store.cold().cloned() {
             pass(&m, cold.as_ref(), &mut memory).await;
+            let kinds = [LifecycleKind::Move, LifecycleKind::Lock, LifecycleKind::Objects];
+            if let Err(e) = m.store.log_lifecycle(&kinds).await {
+                tracing::error!(error = %format!("{e:#}"), "could not write the audit log (the cold tier's moves); they stay counted, trying again at the next pass");
+            }
         }
         let kick = m.kick.clone();
         drop(m); // don't keep the engine's mover alive while waiting

@@ -23,6 +23,7 @@ BIN=$(realpath "${BIN:-${CARGO_TARGET_DIR:-target}/release/ductus}")
 DB=$DUCTUS_DATABASE_URL
 HISTORY=2000   # adt messages per day of history
 LIVE=2000      # adt messages sent while the change runs
+SINCE=$(date -u +%FT%TZ)
 P=$(mktemp -d)
 export DUCTUS_DATABASE_URL=$DB DUCTUS_API_URL=http://127.0.0.1:7791 PGTZ=UTC  # dates as the engine sees them
 q() { psql -tA "$DB" -c "$1"; }
@@ -149,10 +150,18 @@ start_engine 3
 wait_for 60 '"$BIN" retention | grep -E "^lab +7w *$" >/dev/null'
 echo "   lab: $(tier_counts lab)"
 "$BIN" retention | sed 's/^/   /'
+echo "== the audit log's record of it (1.3.9)"
+echo "   \$ ductus audit export --action retention --interface adt --since <the demo's start>"
+wait_for 30 '"$BIN" audit export --action retention --interface adt --since "$SINCE" 2>/dev/null | grep "a shorter retention" >/dev/null'
+"$BIN" audit export --action retention --interface adt --since "$SINCE" 2>/dev/null >"$P/audit.txt"
+cut -c1-330 "$P/audit.txt" | sed 's/^/     /'
 stop_engine
 "$BIN" token revoke "demo-$$" >/dev/null
 
 fail=""
+grep "\"subject\":\"$adt120\"" "$P/audit.txt" | grep -q '"action":"retention.purge".*"adt"' || fail+=" partition-not-audited"
+grep -q "\"messages\":$HISTORY[,}]" "$P/audit.txt" || fail+=" deletion-not-audited"
+grep -q '"action":"retention.confirm"' "$P/audit.txt" || fail+=" confirm-not-audited"
 [ "$dropped_adt120" = yes ] || fail+=" adt-120-days-not-dropped"
 [ "$dropped_lab35" = yes ] || fail+=" lab-35-days-not-dropped"
 [ "$lab_held" = 3 ] || fail+=" lab-quarantined-not-held($lab_held)"
