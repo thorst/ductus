@@ -78,6 +78,12 @@ impl Kind {
         }
     }
 
+    /// Whether `soak project --archive` keeps its messages: most of the load, and the feed whose
+    /// receiver goes down (its messages are still waiting when the archive reaches them).
+    pub fn archives(self) -> bool {
+        matches!(self, Kind::Main | Kind::Down)
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             Kind::Main => "adt-main",

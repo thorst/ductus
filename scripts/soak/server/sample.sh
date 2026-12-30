@@ -51,11 +51,12 @@ SELECT concat_ws(',',
   (SELECT data + indexes FROM sizes WHERE family = 'dedupe'),
   (SELECT sum(n) FROM sizes WHERE family IN ('messages', 'deliveries')),
   (SELECT count(*) FROM pg_stat_activity WHERE datname = current_database()),
-  pg_wal_lsn_diff(pg_current_wal_lsn(), '0/0')::bigint)
+  pg_wal_lsn_diff(pg_current_wal_lsn(), '0/0')::bigint,
+  coalesce((SELECT data + indexes FROM sizes WHERE family = 'archive'), 0))
 SQL
 database=$(psql -XAtq "$DUCTUS_DATABASE_URL" -c "$sql" 2>/dev/null)
 free=$(df -Pk "$out" | awk 'NR == 2 {print $4}')
 
 file=$out/samples.csv
-[ -s "$file" ] || echo "time,pid,rss_kb,threads,fds,cpu_ticks,heap_old_live,heap_used,queue_pending,queue_quarantined,db_bytes,messages_bytes,messages_index_bytes,deliveries_bytes,deliveries_index_bytes,dedupe_bytes,partitions,db_connections,wal_written_bytes,disk_free_kb" >"$file"
-echo "$now,$pid,$rss,$threads,$fds,$cpu,$(total ductus_heap_old_live_bytes),$(total ductus_heap_used_bytes),$(total ductus_queue_pending),$(total ductus_queue_quarantined),${database:-,,,,,,,,},$free" >>"$file"
+[ -s "$file" ] || echo "time,pid,rss_kb,threads,fds,cpu_ticks,heap_old_live,heap_used,queue_pending,queue_quarantined,db_bytes,messages_bytes,messages_index_bytes,deliveries_bytes,deliveries_index_bytes,dedupe_bytes,partitions,db_connections,wal_written_bytes,archive_bytes,disk_free_kb" >"$file"
+echo "$now,$pid,$rss,$threads,$fds,$cpu,$(total ductus_heap_old_live_bytes),$(total ductus_heap_used_bytes),$(total ductus_queue_pending),$(total ductus_queue_quarantined),${database:-,,,,,,,,,},$free" >>"$file"

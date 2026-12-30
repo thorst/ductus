@@ -243,7 +243,7 @@ pub const METRICS: &[Metric] = &[
         name: "ductus_archive_bytes",
         kind: "gauge",
         labels: "interface, as",
-        help: "What the archived messages took as received (`as=\"received\"`) and take compressed in the archive (`as=\"stored\"`; the index rows add about 164 bytes a message).",
+        help: "What the archived messages took as received (`as=\"received\"`) and take compressed in the archive (`as=\"stored\"`; the index rows add about 200 bytes a message).",
     },
     Metric {
         name: "ductus_archive_behind_seconds",

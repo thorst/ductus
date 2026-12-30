@@ -101,6 +101,16 @@ docker logs -t soak_postgres 2>&1 | gzip > data/postgres.log.gz
 Copy `data/` (samples, events, metrics, both logs) to the run's folder, then `docker compose down
 --volumes` and delete the folder (what the container wrote in `data/` belongs to root).
 
+**8. The archive** (since 1.3), when the project was written with `--archive` (`bash
+setup.sh <sender's address> --archive`: `adt-main`, most of the load, and `receiver-down`, whose messages are still waiting
+when the archive reaches them). An hour after the run has ended, once `ductus retention` says both
+are through to then:
+
+```sh
+docker exec -i soak_server bash -c 'set -a; . /etc/soak-sample.env; bash -s' <archived.sh >data/archived.csv
+soak report --dir run1 … --archived run1/archived.csv
+```
+
 ## What passes
 
 The report ends in PASS or FAIL (exit code 1). It fails on:
@@ -109,6 +119,7 @@ The report ends in PASS or FAIL (exit code 1). It fails on:
 - a patient's message arriving after a later one of theirs;
 - a message with another patient or body than was sent, one that should have been quarantined, or
   one nobody sent;
+- a message of an archived feed that was acknowledged and isn't in the archive (`--archived`);
 - a message that arrived twice with no event in the 10 minutes before it (at-least-once: a kill
   between sending a message and recording it sends that one again);
 - an engine process that ran a day or longer and grew by more than 1 MB per million messages, the

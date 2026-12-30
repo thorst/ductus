@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # The soak test's own tooling, in two minutes (scripts/soak/README.md has the real run): a project
 # with every kind of feed, its load with bursts, a receiver that goes down, code that throws, a
-# `kill -9` in a burst, and the senders and receiver killed and started again. The report must
-# find every message, and must notice when one is missing.
+# `kill -9` in a burst, and the senders and receiver killed and started again, two feeds archived. The
+# report must find every message, in the archive too, and must notice when one is missing.
 #   BIN=... SOAK=... FEEDS=60 SECONDS_=75 bash scripts/demo-soak.sh
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/dev/db.sh"
@@ -36,12 +36,12 @@ export DUCTUS_ENV=soak DUCTUS_API_LISTEN=127.0.0.1:$API
 
 echo "== the project: $FEEDS feeds"
 load=(--feeds "$FEEDS" --rate 60 --burst-rate 200 --cycle 30s --burst 8s --down-every 40s --down-at 10s --down-for 10s)
-"$SOAK" project --out "$W/project" --receiver 127.0.0.1 --clinic "$DUCTUS_DATABASE_URL" --exchange "$W/exchange" "${load[@]}"
+"$SOAK" project --out "$W/project" --receiver 127.0.0.1 --clinic "$DUCTUS_DATABASE_URL" --exchange "$W/exchange" --archive "${load[@]}"
 psql -q "$DUCTUS_DATABASE_URL" -f "$W/project/clinic.sql"
 "$BIN" validate --root "$W/project" --env soak >"$W/validate.log" 2>&1 || { cat "$W/validate.log"; echo "FAIL: the project isn't valid"; exit 1; }
 
 start() { # start <log>
-  "$BIN" run --root "$W/project" >"$1" 2>&1 &
+  DUCTUS_TEST_ARCHIVE_AFTER=2 "$BIN" run --root "$W/project" >"$1" 2>&1 &
   ENGINE=$!
   for _ in $(seq 1 300); do
     grep "started interfaces=" "$1" >/dev/null && return 0
@@ -78,9 +78,17 @@ wait $RUN || { tail -5 "$W/run.log"; echo "FAIL: the run failed"; exit 1; }
 tail -1 "$W/run.log"
 kill -9 $SAMPLER 2>/dev/null || true
 
-echo "== the report"
+echo "== the archive, once it has everything finished"
 fail=""
-report() { "$SOAK" report --dir "$1" --samples "$W/samples.csv" --events "$W/events.csv" --warm-up 5s; }
+left="SELECT count(*) FROM messages m WHERE interface IN (SELECT interface FROM archive_progress WHERE enabled)
+        AND NOT EXISTS (SELECT 1 FROM archive_index i WHERE i.interface = m.interface AND i.message_id = m.id)"
+# The archive looks again every minute once it's caught up.
+for _ in $(seq 150); do [ "$(psql -XAtq "$DUCTUS_DATABASE_URL" -c "$left")" = 0 ] && break; sleep 1; done
+bash scripts/soak/server/archived.sh >"$W/archived.csv"
+
+echo "== the report"
+archived=$W/archived.csv
+report() { "$SOAK" report --dir "$1" --samples "$W/samples.csv" --events "$W/events.csv" --archived "$archived" --warm-up 5s; }
 report "$W" >"$W/report.md" || fail+=" report"
 cat "$W/report.md"
 grep '^| Quarantined on purpose | [1-9]' "$W/report.md" >/dev/null || fail+=" nothing-quarantined"
@@ -97,5 +105,11 @@ at=$(od -An -v -tu1 -w16 "$W/journal.bin" | awk '$1 == 2 && !n {n = NR} END {pri
 { head -c $((at * 16)) "$W/journal.bin"; tail -c +$(((at + 1) * 16 + 1)) "$W/journal.bin"; } >"$W/cut/journal.bin"
 if report "$W/cut" >"$W/cut/report.md" 2>&1; then fail+=" missed-a-loss"; fi
 grep '^| Lost | 1 ' "$W/cut/report.md" >/dev/null || fail+=" loss-not-counted"
+
+echo "== the same run with one message taken out of the archive's count: it must fail too"
+awk -F, -v OFS=, 'NR == 2 { $2--; $3-- } 1' "$W/archived.csv" >"$W/archived-cut.csv"
+archived=$W/archived-cut.csv
+if report "$W" >"$W/archive-cut.md" 2>&1; then fail+=" missed-an-archive-gap"; fi
+grep '1 of adt-main not archived' "$W/archive-cut.md" >/dev/null || fail+=" gap-not-counted"
 
 if [ -z "$fail" ]; then rm -rf "$W"; echo PASS; else echo "logs: $W"; echo "FAIL:$fail"; exit 1; fi

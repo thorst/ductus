@@ -3243,7 +3243,8 @@ async fn everything_at_once_without_lock_errors() {
                 // open (5 minutes in the engine; a second is far longer than an insert takes here).
                 let cutoff = chrono::Utc::now() - chrono::TimeDelta::seconds(1);
                 let step = store.archive_step(&t.name, cutoff, chrono::TimeDelta::zero()).await.unwrap();
-                (archived, skipped) = (archived + step.archived, skipped + step.skipped);
+                let late = store.archive_late_step(&t.name).await.unwrap();
+                (archived, skipped) = (archived + step.archived + late.archived, skipped + step.skipped);
                 tokio::time::sleep(std::time::Duration::from_millis(10)).await;
             }
             (archived, skipped)
@@ -3486,6 +3487,7 @@ async fn everything_at_once_without_lock_errors() {
     let (archived, skipped) = archived.expect("archiving failed");
     assert!(archived > 0 && skipped > 0, "archived {archived} and passed {skipped} meanwhile");
     while !store.archive_step(&t.name, chrono::Utc::now(), chrono::TimeDelta::zero()).await.unwrap().caught_up {}
+    while !store.archive_late_step(&t.name).await.unwrap().caught_up {}
     let (stored, indexed, distinct): (i64, i64, i64) = sqlx::query_as(
         "SELECT (SELECT count(*) FROM messages WHERE interface = $1),
                 (SELECT count(*) FROM archive_index WHERE interface = $1),
@@ -6274,6 +6276,13 @@ async fn archive_all(store: &Store, interface: &str) -> (u64, u64) {
         archived += step.archived;
         skipped += step.skipped;
         if step.caught_up {
+            break;
+        }
+    }
+    loop {
+        let step = store.archive_late_step(interface).await.unwrap();
+        archived += step.archived;
+        if step.caught_up {
             return (archived, skipped);
         }
     }
@@ -6317,8 +6326,11 @@ async fn the_archive_keeps_finished_messages_and_fetches_pending_ones_once_they_
     assert!(p.stored_bytes > 0 && p.raw_bytes > 0 && p.through.is_some(), "{p:?}");
     assert_eq!(archive_all(&store, &a.name).await, (0, 0), "nothing twice");
 
-    // Delivered: archived on the next pass, from wherever it is.
+    // Delivered: archived on the next pass, from wherever it is. The walk doesn't stop for it (1.3.10):
+    // what a slow destination finishes a few at a time would hold it up, a tiny segment each.
     sqlx::query("UPDATE messages SET status = 1 WHERE id = $1").bind(pending).execute(&pool).await.unwrap();
+    let walk = store.archive_step(&a.name, chrono::Utc::now(), ductus_store::ARCHIVE_FILL_FOR).await.unwrap();
+    assert!(walk.caught_up && walk.archived == 0, "{walk:?}");
     assert_eq!(archive_all(&store, &a.name).await, (1, 0));
     let back = store.read_archived(&a.name, pending, received_at(&pool, pending).await).await.unwrap();
     assert!(back.is_some_and(|b| b.starts_with(b"MSH|")));

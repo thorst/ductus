@@ -6239,7 +6239,7 @@
           "messages": {
             "type": "integer",
             "format": "int64",
-            "description": "Messages in the archive now (their index rows), what the payloads kept took as received,\nwhat they take in the archive (the compressed segments; the index rows add about 164 bytes\neach), and in how many segments. Counted as written and as purged."
+            "description": "Messages in the archive now (their index rows), what the payloads kept took as received,\nwhat they take in the archive (the compressed segments; the index rows add about 200 bytes\neach), and in how many segments. Counted as written and as purged."
           },
           "purged_at": {
             "type": [

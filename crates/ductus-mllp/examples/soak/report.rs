@@ -22,6 +22,8 @@ pub struct Inputs<'a> {
     /// The server's samples (`sample.sh`) and events (`event.sh`).
     pub samples: Option<&'a Path>,
     pub events: Option<&'a Path>,
+    /// What the server's archive holds (`archived.sh`).
+    pub archived: Option<&'a Path>,
     /// How long after a start the engine's memory isn't judged, in seconds.
     pub warm_up: i64,
 }
@@ -39,6 +41,10 @@ pub fn report(inputs: &Inputs) -> Result<bool> {
     let mut out = String::new();
     run.summary(&mut out, &plan, running);
     run.judge(&mut out, &plan, inputs, &events, running, &mut problems)?;
+    if let Some(path) = inputs.archived {
+        let text = std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+        run.archive(&mut out, &read_archived(&text)?, running, &mut problems);
+    }
     run.hours(&mut out, &plan);
     std::fs::write(inputs.dir.join("hours.csv"), run.hours_csv(&plan)).context("writing hours.csv")?;
     if !events.is_empty() {
@@ -300,6 +306,34 @@ impl Run {
         Ok(())
     }
 
+    /// Every message acknowledged on an archived feed is in the archive: a lane's are numbered from
+    /// 0, so as many different numbers as the highest plus 1 leaves no gap.
+    fn archive(&self, out: &mut String, held: &HashMap<u16, Held>, running: bool, problems: &mut Vec<String>) {
+        out.push_str(
+            "\n## The archive\n\n| Feed | Acknowledged | Archived | Not archived | Repeats |\n|---|---|---|---|---|\n",
+        );
+        let mut feeds: Vec<(&str, [u64; 4])> = Vec::new();
+        for (lane, acked) in self.tally.acked_by_lane().filter(|(l, _)| l.kind.archives()) {
+            let h = held.get(&lane.id).copied().unwrap_or_default();
+            // Gaps below the highest archived, and what was acknowledged after it.
+            let missing = h.next.saturating_sub(h.different) + u64::from(acked).saturating_sub(h.next);
+            let name = lane.kind.name();
+            if feeds.last().is_none_or(|(n, _)| *n != name) {
+                feeds.push((name, [0; 4]));
+            }
+            if let Some((_, sums)) = feeds.last_mut() {
+                let add = [u64::from(acked), h.different, missing, h.rows - h.different];
+                sums.iter_mut().zip(add).for_each(|(sum, n)| *sum += n);
+            }
+        }
+        for (name, [acked, archived, missing, repeats]) in feeds {
+            let _ = writeln!(out, "| {name} | {acked} | {archived} | {missing} | {repeats} |");
+            if missing > 0 && !running {
+                problems.push(format!("{missing} of {name} not archived"));
+            }
+        }
+    }
+
     /// The first cases of a kind, by time.
     fn list(&self, out: &mut String, plan: &Plan, what: &str, cases: &Cases) {
         let mut kept = cases.kept.clone();
@@ -375,6 +409,31 @@ impl Run {
 }
 
 /// `events.csv`: `unix seconds,what`, a line each.
+/// What the archive holds of a lane.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+struct Held {
+    rows: u64,
+    /// Different messages among them: a sender's resend is a message (a duplicate) of its own.
+    different: u64,
+    /// The highest number, plus 1.
+    next: u64,
+}
+
+/// `archived.csv`: lane, rows, different numbers, the highest plus 1.
+fn read_archived(text: &str) -> Result<HashMap<u16, Held>> {
+    let line = |line: &str| -> Option<(u16, Held)> {
+        let mut parts = line.split(',');
+        let lane = parts.next()?.parse().ok()?;
+        let mut number = || parts.next()?.trim().parse::<u64>().ok();
+        let held = Held { rows: number()?, different: number()?, next: number()? };
+        (held.different <= held.rows).then_some((lane, held))
+    };
+    text.lines()
+        .skip(1)
+        .map(|l| line(l).with_context(|| format!("archived.csv has a line that isn't one: {l:?}")))
+        .collect()
+}
+
 fn read_events(path: &Path) -> Result<Vec<(i64, String)>> {
     let text = std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
     text.lines()
@@ -613,6 +672,31 @@ mod tests {
         assert!(lines[3].contains("| 230 / 230 |"), "{short}");
         let long = table(72);
         assert_eq!(long.lines().filter(|l| l.starts_with("| ")).count(), 1 + 1 + 3, "days:\n{long}");
+    }
+
+    #[test]
+    fn a_message_missing_from_the_archive_fails_the_run() {
+        let plan = plan();
+        let mut run = Run::new(&plan);
+        for lane in plan.lanes().iter().filter(|l| l.kind.archives()) {
+            for seq in 0..4 {
+                run.add(&Record { what: What::Acked { tries: 1 }, lane: lane.id, seq, at: 0, took: 1 });
+            }
+        }
+        let judge = |first: &str| {
+            let lanes = plan.lanes();
+            let rest = lanes.iter().filter(|l| l.kind.archives()).skip(1).map(|l| format!("{},4,4,4\n", l.id));
+            let text = format!("lane,rows,different,next\n{first}{}", rest.collect::<String>());
+            let (mut out, mut problems) = (String::new(), Vec::new());
+            run.archive(&mut out, &read_archived(&text).unwrap(), false, &mut problems);
+            problems
+        };
+        assert!(judge("0,4,4,4\n").is_empty());
+        assert!(judge("0,6,4,4\n").is_empty(), "a resend archived as a duplicate");
+        assert_eq!(judge("0,3,3,4\n"), ["1 of adt-main not archived"], "a gap");
+        assert_eq!(judge("0,4,2,3\n"), ["2 of adt-main not archived"], "a gap, and the last");
+        assert_eq!(judge(""), ["4 of adt-main not archived"], "nothing at all");
+        assert!(read_archived("lane,rows\n0,x\n").is_err());
     }
 
     #[test]

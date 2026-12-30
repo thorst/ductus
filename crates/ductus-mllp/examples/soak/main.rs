@@ -44,6 +44,9 @@ enum Command {
         /// The folder two interfaces hand files over in (the engine must be able to write there).
         #[arg(long)]
         exchange: String,
+        /// Archive the biggest feed and the one whose receiver goes down (`archive: true`).
+        #[arg(long)]
+        archive: bool,
         #[command(flatten)]
         load: Load,
     },
@@ -75,6 +78,10 @@ enum Command {
         /// The server's events.csv: arrivals twice are explained by these.
         #[arg(long)]
         events: Option<PathBuf>,
+        /// The server's archived.csv (`archived.sh`, once the archive has caught up): every message
+        /// acknowledged must be in it.
+        #[arg(long)]
+        archived: Option<PathBuf>,
         /// How long after an engine's start its memory isn't judged.
         #[arg(long, default_value = "1h", value_parser = duration)]
         warm_up: Duration,
@@ -154,9 +161,9 @@ fn duration(text: &str) -> Result<Duration, String> {
 #[tokio::main]
 async fn main() -> Result<()> {
     match Cli::parse().command {
-        Command::Project { out, receiver, clinic, exchange, load } => {
+        Command::Project { out, receiver, clinic, exchange, archive, load } => {
             let plan = load.plan(0)?;
-            let places = project::Places { receiver: &receiver, clinic: &clinic, exchange: &exchange };
+            let places = project::Places { receiver: &receiver, clinic: &clinic, exchange: &exchange, archive };
             project::write(&out, &plan, &places)?;
             println!("{} interfaces in {}", plan.interfaces(), out.display());
         }
@@ -171,11 +178,12 @@ async fn main() -> Result<()> {
             };
             run::run(&dir, plan, engine, r#for.as_secs_f64(), drain).await?;
         }
-        Command::Report { dir, samples, events, warm_up } => {
+        Command::Report { dir, samples, events, archived, warm_up } => {
             let inputs = report::Inputs {
                 dir: &dir,
                 samples: samples.as_deref(),
                 events: events.as_deref(),
+                archived: archived.as_deref(),
                 warm_up: warm_up.as_secs() as i64,
             };
             if !report::report(&inputs)? {

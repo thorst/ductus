@@ -116,6 +116,11 @@ impl Tally {
         self.acked.iter().map(|n| u64::from(*n)).sum()
     }
 
+    /// How many each lane had acknowledged: its numbers from 0 up to this.
+    pub fn acked_by_lane(&self) -> impl Iterator<Item = (&Lane, u32)> {
+        self.lanes.iter().zip(self.acked.iter().copied())
+    }
+
     /// Acknowledged messages whose code throws on purpose.
     pub fn failed_on_purpose(&self) -> u64 {
         let failing = self.lanes.iter().zip(&self.acked).filter(|(l, _)| l.kind == Kind::Failing);

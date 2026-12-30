@@ -30,6 +30,31 @@ pub const STEP_MESSAGES: i64 = 4_000;
 /// interface's segments stay worth compressing; it's archived an hour later at most).
 pub const FILL_FOR: chrono::TimeDelta = chrono::TimeDelta::hours(1);
 
+/// Where a step's messages come from.
+#[derive(Clone, Copy)]
+enum Source {
+    /// The next in `id` order, received before `cutoff`.
+    Walk { cutoff: DateTime<Utc>, fill_for: chrono::TimeDelta },
+    /// Those the walk passed while pending, finished since.
+    Late,
+}
+
+impl Source {
+    fn cutoff(self) -> DateTime<Utc> {
+        match self {
+            Source::Walk { cutoff, .. } => cutoff,
+            Source::Late => Utc::now(),
+        }
+    }
+
+    fn fill_for(self) -> chrono::TimeDelta {
+        match self {
+            Source::Walk { fill_for, .. } => fill_for,
+            Source::Late => chrono::TimeDelta::zero(),
+        }
+    }
+}
+
 /// A segment's row as the read paths need it.
 #[derive(sqlx::FromRow)]
 struct Stored {
@@ -186,20 +211,31 @@ impl Store {
         .context("reading the archive's progress")
     }
 
-    /// Archive the next of `interface`'s messages received before `cutoff`: the ones passed while
-    /// pending that are finished now first, else the next in `id` order; at most one segment, in
-    /// one transaction with its index rows and the interface's progress. Holds the interface's
-    /// progress row (`SKIP LOCKED`): another engine archiving it meanwhile makes this a no-op.
-    /// `fill_for`: how long a short segment at the end waits for more (`FILL_FOR`).
+    /// Archive the next of `interface`'s messages received before `cutoff`, in `id` order; at most
+    /// one segment, in one transaction with its index rows and the interface's progress. Holds the
+    /// interface's progress row (`SKIP LOCKED`): another engine archiving it meanwhile makes this a
+    /// no-op. `fill_for`: how long a short segment at the end waits for more (`FILL_FOR`).
     pub async fn archive_step(
         &self,
         interface: &str,
         cutoff: DateTime<Utc>,
         fill_for: chrono::TimeDelta,
     ) -> Result<ArchiveStep> {
+        self.step_from(interface, Source::Walk { cutoff, fill_for }).await
+    }
+
+    /// Archive messages of `interface` the walk passed while they were pending and that finished
+    /// since: at most one segment, as `archive_step`. `caught_up`: none is left. Each call reads
+    /// the whole list of those passed, and writes a segment however few finished: called too
+    /// often while a long backlog drains, it makes many tiny segments (`LATE_EVERY` in the runtime).
+    pub async fn archive_late_step(&self, interface: &str) -> Result<ArchiveStep> {
+        self.step_from(interface, Source::Late).await
+    }
+
+    async fn step_from(&self, interface: &str, from: Source) -> Result<ArchiveStep> {
         // At most twice: a month's tables are made outside the step's transaction.
         for _ in 0..2 {
-            match self.try_archive_step(interface, cutoff, fill_for).await? {
+            match self.try_archive_step(interface, from).await? {
                 Attempt::Done(step) => return Ok(step),
                 Attempt::NeedsMonth(month) => self.ensure_archive_month(month).await?,
             }
@@ -207,12 +243,7 @@ impl Store {
         bail!("the archive's tables for {interface}'s month couldn't be made")
     }
 
-    async fn try_archive_step(
-        &self,
-        interface: &str,
-        cutoff: DateTime<Utc>,
-        fill_for: chrono::TimeDelta,
-    ) -> Result<Attempt> {
+    async fn try_archive_step(&self, interface: &str, from: Source) -> Result<Attempt> {
         let mut tx = self.pool.begin().await?;
         let progress: Option<(i64, Option<DateTime<Utc>>, Option<serde_json::Value>)> = sqlx::query_as(
             "SELECT after_id, through, policy FROM archive_progress WHERE interface = $1 AND enabled FOR UPDATE SKIP LOCKED",
@@ -228,7 +259,9 @@ impl Store {
 
         // Passed while pending, finished since (a message gone altogether, which can't happen to
         // one still pending, is let go).
-        let late: Vec<(i64, DateTime<Utc>, Option<Row>)> = {
+        let from_walk = matches!(from, Source::Walk { .. });
+        let mut forgot = false;
+        let rows = if let Source::Late = from {
             let rows: Vec<Late> = sqlx::query_as(
                 "SELECT s.message_id, s.received_at AS skipped_at, m.id, m.status, m.ordering_key, m.control_id,
                         m.payload
@@ -242,7 +275,8 @@ impl Store {
             .fetch_all(&mut *tx)
             .await
             .context("reading the messages the archive passed while pending")?;
-            rows.into_iter()
+            let late: Vec<(i64, DateTime<Utc>, Option<Row>)> = rows
+                .into_iter()
                 .map(|l| {
                     let row = l.id.map(|id| Row {
                         id,
@@ -254,18 +288,20 @@ impl Store {
                     });
                     (l.message_id, l.skipped_at, row)
                 })
-                .collect()
-        };
-
-        let mut forgot = false;
-        let (rows, from_walk) = if late.is_empty() {
+                .collect();
+            let gone: Vec<(i64, DateTime<Utc>)> =
+                late.iter().filter(|(_, _, row)| row.is_none()).map(|(id, at, _)| (*id, *at)).collect();
+            forget_skipped(&mut tx, interface, &gone).await?;
+            forgot = !gone.is_empty();
+            late.into_iter().filter_map(|(_, _, row)| row).collect()
+        } else {
             // In `id` order up to the first message received at or after the cutoff, not past it:
             // ids and `received_at` (its transaction's start) aren't in the same order, and a walk
             // that only filtered on `received_at` would move `after_id` past a newer message with
             // a lower id, which it would then never come back to. (One still uncommitted is
             // missed only if some inserting transaction stays open longer than the cutoff's age:
             // the engine's are short.)
-            let rows: Vec<Row> = sqlx::query_as(
+            sqlx::query_as::<_, Row>(
                 "SELECT id, received_at, status, ordering_key, control_id, payload FROM messages
                  WHERE interface = $1 AND id > $2
                    AND id < coalesce((SELECT min(id) FROM messages
@@ -274,18 +310,11 @@ impl Store {
             )
             .bind(interface)
             .bind(after_id)
-            .bind(cutoff)
+            .bind(from.cutoff())
             .bind(STEP_MESSAGES)
             .fetch_all(&mut *tx)
             .await
-            .context("reading the next messages to archive")?;
-            (rows, true)
-        } else {
-            let gone: Vec<(i64, DateTime<Utc>)> =
-                late.iter().filter(|(_, _, row)| row.is_none()).map(|(id, at, _)| (*id, *at)).collect();
-            forget_skipped(&mut tx, interface, &gone).await?;
-            forgot = !gone.is_empty();
-            (late.into_iter().filter_map(|(_, _, row)| row).collect(), false)
+            .context("reading the next messages to archive")?
         };
         let read = rows.len() as i64;
 
@@ -324,7 +353,9 @@ impl Store {
             }
             last = Some((row.id, row.received_at));
         }
-        let walked_all = from_walk && !cut && read < STEP_MESSAGES;
+        let read_all = !cut && read < STEP_MESSAGES;
+        let walked_all = from_walk && read_all;
+        let (cutoff, fill_for) = (from.cutoff(), from.fill_for());
         // Nothing read at all: `through` moves on to the cutoff, but at most hourly (an idle
         // interface's archive writes nothing in between; drops go by `after_id`, not by it).
         let idle = from_walk && read == 0 && through.is_some_and(|t| cutoff - t < chrono::TimeDelta::hours(1));
@@ -342,8 +373,7 @@ impl Store {
             return Ok(Attempt::Done(ArchiveStep { caught_up: true, ..ArchiveStep::default() }));
         }
 
-        // Only the walk says it's caught up: after late ones, the walk is next.
-        step.caught_up = walked_all;
+        step.caught_up = read_all;
         if let Some(month) = batch.month {
             if !self.archive_month_exists(&mut tx, month).await? {
                 tx.rollback().await?;

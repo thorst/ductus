@@ -2823,7 +2823,9 @@ mod tests {
         assert!(step(&c, "connect").detail.ends_with("from 127.0.0.1: refused"), "{c:#?}");
         assert!(c.advice.iter().any(|a| a.contains("nothing accepts connections on port")), "{c:#?}");
 
-        let c = one(Target::Mllp { host: "no-such-host.invalid".into(), port: 1, tls: None }).await;
+        // A busy DNS server can take over 2 s to say there is no such name.
+        let target = Target::Mllp { host: "no-such-host.invalid".into(), port: 1, tls: None };
+        let c = one_within(target, Duration::from_secs(30)).await;
         assert_eq!(step(&c, "DNS").outcome, Outcome::Fail);
         assert!(c.advice.iter().any(|a| a.contains("can't look up `no-such-host.invalid`")), "{c:#?}");
 

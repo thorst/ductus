@@ -81,7 +81,7 @@ An interface's archive: its messages kept past their retention, compressed (1.3.
 | `cold_segments` | number | Of `segments`, in the cold tier (1.3.6), and what they take there (counted in `stored_bytes` too: what's in Postgres is the difference). |
 | `enabled` | true or false | `archive: true` now. Off: what it archived stays; its partitions no longer wait for it. |
 | `locked` (optional) | [`Locked`](#locked) or null |  |
-| `messages` | number | Messages in the archive now (their index rows), what the payloads kept took as received, what they take in the archive (the compressed segments; the index rows add about 164 bytes each), and in how many segments. Counted as written and as purged. |
+| `messages` | number | Messages in the archive now (their index rows), what the payloads kept took as received, what they take in the archive (the compressed segments; the index rows add about 200 bytes each), and in how many segments. Counted as written and as purged. |
 | `purged_at` (optional) | time (RFC 3339) or null | When what passed its windows was last deleted (daily). Absent before the first purge, and after the windows change (the next purge looks at all of it). |
 | `raw_bytes` | number |  |
 | `segments` | number |  |

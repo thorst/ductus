@@ -45,6 +45,8 @@ pub struct Places<'a> {
     pub clinic: &'a str,
     /// The folder the `file` feeds' two interfaces hand files over in.
     pub exchange: &'a str,
+    /// Archive the feeds `Kind::archives` names.
+    pub archive: bool,
 }
 
 pub fn write(dir: &Path, plan: &Plan, places: &Places) -> Result<()> {
@@ -58,7 +60,10 @@ pub fn write(dir: &Path, plan: &Plan, places: &Places) -> Result<()> {
     put(dir, "clinic.sql", &format!("{TABLE};\n"))?;
     put(dir, "environments/soak.yaml", &environment(plan, places)?)?;
     for feed in 0..plan.feeds {
-        for (name, yaml, code) in interfaces(feed, plan) {
+        for (name, mut yaml, code) in interfaces(feed, plan) {
+            if places.archive && Kind::of(feed).archives() {
+                yaml.push_str("archive: true\n");
+            }
             put(dir, &format!("interfaces/{name}/interface.yaml"), &yaml)?;
             put(dir, &format!("interfaces/{name}/transform.ts"), &code)?;
         }
@@ -191,7 +196,7 @@ mod tests {
 
     #[test]
     fn the_database_is_read_from_its_url() {
-        let places = |clinic| Places { receiver: "10.0.0.5", clinic, exchange: "/x" };
+        let places = |clinic| Places { receiver: "10.0.0.5", clinic, exchange: "/x", archive: false };
         let env = environment(&plan(), &places("postgres://u:p@db:5433/clinic")).unwrap();
         assert!(
             env.contains("CLINIC_PORT: 5433\n") && env.contains("RECEIVER_URL: \"http://10.0.0.5:30002\""),

@@ -95,11 +95,12 @@ keeps its messages past its window too, compressed, in the same database: the ho
 last weeks for the console, resends and the queues; the archive keeps the rest.
 
 - **Written beside the hot store, never in a message's path**: one task per engine archives each
-  message once it's 5 minutes old and finished (pending ones once they're delivered), a segment of
-  about 1 MB of one interface's messages at a time, busy at most half the time. Nothing is written
+  message once it's 5 minutes old and finished, a segment of about 1 MB of one interface's
+  messages at a time, interfaces taking turns, busy at most half the time. A message still pending
+  when its turn comes is passed, and archived within about ten minutes of finishing. Nothing is written
   to the messages themselves, and an engine that archives nothing starts no task.
 - **4 to 7 times smaller for HL7** (measured: ADT 4.4x, lab results 7.1x, clinical notes 4.1x),
-  plus about 164 bytes per message for what it's found by (MRN, control id, type, status, when).
+  plus about 200 bytes per message for what it's found by (MRN, control id, type, status, when).
 - **Nothing leaves the hot store before the archive has it**: an expired partition waits
   ([nuance](../nuances/retention.md#expired-partitions-wait-for-the-archive-level-2)), so an archive
   that falls behind keeps messages longer, never loses them.
@@ -433,8 +434,37 @@ message received that way, for as long as the longest retention of its link inte
 for 50 messages a second kept 3 weeks; [the details](../nuances/link.md#the-receiving-engine-keeps-each-messages-link-id-as-long-as-the-messages-level-4)).
 
 An interface with [the archive](#the-archive) adds, for every message from when it was turned on,
-its compressed size plus about 164 bytes (about 500 bytes for a typical ADT message, 1.9 KB for a
+its compressed size plus about 200 bytes (about 530 bytes for a typical ADT message, 1.9 KB for a
 long clinical note), kept as long as [its windows](#the-archives-windows) say; `ductus_archive_bytes` counts it as it's written.
+
+#### Seven years of archive, measured
+
+What an archive costs once it's old (1.3.10, `scripts/bench-years.sh`): 51 million messages of two
+interfaces over 85 months, 600,000 a month (20,000 a day), Postgres 18 with its default settings on
+the same 8-core machine as the engine, on an SSD.
+
+| | Measured |
+|---|---|
+| On disk | 9.7 GB for the index rows, 0.4 GB for the segments. **The messages were small** (150 bytes); of typical ADT messages the segments would take about 17 GB |
+| Search by MRN, any date | half within 21 ms and the slowest of 100 in 162 ms with nothing in memory; 14 and 26 ms the second time |
+| By MRN within a month's dates | 11 and 145 ms; then 5 and 12 ms |
+| By control id, any date | 34 and 104 ms; then 6 and 11 ms |
+| By a text no message has, over 31 days | 7 s: a scan of 620,000 messages |
+| The engine's start | 0.2 to 0.35 s |
+| The Retention and Storage pages' data | under 15 ms; Database health's 0.14 s |
+| An idle engine's own queries | 0.1 s of database time a minute |
+| A window shortened from forever to 2 years, the months only that interface still used | 59 months dropped whole in 6 s; messages arriving meanwhile waited at most 9 ms for their acknowledgement |
+| One interface's six years deleted from months it shares with a longer window | 10.9 million rows in under 3 minutes, once; messages arriving meanwhile waited at most 114 ms |
+
+A site ten times busier has ten times the rows: the searches stay lookups in each month's
+index, the scans and the deletes take ten times as long.
+
+**Give interfaces the same index window where you can.** A month every interface is done with is
+dropped whole, which leaves nothing to clean up. An interface with a shorter index window than its
+neighbours has its rows deleted from the months they share, a day's worth each day, and Postgres's
+autovacuum goes over those months afterwards (paced, as always; the space is used again only within
+that month, and comes back to the disk when the month drops). That's fine as a daily routine. A window
+shortened by years on a busy archive deletes those years at once: confirm it in a quiet hour.
 
 Measure it on your own traffic after a week rather than estimating for long. **`ductus storage`**
 (1.3.5; the console's **Storage** page under Reports) gives each interface's messages and bytes a

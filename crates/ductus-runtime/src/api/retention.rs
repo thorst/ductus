@@ -154,7 +154,7 @@ pub struct Archive {
     /// hour to fill). Hours mean it's catching up, or no engine runs its archive.
     behind_s: Option<i64>,
     /// Messages in the archive now (their index rows), what the payloads kept took as received,
-    /// what they take in the archive (the compressed segments; the index rows add about 164 bytes
+    /// what they take in the archive (the compressed segments; the index rows add about 200 bytes
     /// each), and in how many segments. Counted as written and as purged.
     messages: i64,
     raw_bytes: i64,

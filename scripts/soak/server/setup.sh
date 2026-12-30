@@ -5,7 +5,8 @@
 #   bash setup.sh RECEIVER [load options of `soak project`]
 #
 # RECEIVER: the address of the machine that sends and receives, as this one reaches it. The load
-# options must be the same ones `soak run` gets.
+# options must be the same ones `soak run` gets; `--archive` as well archives two of the feeds, which
+# is the project's alone (README step 8).
 set -euo pipefail
 cd "$(dirname "$0")"
 receiver=${1:?the address of the machine that sends and receives}

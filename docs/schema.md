@@ -949,7 +949,7 @@ Indexes: `archive_replays_by_original (interface, message_id, received_at)`, `ar
 
 ## `archive_index`
 
-A row per archived message: what it's found by, and where its bytes are (migration 0053). Partitioned by month of `received_at` (`archive_index_202612`). About 164 bytes a row with its indexes (measured): half of what a typical ADT message takes compressed (330 bytes), a tenth of a long note (1.7 KB).
+A row per archived message: what it's found by, and where its bytes are (migration 0053). Partitioned by month of `received_at` (`archive_index_202612`). About 200 bytes a row with its indexes (measured over 51 million; 164 over 40,000 freshly written): more than half of what a typical ADT message takes compressed (330 bytes), an eighth of a long note (1.7 KB).
 
 | column | type | |
 |---|---|---|

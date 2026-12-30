@@ -94,7 +94,7 @@ The `n`th message read this way is the one whose index row has the `n`th smalles
 
 ## What it costs
 
-Measured on 40,000 messages of each kind (planning, 2026-12-25), as received and in a segment, with the index row's 164 bytes (with its two indexes) on top:
+Measured on 40,000 messages of each kind (planning, 2026-12-25), as received and in a segment, with the index row and its two indexes on top (164 bytes there; 200 over 51 million messages, 1.3.10):
 
 | messages | as received | in a segment | ratio |
 |---|---|---|---|
