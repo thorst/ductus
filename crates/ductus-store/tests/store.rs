@@ -7002,17 +7002,25 @@ async fn message_days_add_up_and_preview_the_archive_purge() {
     sqlx::query("DELETE FROM archive_progress WHERE interface = $1").bind(&t.name).execute(&pool).await.unwrap();
 }
 
+use ductus_store::cold::{ColdFuture, ColdObject, ColdState};
+
 /// A store that can't be reached.
 struct DownCold;
 
 impl ductus_store::cold::ColdStore for DownCold {
-    fn put<'a>(&'a self, _: &'a str, _: &'a str, _: Vec<u8>) -> ductus_store::cold::ColdFuture<'a, ()> {
+    fn put<'a>(&'a self, _: &'a str, _: &'a str, _: Vec<u8>) -> ColdFuture<'a, Option<String>> {
         Box::pin(async { anyhow::bail!("connection refused") })
     }
-    fn get<'a>(&'a self, _: &'a str, _: &'a str) -> ductus_store::cold::ColdFuture<'a, Vec<u8>> {
+    fn get<'a>(&'a self, _: &'a str, _: &'a str, _: Option<&'a str>) -> ColdFuture<'a, Vec<u8>> {
         Box::pin(async { anyhow::bail!("connection refused") })
     }
-    fn delete<'a>(&'a self, _: &'a str, _: &'a str) -> ductus_store::cold::ColdFuture<'a, ()> {
+    fn delete<'a>(&'a self, _: &'a str, _: &'a str, _: Option<&'a str>) -> ColdFuture<'a, ()> {
+        Box::pin(async { anyhow::bail!("connection refused") })
+    }
+    fn state<'a>(&'a self, _: &'a str, _: &'a str, _: Option<&'a str>) -> ColdFuture<'a, Option<ColdState>> {
+        Box::pin(async { anyhow::bail!("connection refused") })
+    }
+    fn lock<'a>(&'a self, _: &'a str, _: &'a str, _: &'a str, _: chrono::DateTime<chrono::Utc>) -> ColdFuture<'a, ()> {
         Box::pin(async { anyhow::bail!("connection refused") })
     }
 }
@@ -7026,18 +7034,25 @@ struct MemoryCold(
 );
 
 impl ductus_store::cold::ColdStore for MemoryCold {
-    fn put<'a>(&'a self, store: &'a str, key: &'a str, bytes: Vec<u8>) -> ductus_store::cold::ColdFuture<'a, ()> {
+    fn put<'a>(&'a self, store: &'a str, key: &'a str, bytes: Vec<u8>) -> ColdFuture<'a, Option<String>> {
         self.0.lock().unwrap().insert((store.into(), key.into()), bytes);
-        Box::pin(async { Ok(()) })
+        Box::pin(async { Ok(None) })
     }
-    fn get<'a>(&'a self, store: &'a str, key: &'a str) -> ductus_store::cold::ColdFuture<'a, Vec<u8>> {
+    fn get<'a>(&'a self, store: &'a str, key: &'a str, _: Option<&'a str>) -> ColdFuture<'a, Vec<u8>> {
         self.1.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let found = self.0.lock().unwrap().get(&(store.into(), key.into())).cloned();
         Box::pin(async move { found.ok_or_else(|| anyhow::anyhow!("no object {key}")) })
     }
-    fn delete<'a>(&'a self, store: &'a str, key: &'a str) -> ductus_store::cold::ColdFuture<'a, ()> {
+    fn delete<'a>(&'a self, store: &'a str, key: &'a str, _: Option<&'a str>) -> ColdFuture<'a, ()> {
         self.0.lock().unwrap().remove(&(store.into(), key.into()));
         Box::pin(async { Ok(()) })
+    }
+    fn state<'a>(&'a self, store: &'a str, key: &'a str, _: Option<&'a str>) -> ColdFuture<'a, Option<ColdState>> {
+        let there = self.0.lock().unwrap().contains_key(&(store.into(), key.into()));
+        Box::pin(async move { Ok(there.then(ColdState::default)) })
+    }
+    fn lock<'a>(&'a self, _: &'a str, _: &'a str, _: &'a str, _: chrono::DateTime<chrono::Utc>) -> ColdFuture<'a, ()> {
+        Box::pin(async { anyhow::bail!("no locks here") })
     }
 }
 
@@ -7078,7 +7093,8 @@ async fn messages_that_take_turns_between_segments_fetch_each_segment_once() {
     for c in &moving {
         let key = c.key(&a.name);
         ductus_store::cold::ColdStore::put(objects.as_ref(), "nas", &key, c.data.clone()).await.unwrap();
-        assert!(store.mark_cold(&a.name, c, "nas", &key).await.unwrap());
+        let at = ColdObject { store: "nas", key: &key, version: None, lock_until: None };
+        assert!(store.mark_cold(&a.name, c, at).await.unwrap());
     }
     let day = chrono::TimeDelta::days(1);
     let (from, to) = (chrono::Utc::now() - day * 45, chrono::Utc::now() - day * 35);
@@ -7122,8 +7138,9 @@ async fn a_cold_segment_is_read_from_its_object_and_its_purge_queues_the_object(
     assert!(key.starts_with(&format!("{}/", a.name)) && key.ends_with(&format!("/{}.dseg", c.id)), "{key}");
     let before = cold.archive_progress().await.unwrap().into_iter().find(|p| p.interface == a.name).unwrap();
     ductus_store::cold::ColdStore::put(objects.as_ref(), "nas", &key, c.data.clone()).await.unwrap();
-    assert!(cold.mark_cold(&a.name, c, "nas", &key).await.unwrap());
-    assert!(!cold.mark_cold(&a.name, c, "nas", &key).await.unwrap(), "moved already: nothing changes");
+    let nas = ColdObject { store: "nas", key: &key, version: None, lock_until: None };
+    assert!(cold.mark_cold(&a.name, c, nas).await.unwrap());
+    assert!(!cold.mark_cold(&a.name, c, nas).await.unwrap(), "moved already: nothing changes");
     let after = cold.archive_progress().await.unwrap().into_iter().find(|p| p.interface == a.name).unwrap();
     assert_eq!((after.cold_segments, after.cold_bytes), (1, c.data.len() as i64));
     assert_eq!(after.stored_bytes, before.stored_bytes, "stored_bytes counts both tiers");
@@ -7185,6 +7202,81 @@ async fn a_cold_segment_is_read_from_its_object_and_its_purge_queues_the_object(
     assert!(cold.cold_deletes(1000, chrono::TimeDelta::zero()).await.unwrap().iter().all(|d| d.cold_key != key));
 }
 
+/// A segment locked in its store (WORM, 1.3.8): past its windows, the purge leaves it, its index
+/// rows and its month until its date, a DELETE is refused, and what the purge passed over goes on
+/// the first purge after the date, its object's version queued with it.
+#[tokio::test]
+async fn a_locked_segment_stays_until_its_date_and_goes_after_it() {
+    use chrono::{TimeDelta, Utc};
+    use ductus_store::ArchiveWindows;
+    let Some(store) = store().await else { return };
+    let _serial = LONG_LOCKS.lock().await; // insert_at makes past days' partitions
+    let pool = sqlx::PgPool::connect(&std::env::var("DUCTUS_TEST_DATABASE_URL").unwrap()).await.unwrap();
+    let a = Iface::single(&store, "archive-locked").await;
+    store.set_archiving(&[(a.name.clone(), true)]).await.unwrap();
+    let body = "MSH|^~\\&|A|B|C|D|1||ADT^A08|L1|P|2.5\rPID|1||9\r";
+    let id = insert_at(&pool, &a, 40, 49, Status::Sent, body).await;
+    assert_eq!(archive_all(&store, &a.name).await, (1, 0));
+    let c = &store.cold_candidates(&a.name, Utc::now(), 10).await.unwrap()[0];
+    let key = c.key(&a.name);
+    let at = ColdObject { store: "s3", key: &key, version: Some("v1"), lock_until: None };
+    assert!(store.mark_cold(&a.name, c, at).await.unwrap());
+
+    // A lock asked for later finds it, until its row says it's held; a longer one finds it again.
+    let year = TimeDelta::days(366);
+    let to_lock = store.cold_to_lock(&a.name, "s3", year, 0, 10).await.unwrap();
+    assert_eq!(to_lock.iter().map(|t| (t.id, t.cold_version.as_deref())).collect::<Vec<_>>(), [(c.id, Some("v1"))]);
+    assert!(store.cold_to_lock(&a.name, "nas", year, 0, 10).await.unwrap().is_empty(), "another store's");
+    assert!(store.cold_to_lock(&a.name, "s3", TimeDelta::days(30), 0, 10).await.unwrap().is_empty(), "over already");
+    let until = ductus_store::cold::lock_until(to_lock[0].received_to, year);
+    assert!(until >= to_lock[0].received_to + year && until.timestamp_subsec_nanos() == 0, "up to a whole second");
+    store.mark_locked(&to_lock[0], Some("v1"), until).await.unwrap();
+    assert!(store.cold_to_lock(&a.name, "s3", year, 0, 10).await.unwrap().is_empty());
+    assert_eq!(store.cold_to_lock(&a.name, "s3", year * 2, 0, 10).await.unwrap().len(), 1, "lengthened");
+    store.mark_locked(&to_lock[0], None, until - year).await.unwrap(); // never shortened
+    let locks = store.archive_locks().await.unwrap().into_iter().find(|l| l.interface == a.name).unwrap();
+    assert_eq!((locks.segments, locks.first_release, locks.last_release), (1, until, until));
+
+    // Every window long past, the month's too: all of it stays.
+    let windows = ArchiveWindows { payloads: Some(1), index: Some(1), rules: vec![] };
+    store.set_archive_windows(&a.name, &windows).await.unwrap();
+    store.confirm_archive_windows(&a.name).await.unwrap();
+    let rows = || async {
+        let counted: (i64, i64) = sqlx::query_as(
+            "SELECT (SELECT count(*) FROM archive_segments WHERE interface = $1),
+                    (SELECT count(*) FROM archive_index WHERE interface = $1)",
+        )
+        .bind(&a.name)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        counted
+    };
+    for _ in 0..2 {
+        let purged = store.archive_purge(&a.name, Utc::now()).await.unwrap();
+        assert_eq!((purged.segments, purged.index_rows), (0, 0), "locked: {purged:?}");
+        assert_eq!(rows().await, (1, 1));
+    }
+    let e = sqlx::query("DELETE FROM archive_segments WHERE interface = $1").bind(&a.name).execute(&pool).await;
+    let e = e.unwrap_err().to_string();
+    assert!(e.contains(&format!("archive segment {} of {} is locked until", c.id, a.name)), "{e}");
+
+    // The date passes: the next purge takes what the last ones passed over.
+    sqlx::query("UPDATE archive_segments SET lock_until = now() - interval '1 second' WHERE interface = $1")
+        .bind(&a.name)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let purged = store.archive_purge(&a.name, Utc::now()).await.unwrap();
+    assert!(purged.months.is_empty() && (purged.segments, purged.index_rows) == (1, 1), "{purged:?}");
+    assert_eq!(rows().await, (0, 0));
+    let queued = store.cold_deletes(1000, TimeDelta::hours(1)).await.unwrap();
+    let d = queued.iter().find(|d| d.cold_key == key).expect("queued for deletion");
+    assert_eq!(d.cold_version.as_deref(), Some("v1"), "its version, or the store would only hide it");
+    store.cold_deleted("s3", &key).await.unwrap();
+    sqlx::query("DELETE FROM messages WHERE id = $1").bind(id).execute(&pool).await.unwrap();
+}
+
 /// Segments move only while every running engine is 1.3.6 or later: an older one's row (no
 /// `cold_tier`) holds them back while its lock is held, and not once it stopped.
 #[tokio::test]
@@ -7208,6 +7300,7 @@ async fn an_engine_older_than_1_3_6_holds_the_cold_tier_back() {
     .unwrap();
     let blocked = store.cold_tier_blocked().await.unwrap();
     assert!(blocked.is_some(), "an older engine runs");
+    assert!(store.cold_lock_blocked().await.unwrap().is_some(), "and nothing is locked beside it (1.3.8)");
     sqlx::query("SELECT pg_advisory_unlock($1)").bind(key).execute(&mut *held).await.unwrap();
     let after = store.cold_tier_blocked().await.unwrap();
     assert_ne!(after.as_deref(), Some(format!("old-host-{key} (1.3.5)").as_str()), "it stopped: no longer counted");

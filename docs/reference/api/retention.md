@@ -76,10 +76,11 @@ An interface's archive: its messages kept past their retention, compressed (1.3.
 | Field | Type | |
 |---|---|---|
 | `behind_s` (optional) | number or null | How far `through` is behind now, in seconds: about 5 minutes when it keeps up (a message is archived 5 minutes after it's received, and a quiet interface's segment waits up to an hour to fill). Hours mean it's catching up, or no engine runs its archive. |
-| `cold` (optional) | text or null | Its `archive.cold`, when this engine runs it with one, in a line: `after 90d to offsite`. |
+| `cold` (optional) | text or null | Its `archive.cold`, when this engine runs it with one, in a line: `after 90d to offsite`, or with a lock `after 90d to offsite, locked for 7y`. |
 | `cold_bytes` | number |  |
 | `cold_segments` | number | Of `segments`, in the cold tier (1.3.6), and what they take there (counted in `stored_bytes` too: what's in Postgres is the difference). |
 | `enabled` | true or false | `archive: true` now. Off: what it archived stays; its partitions no longer wait for it. |
+| `locked` (optional) | [`Locked`](#locked) or null |  |
 | `messages` | number | Messages in the archive now (their index rows), what the payloads kept took as received, what they take in the archive (the compressed segments; the index rows add about 164 bytes each), and in how many segments. Counted as written and as purged. |
 | `purged_at` (optional) | time (RFC 3339) or null | When what passed its windows was last deleted (daily). Absent before the first purge, and after the windows change (the next purge looks at all of it). |
 | `raw_bytes` | number |  |
@@ -242,6 +243,16 @@ What waits to be deleted from the cold tier.
 | `pending` | number |  |
 | `quarantined` | number |  |
 | `tier` | number | Its retention tier, in days. |
+
+### `Locked`
+
+An archive's locked segments.
+
+| Field | Type | |
+|---|---|---|
+| `first_release` | time (RFC 3339) | When the first of them may be deleted (and is, if its windows passed). |
+| `last_release` | time (RFC 3339) | When the last may be. |
+| `segments` | number |  |
 
 ### `PerDay`
 

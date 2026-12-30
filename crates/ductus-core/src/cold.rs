@@ -10,8 +10,11 @@
 //!   nas:
 //!     folder: { path: /mnt/archive/ductus }
 //! archive:
-//!   cold: { after: 90d, store: offsite }
+//!   cold: { after: 90d, store: offsite, lock: 7y }
 //! ```
+//!
+//! `lock` (1.3.8, WORM) keeps each segment's object from being changed or deleted until its date,
+//! by the store's own lock (S3 Object Lock, Azure's immutability policies).
 
 use anyhow::{Result, bail};
 use serde::Deserialize;
@@ -32,6 +35,16 @@ pub struct ColdPolicy {
     /// The store to move them to: a name in ductus.yaml's `cold_stores`. Required. Example:
     /// `store: offsite`.
     pub store: String,
+    /// Lock each segment's object in the store (WORM, 1.3.8) until its newest message is this
+    /// old: until then nobody can change or delete it, neither Ductus nor the account's
+    /// administrator, and **the lock can't be undone or shortened**. Needs an S3 bucket with Object
+    /// Lock on, or an Azure container with version-level immutability (a `folder` can't lock).
+    /// Longer than `after`, and at most as long as the payloads are kept (a rule's too). Turned on
+    /// or lengthened later, it locks what already moved to this store too. Default: none
+    /// (objects aren't locked). Example: `lock: 7y`.
+    #[serde(default)]
+    #[cfg_attr(test, schemars(with = "Option<crate::schema::shapes::KeepFor>"))]
+    pub lock: Option<crate::archive::KeepFor>,
 }
 
 impl ColdPolicy {
@@ -40,9 +53,21 @@ impl ColdPolicy {
         self.after.days().unwrap_or(u32::MAX).max(1)
     }
 
-    /// What's wrong with it beside `payloads` (the interface's payload window): a sentence each.
-    pub fn problems(&self, payloads: crate::archive::KeepFor) -> Vec<String> {
-        let mut out = Vec::new();
+    /// `lock` in days.
+    pub fn lock_days(&self) -> Option<u32> {
+        self.lock.and_then(|l| l.days())
+    }
+
+    /// In a line, for `ductus retention`: `after 90d to offsite, locked for 7y`.
+    pub fn describe(&self) -> String {
+        let lock = self.lock.map(|l| format!(", locked for {l}")).unwrap_or_default();
+        format!("after {} to {}{lock}", self.after, self.store)
+    }
+
+    /// What's wrong with it beside the interface's `windows`: a sentence each.
+    pub fn problems(&self, windows: &crate::archive::Windows) -> Vec<String> {
+        let payloads = windows.payloads;
+        let mut out = self.lock_problems(windows);
         match self.after.days() {
             None => out.push(
                 "archive.cold.after is `forever`, so nothing would move: give a length (`90d`), or remove `cold`"
@@ -61,6 +86,40 @@ impl ColdPolicy {
         }
         if self.store.trim().is_empty() {
             out.push("archive.cold.store names no store: give one of ductus.yaml's `cold_stores`".into());
+        }
+        out
+    }
+
+    /// What's wrong with `lock` beside the interface's `windows`.
+    fn lock_problems(&self, windows: &crate::archive::Windows) -> Vec<String> {
+        let Some(lock) = self.lock else { return Vec::new() };
+        let Some(days) = lock.days() else {
+            return vec![
+                "archive.cold.lock is `forever`, but a store's lock needs a date: give a length (`7y`)".into(),
+            ];
+        };
+        let mut out = Vec::new();
+        if self.after.days().is_some_and(|after| days <= after) {
+            out.push(format!(
+                "archive.cold.lock is {lock} but segments move only after {}: the lock would be over before it's \
+                 set; make `lock` longer than `after`",
+                self.after
+            ));
+        }
+        let shorter = |what: &str, kept: crate::archive::KeepFor| {
+            format!(
+                "archive.cold.lock is {lock} but {what} keeps payloads only {kept}: a locked segment can't be deleted \
+                 before its date; make `payloads` at least `lock`, or `lock` shorter"
+            )
+        };
+        if !windows.payloads.at_least(lock) {
+            out.push(shorter("the archive", windows.payloads));
+        }
+        for (n, rule) in windows.rules.iter().enumerate() {
+            // `payloads: 0` is never in a segment, so nothing of it is locked.
+            if rule.payloads.days() != Some(0) && !rule.payloads.at_least(lock) {
+                out.push(shorter(&format!("archive rule {}", n + 1), rule.payloads));
+            }
         }
         out
     }
@@ -241,6 +300,23 @@ pub fn problems(stores: &ColdStores) -> Vec<String> {
     out
 }
 
+/// `cold` as an interface uses it, with ductus.yaml's defaults filled in (`windows` too): its store
+/// is one of `stores`, and can lock when `lock` asks; or what to do.
+pub fn check_used(cold: &ColdPolicy, windows: &crate::archive::Windows, stores: &ColdStores) -> Result<()> {
+    check_named(&cold.store, stores)?;
+    if cold.lock.is_some() && matches!(stores[&cold.store].kind(), Some(ColdStoreKind::Folder(_))) {
+        bail!(
+            "archive.cold.lock: store `{}` is a folder, and a folder can't lock its files; use an S3 bucket with Object \
+             Lock or an Azure container with version-level immutability, or remove `lock`",
+            cold.store
+        );
+    }
+    if let Some(problem) = cold.lock_problems(windows).into_iter().next() {
+        bail!("{problem}");
+    }
+    Ok(())
+}
+
 /// `store` named by an interface: one of `stores`, or what to do.
 pub fn check_named(store: &str, stores: &ColdStores) -> Result<()> {
     if stores.contains_key(store) {
@@ -302,14 +378,51 @@ mod tests {
 
     #[test]
     fn after_must_come_before_the_payloads_go() {
-        let cold =
-            |after: &str| ColdPolicy { after: crate::archive::KeepFor::parse(after).unwrap(), store: "s".into() };
-        let year = crate::archive::KeepFor::parse("1y").unwrap();
+        let cold = |after: &str| policy(&format!("{{ after: {after}, store: s }}"));
+        let year = &windows("{ payloads: 1y }");
         assert!(cold("90d").problems(year).is_empty());
-        assert!(cold("90d").problems(crate::archive::KeepFor::FOREVER).is_empty());
+        assert!(cold("90d").problems(&windows("{}")).is_empty());
         assert!(cold("1y").problems(year)[0].contains("deleted before they'd move"));
         assert!(cold("forever").problems(year)[0].contains("nothing would move"));
         assert!(cold("0").problems(year)[0].contains("at least `1d`"));
         assert_eq!(cold("12w").after_days(), 84);
+        assert_eq!(cold("90d").describe(), "after 90d to s");
+    }
+
+    fn policy(yaml: &str) -> ColdPolicy {
+        serde_yaml_ng::from_str(yaml).unwrap()
+    }
+
+    fn windows(yaml: &str) -> crate::archive::Windows {
+        crate::archive::Windows::resolve(Some(&serde_yaml_ng::from_str(yaml).unwrap()), &Default::default())
+    }
+
+    /// A lock nobody could undo is refused where it contradicts something: no date, over before the
+    /// move, payloads (a rule's too) to be deleted while locked, a store that can't lock.
+    #[test]
+    fn a_lock_must_fit_the_windows_and_the_store() {
+        let lock = |l: &str| policy(&format!("{{ after: 90d, store: s, lock: {l} }}"));
+        let forever = &windows("{}");
+        assert!(lock("7y").problems(forever).is_empty());
+        assert!(lock("7y").problems(&windows("{ payloads: 7y }")).is_empty(), "as long as the payloads is enough");
+        assert_eq!(lock("7y").lock_days(), Some(2557));
+        assert_eq!(lock("7y").describe(), "after 90d to s, locked for 7y");
+        assert!(lock("forever").problems(forever)[0].contains("needs a date"));
+        assert!(lock("90d").problems(forever)[0].contains("over before it's set"));
+        assert!(lock("7y").problems(&windows("{ payloads: 1y }"))[0].contains("the archive keeps payloads only 1y"));
+        let rules = "{ rules: [{ status: filtered, payloads: 0 }, { type: ADT^A08, payloads: 1y }] }";
+        let p = lock("7y").problems(&windows(rules));
+        assert!(p.len() == 1 && p[0].contains("archive rule 2 keeps payloads only 1y"), "{p:?}");
+
+        let stores: ColdStores =
+            serde_yaml_ng::from_str("s: { s3: { bucket: b } }\nnas: { folder: { path: /mnt/archive } }").unwrap();
+        check_used(&lock("7y"), forever, &stores).unwrap();
+        let e = check_used(&lock("7y"), &windows("{ payloads: 1y }"), &stores).unwrap_err().to_string();
+        assert!(e.contains("can't be deleted before its date"), "{e}");
+        let nas = policy("{ after: 90d, store: nas, lock: 7y }");
+        let e = check_used(&nas, forever, &stores).unwrap_err().to_string();
+        assert!(e.contains("store `nas` is a folder, and a folder can't lock"), "{e}");
+        check_used(&policy("{ after: 90d, store: nas }"), forever, &stores).unwrap();
+        assert!(check_used(&policy("{ after: 90d, store: gone }"), forever, &stores).is_err());
     }
 }

@@ -462,7 +462,8 @@ async fn run_engine(root: &Path, database_url: &str, mut options: EngineOptions)
     if extensions::get().cold.is_some() {
         for c in configs.iter().filter(|c| c.archive.enabled()) {
             if let Some(cold) = ductus_core::archive::ArchivePolicy::cold_of(c.archive.policy(), &settings.archive) {
-                ductus_core::cold::check_named(&cold.store, &cold_stores)
+                let windows = ductus_core::archive::Windows::resolve(c.archive.policy(), &settings.archive);
+                ductus_core::cold::check_used(cold, &windows, &cold_stores)
                     .with_context(|| format!("interface `{}`", c.name))?;
             }
         }

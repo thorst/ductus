@@ -2006,7 +2006,7 @@ impl InterfaceConfig {
                 refuse!(["archive"], "{problem}");
             }
             if let Some(cold) = &policy.cold
-                && let Some(problem) = cold.problems(own.payloads).into_iter().next()
+                && let Some(problem) = cold.problems(&own).into_iter().next()
             {
                 refuse!(["archive", "cold"], "{problem}");
             }

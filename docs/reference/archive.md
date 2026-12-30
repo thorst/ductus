@@ -49,6 +49,8 @@ zstd -dc "/mnt/archive/ductus/$KEY" >segment
 tail -c +$((OFF + 1)) segment | head -c "$LEN" | tr '\r' '\n' | head -3
 ```
 
+Where the store keeps versions, `cold_version` is the object's (1.3.8): ask for it by name (`aws s3api get-object --version-id`) if a delete marker hides the object. `lock_until` is the date its store holds it until (WORM), NULL when it isn't locked.
+
 A segment is written to its store, read back and compared before its row says format 2, so a row in format 2 always names an object that held its bytes when it moved. (The enterprise repository's `demo-cold.sh` reads a moved segment this way with the plain `zstd` tool.)
 
 ## Reading one message

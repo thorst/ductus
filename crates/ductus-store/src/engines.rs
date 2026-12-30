@@ -162,10 +162,11 @@ impl Store {
             tokio::time::sleep(Duration::from_secs(1)).await;
         };
         sqlx::query(
-            // `cold_tier`: this engine's purge queues a cold segment's object (migration 0059).
-            "INSERT INTO engines (instance, lock_key, host, pid, version, environment, standby, cluster, pools, role, cold_tier)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, true)
-             ON CONFLICT (instance) DO UPDATE SET lock_key = excluded.lock_key, stopped_at = NULL, cold_tier = true",
+            // `cold_tier`: this engine's purge queues a cold segment's object (migration 0059);
+            // `cold_lock`: and leaves a locked one until its date (0061).
+            "INSERT INTO engines (instance, lock_key, host, pid, version, environment, standby, cluster, pools, role, cold_tier, cold_lock)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, true, true)
+             ON CONFLICT (instance) DO UPDATE SET lock_key = excluded.lock_key, stopped_at = NULL, cold_tier = true, cold_lock = true",
         )
         .bind(engine.instance)
         .bind(key)

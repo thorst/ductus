@@ -193,6 +193,13 @@ function ArchiveText({ archive: a }: { archive?: Schemas["InterfaceRetention"]["
       ) : (
         a.cold != null && <> · cold tier: {a.cold}, none moved yet</>
       )}
+      {a.locked != null && (
+        <>
+          {" "}
+          · {count(a.locked.segments)} locked, the first until {timestamp(a.locked.first_release)}, the last until{" "}
+          {timestamp(a.locked.last_release)}
+        </>
+      )}
     </>
   );
 }

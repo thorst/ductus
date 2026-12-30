@@ -895,8 +895,17 @@ fn archive_words(a: &serde_json::Map<String, Value>) -> String {
             c.map(|c| format!(" ({c})")).unwrap_or_default()
         ),
     };
+    let locks = &a["locked"];
+    let locked = match locks["segments"].as_i64() {
+        Some(s) if s > 0 => format!(
+            "; {s} locked, the first until {}, the last until {}",
+            local_time(&locks["first_release"]),
+            local_time(&locks["last_release"])
+        ),
+        _ => String::new(),
+    };
     format!(
-        "archived: {} messages, {} as received in {}{ratio}{through}{waiting}{windows}{confirm}{cold}",
+        "archived: {} messages, {} as received in {}{ratio}{through}{waiting}{windows}{confirm}{cold}{locked}",
         n("messages"),
         size(n("raw_bytes")),
         size(n("stored_bytes"))

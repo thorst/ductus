@@ -298,7 +298,8 @@ connections), so such a read is slow to fail, not quick.
 
 How fast, measured against stores on the same machine (200 objects of 200 KB): S3 (SeaweedFS)
 writes in 4.2 ms and reads in 1.7 ms, Azure Blob (Azurite) 7.8 ms and 2.2 ms, a folder on a local
-disk 0.2 ms and 0.1 ms. A segment holds up to 1 MB compressed (a few thousand ADT messages), so
+disk 0.2 ms and 0.1 ms. A home NAS over the network (an SMB share, mounted in WSL) takes 52 ms and
+37 ms: about 90 seconds of moving for a thousand segments. A segment holds up to 1 MB compressed (a few thousand ADT messages), so
 an interface receiving a million messages a day makes a few hundred to a thousand segments a day:
 at most about 5 seconds of moving a day. A store across a network adds its round trips to each
 (at 100 ms a write, under 2 minutes a day).
@@ -308,6 +309,75 @@ can't be written (its credentials, its network, a share not mounted): segments w
 meanwhile, so the database keeps growing as if the tier were off. Objects waiting to be deleted
 for more than a day mean the store refuses deletes (its permissions) or an engine
 lacks the store: the Retention page's card gives the last reason.
+
+### Locked archives (WORM)
+
+`archive: { cold: { after: 90d, store: offsite, lock: 7y } }` (1.3.8, the official build) keeps each
+segment's object from being changed or deleted until its newest message is 7 years old: write once,
+read many. **The store holds the lock, not Ductus**: S3 Object Lock in compliance mode, or Azure's
+locked immutability policy. Neither Ductus, nor the bucket's administrator, nor the account's owner
+can delete the object or shorten its date.
+
+**When to use it:** a regulation, contract or auditor asks for records that can't be altered or
+deleted. **When not to:** to keep messages long, `payloads: 7y` is enough, and you can still change
+your mind. A lock can't be taken back, and its storage is paid for until its date
+([nuance](../nuances/retention.md#a-lock-cant-be-undone-by-anyone-level-2)).
+
+**Set up the store first:**
+
+| Store | What it needs | Permissions besides reading, writing and deleting |
+|---|---|---|
+| S3, S3-compatible | a bucket with **Object Lock** on (it turns versioning on) | `s3:PutObjectRetention`, `s3:GetObjectRetention`, `s3:GetObjectVersion`, `s3:DeleteObjectVersion` |
+| Azure Blob Storage | blob versioning on the account, and **version-level immutability** on the container | the account's key, or the role Storage Blob Data Owner (setting a policy, deleting a version) |
+| `folder` | can't lock: `ductus validate` refuses `lock` with it | |
+
+- **Checked, not assumed**: each object is written, read back and compared, locked, and its lock read
+  back, before its row says it moved. A store that accepts the lock and doesn't hold it (some
+  emulators and S3-compatible stores do) moves nothing: the segments stay in Postgres and the log
+  says why.
+- **Until its date, Ductus leaves it alone**: the daily purge passes over a locked segment, its index
+  rows and its month, even after a window is shortened or `lock` removed. The first purge after the
+  date deletes what its windows would have.
+- **Turned on later, it locks what already moved** to that store too, once. Made longer, it extends
+  the locks there are; made shorter or removed, it changes only what moves from then on.
+- **`payloads` at least as long as `lock`** (a rule's too): `ductus validate` refuses a window that
+  would ask for a delete the store must refuse.
+- **Only once every engine is 1.3.8 or later**, as an older one's purge doesn't know to leave them
+  ([nuance](../nuances/retention.md#segments-are-locked-only-while-every-engine-on-the-database-is-138-or-later-level-3)).
+- **Read and deleted by version**: a message whose object someone deleted by hand in the bucket still
+  reads, and a purge frees the bytes instead of hiding them
+  ([nuance](../nuances/retention.md#deleting-a-cold-object-by-hand-may-only-hide-it-level-3)).
+- **The index isn't locked**: which message, when, whose, and its status stay in Postgres, whose
+  owner can change them. The messages themselves are in the locked objects
+  ([nuance](../nuances/retention.md#a-lock-covers-the-messages-not-their-index-level-4)).
+
+**Try it first** with a bucket of its own and the shortest settings, `cold: { after: 1d, store: trial,
+lock: 2d }`: what goes wrong there is over in two days.
+
+What it looks like, from the official build's end-to-end demo (`scripts/demo-worm.sh`: a real Object
+Lock bucket, with a lock of seconds that `ductus retention` shows the end of):
+
+```console
+$ ductus retention
+worm-a                       7w  archived: 3200 messages, 351.3 KB as received in 27.4 KB (12.8x), through now; cold tier: 3 of 3 segments, 27.4 KB (after 1d to locked, locked for 45d); 3 locked, the first until 2026-12-29 18:57, the last until 2026-12-29 18:57
+```
+
+Deleting that object's version in the bucket itself answers `403`. In a bucket without Object Lock,
+nothing moves, and the log says so every ten minutes:
+
+```text
+store `plain` keeps no versions, so it can't lock worm-b/2026-11/3568.dseg: turn on Object Lock for the S3 bucket, or version-level immutability for the Azure container (`archive.cold.lock` needs one of them)
+```
+
+How fast: a lock adds four small requests to a segment's move (is it there already, is it held
+already, lock it, read the lock back), each about a round trip to the store.
+
+A bucket with a default retention of its own longer than `lock` keeps it: the longer date is the one
+Ductus records and waits for.
+
+**When to act:** `accepted the lock … but doesn't hold it` means the store can't be trusted for this,
+or the engine's key may not read locks (`s3:GetObjectRetention`): fix the permission, or use another
+store. An object that must go before its date can't: the account would have to be closed.
 
 ## How much space
 

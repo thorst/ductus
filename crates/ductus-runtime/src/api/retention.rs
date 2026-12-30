@@ -164,8 +164,12 @@ pub struct Archive {
     /// `stored_bytes` too: what's in Postgres is the difference).
     cold_segments: i64,
     cold_bytes: i64,
-    /// Its `archive.cold`, when this engine runs it with one, in a line: `after 90d to offsite`.
+    /// Its `archive.cold`, when this engine runs it with one, in a line: `after 90d to offsite`,
+    /// or with a lock `after 90d to offsite, locked for 7y`.
     cold: Option<String>,
+    /// Segments its store keeps locked now (WORM, 1.3.8): nothing deletes them before their dates.
+    /// Absent when none is.
+    locked: Option<Locked>,
     /// Passed while waiting for a destination: archived once they're finished.
     waiting: i64,
     /// Its windows as applied (1.3.3), in a line: `payloads 1y, index 7y; filtered: payloads 0`
@@ -177,6 +181,22 @@ pub struct Archive {
     /// When what passed its windows was last deleted (daily). Absent before the first purge, and
     /// after the windows change (the next purge looks at all of it).
     purged_at: Option<DateTime<Utc>>,
+}
+
+/// An archive's locked segments.
+#[derive(Serialize, ToSchema)]
+pub struct Locked {
+    segments: i64,
+    /// When the first of them may be deleted (and is, if its windows passed).
+    first_release: DateTime<Utc>,
+    /// When the last may be.
+    last_release: DateTime<Utc>,
+}
+
+impl From<ductus_store::cold::ArchiveLocks> for Locked {
+    fn from(l: ductus_store::cold::ArchiveLocks) -> Self {
+        Self { segments: l.segments, first_release: l.first_release, last_release: l.last_release }
+    }
 }
 
 impl From<ductus_store::ArchiveProgress> for Archive {
@@ -192,6 +212,7 @@ impl From<ductus_store::ArchiveProgress> for Archive {
             cold_segments: p.cold_segments,
             cold_bytes: p.cold_bytes,
             cold: None,
+            locked: None,
             waiting: p.skipped,
             windows: crate::retention::describe_windows(&p.windows()),
             windows_waiting: p.waiting().map(|w| crate::retention::describe_windows(&w)),
@@ -226,6 +247,7 @@ async fn describe(
     retention: &Retention,
     state: RetentionState,
     archive: Option<ductus_store::ArchiveProgress>,
+    locked: Option<ductus_store::cold::ArchiveLocks>,
 ) -> anyhow::Result<InterfaceRetention> {
     let would_delete = if state.needs_confirmation() { retention.would_delete(&state).await? } else { None };
     let configured = retention.get(&state.interface).map(|m| m.configured).unwrap_or(state.days);
@@ -242,7 +264,8 @@ async fn describe(
         needs_confirmation: state.needs_confirmation(),
         would_delete,
         archive: archive.map(|a| Archive {
-            cold: retention.mover.policy(&state.interface).map(|c| format!("after {} to {}", c.after, c.store)),
+            cold: retention.mover.policy(&state.interface).map(|c| c.describe()),
+            locked: locked.map(Locked::from),
             ..Archive::from(a)
         }),
         name: state.interface,
@@ -291,10 +314,17 @@ async fn retention(
     states.sort_by_cached_key(key);
     // Described after paging: a value waiting for a confirmation counts what it would delete.
     let (page, next_before, matched) = search.page(states, key, |s| vec![s.interface.as_str()]);
+    // Asked only where segments moved: an archive without a cold tier has none locked.
+    let mut locks: std::collections::HashMap<String, ductus_store::cold::ArchiveLocks> =
+        match archives.values().any(|a| a.cold_segments > 0) {
+            true => engine.store.archive_locks().await?.into_iter().map(|l| (l.interface.clone(), l)).collect(),
+            false => Default::default(),
+        };
     let mut interfaces = Vec::new();
     for state in page {
         let archive = archives.remove(&state.interface);
-        interfaces.push(describe(r, state, archive).await?);
+        let locked = locks.remove(&state.interface);
+        interfaces.push(describe(r, state, archive, locked).await?);
     }
     let last = r.last_drop();
     let deletes = engine.store.cold_deletes_waiting().await?;
@@ -342,7 +372,12 @@ async fn confirm(engine: Eng, caller: Caller, Path(name): Path<String>) -> ApiRe
     super::record_first(&engine, caller.audit("retention.confirm").interface(&name)).await?;
     match r.confirm(&name, caller.name()).await? {
         Some(state) => {
-            Ok(Json(describe(r, state, r.archive().await?.into_iter().find(|a| a.interface == name)).await?))
+            let archive = r.archive().await?.into_iter().find(|a| a.interface == name);
+            let locked = match archive.as_ref().is_some_and(|a| a.cold_segments > 0) {
+                true => engine.store.archive_locks().await?.into_iter().find(|l| l.interface == name),
+                false => None,
+            };
+            Ok(Json(describe(r, state, archive, locked).await?))
         }
         None => Err(ApiError::new(
             axum::http::StatusCode::CONFLICT,

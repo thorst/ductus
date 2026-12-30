@@ -83,6 +83,7 @@ ductus.yaml api.tls.clients: Clients
 ductus.yaml api.tls: ListenTls
 ductus.yaml api: ApiSettings
 ductus.yaml archive.cold.after: 90d, 12w, 18mo, 7y, forever, or 0
+ductus.yaml archive.cold.lock: 90d, 12w, 18mo, 7y, forever, or 0
 ductus.yaml archive.cold.store: text
 ductus.yaml archive.cold: ColdPolicy
 ductus.yaml archive.index: 90d, 12w, 18mo, 7y, forever, or 0
@@ -818,6 +819,7 @@ interfaces/**/interface.yaml alert.mute: yes/no
 interfaces/**/interface.yaml alert.to: list of text
 interfaces/**/interface.yaml alert: AlertOptions
 interfaces/**/interface.yaml archive.cold.after: 90d, 12w, 18mo, 7y, forever, or 0
+interfaces/**/interface.yaml archive.cold.lock: 90d, 12w, 18mo, 7y, forever, or 0
 interfaces/**/interface.yaml archive.cold.store: text
 interfaces/**/interface.yaml archive.cold: ColdPolicy
 interfaces/**/interface.yaml archive.index: 90d, 12w, 18mo, 7y, forever, or 0

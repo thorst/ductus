@@ -305,6 +305,7 @@ Every run of an engine on this database (migration 0023). While it runs, an engi
 | `pools` | text[] | The pools a cluster member runs (`ductus run --pool`, migration 0050): it claimed only the interfaces whose `pool:` is one of them. NULL: started without `--pool` (the pool `default`), or not in a cluster. |
 | `role` | text | What a cluster member does (`ductus run --role`, migration 0050): `intake` (listens and stores, reads no lane) or `deliver` (reads lanes, listens for nothing). NULL: both. The coordinator leases lanes only to members that deliver, and an interface's owner row (its file pickup and schedules) only to members that take input. |
 | `cold_tier` | boolean | An engine of 1.3.6 or later (migration 0059): its purge queues a cold segment's object for deletion. Older engines' rows keep `false`, and the archive's cold tier moves nothing while one of them runs (its purge would delete a cold segment's row and leave the object behind). |
+| `cold_lock` | boolean | An engine of 1.3.8 or later (migration 0061): its purge leaves locked segments until their dates. Nothing is locked while an engine with `false` runs. |
 
 Indexes: primary key `instance`; unique `lock_key`.
 
@@ -883,9 +884,11 @@ The archive's messages, compressed (migration 0053): one interface's messages of
 | `cold_store` | text | In the cold tier (format 2, migration 0059, 1.3.6): the store's name in ductus.yaml's `cold_stores`. NULL: in Postgres. |
 | `cold_key` | text | The object's key in it: `<interface>/<yyyy-mm>/<id>.dseg`, under the store's `prefix`. The object holds exactly what `data` held. |
 | `cold_bytes` | integer | The object's size. |
+| `cold_version` | text | The object's version, where its store keeps versions (migration 0061, 1.3.8): read and deleted by it. NULL: the store keeps none, or it moved before 1.3.8. |
+| `lock_until` | timestamptz | Its store holds the object until then (`archive.cold.lock`, WORM, migration 0061, 1.3.8), as read back from it. Nothing deletes the row before: the purge passes over it, and the trigger `archive_segments_locked` refuses a DELETE. NULL: not locked. |
 | `kinds` | text[] | Each message type and status in it once, as `ADT^A08\|1` (`\|1` alone for a message that isn't HL7: no type): how the purge reads the segment's payload window, the longest of its messages', without its index rows (migration 0055, 1.3.3). Each payload window gets its own segments, so one rarely mixes windows. Empty on a segment written before 1.3.3: kept as long as its interface's longest payload window. |
 
-Indexes: primary key `(id, received_from)`; `archive_segments_by_time` (BRIN on `received_to`, migration 0055: the daily purge finds a day's segments by it).
+Indexes: primary key `(id, received_from)`; `archive_segments_by_time` (BRIN on `received_to`, migration 0055: the daily purge finds a day's segments by it); `archive_segments_locked` on `(interface, lock_until)` where it isn't NULL (migration 0061: only locked segments are in it).
 
 ## `archive_cold_deletes`
 
@@ -895,6 +898,7 @@ Objects of cold segments the archive's purge deleted (or whose month it dropped)
 |---|---|---|
 | `cold_store` | text | The store's name in `cold_stores`. |
 | `cold_key` | text | The object's key. |
+| `cold_version` | text | Its version, where the store keeps versions (migration 0061, 1.3.8): deleted by it, or the store would only hide the object. |
 | `queued_at` | timestamptz | When the purge queued it. |
 | `attempts` | integer | Deletes tried and failed. |
 | `tried_at` | timestamptz | The last failed try. NULL: not tried yet. |

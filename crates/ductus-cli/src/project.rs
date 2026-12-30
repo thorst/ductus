@@ -1617,7 +1617,11 @@ async fn check_project(
                             .interface(&c.name)
                             .hint("the official build moves them; nothing else changes"),
                         );
-                    } else if let Err(e) = ductus_core::cold::check_named(&cold.store, &stores) {
+                    } else if let Err(e) = ductus_core::cold::check_used(
+                        cold,
+                        &ductus_core::archive::Windows::resolve(c.archive.policy(), &settings.archive),
+                        &stores,
+                    ) {
                         report.add(Finding::error("DUC245", format!("{e:#}")).interface(&c.name));
                     }
                 }

@@ -3813,7 +3813,9 @@ async fn the_api_shows_the_engine_and_drains_it() {
         count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         async { bytes::Bytes::from_static(b"MSH|^~\\&|LAB|H|EPIC|H|20260101||ACK|1|P|2.5\rMSA|AA|1\r") }
     }));
-    let all_there = eventually(async || delivered.load(std::sync::atomic::Ordering::SeqCst) == 3);
+    // Longer than `eventually`: an attempt (500 ms) and its retry wait (1 s) leave only a second of
+    // its 2.5 s, and CI's Windows runner has gone past that twice.
+    let all_there = within(15.0, async || delivered.load(std::sync::atomic::Ordering::SeqCst) == 3);
     assert!(all_there.await, "delivered once the receiver is up");
     // Counted, with how long each took since it was received (the first waited for the receiver).
     let counted = eventually(async || {

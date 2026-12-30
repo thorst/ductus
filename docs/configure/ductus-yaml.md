@@ -130,6 +130,9 @@ archive:
 - **The same stores on every engine** that uses the database: a segment's row names its store, and
   each engine reads it through its own ductus.yaml's
   ([nuance](../nuances/retention.md#every-engine-on-the-database-needs-the-same-cold_stores-level-3)).
+- **`lock` needs a store that can lock** (1.3.8): an S3 bucket with Object Lock, or an Azure container
+  with version-level immutability, never a `folder`
+  ([locked archives](../operate/retention.md#locked-archives-worm)).
 - **`after` comes before the payloads go**: an `after` at or past `payloads` would move nothing,
   and `ductus validate` refuses it.
 - **The community edition** reads the settings and keeps every segment in Postgres, saying so

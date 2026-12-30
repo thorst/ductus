@@ -1407,6 +1407,12 @@ How old a segment's newest message must be before the segment moves: a length in
 
 The store to move them to: a name in ductus.yaml's `cold_stores`. Required. Example: `store: offsite`.
 
+### `archive.cold.lock`
+
+**Type:** 90d, 12w, 18mo, 7y, forever, or 0
+
+Lock each segment's object in the store (WORM, 1.3.8) until its newest message is this old: until then nobody can change or delete it, neither Ductus nor the account's administrator, and **the lock can't be undone or shortened**. Needs an S3 bucket with Object Lock on, or an Azure container with version-level immutability (a `folder` can't lock). Longer than `after`, and at most as long as the payloads are kept (a rule's too). Turned on or lengthened later, it locks what already moved to this store too. Default: none (objects aren't locked). Example: `lock: 7y`.
+
 ### `monitor`
 
 **Type:** settings, below

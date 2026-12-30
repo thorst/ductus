@@ -90,6 +90,20 @@ Reading a moved message fetches its segment from the store, a few milliseconds o
 ([nuance](../nuances/retention.md#a-cold-segment-is-read-from-its-store-each-time-level-3)). How
 it works: [the cold tier](../operate/retention.md#the-cold-tier).
 
+**Locked archives (WORM)** (1.3.8, the official build): where a rule says records can't be changed or
+deleted before a date, `lock` has the store itself hold each object until then:
+
+```yaml
+# interfaces/quest-results/interface.yaml, in part
+archive:
+  payloads: 7y
+  cold: { after: 90d, store: offsite, lock: 7y }   # nobody can delete these for 7 years
+```
+
+A lock **can't be undone or shortened**, by you or by us, so try it with a bucket and a short length
+of its own first. What the bucket needs, and what Ductus checks:
+[locked archives](../operate/retention.md#locked-archives-worm).
+
 None of these apply to an HTTP source in `respond` mode: it keeps nothing.
 
 ## What's expected: `monitor`

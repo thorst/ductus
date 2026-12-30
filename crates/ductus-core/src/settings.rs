@@ -918,7 +918,7 @@ impl Settings {
             return refuse(&["archive"], &problem);
         }
         if let Some(cold) = &settings.archive.cold
-            && let Some(problem) = cold.problems(archive.payloads).into_iter().next()
+            && let Some(problem) = cold.problems(&archive).into_iter().next()
         {
             return refuse(&["archive", "cold"], &problem);
         }

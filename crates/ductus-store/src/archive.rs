@@ -39,6 +39,7 @@ struct Stored {
     raw_bytes: i32,
     cold_store: Option<String>,
     cold_key: Option<String>,
+    cold_version: Option<String>,
 }
 
 /// A message's segment, and where the message is in it.
@@ -462,7 +463,7 @@ impl Store {
     /// archived (or not this interface's).
     pub async fn read_archived(&self, interface: &str, id: i64, received_at: DateTime<Utc>) -> Result<Option<Vec<u8>>> {
         let found: Option<Located> = sqlx::query_as(
-            "SELECT s.id, s.format, s.data, s.raw_bytes, s.cold_store, s.cold_key, i.seg_offset, i.length
+            "SELECT s.id, s.format, s.data, s.raw_bytes, s.cold_store, s.cold_key, s.cold_version, i.seg_offset, i.length
              FROM archive_index i JOIN archive_segments s ON s.id = i.segment_id
              WHERE i.interface = $1 AND i.message_id = $2 AND i.received_at = $3
                AND s.received_from <= $3 AND s.received_from > $3 - interval '32 days'",
@@ -483,7 +484,7 @@ impl Store {
     /// window passed).
     pub(crate) async fn segment_bytes(&self, id: i64, received_from: DateTime<Utc>) -> Result<Option<Vec<u8>>> {
         let found: Option<Stored> = sqlx::query_as(
-            "SELECT id, format, data, raw_bytes, cold_store, cold_key FROM archive_segments
+            "SELECT id, format, data, raw_bytes, cold_store, cold_key, cold_version FROM archive_segments
              WHERE id = $1 AND received_from = $2",
         )
         .bind(id)
@@ -513,7 +514,7 @@ impl Store {
                 let Some(cold) = self.cold() else {
                     return Err(unreadable(false).into());
                 };
-                cold.get(store, key).await.context(unreadable(true))?
+                cold.get(store, key, s.cold_version.as_deref()).await.context(unreadable(true))?
             }
             f => bail!("archive segment format {f} is newer than this engine reads (1, 2)"),
         };

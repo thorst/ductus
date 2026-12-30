@@ -2033,7 +2033,10 @@ export interface components {
              *     hour to fill). Hours mean it's catching up, or no engine runs its archive.
              */
             behind_s?: number | null;
-            /** @description Its `archive.cold`, when this engine runs it with one, in a line: `after 90d to offsite`. */
+            /**
+             * @description Its `archive.cold`, when this engine runs it with one, in a line: `after 90d to offsite`,
+             *     or with a lock `after 90d to offsite, locked for 7y`.
+             */
             cold?: string | null;
             /** Format: int64 */
             cold_bytes: number;
@@ -2045,6 +2048,7 @@ export interface components {
             cold_segments: number;
             /** @description `archive: true` now. Off: what it archived stays; its partitions no longer wait for it. */
             enabled: boolean;
+            locked?: components["schemas"]["Locked"] | null;
             /**
              * Format: int64
              * @description Messages in the archive now (their index rows), what the payloads kept took as received,
@@ -4435,6 +4439,21 @@ export interface components {
             interfaces: components["schemas"]["LiveInterface"][];
             /** @description Interfaces in the previous update that the engine no longer runs (empty when `complete`). */
             removed: string[];
+        };
+        /** @description An archive's locked segments. */
+        Locked: {
+            /**
+             * Format: date-time
+             * @description When the first of them may be deleted (and is, if its windows passed).
+             */
+            first_release: string;
+            /**
+             * Format: date-time
+             * @description When the last may be.
+             */
+            last_release: string;
+            /** Format: int64 */
+            segments: number;
         };
         MadeTests: {
             /** Format: int64 */

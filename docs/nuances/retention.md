@@ -96,6 +96,26 @@ What could surprise you here, why it is so, and what to do. Each entry has a lev
 - **Why:** an older engine's purge doesn't know objects exist; a moved segment it purged would leave its object in the store for good.
 - **What to do:** finish upgrades before turning `cold` on. After a rollback below 1.3.6, objects of segments it purged are left in the store under `<interface>/<yyyy-mm>/`: compare them with `archive_segments.cold_key` once you're back on 1.3.6, or list the store and delete keys no row names.
 
+## A lock can't be undone, by anyone (level 2)
+- **What:** `archive: { cold: { lock: 7y } }` (1.3.8, the official build) locks each segment's object in its store until its newest message is 7 years old. Until then nobody can delete or change it or shorten its date: not Ductus, not the bucket's administrator. A typing mistake (`70y` for `7y`) is kept, and paid for, for as long as it says. Removing or shortening `lock` changes only what moves from then on.
+- **Why:** a lock an administrator can lift isn't what a regulation means by write once, read many. S3's governance mode and Azure's unlocked policies can be lifted, so Ductus doesn't use them, nor count them as locks.
+- **What to do:** try it with a bucket of its own and `lock: 2d`. Use it for the interfaces that need it, in their interface.yaml, not for all of them in ductus.yaml. [Locked archives](../operate/retention.md#locked-archives-worm).
+
+## Segments are locked only while every engine on the database is 1.3.8 or later (level 3)
+- **What:** an interface with `archive.cold.lock` moves nothing while an engine older than 1.3.8 runs on the database; the log names it. After a rollback below 1.3.8 with segments locked already, the older engine's daily purge fails if a window would delete one ("archive segment … is locked until …"), and that interface's archive isn't purged until you're back. An older engine can still drop a whole archive month, locked segments' rows included: their objects stay in the store until their dates, with no row naming them.
+- **Why:** older engines don't know about locks. The database refuses the delete of a locked row itself, but not the drop of its month's table.
+- **What to do:** finish upgrades before turning `lock` on, and don't shorten an archive's windows while rolled back.
+
+## A lock covers the messages, not their index (level 4)
+- **What:** the locked object holds the messages as received, a segment each (up to about a megabyte compressed). When each arrived, its MRN, control id, type, status and place in the segment are index rows in Postgres, which its owner can change or delete. Messages younger than `cold.after` aren't locked yet either.
+- **Why:** a Postgres table can always be changed by its owner, so calling it immutable would promise what nothing enforces.
+- **What to do:** keep `after` short (a few days) where messages must be locked early. If the index were lost, the messages can still be read from the objects: the [format](../reference/archive.md) is public.
+
+## Deleting a cold object by hand may only hide it (level 3)
+- **What:** in a bucket or container that keeps versions (every one that can lock does), deleting an object with the store's own tools adds a marker and keeps its bytes. Ductus records each object's version (since 1.3.8) and reads and deletes by it, so a message whose object was deleted that way still reads, and a purge frees the bytes. Segments moved by 1.3.6 or 1.3.7 have no version recorded, so in such a bucket a purge only hides theirs.
+- **Why:** versions exist so that a delete can be undone.
+- **What to do:** in a bucket with versions used before 1.3.8, add a lifecycle rule that deletes noncurrent versions (S3: `NoncurrentVersionExpiration`). It never deletes a locked one.
+
 ## Every engine on the database needs the same `cold_stores` (level 3)
 - **What:** a cold segment's row names its store by the name in `cold_stores`, and each engine reads it through the store its own ductus.yaml gives that name. An engine whose ductus.yaml names no such store can't read it ("no store `offsite` in this engine's ductus.yaml"), and a purge's object deletes it can't do wait in `ductus retention` ("objects of purged segments waiting to be deleted") until an engine that has the store deletes them. Renaming a store orphans every segment moved under the old name.
 - **Why:** the credentials stay with each engine's configuration and secrets, never in the database.

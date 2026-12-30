@@ -61,6 +61,7 @@ Archive.cold: text
 Archive.cold_bytes: integer
 Archive.cold_segments: integer
 Archive.enabled: boolean
+Archive.locked: Locked
 Archive.messages: integer
 Archive.purged_at: text
 Archive.raw_bytes: integer
@@ -882,6 +883,9 @@ LiveUpdate.complete: boolean
 LiveUpdate.drain: DrainStatus
 LiveUpdate.interfaces: list of LiveInterface
 LiveUpdate.removed: list of text
+Locked.first_release: text
+Locked.last_release: text
+Locked.segments: integer
 MadeTests.failed: integer
 MadeTests.passed: integer
 MadeTests.ran: boolean

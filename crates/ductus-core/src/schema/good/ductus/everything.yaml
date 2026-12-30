@@ -19,8 +19,8 @@ quarantined: purge
 archive:
   payloads: 1y
   index: 7y
-  rules: [{ status: filtered, payloads: 0, index: 1y }, { type: "ADT^*", payloads: 30d }]
-  cold: { after: 90d, store: offsite }
+  rules: [{ status: filtered, payloads: 0, index: 1y }, { type: "ADT^*", payloads: 200d }]
+  cold: { after: 90d, store: offsite, lock: 180d }
 auth:
   session: { idle: 30m, max: 1d }
   password: { min_length: 16, words: [stmarys, smh] }

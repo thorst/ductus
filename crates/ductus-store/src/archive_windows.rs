@@ -264,6 +264,26 @@ struct PurgeSegment {
     kinds: Vec<String>,
 }
 
+/// Where a purge's look at the index starts, and what it leaves.
+struct IndexBand {
+    purged_at: Option<DateTime<Utc>>,
+    /// The interface's first archived month, a day before.
+    first: DateTime<Utc>,
+    /// It has locked segments (1.3.8): their rows stay.
+    locks: bool,
+    /// The oldest message of the segments whose lock just ended, purged now.
+    released: Option<DateTime<Utc>>,
+}
+
+/// Which segments a purge looks at.
+#[derive(Clone, Copy)]
+enum Due {
+    /// Those that came past a window since the last purge.
+    Window,
+    /// Those whose lock (1.3.8) ended since the last purge: it had passed over them.
+    Released,
+}
+
 /// One day of index rows per statement: a few hundred thousand rows at most for a busy feed.
 const SLICE: TimeDelta = TimeDelta::days(1);
 
@@ -370,8 +390,22 @@ impl Store {
         }
         let first = first_month.map(|m| m.and_hms_opt(0, 0, 0).unwrap_or_default().and_utc()).unwrap_or(now)
             - TimeDelta::days(1);
-        self.purge_segments(interface, &windows, now, purged_at, &mut out).await?;
-        self.purge_index(interface, &windows, now, purged_at, first, &mut out).await?;
+        // Locked segments (1.3.8) stay until their dates, their index rows with them. The purge only
+        // looks at what came due since the last one, so what a lock held is looked at again on its
+        // release.
+        let locks: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM archive_segments WHERE interface = $1 AND lock_until IS NOT NULL)",
+        )
+        .bind(interface)
+        .fetch_one(&self.pool)
+        .await
+        .context("looking for locked segments")?;
+        self.purge_segments(interface, &windows, now, purged_at, Due::Window, &mut out).await?;
+        let mut released = None;
+        if locks && purged_at.is_some() {
+            released = self.purge_segments(interface, &windows, now, purged_at, Due::Released, &mut out).await?;
+        }
+        self.purge_index(interface, &windows, now, IndexBand { purged_at, first, locks, released }, &mut out).await?;
         sqlx::query("UPDATE archive_progress SET purged_at = $2 WHERE interface = $1")
             .bind(interface)
             .bind(now)
@@ -382,33 +416,43 @@ impl Store {
     }
 
     /// Segments whose longest message is past its payload window, read a thousand at a time from
-    /// those old enough for the shortest (and new enough not to have been looked at before).
+    /// those old enough for the shortest (and new enough not to have been looked at before), or
+    /// from those whose lock ended since the last purge. Answers the oldest deleted segment's first
+    /// message.
     async fn purge_segments(
         &self,
         interface: &str,
         w: &ArchiveWindows,
         now: DateTime<Utc>,
         purged_at: Option<DateTime<Utc>>,
+        due: Due,
         out: &mut ArchivePurged,
-    ) -> Result<()> {
+    ) -> Result<Option<DateTime<Utc>>> {
         let payloads: Vec<i32> = w.classes().into_iter().filter_map(|(p, _)| p).collect();
-        let (Some(shortest), Some(longest)) = (payloads.iter().min(), payloads.iter().max()) else { return Ok(()) };
+        let (Some(shortest), Some(longest)) = (payloads.iter().min(), payloads.iter().max()) else { return Ok(None) };
         let upto = now - TimeDelta::days(*shortest as i64);
-        let from = purged_at.map(|p| p - TimeDelta::days(*longest as i64 + 1));
+        let (since, from) = match due {
+            Due::Window => ("received_to", purged_at.map(|p| p - TimeDelta::days(*longest as i64 + 1))),
+            Due::Released => ("lock_until", purged_at.map(|p| p - TimeDelta::days(1))),
+        };
+        let sql = format!(
+            "SELECT id, received_from, received_to, kinds FROM archive_segments
+             WHERE interface = $1 AND received_to <= $2 AND ($3::timestamptz IS NULL OR {since} > $3) AND id > $4
+               AND (lock_until IS NULL OR lock_until <= $5)
+             ORDER BY id LIMIT 1000"
+        );
+        let mut oldest: Option<DateTime<Utc>> = None;
         let mut after = 0i64;
         loop {
-            let page: Vec<PurgeSegment> = sqlx::query_as(
-                "SELECT id, received_from, received_to, kinds FROM archive_segments
-                 WHERE interface = $1 AND received_to <= $2 AND ($3::timestamptz IS NULL OR received_to > $3) AND id > $4
-                 ORDER BY id LIMIT 1000",
-            )
-            .bind(interface)
-            .bind(upto)
-            .bind(from)
-            .bind(after)
-            .fetch_all(&self.pool)
-            .await
-            .context("reading the archive's segments for the purge")?;
+            let page: Vec<PurgeSegment> = sqlx::query_as(sqlx::AssertSqlSafe(sql.clone()))
+                .bind(interface)
+                .bind(upto)
+                .bind(from)
+                .bind(after)
+                .bind(now)
+                .fetch_all(&self.pool)
+                .await
+                .context("reading the archive's segments for the purge")?;
             let Some(last) = page.last() else { break };
             after = last.id;
             let gone: Vec<&PurgeSegment> = page
@@ -420,6 +464,7 @@ impl Store {
             if gone.is_empty() {
                 continue;
             }
+            oldest = oldest.into_iter().chain(gone.iter().map(|s| s.received_from)).min();
             let started = Instant::now();
             let ids: Vec<i64> = gone.iter().map(|s| s.id).collect();
             let froms: Vec<DateTime<Utc>> = gone.iter().map(|s| s.received_from).collect();
@@ -431,9 +476,9 @@ impl Store {
                             WHERE s.interface = $1 AND s.id = g.id AND s.received_from = g.f
                             RETURNING date_trunc('month', s.received_from AT TIME ZONE 'UTC')::date AS m, s.raw_bytes,
                                       octet_length(s.data) + coalesce(s.cold_bytes, 0) AS stored,
-                                      s.cold_store, s.cold_key, s.cold_bytes),
-                      q AS (INSERT INTO archive_cold_deletes (cold_store, cold_key)
-                            SELECT cold_store, cold_key FROM d WHERE cold_key IS NOT NULL ON CONFLICT DO NOTHING)
+                                      s.cold_store, s.cold_key, s.cold_version, s.cold_bytes),
+                      q AS (INSERT INTO archive_cold_deletes (cold_store, cold_key, cold_version)
+                            SELECT cold_store, cold_key, cold_version FROM d WHERE cold_key IS NOT NULL ON CONFLICT DO NOTHING)
                  SELECT m, count(*), sum(raw_bytes)::bigint, sum(stored)::bigint, count(cold_key),
                         coalesce(sum(cold_bytes), 0)::bigint
                  FROM d GROUP BY m",
@@ -485,18 +530,18 @@ impl Store {
             tx.commit().await.context("committing the archive's purge")?;
             pause(started).await;
         }
-        Ok(())
+        Ok(oldest)
     }
 
     /// Index rows past their class's window, a day's slice per statement, from where the last
-    /// purge left off (or the interface's first archived month).
+    /// purge left off (or the interface's first archived month). With `locks`, a locked segment's
+    /// rows stay, and the slices start at the oldest one just released (what its lock held back).
     async fn purge_index(
         &self,
         interface: &str,
         w: &ArchiveWindows,
         now: DateTime<Utc>,
-        purged_at: Option<DateTime<Utc>>,
-        first: DateTime<Utc>,
+        band: IndexBand,
         out: &mut ArchivePurged,
     ) -> Result<()> {
         let classes: Vec<(Option<usize>, i32)> = w
@@ -506,14 +551,24 @@ impl Store {
             .filter_map(|(i, r)| r.index.map(|d| (Some(i), d)))
             .chain(w.index.map(|d| (None, d)))
             .collect();
+        let IndexBand { purged_at, first, locks, released } = band;
         let (patterns, statuses) = (w.like_patterns(), w.statuses());
+        let unlocked = match locks {
+            false => "",
+            true => {
+                "AND NOT EXISTS (SELECT 1 FROM archive_segments g WHERE g.interface = i.interface
+                                 AND g.id = i.segment_id AND g.lock_until > $6)"
+            }
+        };
         for (class, days) in classes {
             let window = TimeDelta::days(days as i64);
             let upto = now - window;
             let mut from = purged_at.map_or(first, |p| p - window - TimeDelta::days(1)).max(first);
+            // A slice leaves out its own start: from just before it, or the oldest row would stay.
+            from = from.min(released.map_or(from, |r| r - TimeDelta::seconds(1)));
             let sql = format!(
                 "WITH d AS (DELETE FROM archive_index i
-                            WHERE i.interface = $1 AND i.received_at > $2 AND i.received_at <= $3 AND {}
+                            WHERE i.interface = $1 AND i.received_at > $2 AND i.received_at <= $3 AND {} {unlocked}
                             RETURNING date_trunc('month', i.received_at AT TIME ZONE 'UTC')::date AS m)
                  SELECT m, count(*) FROM d GROUP BY m",
                 w.class_sql(class, 4, 5)
@@ -522,15 +577,17 @@ impl Store {
                 let to = (from + SLICE).min(upto);
                 let started = Instant::now();
                 let mut tx = self.pool.begin().await?;
-                let deleted: Vec<(chrono::NaiveDate, i64)> = sqlx::query_as(sqlx::AssertSqlSafe(sql.clone()))
+                let mut delete = sqlx::query_as(sqlx::AssertSqlSafe(sql.clone()))
                     .bind(interface)
                     .bind(from)
                     .bind(to)
                     .bind(&patterns)
-                    .bind(&statuses)
-                    .fetch_all(&mut *tx)
-                    .await
-                    .context("deleting archive index rows past their window")?;
+                    .bind(&statuses);
+                if locks {
+                    delete = delete.bind(now);
+                }
+                let deleted: Vec<(chrono::NaiveDate, i64)> =
+                    delete.fetch_all(&mut *tx).await.context("deleting archive index rows past their window")?;
                 let total: i64 = deleted.iter().map(|(_, n)| n).sum();
                 if total > 0 {
                     // The progress row before the months' (a step's order).
@@ -606,9 +663,20 @@ impl Store {
                 .await
                 .context("reading the catalog")?;
             if exists {
+                // A month with a locked segment (1.3.8) waits for its last date.
+                let locked: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+                    "SELECT EXISTS (SELECT 1 FROM {segments} WHERE lock_until > $1)"
+                )))
+                .bind(now)
+                .fetch_one(&self.pool)
+                .await
+                .with_context(|| format!("looking for locked segments in {segments}"))?;
+                if locked {
+                    continue;
+                }
                 sqlx::query(sqlx::AssertSqlSafe(format!(
-                    "INSERT INTO archive_cold_deletes (cold_store, cold_key)
-                     SELECT cold_store, cold_key FROM {segments} WHERE cold_key IS NOT NULL ON CONFLICT DO NOTHING"
+                    "INSERT INTO archive_cold_deletes (cold_store, cold_key, cold_version)
+                     SELECT cold_store, cold_key, cold_version FROM {segments} WHERE cold_key IS NOT NULL ON CONFLICT DO NOTHING"
                 )))
                 .execute(&self.pool)
                 .await
