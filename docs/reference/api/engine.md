@@ -530,6 +530,7 @@ An interface's own `console` level for a while.
 | `interfaces` | number |  |
 | `isolates` | list of [`IsolateInfo`](#isolateinfo) | Each worker thread's JavaScript isolate, by thread name: its heap and garbage collections as of its last collection (an isolate that allocates nothing collects nothing: its numbers then stand still, since nothing changed). |
 | `lanes` (optional) | number or null | How many lanes this cluster member reads (the coordinator leases each lane of a clustered interface to one member). Absent: not in a cluster. |
+| `lookups` | [`LookupsHeld`](#lookupsheld) | The cache every interface's lookups share (`cache` in the code). |
 | `others` | list of [`OtherEngine`](#otherengine) | Other engines running on this database, oldest first, and the interfaces each runs. An interface runs on one engine at a time. |
 | `pools` (optional) | list of text or null | A cluster member's pools (`ductus run --pool`): it runs only the interfaces whose `pool:` is one of them. Absent: the pool `default`, or not in a cluster. |
 | `releases` (optional) | [`ReleaseMode`](#releasemode) or null |  |
@@ -1014,6 +1015,16 @@ A link-sourced interface's pause: its sending engines hold their messages.
 | `interfaces` | list of [`LiveInterface`](#liveinterface) |  |
 | `removed` | list of text | Interfaces in the previous update that the engine no longer runs (empty when `complete`). |
 
+### `LookupsHeld`
+
+What the shared lookup cache holds (never the answers themselves: they may be patient data).
+
+| Field | Type | |
+|---|---|---|
+| `answers` | number |  |
+| `bytes` | number | About how much memory they take. |
+| `limit_bytes` | number | The most it may hold (`lookups.cache_mb` in ductus.yaml). |
+
 ### `MemberTraffic`
 
 | Field | Type | |
@@ -1160,8 +1171,10 @@ What to reload with.
 |---|---|---|
 | `calls` | [`Timing`](#timing) |  |
 | `errors` | number | Calls that failed (network, SQL, timeout; an HTTP error status is an answer, not a failure). |
+| `kept` | number | Lookups answered from the shared cache instead of a call. |
 | `kind` | text | `db`, `api` or `fetch`. |
 | `name` | text |  |
+| `stale` | number | Lookups answered with a kept answer past its time, as the source couldn't be reached. |
 
 ### `SourceAllow`
 

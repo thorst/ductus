@@ -97,16 +97,33 @@ const BASE = `
 
   type Param = string | number | boolean | null;
   type Row = Record<string, unknown>;
+  /** For lookups: whether an answer kept from an earlier one will do. */
+  export interface CacheOptions {
+    /**
+     * Use an answer up to this old instead of asking again: "30s", "15m", "1h", "7d". Kept by the
+     * engine for every interface that asks the same; nothing found isn't kept. Default: always ask.
+     */
+    cache?: string;
+    /**
+     * With \`cache\`: how long past that an answer may still be used when the source can't be reached
+     * (the engine logs it). Default: not at all, the message waits.
+     */
+    stale?: string;
+  }
+
   /** A database defined in resources.yaml. */
   export interface Database {
     /**
      * Rows as objects. Use $1, $2... placeholders on Postgres and SQL Server alike; cast in SQL if
      * needed: \`$1::int\` (Postgres), \`CAST($1 AS varchar(20))\` (SQL Server sends text as nvarchar, so
-     * cast it when comparing with an indexed varchar column).
+     * cast it when comparing with an indexed varchar column). \`{ cache: "1h" }\` for what changes
+     * rarely.
      */
     query<T = Row>(sql: string, params?: Param[]): Promise<T[]>;
+    query<T = Row>(sql: string, params: Param[], options?: CacheOptions): Promise<T[]>;
     /** The first row, or null. */
     one<T = Row>(sql: string, params?: Param[]): Promise<T | null>;
+    one<T = Row>(sql: string, params: Param[], options?: CacheOptions): Promise<T | null>;
     /** Run a statement; returns rows affected. */
     execute(sql: string, params?: Param[]): Promise<number>;
   }
@@ -132,6 +149,16 @@ const BASE = `
      * (order is kept). false: those statuses come back as responses, and network errors throw ordinary errors.
      */
     retry?: boolean;
+    /**
+     * Use an answer up to this old instead of asking again: "30s", "15m", "1h", "7d". Kept by the
+     * engine for every interface that asks the same; nothing found isn't kept. Default: always ask.
+     */
+    cache?: string;
+    /**
+     * With \`cache\`: how long past that an answer may still be used when the source can't be reached
+     * (the engine logs it). Default: not at all, the message waits.
+     */
+    stale?: string;
   }
   /** An HTTP response. The body is already read, so \`text()\` and \`json()\` need no \`await\`. */
   export class FetchResponse {

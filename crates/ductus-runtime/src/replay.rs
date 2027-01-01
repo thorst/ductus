@@ -23,7 +23,7 @@ use crate::worker::{self, Outcome};
 use anyhow::{Context, Result, anyhow, bail};
 use chrono::{DateTime, Utc};
 use ductus_core::{Environment, InterfaceConfig};
-use ductus_script::{BoxFuture, FetchRequest, FetchResponse, Isolate, Services};
+use ductus_script::{BoxFuture, FetchRequest, FetchResponse, Isolate, Keep, Services};
 use ductus_store::{MessageRef, Recorded, Store};
 use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
@@ -174,7 +174,9 @@ pub async fn start(options: Options) -> Result<(Vec<String>, mpsc::Receiver<Resu
     let heap_mb = settings.isolates.heap_mb;
     let certificates = crate::tls::Certificates::load(&resources.certificates)?;
     let shared = Arc::new(
-        SharedServices::read_only(env, &resources, &certificates)?.fetch_allow(settings.fetch_destinations()?),
+        SharedServices::read_only(env, &resources, &certificates)?
+            .fetch_allow(settings.fetch_destinations()?)
+            .lookups_of(&settings.lookups),
     );
     let store = Store::connect_read_only(&options.database_url).await?;
     let names: Vec<String> = configs.iter().map(|c| c.name.clone()).collect();
@@ -429,6 +431,11 @@ impl Services for ReplayServices {
     fn db_query(&self, resource: &str, sql: &str, params: Vec<serde_json::Value>) -> BoxFuture<Vec<serde_json::Value>> {
         self.calls.borrow_mut().lookups += 1;
         self.inner.db_query(resource, sql, params)
+    }
+
+    fn db_kept(&self, resource: &str, sql: &str, params: Vec<serde_json::Value>, keep: Keep) -> BoxFuture<String> {
+        self.calls.borrow_mut().lookups += 1;
+        self.inner.db_kept(resource, sql, params, keep)
     }
 
     fn db_execute(&self, resource: &str, _sql: &str, _params: Vec<serde_json::Value>) -> BoxFuture<u64> {

@@ -31,7 +31,7 @@ use ductus_core::config::{Isolation, Source, Split};
 use ductus_core::format::Format;
 use ductus_core::split::{Records, Splitter};
 use ductus_core::{Environment, InterfaceConfig};
-use ductus_script::{BoxFuture, FetchRequest, FetchResponse, Function, FunctionId, Isolate, Runaway, Services};
+use ductus_script::{BoxFuture, FetchRequest, FetchResponse, Function, FunctionId, Isolate, Keep, Runaway, Services};
 use ductus_store::MessageRef;
 use serde::Serialize;
 use std::cell::RefCell;
@@ -424,7 +424,8 @@ impl Real {
             // The services keep an environment of their own (a deploy can swap it).
             Arc::new(
                 SharedServices::new(Environment::load(root, &env.name)?, &resources, &certificates)?
-                    .fetch_allow(settings.fetch_destinations()?),
+                    .fetch_allow(settings.fetch_destinations()?)
+                    .lookups_of(&settings.lookups),
             )
         };
         let own = {
@@ -1263,6 +1264,10 @@ struct RealServices {
 impl Services for RealServices {
     fn db_query(&self, resource: &str, sql: &str, params: Vec<serde_json::Value>) -> BoxFuture<Vec<serde_json::Value>> {
         self.recorder.time("db", resource, false, self.inner.db_query(resource, sql, params))
+    }
+
+    fn db_kept(&self, resource: &str, sql: &str, params: Vec<serde_json::Value>, keep: Keep) -> BoxFuture<String> {
+        self.recorder.time("db", resource, false, self.inner.db_kept(resource, sql, params, keep))
     }
 
     fn db_execute(&self, resource: &str, sql: &str, params: Vec<serde_json::Value>) -> BoxFuture<u64> {

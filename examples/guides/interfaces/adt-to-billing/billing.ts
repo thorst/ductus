@@ -23,13 +23,9 @@ export async function transform(msg: Message, meta: Meta) {
 }
 
 // Providers' NPIs by the EHR's id, kept for an hour: they rarely change, and messages come often.
-const npis = new Map<string, { npi: string; until: number }>();
-
 async function npiOf(ehrId: string): Promise<string> {
-  const known = npis.get(ehrId);
-  if (known && known.until > Date.now()) return known.npi;
-  const row = await db("provider_db").one<{ npi: string }>("SELECT npi FROM providers WHERE ehr_id = $1", [ehrId]);
+  const sql = "SELECT npi FROM providers WHERE ehr_id = $1";
+  const row = await db("provider_db").one<{ npi: string }>(sql, [ehrId], { cache: "1h" });
   if (!row) throw quarantine(`provider ${ehrId} has no NPI in provider_db`);
-  npis.set(ehrId, { npi: row.npi, until: Date.now() + 60 * 60 * 1000 });
   return row.npi;
 }

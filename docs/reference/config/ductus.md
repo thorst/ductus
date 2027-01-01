@@ -48,6 +48,20 @@ How much replaced code, in MB, an isolate may hold before the engine gives its t
 
 A move resets the module-level state of every interface on that thread (a cache, a counter), as a restart does; each interface pauses only while it moves (the message in hand finishes first). It happens only after a deploy, never on a timer. Raise it to move less often on a server with memory to spare; lower it on a small one. A fraction is allowed. Default: `64`. Example: `isolates: { superseded_mb: 128 }`.
 
+### `lookups`
+
+**Type:** settings, below
+
+The cache every interface's lookups share, for those whose code says how long an answer may be used (`db("x").one(sql, params, { cache: "1h" })`). Default: `cache_mb: 64`.
+
+### `lookups.cache_mb`
+
+**Type:** number
+
+The most memory, in MB, the engine keeps lookups' answers in. Past it, those used longest ago go first, and are asked for again when next needed; an answer over 1 MB is never kept. It is memory of the engine's process, beside the isolates' heaps, used only as answers come in: a project whose code never says `cache` uses none. Count on up to half as much again for the process (a full cache of 64 MB of small answers took 95 MB).
+
+The default holds about 200,000 rows of a provider's id and number. Raise it when a busy feed's answers are asked for again before their time is up (the resource's `kept` stays low against its calls); `0` keeps nothing, so every lookup is asked. Default: `64`. Example: `lookups: { cache_mb: 256 }`.
+
 ### `require_about`
 
 **Type:** `true` or `false`

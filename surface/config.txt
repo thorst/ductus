@@ -179,6 +179,8 @@ ductus.yaml link.tls: ListenTls
 ductus.yaml link: LinkSettings
 ductus.yaml listeners.max_connections: number
 ductus.yaml listeners: ListenerSettings
+ductus.yaml lookups.cache_mb: number
+ductus.yaml lookups: Lookups
 ductus.yaml owners.<name>.email: text, or a list
 ductus.yaml owners: map of OwnerContact
 ductus.yaml ports.http: port range (6661-6699)

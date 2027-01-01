@@ -282,6 +282,24 @@ pub const METRICS: &[Metric] = &[
         help: "Calls that failed (network, SQL, timeout).",
     },
     Metric {
+        name: "ductus_lookup_cache_hits_total",
+        kind: "counter",
+        labels: "kind, resource",
+        help: "Lookups answered from the engine's shared cache (`cache` in the code) instead of a call.",
+    },
+    Metric {
+        name: "ductus_lookup_cache_stale_total",
+        kind: "counter",
+        labels: "kind, resource",
+        help: "Lookups answered with a kept answer past its time, because the source couldn't be reached (`stale` in the code).",
+    },
+    Metric {
+        name: "ductus_lookup_cache_bytes",
+        kind: "gauge",
+        labels: "",
+        help: "Memory the shared lookup cache holds now, about (at most `lookups.cache_mb`).",
+    },
+    Metric {
         name: "ductus_heap_used_bytes",
         kind: "gauge",
         labels: "thread, interface",
@@ -604,6 +622,16 @@ pub(crate) async fn collect(engine: &Shared, out: &mut (impl Sink + Send)) -> an
     for (kind, name, s) in engine.calls.all() {
         out.sample(&[("kind", kind), ("resource", name)], stats::get(&s.errors).into());
     }
+    family(out, "ductus_lookup_cache_hits_total");
+    for (kind, name, s) in engine.calls.all() {
+        out.sample(&[("kind", kind), ("resource", name)], stats::get(&s.kept).into());
+    }
+    family(out, "ductus_lookup_cache_stale_total");
+    for (kind, name, s) in engine.calls.all() {
+        out.sample(&[("kind", kind), ("resource", name)], stats::get(&s.stale).into());
+    }
+    family(out, "ductus_lookup_cache_bytes");
+    out.sample(&[], (engine.lookups.held().bytes as u64).into());
 
     // Each isolate as of its last collection (written by V8's GC callbacks: nothing waits here).
     let isolates = engine.isolates.read();

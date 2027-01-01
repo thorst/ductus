@@ -351,9 +351,34 @@ pub struct CallStats {
     /// Calls that failed (any error: network, SQL, timeout). HTTP answers with an error status
     /// count as calls, not errors: the code decides what they mean.
     pub errors: AtomicU64,
+    /// Answers given from the shared cache instead of a call (`{ cache: "1h" }`).
+    pub kept: AtomicU64,
+    /// Of answers past their time, those given because the source couldn't be reached (`stale`).
+    pub stale: AtomicU64,
+    /// When that was last logged.
+    stale_told: std::sync::Mutex<Option<std::time::Instant>>,
 }
 
+/// How often the log says a source's old answers are in use.
+const STALE_TOLD_EVERY: std::time::Duration = std::time::Duration::from_secs(60);
+
 impl CallStats {
+    /// Count an old answer used in place of `name`'s, and say so at most once a minute.
+    pub fn used_stale(&self, kind: &str, name: &str) {
+        add(&self.stale);
+        let mut told = self.stale_told.lock().unwrap_or_else(|e| e.into_inner());
+        if told.is_none_or(|t| t.elapsed() >= STALE_TOLD_EVERY) {
+            *told = Some(std::time::Instant::now());
+            let used = get(&self.stale);
+            tracing::warn!(
+                kind,
+                resource = name,
+                used,
+                "can't be reached: answers kept past their time are used (`stale`)"
+            );
+        }
+    }
+
     /// Time a call and count it.
     pub async fn time<T>(&self, call: impl Future<Output = anyhow::Result<T>>) -> anyhow::Result<T> {
         let started = std::time::Instant::now();
@@ -395,6 +420,11 @@ impl ResourceCalls {
     /// A database's stats; `None` for a name resources.yaml doesn't have (that call fails anyway).
     pub fn db(&self, name: &str) -> Option<&CallStats> {
         self.named.get(&("db", name.to_string()))
+    }
+
+    /// The stats of `kind` (`db`, `api` or `fetch`) `name`.
+    pub fn of(&self, kind: &'static str, name: &str) -> Option<&CallStats> {
+        if kind == "fetch" { Some(&self.fetch) } else { self.named.get(&(kind, name.to_string())) }
     }
 
     /// Every resource's stats: (kind, name, stats), `fetch` last.

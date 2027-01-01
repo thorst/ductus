@@ -189,6 +189,7 @@ pub const ACCESS: &[(&str, &str, &str)] = &[
     ("GET", "/drain", "signed"),
     ("POST", "/drain", "operator"),
     ("DELETE", "/drain", "operator"),
+    ("POST", "/lookups/clear", "operator"),
     ("POST", "/doctor", "operator"),
     ("GET", "/doctor/runs", "operator"),
     ("GET", "/doctor/runs/{id}", "operator"),

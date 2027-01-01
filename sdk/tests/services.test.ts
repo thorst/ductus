@@ -110,3 +110,16 @@ test("api(name): paths, verbs and the API's own timeout; mocked per API", async 
   mock.api("empi", { status: 503, body: "down" });
   await expect(api("empi").get("/patients/2?key=SECRET")).toReject('[ductus:transient] api("empi") GET /patients/2 returned 503: down');
 });
+
+test("cache: a mock is asked every time, and a wrong time says what it takes", async () => {
+  const queries = mock.db("ref", [{ n: 1 }]);
+  await db("ref").one("SELECT n", [], { cache: "1h" });
+  expect(await db("ref").query("SELECT n", [], { cache: "15m", stale: "1d" })).toEqual([{ n: 1 }]);
+  expect(queries.length).toBe(2);
+  await expect(db("ref").one("SELECT n", [], { cache: "an hour" })).toReject('such as "30s", "15m", "1h" or "7d"');
+  await expect(db("ref").one("SELECT n", [], { cache: "0s" })).toReject("how long");
+  await expect(db("ref").one("SELECT n", [], { stale: "1d" })).toReject("`stale` needs `cache`");
+  mock.api("codes", { body: { ok: true } });
+  expect((await api("codes").get("/a", { cache: "1d" })).json()).toEqual({ ok: true });
+  await expect(api("codes").fetch("/a", { body: {}, cache: "1d" })).toReject("is for GET");
+});

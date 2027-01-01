@@ -351,6 +351,7 @@ pub async fn serve(root: &Path, env: &str, interface: &str) -> Result<()> {
         let consoles = Arc::new(ductus_core::console::Consoles::new(env.console()));
         let shared = crate::services::SharedServices::new(env, &resources, &certificates)?
             .fetch_allow(settings.fetch_destinations()?)
+            .lookups_of(&settings.lookups)
             .with_consoles(consoles);
         anyhow::Ok((config, Arc::new(shared), settings.isolates.heap_mb))
     };

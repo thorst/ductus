@@ -1446,7 +1446,7 @@ fn resolve(from: &str, specifier: &str, exists: impl Fn(&str) -> bool) -> Option
     candidates.into_iter().find(|c| exists(c))
 }
 
-/// `a/./b/../c` → `a/c` (a leading `/` or drive kept).
+/// `a/./b/../c` → `a/c` (a leading `/`, drive or `//server` kept).
 fn normalize(path: &str) -> String {
     let mut parts: Vec<&str> = Vec::new();
     for (i, part) in path.split('/').enumerate() {
@@ -1461,6 +1461,9 @@ fn normalize(path: &str) -> String {
         }
     }
     let joined = parts.join("/");
+    if path.starts_with("//") {
+        return format!("/{joined}"); // a Windows share
+    }
     if path.starts_with('/') && !joined.starts_with('/') { format!("/{joined}") } else { joined }
 }
 
@@ -1503,7 +1506,7 @@ mod tests {
 
     #[test]
     fn resolves_as_bundler_resolution_does() {
-        let files = ["/p/a.ts", "/p/lib/b.ts", "/p/lib/index.ts", "/p/c.d.ts", "D:/w/x.ts"];
+        let files = ["/p/a.ts", "/p/lib/b.ts", "/p/lib/index.ts", "/p/c.d.ts", "D:/w/x.ts", "//nas/share/x.ts"];
         let exists = |k: &str| files.contains(&k);
         assert_eq!(resolve("/p/i/t.ts", "../a.ts", exists).as_deref(), Some("/p/a.ts"));
         assert_eq!(resolve("/p/t.ts", "./lib/b", exists).as_deref(), Some("/p/lib/b.ts"));
@@ -1511,6 +1514,7 @@ mod tests {
         assert_eq!(resolve("/p/t.ts", "./lib", exists).as_deref(), Some("/p/lib/index.ts"));
         assert_eq!(resolve("/p/t.ts", "./c", exists).as_deref(), Some("/p/c.d.ts"));
         assert_eq!(resolve("D:/w/sub/t.ts", "../x.ts", exists).as_deref(), Some("D:/w/x.ts"));
+        assert_eq!(resolve("//nas/share/i/t.ts", "../x.ts", exists).as_deref(), Some("//nas/share/x.ts"));
         assert_eq!(resolve("/p/t.ts", "@ductus/sdk", exists), None);
         assert_eq!(resolve("/p/t.ts", "./missing.ts", exists), None);
     }

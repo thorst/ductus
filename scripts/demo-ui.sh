@@ -162,11 +162,13 @@ export const isUnknown = (mrn: string): boolean => !isKnown(mrn);
 export const TEST_PATIENTS: readonly string[] = ["999999"];
 EOF
 cat >"$P/interfaces/orders/transform.ts" <<'EOF'
-import { quarantine, type Message } from "@ductus/sdk";
+import { fetch, quarantine, type Message } from "@ductus/sdk";
 import { isKnown, isUnknown } from "../../lib/patients.ts";
-export function transform(msg: Message) {
+export async function transform(msg: Message) {
   const mrn = msg.get("PID-3.1");
   if (!isKnown(mrn) || isUnknown(mrn)) throw quarantine("unknown patient 100003 in the order system");
+  // Any answer will do: asked once, then from the lookup cache (1.4.11).
+  await fetch("http://127.0.0.1:7794/api/v1/health", { cache: "1h" });
   return msg;
 }
 EOF

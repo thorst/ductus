@@ -62,6 +62,10 @@ pub struct Settings {
     /// Default: `heap_mb: 512`, `superseded_mb: 64`.
     #[serde(default)]
     pub isolates: Isolates,
+    /// The cache every interface's lookups share, for those whose code says how long an answer may
+    /// be used (`db("x").one(sql, params, { cache: "1h" })`). Default: `cache_mb: 64`.
+    #[serde(default)]
+    pub lookups: Lookups,
     /// Make `ductus validate` fail (not only warn) when an interface doesn't name the application
     /// or vendor on each side in `about:`, so `ductus impact` never misses one. Turn it on once
     /// the existing interfaces are documented, and every new one must be. Default: `false`.
@@ -795,6 +799,40 @@ impl Isolates {
     /// `superseded_mb` in bytes.
     pub fn superseded_bytes(&self) -> usize {
         (self.superseded_mb * 1024.0 * 1024.0) as usize
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct Lookups {
+    /// The most memory, in MB, the engine keeps lookups' answers in. Past it, those used longest
+    /// ago go first, and are asked for again when next needed; an answer over 1 MB is never kept.
+    /// It is memory of the engine's process, beside the isolates' heaps, used only as answers come
+    /// in: a project whose code never says `cache` uses none. Count on up to half as much again for
+    /// the process (a full cache of 64 MB of small answers took 95 MB).
+    ///
+    /// The default holds about 200,000 rows of a provider's id and number. Raise it when a busy
+    /// feed's answers are asked for again before their time is up (the resource's `kept` stays low
+    /// against its calls); `0` keeps nothing, so every lookup is asked. Default: `64`. Example:
+    /// `lookups: { cache_mb: 256 }`.
+    #[serde(default = "default_cache_mb")]
+    pub cache_mb: usize,
+}
+
+impl Default for Lookups {
+    fn default() -> Self {
+        Self { cache_mb: default_cache_mb() }
+    }
+}
+
+fn default_cache_mb() -> usize {
+    64
+}
+
+impl Lookups {
+    pub fn cache_bytes(&self) -> usize {
+        self.cache_mb.saturating_mul(1 << 20)
     }
 }
 

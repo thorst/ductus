@@ -22,7 +22,7 @@ pub use analysis::{
 pub use guard::{Cause, DebugSwitch};
 pub use heap::{GcKind, Heap, HeapWatch};
 pub use inspect::{FromIsolate, InspectorSessions, ToIsolate};
-pub use ops::{BoxFuture, FetchRequest, FetchResponse, KILL, QUARANTINE, Services, TRANSIENT};
+pub use ops::{BoxFuture, FetchRequest, FetchResponse, KILL, Keep, QUARANTINE, Services, TRANSIENT};
 
 use anyhow::{Context, Result, anyhow, bail};
 use deno_core::error::JsError;

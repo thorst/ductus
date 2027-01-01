@@ -1,6 +1,7 @@
 //! Engine services for interface code: named database pools, HTTP requests, environment
 //! variables, secrets.
 
+use crate::lookup_cache::{self, Answer, LookupCache, Says};
 use crate::mssql;
 use crate::stats::ResourceCalls;
 use anyhow::{Result, anyhow, bail};
@@ -8,7 +9,7 @@ use ductus_core::console::Consoles;
 use ductus_core::pgtls::SslMode;
 use ductus_core::resources::{Api, Database, DbConnection};
 use ductus_core::{Environment, InterfaceConfig, Resources};
-use ductus_script::{BoxFuture, FetchRequest, FetchResponse, Services, TRANSIENT};
+use ductus_script::{BoxFuture, FetchRequest, FetchResponse, Keep, Services, TRANSIENT};
 use serde_json::Value;
 use sqlx::postgres::{PgConnectOptions, PgPool, PgSslMode};
 use std::collections::{BTreeMap, HashMap};
@@ -73,6 +74,8 @@ pub struct SharedServices {
     api_http: BTreeMap<String, reqwest::Client>,
     /// Each resource's calls: counted and timed.
     calls: Arc<ResourceCalls>,
+    /// Answers the code asked to keep, for every interface (`lookups.cache_mb`).
+    lookups: Arc<LookupCache>,
     /// Each worker thread's isolate: its heap and collections (`stats::Isolates`).
     isolates: Arc<crate::stats::Isolates>,
     /// Database and HTTP calls run on the engine's main (multi-threaded) runtime. A socket is served by
@@ -147,6 +150,7 @@ impl SharedServices {
             api_plain,
             api_http,
             calls: Arc::new(ResourceCalls::new(resources.databases.keys().cloned(), resources.apis.keys().cloned())),
+            lookups: Arc::new(LookupCache::new(ductus_core::settings::Lookups::default().cache_bytes())),
             isolates: Arc::default(),
             io: tokio::runtime::Handle::current(),
         })
@@ -157,6 +161,15 @@ impl SharedServices {
     pub fn fetch_allow(self, allow: Option<ductus_core::allow::Destinations>) -> Self {
         let fetch_guard = crate::fetch_guard::Guard::fetch(allow);
         Self { http: fetch_client(&fetch_guard), fetch_guard, ..self }
+    }
+
+    /// How much the shared cache may hold (`lookups.cache_mb`).
+    pub(crate) fn lookups_of(self, settings: &ductus_core::settings::Lookups) -> Self {
+        Self { lookups: Arc::new(LookupCache::new(settings.cache_bytes())), ..self }
+    }
+
+    pub(crate) fn lookups(&self) -> Arc<LookupCache> {
+        self.lookups.clone()
     }
 
     /// The engine's `console` levels, made before these services (the key thread has them too).
@@ -546,25 +559,102 @@ impl EngineServices {
         self.shared.isolates()
     }
 
+    /// The answer under `key`, kept or from `ask`; counted for the resource. `ask` is boxed: a query's
+    /// future is large, and a debug build copies it at each layer until a thread's 2 MB are gone.
+    fn kept(
+        &self,
+        kind: &'static str,
+        name: String,
+        key: String,
+        keep: Keep,
+        ask: futures_util::future::BoxFuture<'static, Result<Answer>>,
+    ) -> BoxFuture<String> {
+        let keep =
+            lookup_cache::Keep { fresh: Duration::from_millis(keep.fresh), stale: Duration::from_millis(keep.stale) };
+        let shared = self.shared.clone();
+        // Kept already: answered here, without a trip to the engine's runtime.
+        if let Some(text) = shared.lookups.fresh(&key, keep) {
+            if let Some(stats) = shared.calls.of(kind, &name) {
+                crate::stats::add(&stats.kept);
+            }
+            return Box::pin(std::future::ready(Ok(text.to_string())));
+        }
+        self.shared.spawn(async move {
+            let down = |error: &str| error.contains(ductus_script::TRANSIENT);
+            let (text, from) = shared.lookups.get(key.into(), keep, down, || ask).await?;
+            if let Some(stats) = shared.calls.of(kind, &name) {
+                match from {
+                    lookup_cache::From::Source => {}
+                    lookup_cache::From::Cache => crate::stats::add(&stats.kept),
+                    lookup_cache::From::Stale => stats.used_stale(kind, &name),
+                }
+            }
+            Ok(text.to_string())
+        })
+    }
+
     /// The name of the environment the code reads now (an `isolation: process` child loads it).
     pub(crate) fn environment_name(&self) -> String {
         self.shared.environment().name.clone()
     }
 }
 
+async fn query(
+    shared: Arc<SharedServices>,
+    own: Pools,
+    resource: String,
+    sql: String,
+    params: Vec<Value>,
+) -> Result<Vec<Value>> {
+    let call = async {
+        match shared.pool(&own, &resource)? {
+            Pool::Postgres(p) => postgres_query(p, &sql, params).await,
+            Pool::Sqlserver(p) => p.query(&sql, params).await,
+        }
+    };
+    SharedServices::timed(shared.calls.db(&resource), call).await
+}
+
+async fn send(shared: Arc<SharedServices>, request: FetchRequest) -> Result<FetchResponse> {
+    let api = request.api.clone();
+    let stats = shared.calls.http(api.as_deref());
+    // `api()` on its API's client (its own when it names TLS settings); `fetch()` on the
+    // guarded one.
+    let (client, guard) = match &api {
+        Some(a) => (shared.api_http.get(a).unwrap_or(&shared.api_plain), &crate::fetch_guard::Guard::LINK_LOCAL),
+        None => (&shared.http, &*shared.fetch_guard),
+    };
+    let token = api.as_ref().and_then(|a| shared.tokens.get(a));
+    SharedServices::timed(stats, async {
+        with_token(token, resolve_api(&shared.apis, request)?, |r| http_fetch(client, guard, r)).await
+    })
+    .await
+}
+
 impl Services for EngineServices {
     fn db_query(&self, resource: &str, sql: &str, params: Vec<Value>) -> BoxFuture<Vec<Value>> {
         let (shared, own) = (self.shared.clone(), self.own.clone());
-        let (resource, sql) = (resource.to_string(), sql.to_string());
-        self.shared.spawn(async move {
-            let call = async {
-                match shared.pool(&own, &resource)? {
-                    Pool::Postgres(p) => postgres_query(p, &sql, params).await,
-                    Pool::Sqlserver(p) => p.query(&sql, params).await,
-                }
-            };
-            SharedServices::timed(shared.calls.db(&resource), call).await
-        })
+        self.shared.spawn(query(shared, own, resource.to_string(), sql.to_string(), params))
+    }
+
+    fn db_kept(&self, resource: &str, sql: &str, params: Vec<Value>, keep: Keep) -> BoxFuture<String> {
+        let key = match serde_json::to_string(&("db", resource, sql, &params)) {
+            Ok(key) => key,
+            Err(e) => return Box::pin(std::future::ready(Err(e.into()))),
+        };
+        let (shared, own) = (self.shared.clone(), self.own.clone());
+        let asked = Box::pin(query(shared, own, resource.to_string(), sql.to_string(), params));
+        self.kept(
+            "db",
+            resource.to_string(),
+            key,
+            keep,
+            Box::pin(async move {
+                let rows = asked.await?;
+                let says = if rows.is_empty() { Says::Nothing } else { Says::This };
+                Ok(Answer { text: serde_json::to_string(&rows)?.into(), says })
+            }),
+        )
     }
 
     fn db_execute(&self, resource: &str, sql: &str, params: Vec<Value>) -> BoxFuture<u64> {
@@ -582,24 +672,31 @@ impl Services for EngineServices {
     }
 
     fn fetch(&self, request: FetchRequest) -> BoxFuture<FetchResponse> {
-        let shared = self.shared.clone();
-        self.shared.spawn(async move {
-            let api = request.api.clone();
-            let stats = shared.calls.http(api.as_deref());
-            // `api()` on its API's client (its own when it names TLS settings); `fetch()` on the
-            // guarded one.
-            let (client, guard) = match &api {
-                Some(a) => {
-                    (shared.api_http.get(a).unwrap_or(&shared.api_plain), &crate::fetch_guard::Guard::LINK_LOCAL)
-                }
-                None => (&shared.http, &*shared.fetch_guard),
-            };
-            let token = api.as_ref().and_then(|a| shared.tokens.get(a));
-            SharedServices::timed(stats, async {
-                with_token(token, resolve_api(&shared.apis, request)?, |r| http_fetch(client, guard, r)).await
-            })
-            .await
-        })
+        let Some(keep) = request.keep.filter(|_| request.method.eq_ignore_ascii_case("GET")) else {
+            return self.shared.spawn(send(self.shared.clone(), request));
+        };
+        let key = match serde_json::to_string(&("http", &request.api, &request.url, &request.headers)) {
+            Ok(key) => key,
+            Err(e) => return Box::pin(std::future::ready(Err(e.into()))),
+        };
+        let (kind, name) = request.api.clone().map_or(("fetch", "fetch".to_string()), |a| ("api", a));
+        let asked = Box::pin(send(self.shared.clone(), request));
+        let text = self.kept(
+            kind,
+            name,
+            key,
+            keep,
+            Box::pin(async move {
+                let answer = asked.await?;
+                let says = match answer.status {
+                    200..300 => Says::This,
+                    408 | 429 | 500.. => Says::Trouble,
+                    _ => Says::Nothing,
+                };
+                Ok(Answer { text: serde_json::to_string(&answer)?.into(), says })
+            }),
+        );
+        Box::pin(async move { Ok(serde_json::from_str(&text.await?)?) })
     }
 
     fn variable(&self, name: &str) -> Option<String> {
@@ -788,6 +885,7 @@ mod tests {
             headers: BTreeMap::from([("x-token".to_string(), "abc".to_string())]),
             body: Some("hello".into()),
             timeout_ms: Some(timeout_ms),
+            keep: None,
         }
     }
 
@@ -859,6 +957,86 @@ mod tests {
         assert!(calls.http(Some("nope")).is_none());
     }
 
+    /// `cache`: asked once for every interface, counted as kept; nothing found and another question
+    /// are asked; emptied by hand, asked again; past its time and the API down, `stale` decides.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn kept_answers_are_shared_and_an_old_one_needs_saying_so() {
+        use std::sync::atomic::{AtomicU16, AtomicUsize, Ordering};
+        let (asked, status) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicU16::new(200)));
+        let (a, st) = (asked.clone(), status.clone());
+        let app = axum::Router::new().fallback(move || {
+            let n = a.fetch_add(1, Ordering::SeqCst) + 1;
+            let code = axum::http::StatusCode::from_u16(st.load(Ordering::SeqCst)).unwrap();
+            async move { (code, n.to_string()) }
+        });
+        let tcp = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = tcp.local_addr().unwrap().port();
+        tokio::spawn(async move { axum::serve(tcp, app).await.unwrap() });
+        let resources: Resources =
+            serde_yaml_ng::from_str(&format!("apis:\n  codes: {{ url: 'http://127.0.0.1:{port}/' }}\n")).unwrap();
+        let shared = Arc::new(
+            SharedServices::new(Environment::with_variables("dev", &[]), &resources, &Default::default()).unwrap(),
+        );
+        let (one, two) = (
+            EngineServices::new(shared.clone(), Default::default()),
+            EngineServices::new(shared.clone(), Default::default()),
+        );
+        let get = |url: &str, fresh: u64, stale: u64| FetchRequest {
+            api: Some("codes".into()),
+            method: "GET".into(),
+            keep: Some(Keep { fresh, stale }),
+            ..request(url, 5000)
+        };
+        let hour = 3_600_000;
+        assert_eq!(one.fetch(get("/a", hour, 0)).await.unwrap().body, "1");
+        assert_eq!(two.fetch(get("/a", hour, 0)).await.unwrap().body, "1", "another interface's answer");
+        assert_eq!(two.fetch(get("/b", hour, 0)).await.unwrap().body, "2", "another question");
+        let calls = shared.calls();
+        let codes = calls.http(Some("codes")).unwrap();
+        assert_eq!((codes.calls.count(), crate::stats::get(&codes.kept)), (2, 1));
+
+        // The API is down. Past its time (0 ms), only `stale` lets the old answer be used.
+        status.store(503, Ordering::SeqCst);
+        assert_eq!(one.fetch(get("/a", 0, 0)).await.unwrap().status, 503);
+        let old = one.fetch(get("/a", 0, hour)).await.unwrap();
+        assert_eq!((old.status, old.body.as_str()), (200, "1"));
+        assert_eq!(crate::stats::get(&codes.stale), 1);
+
+        // A 404 says it's gone: not kept, and neither is what was there.
+        status.store(404, Ordering::SeqCst);
+        assert_eq!(one.fetch(get("/a", 0, hour)).await.unwrap().status, 404);
+        status.store(200, Ordering::SeqCst);
+        let before = asked.load(Ordering::SeqCst);
+        one.fetch(get("/a", hour, 0)).await.unwrap();
+        assert_eq!(asked.load(Ordering::SeqCst), before + 1);
+
+        assert_eq!(shared.lookups().clear().answers, 2);
+        one.fetch(get("/a", hour, 0)).await.unwrap();
+        assert_eq!(asked.load(Ordering::SeqCst), before + 2);
+    }
+
+    /// Rows come back as the query gave them, no rows aren't kept, and other parameters ask again.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn kept_rows_are_the_querys_and_no_rows_are_asked_again() {
+        let Some(resources) = test_resources() else { return };
+        let shared = Arc::new(
+            SharedServices::new(Environment::with_variables("dev", &[]), &resources, &Default::default()).unwrap(),
+        );
+        let services = EngineServices::new(shared.clone(), Default::default());
+        let hour = Keep { fresh: 3_600_000, stale: 0 };
+        let sql = "SELECT $1::int AS n, clock_timestamp()::text AS at WHERE $1::int > 0";
+        let ask = |n: i32| services.db_kept("db", sql, vec![serde_json::json!(n)], hour);
+        let first = ask(1).await.unwrap();
+        assert!(first.starts_with(r#"[{"#), "{first}");
+        assert_eq!(ask(1).await.unwrap(), first);
+        assert_ne!(ask(2).await.unwrap(), first);
+        assert_eq!(ask(0).await.unwrap(), "[]");
+        assert_eq!(ask(0).await.unwrap(), "[]");
+        let calls = shared.calls();
+        let db = calls.db("db").unwrap();
+        assert_eq!((db.calls.count(), crate::stats::get(&db.kept)), (4, 1));
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn api_calls_trust_the_api_s_ca_and_present_its_client_certificate() {
         use crate::tls::testing::{ca, receiver_and_client, receiving};
@@ -885,6 +1063,7 @@ mod tests {
             headers: BTreeMap::new(),
             body: None,
             timeout_ms: Some(5000),
+            keep: None,
         };
         let r = services.fetch(get("empi")).await.unwrap();
         assert_eq!((r.status, r.body.as_str()), (200, "Ada"));

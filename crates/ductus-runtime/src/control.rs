@@ -133,6 +133,8 @@ pub struct Engine {
     pub retention: Arc<crate::retention::Retention>,
     /// Calls to each database and API in resources.yaml (`fetch` for URLs called directly).
     pub calls: Arc<crate::stats::ResourceCalls>,
+    /// Lookups' answers the code asked to keep (`{ cache: "1h" }`).
+    pub lookups: Arc<crate::lookup_cache::LookupCache>,
     /// Each worker thread's isolate: its heap and collections, as of its last collection.
     pub isolates: Arc<crate::stats::Isolates>,
     /// Which of the code's `console` lines reach the log, and each interface's own level for a while.
@@ -241,6 +243,8 @@ pub struct Parts {
     pub kept: crate::in_place::Kept,
     pub retention: Arc<crate::retention::Retention>,
     pub calls: Arc<crate::stats::ResourceCalls>,
+    /// Lookups' answers the code asked to keep (`{ cache: "1h" }`).
+    pub lookups: Arc<crate::lookup_cache::LookupCache>,
     pub isolates: Arc<crate::stats::Isolates>,
     pub consoles: Arc<ductus_core::console::Consoles>,
     pub activity: Activity,
@@ -279,6 +283,7 @@ impl Engine {
             kept,
             retention,
             calls,
+            lookups,
             isolates,
             consoles,
             activity,
@@ -320,6 +325,7 @@ impl Engine {
             kept,
             retention,
             calls,
+            lookups,
             isolates,
             consoles,
             activity,

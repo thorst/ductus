@@ -45,6 +45,7 @@ export const ACTIONS: Record<string, string> = {
   "interface.console_end": "Ended a console level",
   "engine.drain": "Started a drain",
   "engine.resume": "Resumed taking messages",
+  "lookups.clear": "Emptied the lookup cache",
   "retention.change": "Retention or archive settings changed",
   "retention.purge": "Deleted what was past its retention",
   "archive.move": "Moved archived segments to the cold tier",

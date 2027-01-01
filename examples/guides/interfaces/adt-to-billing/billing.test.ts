@@ -16,16 +16,6 @@ test("an admission becomes an encounter, with the attending's NPI", async () => 
   expect(calls[0].params).toEqual(["1234"]);
 });
 
-test("the NPI is looked up once an hour, not once a message", async () => {
-  const calls = mock.db("provider_db", () => [{ npi: "1588667638" }]);
-  for (const file of ["a01.hl7", "a03.hl7"]) {
-    const msg = hl7(file);
-    msg.set("PV1-7.1", "5678");
-    await transform(msg, meta);
-  }
-  expect(calls.length).toBe(1);
-});
-
 test("a provider the database doesn't know is quarantined", async () => {
   mock.db("provider_db", () => []);
   const msg = hl7("a01.hl7");

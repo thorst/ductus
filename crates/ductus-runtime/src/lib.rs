@@ -52,6 +52,7 @@ pub mod licensing;
 mod limiter;
 pub mod link;
 pub mod load_test;
+mod lookup_cache;
 pub mod maintenance;
 pub mod mssql;
 pub mod oauth;
@@ -877,7 +878,8 @@ async fn run_engine(root: &Path, database_url: &str, mut options: EngineOptions)
 
     let fetch_allow = settings.fetch_destinations()?;
     let services = services::SharedServices::new(env, &resources, &certificates)?;
-    let services = Arc::new(services.fetch_allow(fetch_allow).with_consoles(consoles.clone()));
+    let services =
+        Arc::new(services.fetch_allow(fetch_allow).lookups_of(&settings.lookups).with_consoles(consoles.clone()));
     activity.watch_heaps(services.isolates());
     let (ready_tx, ready_rx) = std::sync::mpsc::channel();
     let mut jobs = 0;
@@ -1158,6 +1160,7 @@ async fn run_engine(root: &Path, database_url: &str, mut options: EngineOptions)
         ),
         retention,
         calls: services.calls(),
+        lookups: services.lookups(),
         isolates: services.isolates(),
         consoles,
         activity,

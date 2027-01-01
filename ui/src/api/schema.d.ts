@@ -965,6 +965,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/lookups/clear": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Forget every answer the shared lookup cache keeps, so each is asked for again: after someone
+         *     corrected a row that can't wait for its time. This engine's only: each engine of a cluster has
+         *     its own. Answers what it held. Operator.
+         */
+        post: operations["clear_lookups"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/me": {
         parameters: {
             query?: never;
@@ -3404,6 +3425,8 @@ export interface components {
              *     interface to one member). Absent: not in a cluster.
              */
             lanes?: number | null;
+            /** @description The cache every interface's lookups share (`cache` in the code). */
+            lookups: components["schemas"]["LookupsHeld"];
             /**
              * @description Other engines running on this database, oldest first, and the interfaces each runs.
              *     An interface runs on one engine at a time.
@@ -4698,6 +4721,14 @@ export interface components {
             /** Format: int64 */
             segments: number;
         };
+        /** @description What the shared lookup cache holds (never the answers themselves: they may be patient data). */
+        LookupsHeld: {
+            answers: number;
+            /** @description About how much memory they take. */
+            bytes: number;
+            /** @description The most it may hold (`lookups.cache_mb` in ductus.yaml). */
+            limit_bytes: number;
+        };
         MadeTests: {
             /** Format: int64 */
             failed: number;
@@ -5513,9 +5544,19 @@ export interface components {
              * @description Calls that failed (network, SQL, timeout; an HTTP error status is an answer, not a failure).
              */
             errors: number;
+            /**
+             * Format: int64
+             * @description Lookups answered from the shared cache instead of a call.
+             */
+            kept: number;
             /** @description `db`, `api` or `fetch`. */
             kind: string;
             name: string;
+            /**
+             * Format: int64
+             * @description Lookups answered with a kept answer past its time, as the source couldn't be reached.
+             */
+            stale: number;
         };
         RetentionReport: {
             changing: number;
@@ -8347,6 +8388,33 @@ export interface operations {
                 };
             };
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    clear_lookups: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LookupsHeld"];
+                };
+            };
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -47,6 +47,9 @@ Counters and histograms count from when the engine started (`rate()` and `increa
 | `ductus_http_calls_total` | counter | `interface`, `caller`, `answer` | Requests to HTTP sources with `auth`, `limit` or `schema`, by caller (its name in `auth`; empty when unknown) and answer: `accepted`, `unauthorized` (401), `limited` (429), `invalid` (400: the schema) or `unavailable` (503: the identity provider's keys couldn't be read). |
 | `ductus_resource_call_seconds` | histogram | `kind`, `resource` | Calls from interface code to a database or API. |
 | `ductus_resource_call_errors_total` | counter | `kind`, `resource` | Calls that failed (network, SQL, timeout). |
+| `ductus_lookup_cache_hits_total` | counter | `kind`, `resource` | Lookups answered from the engine's shared cache (`cache` in the code) instead of a call. |
+| `ductus_lookup_cache_stale_total` | counter | `kind`, `resource` | Lookups answered with a kept answer past its time, because the source couldn't be reached (`stale` in the code). |
+| `ductus_lookup_cache_bytes` | gauge |  | Memory the shared lookup cache holds now, about (at most `lookups.cache_mb`). |
 | `ductus_heap_used_bytes` | gauge | `thread`, `interface` | Bytes the isolate's JavaScript objects take after its last garbage collection (live, and garbage the last minor collection didn't reach). One series per worker thread (`thread`); `interface` only on a dedicated interface's own thread: a shared pool thread's isolate holds all its interfaces together. |
 | `ductus_heap_limit_bytes` | gauge | `thread`, `interface` | The isolate's heap limit (`isolates.heap_mb`; raised by a quarter each time code that reached it is stopped). |
 | `ductus_heap_old_live_bytes` | gauge | `thread`, `interface` | The old generation right after the last full collection: what the code keeps. Rising across hours of steady traffic means code keeps something per message. 0 before the first full collection. |

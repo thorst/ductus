@@ -43,14 +43,26 @@ pub fn is_ts(p: &Path) -> bool {
 /// Forward-slash absolute path, the form the type checker uses; `..` worked out, as an interface
 /// whose `script:` is `../../lib/adt.ts` names the same file as an import of it.
 pub fn key(path: &Path) -> String {
+    let text = path.to_string_lossy();
+    let path = Path::new(plain(&text).as_ref()).to_path_buf();
     let mut whole = PathBuf::new();
-    for part in std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf()).components() {
+    for part in std::path::absolute(&path).unwrap_or_else(|_| path.clone()).components() {
         match part {
             std::path::Component::ParentDir => _ = whole.pop(),
             part => whole.push(part),
         }
     }
     whole.to_string_lossy().replace('\\', "/")
+}
+
+/// A Windows path without the `\\?\` that `canonicalize` puts before it. Left on, Windows takes the
+/// `/` and `..` after it as they are, and imports, resolved on the text, no longer find their file
+/// (1.4.4 on Windows: `ductus release check` found shared code used by no interface).
+fn plain(path: &str) -> std::borrow::Cow<'_, str> {
+    if let Some(share) = path.strip_prefix(r"\\?\UNC\") {
+        return format!(r"\\{share}").into();
+    }
+    path.strip_prefix(r"\\?\").unwrap_or(path).into()
 }
 
 /// Add every .ts file in the project to `files`, so imports of shared libraries resolve, and
@@ -269,4 +281,21 @@ pub fn find_in_files(
     hits.extend(lines);
     skipped.extend(unread);
     (hits, skipped)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_path_is_the_same_file_with_and_without_windows_long_prefix() {
+        assert_eq!(plain(r"\\?\C:\p\lib\x.ts"), r"C:\p\lib\x.ts");
+        assert_eq!(plain(r"\\?\UNC\nas\share\x.ts"), r"\\nas\share\x.ts");
+        assert_eq!(plain("/p/lib/x.ts"), "/p/lib/x.ts");
+        if cfg!(windows) {
+            assert_eq!(key(Path::new(r"\\?\C:\p\interfaces/a\../../lib/x.ts")), "C:/p/lib/x.ts");
+        } else {
+            assert_eq!(key(Path::new("/p/interfaces/a/../../lib/x.ts")), "/p/lib/x.ts");
+        }
+    }
 }

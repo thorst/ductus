@@ -27,6 +27,7 @@ pub fn routes() -> OpenApiRouter<Shared> {
         .routes(routes!(interface_openapi))
         .routes(routes!(history))
         .routes(routes!(drain_status, drain, resume))
+        .routes(routes!(clear_lookups))
         .routes(routes!(pause, unpause))
         .routes(routes!(pause_key, resume_key))
         .routes(routes!(key_pauses))
@@ -235,6 +236,8 @@ pub struct EngineInfo {
     /// Calls from interface code to each database and API in resources.yaml (`fetch`: URLs
     /// called directly), since the engine started.
     resources: Vec<ResourceCalls>,
+    /// The cache every interface's lookups share (`cache` in the code).
+    lookups: LookupsHeld,
     /// Each worker thread's JavaScript isolate, by thread name: its heap and garbage collections as
     /// of its last collection (an isolate that allocates nothing collects nothing: its numbers
     /// then stand still, since nothing changed).
@@ -462,6 +465,26 @@ pub struct ResourceCalls {
     calls: Timing,
     /// Calls that failed (network, SQL, timeout; an HTTP error status is an answer, not a failure).
     errors: u64,
+    /// Lookups answered from the shared cache instead of a call.
+    kept: u64,
+    /// Lookups answered with a kept answer past its time, as the source couldn't be reached.
+    stale: u64,
+}
+
+/// What the shared lookup cache holds (never the answers themselves: they may be patient data).
+#[derive(Serialize, ToSchema)]
+pub struct LookupsHeld {
+    answers: usize,
+    /// About how much memory they take.
+    bytes: usize,
+    /// The most it may hold (`lookups.cache_mb` in ductus.yaml).
+    limit_bytes: usize,
+}
+
+impl LookupsHeld {
+    fn of(held: crate::lookup_cache::Held, limit_bytes: usize) -> Self {
+        Self { answers: held.answers, bytes: held.bytes, limit_bytes }
+    }
 }
 
 /// A worker thread's isolate (`GET /engine` `isolates`).
@@ -613,8 +636,11 @@ async fn engine(engine: Eng, _caller: Caller) -> ApiResult<EngineInfo> {
                 name: name.into(),
                 calls: Timing::of(&s.calls),
                 errors: stats::get(&s.errors),
+                kept: stats::get(&s.kept),
+                stale: stats::get(&s.stale),
             })
             .collect(),
+        lookups: LookupsHeld::of(engine.lookups.held(), engine.lookups.limit()),
         isolates: engine.isolates.read().into_iter().map(IsolateInfo::of).collect(),
         holds_interfaces: engine.ownership.is_held(),
         lanes: cluster.as_ref().map(|_| me.first().map_or(0, |m| m.lanes)),
@@ -1601,6 +1627,23 @@ async fn resume(engine: Eng, caller: Caller) -> ApiResult<DrainStatus> {
     engine.resume();
     let snapshot = engine.snapshot().await?;
     Ok(Json(drain_report(&engine, &snapshot)))
+}
+
+/// Forget every answer the shared lookup cache keeps, so each is asked for again: after someone
+/// corrected a row that can't wait for its time. This engine's only: each engine of a cluster has
+/// its own. Answers what it held. Operator.
+#[utoipa::path(
+    post, path = "/lookups/clear", operation_id = "clear_lookups", tag = "status",
+    responses((status = 200, body = LookupsHeld), (status = 403, body = super::ErrorBody))
+)]
+async fn clear_lookups(engine: Eng, caller: Caller) -> ApiResult<LookupsHeld> {
+    caller.require(Role::Operator)?;
+    let held = engine.lookups.held();
+    super::record_first(&engine, caller.audit("lookups.clear").detail(serde_json::json!({ "answers": held.answers })))
+        .await?;
+    let held = engine.lookups.clear();
+    tracing::info!(token = caller.name(), answers = held.answers, "the lookup cache was emptied through the API");
+    Ok(Json(LookupsHeld::of(held, engine.lookups.limit())))
 }
 
 #[derive(Deserialize, ToSchema, Default)]

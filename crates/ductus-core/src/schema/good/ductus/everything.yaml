@@ -13,6 +13,7 @@ link:
   tls: { certificate: engine-b, clients: { ca: site-a-ca } }
   allow: [10.2.0.0/16]
 listeners: { max_connections: 5000 }
+lookups: { cache_mb: 128 }
 fetch: { allow: [lab.example.org, "*.hie.org", 10.20.0.0/16] }
 retention: 3w
 quarantined: purge

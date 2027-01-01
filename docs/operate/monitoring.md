@@ -266,6 +266,7 @@ Every metric, with its labels: [Prometheus metrics](../reference/metrics.md).
 | What's waiting, and for how long | `ductus_queue_pending`, `ductus_queue_oldest_seconds` |
 | Retries (a receiver flapping) | `rate(ductus_delivery_retries_total[5m])` |
 | Database and API calls from code | `ductus_resource_call_seconds`, `ductus_resource_call_errors_total` |
+| Lookups spared by the cache; old answers in use | `ductus_lookup_cache_hits_total`, `rate(ductus_lookup_cache_stale_total[5m]) > 0` |
 | What code keeps, per thread (rising over days: a leak) | `ductus_heap_old_live_bytes` |
 | How close a thread is to its limit | `ductus_heap_used_bytes / ductus_heap_limit_bytes` |
 | Time code waits on garbage collection, per second | `rate(ductus_gc_pause_seconds_total[5m])` by `kind` |

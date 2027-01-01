@@ -280,6 +280,11 @@ export async function startDrain(stop: boolean) {
   return unwrap(await api.POST("/drain", { body: { stop } }));
 }
 
+/** Forget the answers interface code's lookups keep (`cache`): each is asked for again. */
+export async function clearLookups() {
+  return unwrap(await api.POST("/lookups/clear"));
+}
+
 /** Take messages again. */
 export async function endDrain() {
   return unwrap(await api.DELETE("/drain"));

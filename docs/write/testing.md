@@ -15,10 +15,9 @@ adt-in
   ✓ an unknown patient class is quarantined, not guessed (1ms)
 adt-to-billing
   ✓ an admission becomes an encounter, with the attending's NPI (2ms)
-  ✓ the NPI is looked up once an hour, not once a message (2ms)
   ✓ a provider the database doesn't know is quarantined (0ms)
 …
-28 passed, 0 failed
+27 passed, 0 failed
 ```
 
 It exits 1 when a test fails, so it belongs in the checks every change goes through (a pull
@@ -307,10 +306,10 @@ Tests never reach a real database or API. A call your test didn't mock fails wit
 | `mock.secret({ NAME: "value" })` | `secret("NAME")` | |
 
 - **Mocks last one test**: each test starts with none, so tests don't depend on each other's.
-  What your own code keeps (a module-level cache) does last, as it would in the engine: the
-  caching test above uses a provider id no other test uses.
+  What your own code keeps (a module-level `Map`) does last, as it would in the engine. A lookup
+  with `{ cache: "1h" }` asks its mock every time ([caching](lookups.md#caching)).
 - **Check what was asked**, not only what came back: `calls[0].params` is the MRN your code
-  sent; `calls.length` shows a lookup made once, not per message.
+  sent; `calls.length` shows one query for many values, not one each.
 - **Answer like the real system**, including its failures: a 404, an empty result, the odd shape
   it sends for a merged patient.
 

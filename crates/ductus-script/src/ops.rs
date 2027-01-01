@@ -31,6 +31,12 @@ pub const QUARANTINE: &str = "[ductus:quarantine]";
 pub trait Services {
     /// Run SQL against a named database resource; rows come back as JSON objects.
     fn db_query(&self, resource: &str, sql: &str, params: Vec<serde_json::Value>) -> BoxFuture<Vec<serde_json::Value>>;
+    /// The same rows as JSON text, from the engine's shared cache while they're within their time.
+    /// Without one (mocks), the query is asked every time.
+    fn db_kept(&self, resource: &str, sql: &str, params: Vec<serde_json::Value>, _keep: Keep) -> BoxFuture<String> {
+        let rows = self.db_query(resource, sql, params);
+        Box::pin(async move { Ok(serde_json::to_string(&rows.await?)?) })
+    }
     /// Run a statement; returns the number of rows affected.
     fn db_execute(&self, resource: &str, sql: &str, params: Vec<serde_json::Value>) -> BoxFuture<u64>;
     /// Send an HTTP request. Network errors and timeouts are errors (marked `TRANSIENT`); every
@@ -38,6 +44,15 @@ pub trait Services {
     fn fetch(&self, request: FetchRequest) -> BoxFuture<FetchResponse>;
     fn variable(&self, name: &str) -> Option<String>;
     fn secret(&self, name: &str) -> anyhow::Result<Option<String>>;
+}
+
+/// How long an answer may be used: `{ cache: "1h", stale: "1d" }` in the SDK, in milliseconds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+pub struct Keep {
+    /// Without asking again.
+    pub fresh: u64,
+    /// Past that, only when the source can't be reached.
+    pub stale: u64,
 }
 
 /// An HTTP request from interface code (`fetch()` in the SDK).
@@ -54,10 +69,13 @@ pub struct FetchRequest {
     pub body: Option<String>,
     /// None: the API's `timeout`, else 30 s.
     pub timeout_ms: Option<u64>,
+    /// The answer may come from the engine's shared cache (a GET only).
+    #[serde(default)]
+    pub keep: Option<Keep>,
 }
 
 /// The response; header names are lower-case, repeated headers are joined with ", ".
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FetchResponse {
     pub status: u16,
     pub headers: BTreeMap<String, String>,
@@ -85,6 +103,20 @@ async fn op_ductus_db_query(
 ) -> Result<Vec<serde_json::Value>, JsErrorBox> {
     let services = services(&state.borrow())?;
     services.db_query(&resource, &sql, params).await.map_err(js_error)
+}
+
+/// JSON text: the cache keeps it as such, and V8's own parser reads it.
+#[op2]
+#[string]
+async fn op_ductus_db_kept(
+    state: Rc<RefCell<OpState>>,
+    #[string] resource: String,
+    #[string] sql: String,
+    #[serde] params: Vec<serde_json::Value>,
+    #[serde] keep: Keep,
+) -> Result<String, JsErrorBox> {
+    let services = services(&state.borrow())?;
+    services.db_kept(&resource, &sql, params, keep).await.map_err(js_error)
 }
 
 #[op2]
@@ -233,6 +265,7 @@ deno_core::extension!(
     ops = [
         op_ductus_stamp,
         op_ductus_db_query,
+        op_ductus_db_kept,
         op_ductus_db_execute,
         op_ductus_fetch,
         op_ductus_variable,

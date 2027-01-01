@@ -171,6 +171,14 @@ By default the API and the console listen on this machine only. Anyone else reac
 set `api.listen` to an address on the network, and then they need `tls`
 ([nuance](../nuances/drain-and-api.md#the-api-listens-on-this-machine-only-until-you-open-it-level-4)).
 
+## Memory for lookups
+
+[`lookups`](../reference/config/ductus.md#lookups) holds one setting,
+[`cache_mb`](../reference/config/ductus.md#lookupscache_mb) (default 64): the most memory the
+engine keeps lookups' answers in, for code that says how long one may be used
+([caching](../write/lookups.md#caching)). Leave it unless the Overview shows a database asked again
+and again for answers still within their time.
+
 ## Listeners' connections and `fetch()`
 
 ```yaml

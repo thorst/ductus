@@ -1,7 +1,11 @@
+import { useState } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { CircleCheck, Server } from "lucide-react";
+import { clearLookups, useCanOperate, useRefresh } from "@/api/actions";
 import type { Schemas } from "@/api/client";
+import { ActionDialog } from "@/components/action-dialog";
+import { Button } from "@/components/ui/button";
 import { certificatesToRenew, engine, interfaces } from "@/api/queries";
 import { AlertItem, useOpenAlerts } from "@/components/alerts";
 import { CertificateDays } from "@/components/certificates";
@@ -56,7 +60,12 @@ export function OverviewPage() {
             <ExpiringCertificates />
             <Totals totals={page.totals} />
             <Attention page={page} />
-            {info.data && <Resources resources={info.data.resources.filter((r) => r.calls.count + r.errors > 0)} />}
+            {info.data && (
+              <Resources
+                resources={info.data.resources.filter((r) => r.calls.count + r.errors + r.kept > 0)}
+                lookups={info.data.lookups}
+              />
+            )}
           </div>
         )}
       </Loaded>
@@ -320,7 +329,8 @@ function Attention({ page }: { page: Schemas["InterfacePage"] }) {
   );
 }
 
-function Resources({ resources }: { resources: Schemas["ResourceCalls"][] }) {
+function Resources({ resources, lookups }: { resources: Schemas["ResourceCalls"][]; lookups: Schemas["LookupsHeld"] }) {
+  const kept = resources.some((r) => r.kept + r.stale > 0) || lookups.answers > 0;
   if (resources.length === 0) return null;
   return (
     <Card>
@@ -337,6 +347,7 @@ function Resources({ resources }: { resources: Schemas["ResourceCalls"][] }) {
             <Th className="text-right">p50</Th>
             <Th className="text-right">p95</Th>
             <Th className="text-right">Failed</Th>
+            {kept && <Th className="text-right">From the cache</Th>}
           </tr>
         </thead>
         <tbody>
@@ -348,10 +359,50 @@ function Resources({ resources }: { resources: Schemas["ResourceCalls"][] }) {
               <Td className="text-right tabular-nums">{ms(r.calls.p50_ms)}</Td>
               <Td className="text-right tabular-nums">{ms(r.calls.p95_ms)}</Td>
               <Td className={cn("text-right tabular-nums", r.errors > 0 && "text-bad")}>{count(r.errors)}</Td>
+              {kept && (
+                <Td className="text-right tabular-nums">
+                  {count(r.kept)}
+                  {r.stale > 0 && <span className="text-warn"> + {count(r.stale)} past their time</span>}
+                </Td>
+              )}
             </tr>
           ))}
         </tbody>
       </Table>
+      {kept && <Lookups lookups={lookups} />}
     </Card>
+  );
+}
+
+/** What the shared lookup cache holds, and a way to empty it. */
+function Lookups({ lookups }: { lookups: Schemas["LookupsHeld"] }) {
+  const [open, setOpen] = useState(false);
+  const canOperate = useCanOperate();
+  const refresh = useRefresh();
+  const mb = (bytes: number) => (bytes / 1024 / 1024).toFixed(1);
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-3 text-sm">
+      <span className="text-muted">
+        The lookup cache keeps {count(lookups.answers)} {lookups.answers === 1 ? "answer" : "answers"},{" "}
+        {mb(lookups.bytes)} of {mb(lookups.limit_bytes)} MB
+      </span>
+      {canOperate && (
+        <Button variant="outline" onClick={() => setOpen(true)}>
+          Empty the lookup cache
+        </Button>
+      )}
+      <ActionDialog
+        open={open}
+        onOpenChange={setOpen}
+        reason={false}
+        title="Empty the lookup cache"
+        description="Every answer interface code kept is forgotten and asked for again when next needed: for a corrected row that can't wait for its time. Databases and APIs get more calls for a while. This engine only."
+        confirm="Empty it"
+        onConfirm={async () => {
+          await clearLookups();
+          await refresh();
+        }}
+      />
+    </div>
   );
 }

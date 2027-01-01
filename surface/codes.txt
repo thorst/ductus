@@ -34,6 +34,7 @@ audit interface.link_resume
 audit interface.partitions_raised
 audit interface.stopped
 audit license.install
+audit lookups.clear
 audit message.dismiss
 audit message.edit
 audit message.payload.read
@@ -188,6 +189,13 @@ metric ductus_link_standby: gauge
 metric ductus_link_switches_total label destination
 metric ductus_link_switches_total label interface
 metric ductus_link_switches_total: counter
+metric ductus_lookup_cache_bytes: gauge
+metric ductus_lookup_cache_hits_total label kind
+metric ductus_lookup_cache_hits_total label resource
+metric ductus_lookup_cache_hits_total: counter
+metric ductus_lookup_cache_stale_total label kind
+metric ductus_lookup_cache_stale_total label resource
+metric ductus_lookup_cache_stale_total: counter
 metric ductus_messages_duplicate_total label interface
 metric ductus_messages_duplicate_total: counter
 metric ductus_messages_received_total label interface

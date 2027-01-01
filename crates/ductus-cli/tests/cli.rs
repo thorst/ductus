@@ -6591,6 +6591,8 @@ async fn history_tells_who_changed_what_and_why() {
     );
     let read_log = || std::fs::read_to_string(&log).unwrap_or_default();
     assert!(wait_for_log(&log, "deployed:", 60), "{}", read_log());
+    // The socket opens just after that line: a handover asked for in between finds no engine.
+    assert!(wait_for_path(Path::new(&control), 30), "no control socket:\n{}", read_log());
 
     // Bob's checkout: Ann's commit rewritten as his, the shared file and the owner changed, then
     // the code too in a commit of its own; and a commit elsewhere in the project.
@@ -6804,6 +6806,8 @@ async fn history_by_source_and_destination() {
     );
     let read_log = || std::fs::read_to_string(&log).unwrap_or_default();
     assert!(wait_for_log(&log, "deployed:", 60), "{}", read_log());
+    // The socket opens just after that line: a handover asked for in between finds no engine.
+    assert!(wait_for_path(Path::new(&control), 30), "no control socket:\n{}", read_log());
     let store = ductus_store::Store::connect(&db, 2).await.unwrap();
     // Each handover deploys what's in the folder; the engine that runs it then is stopped at the end.
     let mut deployments = 1;

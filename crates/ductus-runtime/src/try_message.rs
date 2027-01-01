@@ -185,7 +185,9 @@ pub async fn run(options: Options) -> Result<Trial> {
     let heap_mb = settings.isolates.heap_mb;
     let certificates = crate::tls::Certificates::load(&resources.certificates)?;
     let shared = Arc::new(
-        SharedServices::read_only(env, &resources, &certificates)?.fetch_allow(settings.fetch_destinations()?),
+        SharedServices::read_only(env, &resources, &certificates)?
+            .fetch_allow(settings.fetch_destinations()?)
+            .lookups_of(&settings.lookups),
     );
     let (done, result) = tokio::sync::oneshot::channel();
     std::thread::Builder::new()

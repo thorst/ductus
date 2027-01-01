@@ -485,6 +485,7 @@ EngineInfo.host: text
 EngineInfo.interfaces: integer
 EngineInfo.isolates: list of IsolateInfo
 EngineInfo.lanes: integer
+EngineInfo.lookups: LookupsHeld
 EngineInfo.others: list of OtherEngine
 EngineInfo.pools: list of text
 EngineInfo.releases: ReleaseMode
@@ -950,6 +951,9 @@ LiveUpdate.removed: list of text
 Locked.first_release: text
 Locked.last_release: text
 Locked.segments: integer
+LookupsHeld.answers: integer
+LookupsHeld.bytes: integer
+LookupsHeld.limit_bytes: integer
 MadeTests.failed: integer
 MadeTests.passed: integer
 MadeTests.ran: boolean
@@ -1062,6 +1066,7 @@ POST /interfaces/{name}/destinations/{destination}/pause pause_destination
 POST /interfaces/{name}/destinations/{destination}/resend resend_period
 POST /interfaces/{name}/link/pause pause_link
 POST /interfaces/{name}/try try_message
+POST /lookups/clear clear_lookups
 POST /me/password change_password
 POST /me/second-factor start_my_second_factor
 POST /me/second-factor/confirm confirm_my_second_factor
@@ -1253,8 +1258,10 @@ ResentMessage.id: integer
 ResentMessage.interface: text
 ResourceCalls.calls: Timing
 ResourceCalls.errors: integer
+ResourceCalls.kept: integer
 ResourceCalls.kind: text
 ResourceCalls.name: text
+ResourceCalls.stale: integer
 RetentionReport.changing: integer
 RetentionReport.cold_deletes: ColdDeletes
 RetentionReport.held: Held
@@ -1522,6 +1529,8 @@ check_release answers 404 application/json: ErrorBody
 check_release answers 409 application/json: ErrorBody
 check_release path id: text
 check_release query all_tests: boolean
+clear_lookups answers 200 application/json: LookupsHeld
+clear_lookups answers 403 application/json: ErrorBody
 confirm_my_second_factor answers 200 application/json: RecoveryCodes
 confirm_my_second_factor answers 400 application/json: ErrorBody
 confirm_my_second_factor answers 403 application/json: ErrorBody

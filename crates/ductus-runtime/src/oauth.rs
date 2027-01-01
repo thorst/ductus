@@ -500,6 +500,7 @@ mod tests {
             headers: headers.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
             body: None,
             timeout_ms: None,
+            keep: None,
         };
         let answer = crate::services::with_token(Some(&source), request(&[]), send).await.unwrap();
         assert_eq!(answer.status, 200);

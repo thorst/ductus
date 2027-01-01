@@ -117,6 +117,10 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ("engine.drain", "Someone started a drain: the engine stopped taking messages to deliver what it has."),
     ("engine.resume", "Someone ended a drain: the engine takes messages again."),
     (
+        "lookups.clear",
+        "Someone emptied the shared lookup cache: every answer is asked for again (`answers`: how many it held).",
+    ),
+    (
         "retention.change",
         "The engine started applying a new retention to an interface's stored messages, or new windows to its archive (`detail.archive`: `from`, `to`, and `waiting` when they wait for a confirmation). Also (1.3.9) a setting that decides what is kept changed: `detail.archiving` (the archive turned on or off), `detail.cold` (`archive.cold`: the store, `after` and `lock`; null: none) or `detail.quarantined` (`keep` or `purge`), each with `from` and `to`.",
     ),

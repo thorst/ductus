@@ -584,6 +584,8 @@
 @ductus/sdk > CX > 7: string;
 @ductus/sdk > CX > 8: string;
 @ductus/sdk > CX > 9: string;
+@ductus/sdk > CacheOptions > cache?: string;
+@ductus/sdk > CacheOptions > stale?: string;
 @ductus/sdk > DB1 > 1: string;
 @ductus/sdk > DB1 > 2: string;
 @ductus/sdk > DB1 > 4: string;
@@ -662,7 +664,9 @@
 @ductus/sdk > DTN > 1: string;
 @ductus/sdk > DTN > 2: string;
 @ductus/sdk > Database > execute(sql: string, params?: Param[]): Promise<number>;
+@ductus/sdk > Database > one<T = Row>(sql: string, params: Param[], options?: CacheOptions): Promise<T | null>;
 @ductus/sdk > Database > one<T = Row>(sql: string, params?: Param[]): Promise<T | null>;
+@ductus/sdk > Database > query<T = Row>(sql: string, params: Param[], options?: CacheOptions): Promise<T[]>;
 @ductus/sdk > Database > query<T = Row>(sql: string, params?: Param[]): Promise<T[]>;
 @ductus/sdk > ECD > 1: string;
 @ductus/sdk > ECD > 3: string;
@@ -870,10 +874,12 @@
 @ductus/sdk > FTS > 1: string;
 @ductus/sdk > FTS > 2: string;
 @ductus/sdk > FetchOptions > body?: unknown;
+@ductus/sdk > FetchOptions > cache?: string;
 @ductus/sdk > FetchOptions > headers?: Record<string, string>;
 @ductus/sdk > FetchOptions > method?: string;
 @ductus/sdk > FetchOptions > query?: Record<string, string | number | boolean>;
 @ductus/sdk > FetchOptions > retry?: boolean;
+@ductus/sdk > FetchOptions > stale?: string;
 @ductus/sdk > FetchOptions > timeout?: number;
 @ductus/sdk > FetchResponse > json<T = any>(): T;
 @ductus/sdk > FetchResponse > readonly headers: Record<string, string>;
@@ -3849,6 +3855,7 @@
 @ductus/sdk > export interface CTI extends Segment {
 @ductus/sdk > export interface CWE extends Field {
 @ductus/sdk > export interface CX extends Field {
+@ductus/sdk > export interface CacheOptions {
 @ductus/sdk > export interface DB1 extends Segment {
 @ductus/sdk > export interface DDI extends Field {
 @ductus/sdk > export interface DG1 extends Segment {

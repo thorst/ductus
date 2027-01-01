@@ -15,4 +15,4 @@ How the shared pool works: [The shared pool](../shared-pool.md).
 
 ## Module-level caches live until the engine restarts (level 2)
 - **What:** a module-level `Map` keeps its contents across messages, and loses them on restart. It also counts against the isolate's heap limit.
-- **What to do:** keep caches bounded, and make sure the code works with an empty cache.
+- **What to do:** keep caches bounded, and make sure the code works with an empty cache. For a lookup's answer, say `{ cache: "1h" }` on the call instead: the engine keeps it once for every thread, bounded ([caching](../write/lookups.md#caching)).

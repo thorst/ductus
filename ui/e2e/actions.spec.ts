@@ -271,6 +271,19 @@ test("the storage page: what each interface stored today, by type, and the hot s
   );
 });
 
+test("the overview says what the lookup cache spares, and an operator empties it", async ({ page }) => {
+  await signIn(page, "/");
+  const row = page.getByRole("row").filter({ hasText: "fetch" });
+  await expect(page.getByRole("columnheader", { name: "From the cache" })).toBeVisible();
+  // One question, asked by every message: one call, the rest kept.
+  await expect(row.getByRole("cell").nth(2)).toHaveText("1");
+  await expect(row.getByRole("cell").nth(6)).not.toHaveText("0");
+  await expect(page.getByText(/keeps 1 answer,/)).toBeVisible();
+  await page.getByRole("button", { name: "Empty the lookup cache" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Empty it" }).click();
+  await expect(page.getByText(/keeps 0 answers,/)).toBeVisible();
+});
+
 test("an operator finds what settings and code say, a group at a time", async ({ page }) => {
   await signIn(page, "/find?q=host");
   const settings = page.getByRole("region", { name: "Settings" });

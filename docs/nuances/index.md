@@ -30,7 +30,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [Debugging](debugging.md) (20)
 - [Shared pool](shared-pool.md) (3)
 - [Runaway scripts](runaway.md) (10)
-- [Databases and APIs](databases-and-apis.md) (9)
+- [Databases and APIs](databases-and-apis.md) (10)
 - [Impact and `about:`](impact.md) (9)
 - [Checking connections (`ductus doctor`)](doctor.md) (8)
 - [Measuring this machine (`ductus bench`)](bench.md) (6)
@@ -297,7 +297,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [What goes to the Event Log, and what only to the files](windows.md#what-goes-to-the-event-log-and-what-only-to-the-files-level-2) (Windows)
 - [The Windows service can only touch what you give it](windows.md#the-windows-service-can-only-touch-what-you-give-it-level-2) (Windows)
 
-## Level 3: Professional (169)
+## Level 3: Professional (170)
 
 - [A message can be delivered twice](delivery.md#a-message-can-be-delivered-twice-level-3) (Messages and delivery)
 - [Your transform can run more than once for the same message](delivery.md#your-transform-can-run-more-than-once-for-the-same-message-level-3) (Messages and delivery)
@@ -372,6 +372,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [`fetch()` and `api()` retry 5xx, 408 and 429 by default](databases-and-apis.md#fetch-and-api-retry-5xx-408-and-429-by-default-level-3) (Databases and APIs)
 - [`fetch()` reaches only what `fetch.allow` lists, and never a link-local address](databases-and-apis.md#fetch-reaches-only-what-fetchallow-lists-and-never-a-link-local-address-level-3) (Databases and APIs)
 - [A redirect is followed only where it can't leak](databases-and-apis.md#a-redirect-is-followed-only-where-it-cant-leak-level-3) (Databases and APIs)
+- [A kept answer is the engine's own, and only in memory](databases-and-apis.md#a-kept-answer-is-the-engines-own-and-only-in-memory-level-3) (Databases and APIs)
 - [The documentation snapshot is as old as the last engine start](impact.md#the-documentation-snapshot-is-as-old-as-the-last-engine-start-level-3) (Impact and `about:`)
 - [One working address is enough to pass, with a warning](doctor.md#one-working-address-is-enough-to-pass-with-a-warning-level-3) (Checking connections (`ductus doctor`))
 - [Postgres's own defaults are notes; only risks are warnings](doctor.md#postgress-own-defaults-are-notes-only-risks-are-warnings-level-3) (Checking connections (`ductus doctor`))

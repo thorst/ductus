@@ -3152,6 +3152,35 @@
         }
       }
     },
+    "/lookups/clear": {
+      "post": {
+        "tags": [
+          "status"
+        ],
+        "summary": "Forget every answer the shared lookup cache keeps, so each is asked for again: after someone\ncorrected a row that can't wait for its time. This engine's only: each engine of a cluster has\nits own. Answers what it held. Operator.",
+        "operationId": "clear_lookups",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LookupsHeld"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/me": {
       "get": {
         "tags": [
@@ -9446,6 +9475,7 @@
           "stopped",
           "drain",
           "resources",
+          "lookups",
           "isolates",
           "holds_interfaces",
           "others"
@@ -9512,6 +9542,10 @@
             ],
             "format": "int64",
             "description": "How many lanes this cluster member reads (the coordinator leases each lane of a clustered\ninterface to one member). Absent: not in a cluster."
+          },
+          "lookups": {
+            "$ref": "#/components/schemas/LookupsHeld",
+            "description": "The cache every interface's lookups share (`cache` in the code)."
           },
           "others": {
             "type": "array",
@@ -12563,6 +12597,31 @@
           }
         }
       },
+      "LookupsHeld": {
+        "type": "object",
+        "description": "What the shared lookup cache holds (never the answers themselves: they may be patient data).",
+        "required": [
+          "answers",
+          "bytes",
+          "limit_bytes"
+        ],
+        "properties": {
+          "answers": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "bytes": {
+            "type": "integer",
+            "description": "About how much memory they take.",
+            "minimum": 0
+          },
+          "limit_bytes": {
+            "type": "integer",
+            "description": "The most it may hold (`lookups.cache_mb` in ductus.yaml).",
+            "minimum": 0
+          }
+        }
+      },
       "MadeTests": {
         "type": "object",
         "required": [
@@ -14598,7 +14657,9 @@
           "kind",
           "name",
           "calls",
-          "errors"
+          "errors",
+          "kept",
+          "stale"
         ],
         "properties": {
           "calls": {
@@ -14610,12 +14671,24 @@
             "description": "Calls that failed (network, SQL, timeout; an HTTP error status is an answer, not a failure).",
             "minimum": 0
           },
+          "kept": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Lookups answered from the shared cache instead of a call.",
+            "minimum": 0
+          },
           "kind": {
             "type": "string",
             "description": "`db`, `api` or `fetch`."
           },
           "name": {
             "type": "string"
+          },
+          "stale": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Lookups answered with a kept answer past its time, as the source couldn't be reached.",
+            "minimum": 0
           }
         }
       },
