@@ -1322,6 +1322,22 @@ impl Resources {
         crate::about::given(owner)
     }
 
+    /// Who `kind`'s entry `name` names as its owner, if anyone (two kinds may share a name).
+    pub fn owner_of(&self, kind: Kind, name: &str) -> Option<&str> {
+        let owner = match kind {
+            Kind::Database => match self.databases.get(name)? {
+                Database::Postgres(c) => &c.owner,
+                Database::Sqlserver(c) => &c.owner,
+            },
+            Kind::Api => &self.apis.get(name)?.owner,
+            Kind::Sftp => &self.sftp.get(name)?.owner,
+            Kind::Ldap => &self.ldap.get(name)?.owner,
+            Kind::Certificate => &self.certificates.get(name)?.owner,
+            Kind::Pgp => &self.pgp.get(name)?.owner,
+        };
+        crate::about::given(owner)
+    }
+
     /// The names defined for a kind, for "defined: ..." hints.
     fn names(&self, kind: Kind) -> Vec<&str> {
         match kind {

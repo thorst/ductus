@@ -113,7 +113,9 @@ export function transform(msg: Message) {
 
 A file outside any interface folder, such as `lib/codes.ts`, can be imported by several
 interfaces (`import { translate } from "../../lib/codes.ts"`). Use it for code tables, mappings
-and helpers that more than one interface needs. Two rules
+and helpers that more than one interface needs. Before changing one,
+`ductus assets lib/codes.ts` lists every interface that loads it, directly or through another
+shared file ([assets](../configure/resources.md#what-uses-an-entry-assets)). Two rules
 ([shared pool](../shared-pool.md)):
 
 - **Keep it read-only**: tables as `const`, functions that only use their arguments. A top-level

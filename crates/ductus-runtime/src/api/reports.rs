@@ -264,7 +264,7 @@ async fn impact_report(
         _ => return Err(ApiError::bad_request("give exactly one of `vendor`, `application` or `host`")),
     };
     let configs: Vec<&InterfaceConfig> = interfaces.iter().map(|i| &*i.config).collect();
-    let code = engine.code_uses().await?;
+    let code = engine.code().await?;
     let resolve = p.resolve;
     let lookup = move |name: &str| -> Vec<std::net::IpAddr> {
         use std::net::ToSocketAddrs;
@@ -278,7 +278,7 @@ async fn impact_report(
     };
     // DNS lookups block: off the async threads.
     let hits = tokio::task::block_in_place(|| {
-        impact::impact(configs.iter().copied(), &engine.resources, &code, &query, &lookup)
+        impact::impact(configs.iter().copied(), &engine.resources, &code.uses, &query, &lookup)
     });
     let affected: std::collections::BTreeSet<&str> = hits.iter().map(|h| h.interface.as_str()).collect();
     let known = match &query {

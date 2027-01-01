@@ -387,7 +387,7 @@ couldn't write the audit row first). Before 1.0.1, the 405, 413, 415 and 422 ans
 for a body or query that couldn't be read, were plain text.
 
 **Long lists come a page at a time**: interfaces, messages, the quarantine, the audit log, \
-accounts, tokens, sessions, alerts, certificates, owners, documentation, impact, ports, \
+accounts, tokens, sessions, alerts, certificates, assets, owners, documentation, impact, ports, \
 retention, hotspots, deployments and connection checks. Each takes `limit` (100 by default, at \
 most 1,000; `0` for only the counts) and `before`, and answers with the page, `next_before` (pass \
 it back as `before` for the next page; absent on the last) and counts over every item, whatever \

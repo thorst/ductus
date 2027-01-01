@@ -31,7 +31,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [Shared pool](shared-pool.md) (3)
 - [Runaway scripts](runaway.md) (10)
 - [Databases and APIs](databases-and-apis.md) (9)
-- [Impact and `about:`](impact.md) (8)
+- [Impact and `about:`](impact.md) (9)
 - [Checking connections (`ductus doctor`)](doctor.md) (8)
 - [Measuring this machine (`ductus bench`)](bench.md) (6)
 - [Load testing an interface (`ductus bench interface`)](load-testing.md) (6)
@@ -114,7 +114,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [The Windows files aren't signed: SmartScreen says "unknown publisher"](windows.md#the-windows-files-arent-signed-smartscreen-says-unknown-publisher-level-1) (Windows)
 - [Certificate files: write the drive](windows.md#certificate-files-write-the-drive-level-1) (Windows)
 
-## Level 2: Practitioner (178)
+## Level 2: Practitioner (179)
 
 - [Stopping the engine: what finishes and what waits](delivery.md#stopping-the-engine-what-finishes-and-what-waits-level-2) (Messages and delivery)
 - [A start waits 30 s for a database that refuses, then says why](store.md#a-start-waits-30-s-for-a-database-that-refuses-then-says-why-level-2) (The store (Postgres))
@@ -172,6 +172,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [An OAuth2 token is fetched once per API per engine, and again after a 401](databases-and-apis.md#an-oauth2-token-is-fetched-once-per-api-per-engine-and-again-after-a-401-level-2) (Databases and APIs)
 - [When the token server refuses, messages wait: they aren't quarantined](databases-and-apis.md#when-the-token-server-refuses-messages-wait-they-arent-quarantined-level-2) (Databases and APIs)
 - [`ductus impact` only knows what's named](impact.md#ductus-impact-only-knows-whats-named-level-2) (Impact and `about:`)
+- ["Unused" means nothing in this project's files names it](impact.md#unused-means-nothing-in-this-projects-files-names-it-level-2) (Impact and `about:`)
 - [Moving an owner moves their resources.yaml entries too](impact.md#moving-an-owner-moves-their-resourcesyaml-entries-too-level-2) (Impact and `about:`)
 - [Your own documentation fields are checked by `ductus validate`, not by the engine](impact.md#your-own-documentation-fields-are-checked-by-ductus-validate-not-by-the-engine-level-2) (Impact and `about:`)
 - [Doctor checks from where it runs](doctor.md#doctor-checks-from-where-it-runs-level-2) (Checking connections (`ductus doctor`))

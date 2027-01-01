@@ -146,6 +146,7 @@
     - [ductus reload](reference/cli/reload.md)
     - [ductus new](reference/cli/new.md)
     - [ductus ports](reference/cli/ports.md)
+    - [ductus assets](reference/cli/assets.md)
     - [ductus impact](reference/cli/impact.md)
     - [ductus doctor](reference/cli/doctor.md)
     - [ductus docs](reference/cli/docs.md)

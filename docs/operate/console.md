@@ -121,10 +121,19 @@ page, or a *hotspot* state), it starts with **Traffic**: where its latest 1,000 
 lane and worker, its busiest keys and, in a cluster, which member reads the busy lanes
 ([traffic](monitoring.md#where-messages-arrive-traffic)).
 
-### Reports: Impact, Owners, Documentation, Storage
+### Reports: Impact, Assets, Owners, Documentation, Storage
 
 - **Impact**: which interfaces a vendor, application or host touches, and who owns them: the
   first question when a vendor reports a breach or a VPN changes.
+- **Assets** (1.4.1): everything interfaces share: each database, API, SFTP server, directory,
+  certificate and key in resources.yaml, and each shared code file, with how many interfaces use it,
+  its owner, the messages a day those interfaces receive (the average of the last 7 whole days) and
+  when its certificate or key ends. Filter by kind or to **Only those nothing uses**
+  ([what "unused" can't see](../nuances/impact.md#unused-means-nothing-in-this-projects-files-names-it-level-2)). Open one before changing it: every interface that uses it and
+  how, those they feed through routes, **Who to tell** (the owners), and the version each runs.
+  Resource names on the Owners page, an interface's Flow tab and the engine's own certificates on
+  Connections link to it. The command is
+  [`ductus assets`](../configure/resources.md#what-uses-an-entry-assets).
 - **Owners**: who owns what, and whether each owner reaches a person; **Update** previews moving
   ownership from one person to another (a patch for the project, not a change in place).
 - **Documentation**: the company's own documentation fields for every interface, destination

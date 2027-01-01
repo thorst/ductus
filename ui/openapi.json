@@ -474,6 +474,169 @@
         }
       }
     },
+    "/assets": {
+      "get": {
+        "tags": [
+          "reports"
+        ],
+        "summary": "Everything interfaces share, a page at a time: resources.yaml's databases, APIs, SFTP servers,\ndirectories, certificates and keys, and shared code, each with how many interfaces use it, who\nowns it, and how many messages a day pass through those that do. `q` searches the kind, name,\napplication, vendor, owner and hosts. `GET /assets/detail` says which interfaces.",
+        "operationId": "list_assets",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Only those with every word of this in them (ignoring case).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "description": "The previous page's `next_before`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, at most 1,000 (default 100); 0 for only the counts.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "description": "Only one kind: `database`, `api`, `sftp`, `ldap`, `certificate`, `pgp` or `code`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "unused",
+            "in": "query",
+            "description": "Only those nothing uses.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssetPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/assets/detail": {
+      "get": {
+        "tags": [
+          "reports"
+        ],
+        "summary": "One shared thing: every interface that uses it and how, those they feed through routes, who\nowns them, and the messages a day behind each: what to know before changing it or taking it\ndown. A page of interfaces at a time; `q` searches their names, owners and how.",
+        "operationId": "get_asset",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "query",
+            "description": "`database`, `api`, `sftp`, `ldap`, `certificate`, `pgp` or `code`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "name",
+            "in": "query",
+            "description": "Its name in resources.yaml, or a shared file's path (`lib/codes.ts`).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Only those with every word of this in them (ignoring case).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "description": "The previous page's `next_before`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, at most 1,000 (default 100); 0 for only the counts.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssetDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/audit": {
       "get": {
         "tags": [
@@ -6418,6 +6581,265 @@
           "received_at": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "AssetDetail": {
+        "type": "object",
+        "description": "One asset, what uses it and what those feed.",
+        "required": [
+          "asset",
+          "interfaces",
+          "matched",
+          "total",
+          "owners",
+          "unowned",
+          "versions"
+        ],
+        "properties": {
+          "asset": {
+            "$ref": "#/components/schemas/AssetInfo"
+          },
+          "interfaces": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssetInterface"
+            },
+            "description": "A page of them: those that use it by name, then those only fed by them, nearest first."
+          },
+          "matched": {
+            "type": "integer",
+            "description": "How many match `q`, on every page.",
+            "minimum": 0
+          },
+          "next_before": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Pass as `before` for the next page; absent on the last page."
+          },
+          "owners": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssetOwner"
+            },
+            "description": "Who to tell: the owners of the interfaces that use it, the most first (the first 100)."
+          },
+          "total": {
+            "type": "integer",
+            "description": "Every interface that uses it or is fed by one that does.",
+            "minimum": 0
+          },
+          "unowned": {
+            "type": "integer",
+            "description": "Interfaces that use it and name no owner.",
+            "minimum": 0
+          },
+          "versions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Shared code: the first 12 hex digits of the SHA-256 of the file's text as the interfaces run\nit (more than one when they run different texts)."
+          }
+        }
+      },
+      "AssetInfo": {
+        "type": "object",
+        "required": [
+          "kind",
+          "name",
+          "endpoints",
+          "interfaces",
+          "feeds",
+          "engine",
+          "unused",
+          "messages_per_day"
+        ],
+        "properties": {
+          "application": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "endpoints": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The hosts and ports it connects to."
+          },
+          "engine": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What in ductus.yaml uses it: `people sign in with it (auth.ldap)`."
+          },
+          "expires": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "The earliest expiry the engine knows of: of the certificate or key itself, or of the\ncertificate its server presents, as last checked."
+          },
+          "feeds": {
+            "type": "integer",
+            "description": "How many more those feed through routes.",
+            "minimum": 0
+          },
+          "interfaces": {
+            "type": "integer",
+            "description": "How many interfaces use it.",
+            "minimum": 0
+          },
+          "kind": {
+            "type": "string",
+            "description": "`database`, `api`, `sftp`, `ldap`, `certificate`, `pgp`, or `code` (a shared file)."
+          },
+          "messages_per_day": {
+            "type": "number",
+            "format": "double",
+            "description": "Messages a day its interfaces receive: the average of the last 7 whole days, each interface\ncounted once. An HTTP interface that answers directly (`respond`) stores none and counts none."
+          },
+          "name": {
+            "type": "string",
+            "description": "Its name in resources.yaml, or the shared file's path in the project (`lib/codes.ts`)."
+          },
+          "owner": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its own `owner:` (shared code has none)."
+          },
+          "unused": {
+            "type": "boolean",
+            "description": "Nothing found uses it: no interface, and nothing in ductus.yaml. A name worked out in code\n(`db(name)`) can't be seen."
+          },
+          "vendor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "AssetInterface": {
+        "type": "object",
+        "required": [
+          "interface",
+          "owners",
+          "how",
+          "fed",
+          "messages_per_day"
+        ],
+        "properties": {
+          "fed": {
+            "type": "boolean",
+            "description": "It doesn't use the asset itself: interfaces that do feed it through routes."
+          },
+          "how": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "How it uses it (`source`, `destination lab`, `code (lib/patients.ts:12)`); for one that is\nonly fed by those that do, the route to it (`adt → billing`)."
+          },
+          "interface": {
+            "type": "string"
+          },
+          "messages_per_day": {
+            "type": "number",
+            "format": "double"
+          },
+          "owners": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Who to ask about it here: the interface's owner, and a destination's own where that is what\nuses the asset."
+          },
+          "version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The code version it runs (12 hex digits), once the start's deployment is recorded."
+          }
+        }
+      },
+      "AssetOwner": {
+        "type": "object",
+        "required": [
+          "owner",
+          "interfaces"
+        ],
+        "properties": {
+          "interfaces": {
+            "type": "integer",
+            "description": "How many of the interfaces that use the asset are theirs, or have a destination of theirs\nthat uses it.",
+            "minimum": 0
+          },
+          "owner": {
+            "type": "string",
+            "description": "As written in `owner:`."
+          }
+        }
+      },
+      "AssetPage": {
+        "type": "object",
+        "description": "One page of the project's shared things.",
+        "required": [
+          "assets",
+          "matched",
+          "total",
+          "unused",
+          "kinds"
+        ],
+        "properties": {
+          "assets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssetInfo"
+            },
+            "description": "By kind, then name."
+          },
+          "kinds": {
+            "type": "object",
+            "description": "How many there are of each kind, those with any.",
+            "additionalProperties": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "matched": {
+            "type": "integer",
+            "description": "How many match the filters, on every page.",
+            "minimum": 0
+          },
+          "next_before": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Pass as `before` for the next page; absent on the last page."
+          },
+          "total": {
+            "type": "integer",
+            "description": "Every asset.",
+            "minimum": 0
+          },
+          "unused": {
+            "type": "integer",
+            "description": "How many of all of them nothing uses.",
+            "minimum": 0
           }
         }
       },

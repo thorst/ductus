@@ -37,6 +37,8 @@ const AXE_PAGES = [
   "/hotspots?interface=adt&destination=lab",
   "/search?control_id=3&interface=orders",
   "/impact?vendor=Epic%20Systems",
+  "/assets",
+  "/assets?kind=certificate&name=senders-ca",
   "/owners",
   "/documentation",
   "/documentation?field=baa_signed&value=__no_value__",
@@ -297,6 +299,45 @@ test("which interfaces a vendor touches, and the names known when none", async (
   await expect(hits.first()).toContainText("adt");
 });
 
+test("what interfaces share, what uses it, and what nothing does", async ({ page }) => {
+  await signIn(page, "/assets");
+  const rows = page.getByRole("table", { name: "Assets" }).locator("tbody tr");
+  await expect(rows).toHaveCount(11);
+  const pair = rows.filter({ hasText: "orders-tls" });
+  await expect(pair).toContainText("Orders team");
+  await expect(pair).toContainText("Certificate");
+  // ductus.yaml uses these, though no interface does: not unused.
+  await expect(rows.filter({ hasText: "corp-directory" })).toContainText("only the engine");
+  await expect(rows.filter({ hasText: "corp-directory" })).not.toContainText("unused");
+
+  // The filters are in the URL, so a link keeps them.
+  await page.getByLabel("Only those nothing uses").check();
+  await expect(page).toHaveURL(/unused=true/);
+  await expect(rows).toHaveCount(7);
+  await expect(rows.first()).toContainText("unused");
+  await page.getByLabel("Only those nothing uses").uncheck();
+  await page.getByLabel("Kind").selectOption("certificate");
+  await expect(page).toHaveURL(/kind=certificate/);
+  await expect(rows).toHaveCount(3);
+  await page.getByLabel("Filter assets").fill("orders");
+  await expect(rows).toHaveCount(1);
+  await page.screenshot({ path: "test-results/assets.png", fullPage: true });
+
+  // One asset: who uses it, how, and who to tell.
+  await rows.getByRole("link", { name: "orders-tls" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("orders-tls");
+  await expect(page.getByRole("region", { name: "Who to tell" })).toContainText("Orders team");
+  const uses = page.getByRole("table", { name: "Interfaces it touches" }).locator("tbody tr");
+  await expect(uses).toHaveCount(1);
+  await expect(uses.first()).toContainText("orders");
+  await page.screenshot({ path: "test-results/asset.png", fullPage: true });
+
+  await page.goto("/assets?kind=api&name=pharmacy");
+  await expect(page.getByRole("status")).toContainText("No interface uses it");
+  await page.goto("/assets?kind=api&name=nobody");
+  await expect(page.getByRole("alert")).toContainText("no api named `nobody`");
+});
+
 test("moving an owner's interfaces is previewed as a patch for the repository", async ({ page }) => {
   await signIn(page, "/owners");
   const owners = page.getByRole("region", { name: "Owners", exact: true });
@@ -548,6 +589,8 @@ test("a phone-sized screen gets the navigation on top and no sideways page scrol
     "/quarantine",
     "/hotspots",
     "/impact?vendor=Epic%20Systems",
+    "/assets",
+    "/assets?kind=certificate&name=senders-ca",
     "/owners",
     "/documentation",
     "/interfaces/orders",

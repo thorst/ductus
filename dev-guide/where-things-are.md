@@ -6,7 +6,7 @@ A map of the repo by crate and file. `Grep` finds a symbol faster; this says wha
 crates/ductus-core     config, yaml (loading project files with places: `Located`, `locate`, `Problem`), pgtls (libpq's sslmode, a URL's TLS parameters, `Security` in words), allow (`allow:` lists: parse, match, cover `about.from.hosts`), tls (`tls:` on listeners, client subject patterns, `ConnectTls` on outbound connections, checks), alerts (`alerts:` settings, rules, owners as recipients, the alert state machine, notification text), formats, environments, secrets, password (argon2id, policy), resources (databases, sftp, apis, ldap; `owner`), ldap (`auth.ldap`, filters, groups → role), retention, docs (company-defined
                        documentation fields: docs-schema.yaml, `custom:` values, checks, the snapshot), monitor
                        (`monitor:` expectations and their time rules), hotspots (backlog by lane and worker), traffic (where the latest messages went: lane, worker, key, member; 1.2.7), about (systems,
-                       host/subnet matching), impact, owners (report + in-place reassign), schedule timing, ports,
+                       host/subnet matching), impact, assets (what interfaces share and what uses it; 1.4.1), owners (report + in-place reassign), schedule timing, ports,
                        settings (ductus.yaml), deprecated (settings going away, found in a project), keys
                        (`ordering.key`/`dedupe.keys` as written and compiled per format: JSON/XML paths, filters,
                        `{ regex }`; the cases both readers run: sdk/tests/key-paths.json), document (keys read from
@@ -38,7 +38,7 @@ crates/ductus-runtime  engine: lib.rs (startup, its phases timed), code.rs (code
                        (PagerDuty, texts through Twilio or AWS SNS, SigV4),
                        certificates.rs (the engine's own connection checks on `doctor.schedule`, what has a certificate),
                        ldap.rs (directory sign-in: connect, find, bind, groups; the refresh task; tests/ldap.rs against slapd),
-                       api/ (REST API: status, messages, actions (resend, edit, quarantine), alerts, reports (impact, owners + reassign
+                       api/ (REST API: status, messages, actions (resend, edit, quarantine), alerts, assets, reports (impact, owners + reassign
                        preview, doctor), retention, releases (stored, listed, checked by running `release check`), tokens, users, me (own account), metrics, hotspots,
                        session (browser sign-in), ui (serves the embedded web UI; build.rs embeds ui/dist)),
                        project.rs (what code uses, via the type checker), ingest.rs (also the receiving

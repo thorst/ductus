@@ -79,7 +79,7 @@ files() { find "$P/interfaces/$1/out/$2" -type f 2>/dev/null | wc -l; }
 start_engine() {
   "$BIN" run >>"$P/run.log" 2>&1 &
   ENGINE=$!
-  until [ "$(grep -c "started" "$P/run.log")" -ge "$1" ]; do kill -0 $ENGINE || { cat "$P/run.log"; exit 1; }; sleep 0.2; done
+  until [ "$(grep -c "started interfaces=" "$P/run.log")" -ge "$1" ]; do kill -0 $ENGINE || { cat "$P/run.log"; exit 1; }; sleep 0.2; done
 }
 SINK=""
 trap 'kill -INT $SINK $ENGINE 2>/dev/null || true' EXIT

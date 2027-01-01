@@ -2257,6 +2257,13 @@ pub(crate) fn code_uses(root: &Path, interfaces: &[InterfaceDir]) -> Result<duct
     ductus_runtime::project::code_uses(root, &dirs, &configs)
 }
 
+/// As [`code_uses`], with where each use is written and who loads which shared file.
+fn project_code(root: &Path, interfaces: &[InterfaceDir]) -> Result<ductus_runtime::project::ProjectCode> {
+    let dirs: Vec<&Path> = interfaces.iter().map(|i| i.dir.as_path()).collect();
+    let configs: Vec<&InterfaceConfig> = interfaces.iter().filter_map(|i| i.config.as_ref().ok()).collect();
+    ductus_runtime::project::project_code(root, &dirs, &configs)
+}
+
 /// `--limit N` on a report printed for a terminal: the first N things, then a line saying how many
 /// more there are; 0 lists all (the default). Counts and the exit code stay over all of them.
 #[derive(Clone, Copy, Default)]
@@ -2366,6 +2373,168 @@ pub async fn impact(
         );
     }
     Ok(complete)
+}
+
+/// What `ductus assets` lists.
+pub struct AssetsWanted {
+    /// One asset, by name; every one with none.
+    pub name: Option<String>,
+    pub kind: Option<ductus_core::assets::AssetKind>,
+    pub unused: bool,
+    pub json: bool,
+    pub limit: Limit,
+}
+
+/// `ductus assets`: every shared thing with what uses it, or one in full. Returns false when an
+/// interface's config doesn't load (its uses aren't known) or nothing has the name asked for.
+pub fn assets(root: &Path, env: &str, wanted: &AssetsWanted) -> Result<bool> {
+    use ductus_core::assets::{self, Asset};
+    let environment = Environment::load(root, env)?;
+    let interfaces = interface_dirs(root, &environment)?;
+    let resources = ductus_core::Resources::load(root, &environment)?;
+    let settings = ductus_core::settings::Settings::load(root)?;
+    let (alerts, telemetry) = (settings.alerts(&environment)?, settings.telemetry(&environment)?);
+    let engine = assets::engine_uses(&settings, alerts.as_ref(), telemetry.otlp.as_ref());
+    let configs: Vec<&InterfaceConfig> = interfaces.iter().filter_map(|i| i.config.as_ref().ok()).collect();
+    let code = project_code(root, &interfaces)?;
+    let all = assets::assets(configs.iter().copied(), &resources, &code.assets, &engine);
+    let named = wanted.name.as_deref();
+    let shown: Vec<&Asset> = all
+        .iter()
+        .filter(|a| named.is_none_or(|n| a.name == n))
+        .filter(|a| wanted.kind.is_none_or(|k| a.kind == k))
+        .filter(|a| !wanted.unused || a.is_unused())
+        .collect();
+    let broken: Vec<&InterfaceDir> = interfaces.iter().filter(|i| i.config.is_err()).collect();
+    let found = named.is_none() || !shown.is_empty();
+    if wanted.json {
+        let given = |s: &str| (!s.is_empty()).then(|| s.to_string());
+        let out: Vec<_> = shown
+            .iter()
+            .map(|a| {
+                let uses: Vec<_> = a
+                    .uses
+                    .iter()
+                    .map(|u| serde_json::json!({"interface": u.interface, "owner": given(&u.owner), "how": u.how}))
+                    .collect();
+                let fed: Vec<_> = a
+                    .fed
+                    .iter()
+                    .map(|f| serde_json::json!({"interface": f.interface, "owner": given(&f.owner), "path": f.path}))
+                    .collect();
+                serde_json::json!({
+                    "kind": a.kind.slug(), "name": a.name, "application": a.system.application,
+                    "vendor": a.system.vendor, "owner": given(&a.owner), "endpoints": a.endpoints,
+                    "uses": uses, "engine": a.engine, "feeds": fed, "unused": a.is_unused(),
+                })
+            })
+            .collect();
+        println!("{}", serde_json::to_string_pretty(&out)?);
+        for i in &broken {
+            eprintln!("not checked, its config doesn't load: {}", i.label());
+        }
+        return Ok(broken.is_empty() && found);
+    }
+    println!("environment: {env}");
+    for i in &broken {
+        let Err(e) = &i.config else { continue };
+        println!("✗ {}: not checked, its config doesn't load: {}", i.label(), first_line(&format!("{e:#}")));
+    }
+    if let Some(name) = named {
+        for a in &shown {
+            print_asset(a, wanted.limit);
+        }
+        if shown.is_empty() {
+            println!("no asset named `{name}` (`ductus assets` lists them all)");
+        }
+    } else {
+        print_assets(&shown, all.len(), wanted);
+    }
+    if shown.iter().any(|a| a.is_unused()) {
+        println!(
+            "\nnote: \"unused\" is what the project's files show: a name worked out in code (`db(name)`) can't be seen, \
+             nor can another project that shares the file"
+        );
+    }
+    Ok(broken.is_empty() && found)
+}
+
+/// The list: a line each, by kind.
+fn print_assets(shown: &[&ductus_core::assets::Asset], total: usize, wanted: &AssetsWanted) {
+    let what = if wanted.unused { "unused of " } else { "" };
+    if shown.len() == total {
+        println!("{total} asset(s)");
+    } else {
+        println!("{} {}{total} asset(s)", shown.len(), if what.is_empty() { "of " } else { what });
+    }
+    let width = shown.iter().map(|a| a.name.chars().count()).max().unwrap_or(0);
+    let mut kind = None;
+    for (n, a) in shown.iter().enumerate() {
+        if !wanted.limit.shows(n) {
+            break;
+        }
+        if kind != Some(a.kind) {
+            println!("\n{}", a.kind.label());
+            kind = Some(a.kind);
+        }
+        let mut says = match (a.users().len(), a.engine.len()) {
+            (0, 0) => "unused".to_string(),
+            (0, _) => "used by the engine's settings".to_string(),
+            (1, _) => "1 interface".to_string(),
+            (n, _) => format!("{n} interfaces"),
+        };
+        if !a.fed.is_empty() {
+            says.push_str(&format!(", feeding {} more", a.fed.len()));
+        }
+        let system = if a.system.is_known() { format!("  {}", a.system.label()) } else { String::new() };
+        let owner = if a.owner.is_empty() { String::new() } else { format!("  (owner: {})", a.owner) };
+        println!("  {:<width$}  {says}{system}{owner}", a.name);
+    }
+    wanted.limit.more(shown.len(), "assets");
+}
+
+/// One asset in full: where it is, who uses it and how, and what those feed.
+fn print_asset(a: &ductus_core::assets::Asset, limit: Limit) {
+    let owned = |owner: &str| if owner.is_empty() { String::new() } else { format!("  (owner: {owner})") };
+    let system = if a.system.is_known() { format!(": {}", a.system.label()) } else { String::new() };
+    println!("\n{} {}{system}{}", a.kind.label(), a.name, owned(&a.owner));
+    for e in &a.endpoints {
+        println!("  → {e}");
+    }
+    if a.is_unused() {
+        println!("\nnothing found uses it");
+        return;
+    }
+    for how in &a.engine {
+        println!("  {how}");
+    }
+    if !a.uses.is_empty() {
+        println!("\nused by {} interface(s):", a.users().len());
+    }
+    let width = a.uses.iter().map(|u| u.interface.chars().count()).max().unwrap_or(0);
+    let (mut last, mut listed) = ("", 0);
+    for u in &a.uses {
+        let new = u.interface != last;
+        if new {
+            if !limit.shows(listed) {
+                break;
+            }
+            listed += 1;
+            last = &u.interface;
+        }
+        println!("  {:<width$}  {}{}", if new { u.interface.as_str() } else { "" }, u.how, owned(&u.owner));
+    }
+    limit.more(a.users().len(), "interfaces");
+    if !a.fed.is_empty() {
+        println!("\nwhich feed {} more:", a.fed.len());
+        for (n, f) in a.fed.iter().enumerate() {
+            if !limit.shows(n) {
+                break;
+            }
+            println!("  {}{}", f.path, owned(&f.owner));
+        }
+        limit.more(a.fed.len(), "interfaces");
+    }
 }
 
 /// `ductus docs`: the company-defined documentation fields (docs-schema.yaml) and their values

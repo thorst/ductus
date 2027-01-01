@@ -2,6 +2,49 @@
 
 Impact, owners, connection checks and the database's health.
 
+## `GET /api/v1/assets`
+
+Everything interfaces share, a page at a time: resources.yaml's databases, APIs, SFTP servers, directories, certificates and keys, and shared code, each with how many interfaces use it, who owns it, and how many messages a day pass through those that do. `q` searches the kind, name, application, vendor, owner and hosts. `GET /assets/detail` says which interfaces.
+
+**Who may call it:** anyone signed in (a person or a token).
+
+**Parameters**
+
+| | In | Type | |
+|---|---|---|---|
+| `q` | query | text | Only those with every word of this in them (ignoring case). |
+| `before` | query | text | The previous page's `next_before`. |
+| `limit` | query | number | Page size, at most 1,000 (default 100); 0 for only the counts. |
+| `kind` | query | text | Only one kind: `database`, `api`, `sftp`, `ldap`, `certificate`, `pgp` or `code`. |
+| `unused` | query | true or false | Only those nothing uses. |
+
+**Answers**
+
+- `200` (application/json): [`AssetPage`](#assetpage)
+- `400` (application/json): [`ErrorBody`](#errorbody)
+
+## `GET /api/v1/assets/detail`
+
+One shared thing: every interface that uses it and how, those they feed through routes, who owns them, and the messages a day behind each: what to know before changing it or taking it down. A page of interfaces at a time; `q` searches their names, owners and how.
+
+**Who may call it:** anyone signed in (a person or a token).
+
+**Parameters**
+
+| | In | Type | |
+|---|---|---|---|
+| `kind` (required) | query | text | `database`, `api`, `sftp`, `ldap`, `certificate`, `pgp` or `code`. |
+| `name` (required) | query | text | Its name in resources.yaml, or a shared file's path (`lib/codes.ts`). |
+| `q` | query | text | Only those with every word of this in them (ignoring case). |
+| `before` | query | text | The previous page's `next_before`. |
+| `limit` | query | number | Page size, at most 1,000 (default 100); 0 for only the counts. |
+
+**Answers**
+
+- `200` (application/json): [`AssetDetail`](#assetdetail)
+- `400` (application/json): [`ErrorBody`](#errorbody)
+- `404` (application/json): [`ErrorBody`](#errorbody)
+
 ## `GET /api/v1/certificates`
 
 Every certificate the engine connects to, as its last check saw it (read even when this server doesn't trust them), every one it presents and every OpenPGP key interfaces use (`side: ours`, as loaded), a page at a time with counts over all of them, and when the engine checks next by itself. `q` searches the resource, host, subject and issuer.
@@ -230,6 +273,69 @@ The JSON bodies the operations above take and return.
 | `checked_at` (optional) | time (RFC 3339) or null | When it was last looked up. |
 | `error` (optional) | text or null | Why the last lookup failed, if it did. |
 | `name` | text |  |
+
+### `AssetDetail`
+
+One asset, what uses it and what those feed.
+
+| Field | Type | |
+|---|---|---|
+| `asset` | [`AssetInfo`](#assetinfo) |  |
+| `interfaces` | list of [`AssetInterface`](#assetinterface) | A page of them: those that use it by name, then those only fed by them, nearest first. |
+| `matched` | number | How many match `q`, on every page. |
+| `next_before` (optional) | text or null | Pass as `before` for the next page; absent on the last page. |
+| `owners` | list of [`AssetOwner`](#assetowner) | Who to tell: the owners of the interfaces that use it, the most first (the first 100). |
+| `total` | number | Every interface that uses it or is fed by one that does. |
+| `unowned` | number | Interfaces that use it and name no owner. |
+| `versions` | list of text | Shared code: the first 12 hex digits of the SHA-256 of the file's text as the interfaces run it (more than one when they run different texts). |
+
+### `AssetInfo`
+
+| Field | Type | |
+|---|---|---|
+| `application` (optional) | text or null |  |
+| `endpoints` | list of text | The hosts and ports it connects to. |
+| `engine` | list of text | What in ductus.yaml uses it: `people sign in with it (auth.ldap)`. |
+| `expires` (optional) | time (RFC 3339) or null | The earliest expiry the engine knows of: of the certificate or key itself, or of the certificate its server presents, as last checked. |
+| `feeds` | number | How many more those feed through routes. |
+| `interfaces` | number | How many interfaces use it. |
+| `kind` | text | `database`, `api`, `sftp`, `ldap`, `certificate`, `pgp`, or `code` (a shared file). |
+| `messages_per_day` | number | Messages a day its interfaces receive: the average of the last 7 whole days, each interface counted once. An HTTP interface that answers directly (`respond`) stores none and counts none. |
+| `name` | text | Its name in resources.yaml, or the shared file's path in the project (`lib/codes.ts`). |
+| `owner` (optional) | text or null | Its own `owner:` (shared code has none). |
+| `unused` | true or false | Nothing found uses it: no interface, and nothing in ductus.yaml. A name worked out in code (`db(name)`) can't be seen. |
+| `vendor` (optional) | text or null |  |
+
+### `AssetInterface`
+
+| Field | Type | |
+|---|---|---|
+| `fed` | true or false | It doesn't use the asset itself: interfaces that do feed it through routes. |
+| `how` | list of text | How it uses it (`source`, `destination lab`, `code (lib/patients.ts:12)`); for one that is only fed by those that do, the route to it (`adt → billing`). |
+| `interface` | text |  |
+| `messages_per_day` | number |  |
+| `owners` | list of text | Who to ask about it here: the interface's owner, and a destination's own where that is what uses the asset. |
+| `version` (optional) | text or null | The code version it runs (12 hex digits), once the start's deployment is recorded. |
+
+### `AssetOwner`
+
+| Field | Type | |
+|---|---|---|
+| `interfaces` | number | How many of the interfaces that use the asset are theirs, or have a destination of theirs that uses it. |
+| `owner` | text | As written in `owner:`. |
+
+### `AssetPage`
+
+One page of the project's shared things.
+
+| Field | Type | |
+|---|---|---|
+| `assets` | list of [`AssetInfo`](#assetinfo) | By kind, then name. |
+| `kinds` | map of name to number | How many there are of each kind, those with any. |
+| `matched` | number | How many match the filters, on every page. |
+| `next_before` (optional) | text or null | Pass as `before` for the next page; absent on the last page. |
+| `total` | number | Every asset. |
+| `unused` | number | How many of all of them nothing uses. |
 
 ### `CertificateInfo`
 

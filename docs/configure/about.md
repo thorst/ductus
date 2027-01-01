@@ -20,7 +20,8 @@ about:
 
 ## Why fill it in
 
-- **`ductus impact`** answers "what does this touch?": `ductus impact --vendor "Epic Systems"`
+- **`ductus impact`** answers "what does this touch?" (for something the project shares and names, a
+  database or a file in `lib/`: [`ductus assets`](resources.md#what-uses-an-entry-assets)): `ductus impact --vendor "Epic Systems"`
   for a vendor's outage or breach, `ductus impact --host 10.20.30.0/24` for a network change, with how
   each interface is affected (it sends to them, receives from them, queries their database) and
   who owns it (`--limit 20` prints the first 20 interfaces of a long answer, then how many more;

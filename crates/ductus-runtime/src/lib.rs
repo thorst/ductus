@@ -1126,6 +1126,11 @@ async fn run_engine(root: &Path, database_url: &str, mut options: EngineOptions)
             lanes: lanes.clone(),
         })
         .collect();
+    let uses = ductus_core::assets::engine_uses(
+        &settings,
+        alerts.as_ref().map(|a| &a.settings),
+        otlp.as_ref().map(|o| &o.settings),
+    );
     let engine = control::Engine::new(control::Parts {
         environment: options.env.clone(),
         root: root.to_path_buf(),
@@ -1180,6 +1185,7 @@ async fn run_engine(root: &Path, database_url: &str, mut options: EngineOptions)
         sources,
         project_files,
         started_with: settings_at_start,
+        uses,
     });
     // The audit log: this start (and how the last run on this host ended), interfaces the runaway
     // guard stops, and the hourly trimming. A log that can't be written is not a reason to refuse

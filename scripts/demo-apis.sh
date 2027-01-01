@@ -169,7 +169,7 @@ cleanup() {
   "$BIN" token revoke "apis-demo-$SUFFIX" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
-until grep -q "started" "$P/run.log"; do kill -0 $ENGINE || { cat "$P/run.log"; exit 1; }; sleep 0.2; done
+until grep -q "started interfaces=" "$P/run.log"; do kill -0 $ENGINE || { cat "$P/run.log"; exit 1; }; sleep 0.2; done
 
 post() { curl -s -o /tmp/apis-body.$$ -w '%{http_code}' -X POST $BASE/orders -H 'content-type: application/json' "$@"; }
 echo "== being called: auth, schema, limit"

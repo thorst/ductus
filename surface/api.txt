@@ -91,6 +91,40 @@ ArchivedMessage.id: integer
 ArchivedMessage.interface: text
 ArchivedMessage.payload: text
 ArchivedMessage.received_at: text
+AssetDetail.asset: AssetInfo
+AssetDetail.interfaces: list of AssetInterface
+AssetDetail.matched: integer
+AssetDetail.next_before: text
+AssetDetail.owners: list of AssetOwner
+AssetDetail.total: integer
+AssetDetail.unowned: integer
+AssetDetail.versions: list of text
+AssetInfo.application: text
+AssetInfo.endpoints: list of text
+AssetInfo.engine: list of text
+AssetInfo.expires: text
+AssetInfo.feeds: integer
+AssetInfo.interfaces: integer
+AssetInfo.kind: text
+AssetInfo.messages_per_day: number
+AssetInfo.name: text
+AssetInfo.owner: text
+AssetInfo.unused: boolean
+AssetInfo.vendor: text
+AssetInterface.fed: boolean
+AssetInterface.how: list of text
+AssetInterface.interface: text
+AssetInterface.messages_per_day: number
+AssetInterface.owners: list of text
+AssetInterface.version: text
+AssetOwner.interfaces: integer
+AssetOwner.owner: text
+AssetPage.assets: list of AssetInfo
+AssetPage.kinds: map of integer
+AssetPage.matched: integer
+AssetPage.next_before: text
+AssetPage.total: integer
+AssetPage.unused: integer
 AuditEntry.action: text
 AuditEntry.actor: text
 AuditEntry.actor_kind: text
@@ -487,6 +521,8 @@ GET /alerts list_alerts
 GET /alerts/channels list_alert_channels
 GET /alerts/{id} get_alert
 GET /archive/{interface}/{id} get_archived_message
+GET /assets list_assets
+GET /assets/detail get_asset
 GET /audit list_audit
 GET /certificates list_certificates
 GET /database get_database
@@ -1533,6 +1569,14 @@ get_archived_message answers 503 application/json: ErrorBody
 get_archived_message path id: integer
 get_archived_message path interface: text
 get_archived_message query received_at: text
+get_asset answers 200 application/json: AssetDetail
+get_asset answers 400 application/json: ErrorBody
+get_asset answers 404 application/json: ErrorBody
+get_asset query before: text
+get_asset query kind: text
+get_asset query limit: integer
+get_asset query name: text
+get_asset query q: text
 get_database answers 200 application/json: DatabaseHealth
 get_docs_report answers 200 application/json: DocsReport
 get_docs_report answers 400 application/json: ErrorBody
@@ -1636,6 +1680,13 @@ list_alerts query limit: integer
 list_alerts query open: boolean
 list_alerts query q: text
 list_alerts query silenced: boolean
+list_assets answers 200 application/json: AssetPage
+list_assets answers 400 application/json: ErrorBody
+list_assets query before: text
+list_assets query kind: text
+list_assets query limit: integer
+list_assets query q: text
+list_assets query unused: boolean
 list_audit answers 200 application/json: AuditPage
 list_audit answers 400 application/json: ErrorBody
 list_audit answers 403 application/json: ErrorBody

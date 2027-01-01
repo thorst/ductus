@@ -15,6 +15,7 @@
 
 mod actions;
 mod alerts;
+mod assets;
 mod audit;
 mod certificates;
 pub(crate) mod deployments;
@@ -119,6 +120,7 @@ fn parts() -> (axum::Router<Shared>, utoipa::openapi::OpenApi) {
         .merge(reload::routes())
         .merge(upstream::routes())
         .merge(reports::routes())
+        .merge(assets::routes())
         .merge(retention::routes())
         .merge(storage::routes())
         .merge(search::routes())
@@ -167,6 +169,8 @@ pub const ACCESS: &[(&str, &str, &str)] = &[
     ("GET", "/quarantine", "signed"),
     ("GET", "/hotspots", "signed"),
     ("GET", "/impact", "signed"),
+    ("GET", "/assets", "signed"),
+    ("GET", "/assets/detail", "signed"),
     ("GET", "/ports", "signed"),
     ("GET", "/ports/outbound", "signed"),
     ("GET", "/owners", "signed"),

@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import type { Schemas } from "@/api/client";
 import { engine } from "@/api/queries";
+import { AssetLink } from "@/components/asset-link";
 import { Card, CardBody, CardHeader, CardTitle } from "@/components/ui/card";
 import { count, ms, perMinute } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -205,7 +206,14 @@ function Resources({ q }: { q: Quantile }) {
             {resources.map((r) => (
               <tr key={`${r.kind}/${r.name}`} className="border-b last:border-0">
                 <th scope="row" className="px-4 py-2 text-left font-normal">
-                  <span className="font-mono">{r.name}</span> <span className="text-muted">({r.kind})</span>
+                  <span className="font-mono">
+                    {r.kind === "fetch" ? (
+                      r.name
+                    ) : (
+                      <AssetLink kind={r.kind === "db" ? "database" : r.kind} name={r.name} />
+                    )}
+                  </span>{" "}
+                  <span className="text-muted">({r.kind})</span>
                 </th>
                 <td className="px-4 py-2 text-right tabular-nums">{count(r.calls.count)}</td>
                 <td className="px-4 py-2 text-right tabular-nums">{ms(at(r.calls, q))}</td>

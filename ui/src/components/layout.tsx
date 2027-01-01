@@ -6,6 +6,7 @@ import {
   BadgeCheck,
   Bell,
   BookOpen,
+  Boxes,
   Check,
   ChevronDown,
   CirclePause,
@@ -78,6 +79,7 @@ const CORE_NAV: { heading?: string; links: NavLink[] }[] = [
     heading: "Reports",
     links: [
       { to: "/impact", label: "Impact", icon: Crosshair },
+      { to: "/assets", label: "Assets", icon: Boxes },
       { to: "/owners", label: "Owners", icon: Users },
       { to: "/documentation", label: "Documentation", icon: FileText },
       { to: "/storage", label: "Storage", icon: HardDrive },

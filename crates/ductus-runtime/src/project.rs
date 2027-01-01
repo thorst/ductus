@@ -4,9 +4,10 @@
 
 use anyhow::{Context, Result};
 use ductus_core::InterfaceConfig;
+use ductus_core::assets::Code;
 use ductus_core::impact::CodeUses;
 use ductus_core::resources::Kind;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 /// Where `ductus types` writes the SDK's typings, relative to the project.
@@ -83,21 +84,70 @@ pub fn resource_kind(function: &str) -> Option<Kind> {
     }
 }
 
-/// The databases and APIs each interface's code uses. Parsing and name resolution in Rust only (no
+/// What a project's code uses: the databases and APIs by interface, and the shared files.
+#[derive(Debug, Clone, Default)]
+pub struct ProjectCode {
+    pub uses: CodeUses,
+    /// The same uses with where each is written, and who loads which shared file (`ductus assets`).
+    pub assets: Code,
+}
+
+/// The databases and APIs each interface's code uses ([`project_code`]'s).
+pub fn code_uses(root: &Path, interface_dirs: &[&Path], configs: &[&InterfaceConfig]) -> Result<CodeUses> {
+    Ok(project_code(root, interface_dirs, configs)?.uses)
+}
+
+/// `file` (its path in the project at `root`) is under a folder that is a project of its own: one
+/// with `interfaces/` or a `ductus.yaml`. `known` keeps the answer for each folder looked at.
+fn in_other_project(root: &Path, file: &str, known: &mut HashMap<String, bool>) -> bool {
+    file.match_indices('/').any(|(end, _)| {
+        let folder = &file[..end];
+        *known.entry(folder.to_string()).or_insert_with(|| {
+            let folder = root.join(folder);
+            folder.join("interfaces").is_dir() || folder.join("ductus.yaml").is_file()
+        })
+    })
+}
+
+/// What each interface's code uses. Parsing and name resolution in Rust only (no
 /// type checker, no V8), so it's quick. `interface_dirs` are every interface folder, loaded or not
 /// (a file inside one is that interface's, not a shared library).
-pub fn code_uses(root: &Path, interface_dirs: &[&Path], configs: &[&InterfaceConfig]) -> Result<CodeUses> {
+pub fn project_code(root: &Path, interface_dirs: &[&Path], configs: &[&InterfaceConfig]) -> Result<ProjectCode> {
     let mut files = BTreeMap::new();
     let shared = project_files(root, interface_dirs, &mut files)?;
     let analysis = ductus_script::analyze_syntax(&files, &shared, false);
-    Ok(configs
-        .iter()
-        .map(|c| {
-            let uses = code_references(c, &analysis)
-                .into_iter()
-                .filter_map(|r| Some((resource_kind(&r.kind)?, r.name.clone())))
+    let base = format!("{}/", key(root));
+    let relative = |file: &str| file.strip_prefix(&base).unwrap_or(file).to_string();
+    let shared: BTreeSet<&str> = shared.iter().map(String::as_str).filter(|f| !f.ends_with(".test.ts")).collect();
+    let mut out = ProjectCode::default();
+    // Every shared file is listed, those nothing loads too, but not another project's inside this
+    // folder (stored releases, an example): those count only when an interface here loads them.
+    let mut projects = HashMap::new();
+    let ours = shared.iter().filter(|f| !in_other_project(root, &relative(f), &mut projects));
+    out.assets.shared = ours.map(|f| (relative(f), BTreeMap::new())).collect();
+    for c in configs {
+        let references: Vec<_> = code_references(c, &analysis)
+            .into_iter()
+            .filter_map(|r| {
+                Some((resource_kind(&r.kind)?, r.name.clone(), format!("{}:{}", relative(&r.file), r.line)))
+            })
+            .collect();
+        out.uses.insert(c.name.clone(), references.iter().map(|(kind, name, _)| (*kind, name.clone())).collect());
+        out.assets.references.insert(c.name.clone(), references);
+
+        let modules: Vec<String> = c.modules().iter().map(|m| key(m)).collect();
+        let loaded: BTreeSet<&str> = modules.iter().flat_map(|m| analysis.loads(m)).collect();
+        for file in loaded.iter().filter(|f| shared.contains(*f)) {
+            // The interface's own code imports it (or it is the script itself), or another shared file does.
+            let importers: Vec<&str> = loaded
+                .iter()
+                .copied()
+                .filter(|l| analysis.imports.get(*l).is_some_and(|i| i.iter().any(|i| i == file)))
                 .collect();
-            (c.name.clone(), uses)
-        })
-        .collect())
+            let own = modules.iter().any(|m| m == file) || importers.iter().any(|i| !shared.contains(i));
+            let through = if own { None } else { importers.first().map(|i| relative(i)) };
+            out.assets.shared.entry(relative(file)).or_default().insert(c.name.clone(), through);
+        }
+    }
+    Ok(out)
 }

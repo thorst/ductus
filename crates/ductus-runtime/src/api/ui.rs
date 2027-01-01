@@ -39,8 +39,9 @@ pub async fn serve(method: Method, uri: Uri, headers: HeaderMap) -> Response {
     let path = if path == "/" { "/index.html" } else { path };
     let asset = match find(path) {
         Some(asset) => asset,
-        // A hashed file that isn't here belongs to another version: never answer it with HTML.
-        None if path.starts_with("/assets/") => return StatusCode::NOT_FOUND.into_response(),
+        // A hashed file that isn't here belongs to another version: never answer it with HTML
+        // (`/assets` itself, a slash after it or not, is the Assets page).
+        None if path.starts_with("/assets/") && path != "/assets/" => return StatusCode::NOT_FOUND.into_response(),
         None => find("/index.html").expect("index.html is always embedded"),
     };
     let gzip = asset.gzip.filter(|_| accepts_gzip(&headers));

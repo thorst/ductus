@@ -18,6 +18,7 @@ const PAGES = [
   "/quarantine",
   "/hotspots",
   "/alerts",
+  "/assets",
   "/owners",
   "/documentation",
   "/impact?vendor=Vendor%203",

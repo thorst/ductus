@@ -10,7 +10,14 @@ import {
 } from "@tanstack/react-router";
 import { syncAppearance } from "@/api/appearance";
 import { ApiError } from "@/api/client";
-import { session, STATUSES, type ImpactSearch, type MessageSearch, type MessageStatus } from "@/api/queries";
+import {
+  session,
+  STATUSES,
+  type AssetSearch,
+  type ImpactSearch,
+  type MessageSearch,
+  type MessageStatus,
+} from "@/api/queries";
 import { Layout } from "@/components/layout";
 import { DrainPage } from "@/pages/drain";
 import { HotspotsPage } from "@/pages/hotspots";
@@ -194,6 +201,21 @@ const impact = createRoute({
   component: ImpactPage,
 });
 
+/**
+ * Its own chunk: opened before something shared is changed. With a kind and a name it shows that one
+ * (not a path of its own: a shared file's name has slashes, and `/assets/…` is where the page's own
+ * files are served).
+ */
+const assetsPage = createRoute({
+  getParentRoute: () => app,
+  path: "/assets",
+  validateSearch: (search: Record<string, unknown>): AssetSearch => ({
+    kind: str(search.kind),
+    name: text(search.name),
+    unused: search.unused === true || search.unused === "true" ? true : undefined,
+  }),
+  component: lazyRouteComponent(() => import("@/pages/assets"), "AssetsPage"),
+});
 const owners = createRoute({ getParentRoute: () => app, path: "/owners", component: OwnersPage });
 const retention = createRoute({ getParentRoute: () => app, path: "/retention", component: RetentionPage });
 /** Its own chunk: opened when someone looks at the database's health. */
@@ -308,6 +330,7 @@ const tree = root.addChildren([
     hotspots,
     search,
     impact,
+    assetsPage,
     owners,
     documentation,
     retention,

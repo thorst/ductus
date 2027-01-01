@@ -51,7 +51,7 @@ SINK=$!
 echo "engine log: $P/run.log"
 ENGINE=$!
 trap 'kill -INT $SINK $ENGINE 2>/dev/null || true' EXIT
-until grep -q "started" "$P/run.log"; do kill -0 $ENGINE || { cat "$P/run.log"; exit 1; }; sleep 0.2; done
+until grep -q "started interfaces=" "$P/run.log"; do kill -0 $ENGINE || { cat "$P/run.log"; exit 1; }; sleep 0.2; done
 
 echo "== $COUNT messages to each interface"
 start=$(date +%s%N)

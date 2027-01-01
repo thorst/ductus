@@ -155,7 +155,7 @@ pub struct StorageReport {
 #[derive(Serialize, ToSchema, Default, Clone, Copy)]
 pub struct PerDay {
     /// Messages a day, on average.
-    messages: f64,
+    pub(super) messages: f64,
     /// Their bytes as received, a day.
     bytes: f64,
 }
@@ -311,7 +311,7 @@ async fn storage(engine: Eng) -> ApiResult<StorageReport> {
 }
 
 /// The last `last` whole days' average (today is still arriving), none before counting began.
-fn average(rows: &[&MessageDay], today: NaiveDate, since: Option<NaiveDate>, last: i64) -> PerDay {
+pub(super) fn average(rows: &[&MessageDay], today: NaiveDate, since: Option<NaiveDate>, last: i64) -> PerDay {
     let first = (today - TimeDelta::days(last)).max(since.unwrap_or(today));
     let days = (today - first).num_days().max(0) as f64;
     let (m, b) =

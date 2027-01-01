@@ -9,6 +9,8 @@
 # same requests show what paging changed.
 #
 #   bash scripts/bench-pages.sh                 # COUNT=1001 USERS=1000 SCRAPES=20
+#   SHARED=1 bash scripts/bench-pages.sh        # every interface also runs code: a shared file and
+#                                               # one of twenty APIs (what /assets reads)
 #   BROWSER=0 bash scripts/bench-pages.sh       # the API alone
 #   BIN=~/old/ductus bash scripts/bench-pages.sh
 #
@@ -50,6 +52,16 @@ cat >"$P/docs-schema.yaml" <<'EOF'
 fields:
   data_classification: { type: enum, values: [PHI, Internal, Public], required: true, label: Data classification }
 EOF
+if [ "${SHARED:-0}" = 1 ]; then
+  mkdir -p "$P/lib"
+  printf 'export const code = (c: string) => c.trim().toUpperCase();\n' >"$P/lib/codes.ts"
+  {
+    echo "apis:"
+    for v in $(seq 0 19); do
+      printf '  vendor-%d: { url: "https://127.0.0.1:9/v%d", vendor: "Vendor %d", owner: "Team %d" }\n' "$v" "$v" "$v" "$v"
+    done
+  } >"$P/resources.yaml"
+fi
 classes=(PHI Internal Public)
 for i in $(seq 0 $((COUNT - 1))); do
   n=$(printf 'v-%04d' "$i")
@@ -62,6 +74,16 @@ for i in $(seq 0 $((COUNT - 1))); do
   [ $((i % 7)) = 0 ] || custom="custom: { data_classification: ${classes[$((i % 3))]} }"$'\n'
   printf 'name: %s\nsource: { mllp: { host: 127.0.0.1, port: %d } }\nabout: { description: "Feed %d to its archive", owner: "%s", from: { vendor: "Vendor %d" } }\n%sdestinations: { archive: { file: { dir: out/%s } } }\n' \
     "$n" $((BASE + i)) "$i" "$owner" $((i % 20)) "$custom" "$n" >"$P/interfaces/$n/interface.yaml"
+  [ "${SHARED:-0}" = 1 ] || continue
+  echo "script: transform.ts" >>"$P/interfaces/$n/interface.yaml"
+  cat >"$P/interfaces/$n/transform.ts" <<EOF
+import { api, type Message } from "@ductus/sdk";
+import { code } from "../../lib/codes.ts";
+export async function transform(msg: Message) {
+  if (code(msg.get("PV1-2") ?? "") === "NEVER") await api("vendor-$((i % 20))").get("/x");
+  return msg;
+}
+EOF
 done
 
 PGTZ=UTC psql "$ADMIN_DB" -qc "CREATE DATABASE $DB"
@@ -116,7 +138,8 @@ times() {
 echo "== each list's first page, $SCRAPES requests: min / median / p95 / max, size"
 for path in /interfaces "/interfaces?limit=0" "/interfaces?q=feed+12" /users "/users?q=person+09" /tokens \
   /owners /owners/people "/owners/people?q=person+0" /alerts "/alerts?open=true&limit=5" /certificates /docs \
-  "/impact?vendor=Vendor%203" /retention /deployments /hotspots /ports /ports/outbound; do
+  "/impact?vendor=Vendor%203" /retention /deployments /hotspots /ports /ports/outbound \
+  /assets ${SHARED:+"/assets/detail?kind=code&name=lib/codes.ts"}; do
   printf '   %-30s %s\n' "$path" "$(times "$path")"
 done
 echo "   /interfaces?limit=0 says:"

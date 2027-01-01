@@ -301,13 +301,13 @@ async fn check(engine: &Engine, mode: Mode, only: &[String], timeout: Duration) 
     // without, and a broken analysis mustn't stop a full one.
     let code = match mode {
         Mode::Certificates => Default::default(),
-        Mode::Full => engine.code_uses().await.unwrap_or_else(|e| {
+        Mode::Full => engine.code().await.unwrap_or_else(|e| {
             tracing::warn!(error = %format!("{e:#}"), "couldn't work out what code uses; checking without it");
             Default::default()
         }),
     };
     let alerts = engine.alerts.as_ref().map(|a| &a.settings);
-    let mut probes = probes(&configs, &engine.resources, &engine.database_url, &code, alerts, only);
+    let mut probes = probes(&configs, &engine.resources, &engine.database_url, &code.uses, alerts, only);
     if let Some(api) = engine.api.as_ref().filter(|_| only.is_empty())
         && let Some(tls) = &api.tls
     {

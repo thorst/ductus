@@ -5,6 +5,7 @@ import { useRef, useState, type FormEvent } from "react";
 import { previewReassign } from "@/api/actions";
 import { ApiError, type Schemas } from "@/api/client";
 import { loaded, ownerNamed, ownerPeople, owners, ownersLike } from "@/api/queries";
+import { AssetLink } from "@/components/asset-link";
 import { CopyButton } from "@/components/copy-button";
 import { OwnerReach } from "@/components/owner";
 import { Loaded, PageHeader } from "@/components/page";
@@ -168,7 +169,8 @@ function Groups({
               ))}
               {g.resources.map((r) => (
                 <li key={`${r.kind}/${r.name}`}>
-                  <span className="text-muted">{r.kind}</span> {r.name}
+                  <span className="text-muted">{r.kind}</span>{" "}
+                  <AssetLink kind={r.kind} name={r.name} className="underline" />
                 </li>
               ))}
             </ul>

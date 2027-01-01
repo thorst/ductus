@@ -143,6 +143,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/assets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Everything interfaces share, a page at a time: resources.yaml's databases, APIs, SFTP servers,
+         *     directories, certificates and keys, and shared code, each with how many interfaces use it, who
+         *     owns it, and how many messages a day pass through those that do. `q` searches the kind, name,
+         *     application, vendor, owner and hosts. `GET /assets/detail` says which interfaces.
+         */
+        get: operations["list_assets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/assets/detail": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One shared thing: every interface that uses it and how, those they feed through routes, who
+         *     owns them, and the messages a day behind each: what to know before changing it or taking it
+         *     down. A page of interfaces at a time; `q` searches their names, owners and how.
+         */
+        get: operations["get_asset"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/audit": {
         parameters: {
             query?: never;
@@ -2152,6 +2195,107 @@ export interface components {
             payload: string;
             /** Format: date-time */
             received_at: string;
+        };
+        /** @description One asset, what uses it and what those feed. */
+        AssetDetail: {
+            asset: components["schemas"]["AssetInfo"];
+            /** @description A page of them: those that use it by name, then those only fed by them, nearest first. */
+            interfaces: components["schemas"]["AssetInterface"][];
+            /** @description How many match `q`, on every page. */
+            matched: number;
+            /** @description Pass as `before` for the next page; absent on the last page. */
+            next_before?: string | null;
+            /** @description Who to tell: the owners of the interfaces that use it, the most first (the first 100). */
+            owners: components["schemas"]["AssetOwner"][];
+            /** @description Every interface that uses it or is fed by one that does. */
+            total: number;
+            /** @description Interfaces that use it and name no owner. */
+            unowned: number;
+            /**
+             * @description Shared code: the first 12 hex digits of the SHA-256 of the file's text as the interfaces run
+             *     it (more than one when they run different texts).
+             */
+            versions: string[];
+        };
+        AssetInfo: {
+            application?: string | null;
+            /** @description The hosts and ports it connects to. */
+            endpoints: string[];
+            /** @description What in ductus.yaml uses it: `people sign in with it (auth.ldap)`. */
+            engine: string[];
+            /**
+             * Format: date-time
+             * @description The earliest expiry the engine knows of: of the certificate or key itself, or of the
+             *     certificate its server presents, as last checked.
+             */
+            expires?: string | null;
+            /** @description How many more those feed through routes. */
+            feeds: number;
+            /** @description How many interfaces use it. */
+            interfaces: number;
+            /** @description `database`, `api`, `sftp`, `ldap`, `certificate`, `pgp`, or `code` (a shared file). */
+            kind: string;
+            /**
+             * Format: double
+             * @description Messages a day its interfaces receive: the average of the last 7 whole days, each interface
+             *     counted once. An HTTP interface that answers directly (`respond`) stores none and counts none.
+             */
+            messages_per_day: number;
+            /** @description Its name in resources.yaml, or the shared file's path in the project (`lib/codes.ts`). */
+            name: string;
+            /** @description Its own `owner:` (shared code has none). */
+            owner?: string | null;
+            /**
+             * @description Nothing found uses it: no interface, and nothing in ductus.yaml. A name worked out in code
+             *     (`db(name)`) can't be seen.
+             */
+            unused: boolean;
+            vendor?: string | null;
+        };
+        AssetInterface: {
+            /** @description It doesn't use the asset itself: interfaces that do feed it through routes. */
+            fed: boolean;
+            /**
+             * @description How it uses it (`source`, `destination lab`, `code (lib/patients.ts:12)`); for one that is
+             *     only fed by those that do, the route to it (`adt → billing`).
+             */
+            how: string[];
+            interface: string;
+            /** Format: double */
+            messages_per_day: number;
+            /**
+             * @description Who to ask about it here: the interface's owner, and a destination's own where that is what
+             *     uses the asset.
+             */
+            owners: string[];
+            /** @description The code version it runs (12 hex digits), once the start's deployment is recorded. */
+            version?: string | null;
+        };
+        AssetOwner: {
+            /**
+             * @description How many of the interfaces that use the asset are theirs, or have a destination of theirs
+             *     that uses it.
+             */
+            interfaces: number;
+            /** @description As written in `owner:`. */
+            owner: string;
+        };
+        /** @description One page of the project's shared things. */
+        AssetPage: {
+            /** @description By kind, then name. */
+            assets: components["schemas"]["AssetInfo"][];
+            /** @description How many there are of each kind, those with any. */
+            kinds: {
+                [key: string]: number;
+            };
+            /** @description How many match the filters, on every page. */
+            matched: number;
+            /** @description Pass as `before` for the next page; absent on the last page. */
+            next_before?: string | null;
+            /** @description Every asset. */
+            total: number;
+            /** @description How many of all of them nothing uses. */
+            unused: number;
         };
         AuditEntry: {
             /** @description `message.payload.read`, `message.dismiss`, `user.create`, ... */
@@ -6313,6 +6457,90 @@ export interface operations {
                 };
             };
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_assets: {
+        parameters: {
+            query?: {
+                /** @description Only those with every word of this in them (ignoring case). */
+                q?: string;
+                /** @description The previous page's `next_before`. */
+                before?: string;
+                /** @description Page size, at most 1,000 (default 100); 0 for only the counts. */
+                limit?: number;
+                /** @description Only one kind: `database`, `api`, `sftp`, `ldap`, `certificate`, `pgp` or `code`. */
+                kind?: string;
+                /** @description Only those nothing uses. */
+                unused?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssetPage"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    get_asset: {
+        parameters: {
+            query: {
+                /** @description `database`, `api`, `sftp`, `ldap`, `certificate`, `pgp` or `code`. */
+                kind: string;
+                /** @description Its name in resources.yaml, or a shared file's path (`lib/codes.ts`). */
+                name: string;
+                /** @description Only those with every word of this in them (ignoring case). */
+                q?: string;
+                /** @description The previous page's `next_before`. */
+                before?: string;
+                /** @description Page size, at most 1,000 (default 100); 0 for only the counts. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssetDetail"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

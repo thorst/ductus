@@ -108,8 +108,8 @@ pub struct ConsoleCall {
 }
 
 impl Analysis {
-    /// The resources code reachable from `entry` (through its imports) names, sorted, each once.
-    pub fn references_from(&self, entry: &str) -> Vec<&ResourceReference> {
+    /// `entry` and every project file it loads, through its imports.
+    pub fn loads<'a>(&'a self, entry: &'a str) -> std::collections::BTreeSet<&'a str> {
         let mut seen = std::collections::BTreeSet::from([entry]);
         let mut todo = vec![entry];
         while let Some(file) = todo.pop() {
@@ -119,6 +119,12 @@ impl Analysis {
                 }
             }
         }
+        seen
+    }
+
+    /// The resources code reachable from `entry` (through its imports) names, sorted, each once.
+    pub fn references_from(&self, entry: &str) -> Vec<&ResourceReference> {
+        let seen = self.loads(entry);
         let mut found: Vec<_> = self.references.iter().filter(|r| seen.contains(r.file.as_str())).collect();
         found.sort_by(|a, b| (&a.kind, &a.name).cmp(&(&b.kind, &b.name)));
         found.dedup_by(|a, b| (&a.kind, &a.name) == (&b.kind, &b.name));

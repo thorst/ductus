@@ -48,6 +48,16 @@ ductus archive replay --token <TOKEN>
 ductus archive replay --token from DUCTUS_API_TOKEN
 ductus archive replay --type <TYPE>
 ductus archive replay <INTERFACE>
+ductus assets
+ductus assets --env <ENV>
+ductus assets --env from DUCTUS_ENV
+ductus assets --json
+ductus assets --kind <KIND>
+ductus assets --limit <N>
+ductus assets --root <ROOT>
+ductus assets --root from DUCTUS_PROJECT
+ductus assets --unused
+ductus assets <NAME>
 ductus audit
 ductus audit export
 ductus audit export --action <ACTION>

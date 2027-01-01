@@ -259,6 +259,41 @@ export const impact = (search: ImpactSearch) =>
     staleTime: 60_000,
   });
 
+/** The Assets page: the list's filters, or one asset by its kind and name. */
+export type AssetSearch = { kind?: string; name?: string; unused?: boolean };
+
+/** What interfaces share, by kind and name, a page at a time, searched by the engine. */
+export const assets = (filter: { kind?: string; unused?: boolean; q?: string }) =>
+  infiniteQueryOptions({
+    queryKey: ["assets", "list", filter],
+    queryFn: async ({ pageParam }) =>
+      unwrap(
+        await api.GET("/assets", {
+          params: { query: { ...filter, q: filter.q || undefined, before: pageParam ?? undefined, limit: PAGE } },
+        }),
+      ),
+    initialPageParam: null as string | null,
+    getNextPageParam: nextPage,
+    placeholderData: (previous) => previous,
+  });
+
+/** One shared thing, with the interfaces it touches a page at a time. */
+export const asset = (kind: string, name: string, q: string) =>
+  infiniteQueryOptions({
+    queryKey: ["assets", "one", kind, name, q],
+    queryFn: async ({ pageParam }) =>
+      unwrap(
+        await api.GET("/assets/detail", {
+          params: { query: { kind, name, q: q || undefined, before: pageParam ?? undefined, limit: PAGE } },
+        }),
+      ),
+    initialPageParam: null as string | null,
+    getNextPageParam: nextPage,
+    // Only while its search changes: another asset's page never shows this one's.
+    placeholderData: (previous, last) =>
+      last?.queryKey[2] === kind && last.queryKey[3] === name ? previous : undefined,
+  });
+
 /** Owners, by name, a page at a time, searched by the engine. */
 export const owners = (filter: { q?: string; unreachable?: boolean } = {}) =>
   infiniteQueryOptions({

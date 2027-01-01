@@ -21,6 +21,7 @@ Options can also come from the environment (the variable each one names), or fro
 | [`ductus reload`](reload.md) | Apply the project folder as it is now to the running engine (folder mode), in place: only the interfaces whose files or settings changed take the change (between two messages, or restarting alone; added ones start, removed ones stop), every other interface goes on untouched. |
 | [`ductus new`](new.md) | Create something new in a project. |
 | [`ductus ports`](ports.md) | List the ports and HTTP routes a project listens on, the hosts it connects to, and port conflicts, for an environment (exits 1 on conflicts). |
+| [`ductus assets`](assets.md) | The things interfaces share, and what uses each: databases, APIs, SFTP servers, directories, certificates and keys (resources.yaml), and shared code. |
 | [`ductus impact`](impact.md) | Which interfaces a vendor, application or host touches, how, and who owns them: for a vendor breach or a VPN/IP change. |
 | [`ductus doctor`](doctor.md) | Check every connection the project needs, from this server: DNS, TCP (with the address a firewall request needs), TLS (certificate, expiry), then each system's own login. |
 | [`ductus docs`](docs.md) | The company-defined documentation fields (`docs-schema.yaml`) and their values (`custom:`) for every interface, destination and resource. |

@@ -14,6 +14,7 @@ import { runDoctor, useCanOperate, useRefresh } from "@/api/actions";
 import { ApiError, type Schemas } from "@/api/client";
 import { certificates, interfaces, lastDoctorRun, listening, loaded, outbound } from "@/api/queries";
 import { AllowList } from "@/components/allow-list";
+import { AssetLink } from "@/components/asset-link";
 import { CertificateDays } from "@/components/certificates";
 import { Loaded, PageHeader } from "@/components/page";
 import { ListSearch, LoadMore } from "@/components/paged";
@@ -293,7 +294,7 @@ function Ours() {
                 <CertificateDays certificate={c} />
               </Td>
               <Td className="break-words">
-                <div className="font-medium">{c.resource}</div>
+                <AssetLink kind={c.pgp ? "pgp" : "certificate"} name={c.resource} className="font-medium" />
                 <ul className="text-xs text-muted">
                   {c.presented.map((p) => (
                     <li key={p}>{p}</li>

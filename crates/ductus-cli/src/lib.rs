@@ -158,6 +158,12 @@ fn parse_pool(name: &str) -> Result<String, String> {
     }
 }
 
+/// `--kind` of `ductus assets`.
+fn asset_kind(text: &str) -> Result<ductus_core::assets::AssetKind, String> {
+    use ductus_core::assets::AssetKind;
+    AssetKind::parse(text).ok_or_else(|| format!("one of {}", AssetKind::ALL.map(AssetKind::slug).join(", ")))
+}
+
 /// A cluster's name: what operators tell its members apart by in logs and on the Overview.
 fn parse_cluster_name(name: &str) -> Result<String, String> {
     let ok = !name.is_empty()
@@ -753,6 +759,34 @@ enum Command {
     /// List the ports and HTTP routes a project listens on, the hosts it connects to, and port
     /// conflicts, for an environment (exits 1 on conflicts).
     Ports {
+        /// The project folder: the one with `interfaces/` and ductus.yaml.
+        #[arg(long, env = "DUCTUS_PROJECT", default_value = ".")]
+        root: PathBuf,
+        /// The environment: `${NAME}` values come from environments/<env>.yaml, `${secret:NAME}` from secrets/<env>.json.
+        #[arg(long, env = "DUCTUS_ENV", default_value = "dev")]
+        env: String,
+    },
+    /// The things interfaces share, and what uses each: databases, APIs, SFTP servers, directories,
+    /// certificates and keys (resources.yaml), and shared code. With a name: that one in full, with
+    /// every interface that uses it, how, who to ask, and the interfaces those feed. Reads the
+    /// project's files (exits 1 when an interface's config doesn't load, or nothing has the name).
+    Assets {
+        /// One asset by its name: an entry of resources.yaml (`patient_db`), or a shared file's path
+        /// (`lib/codes.ts`).
+        name: Option<String>,
+        /// Only one kind: database, api, sftp, ldap, certificate, pgp or code.
+        #[arg(long, value_name = "KIND", value_parser = asset_kind)]
+        kind: Option<ductus_core::assets::AssetKind>,
+        /// Only those nothing in the project uses.
+        #[arg(long)]
+        unused: bool,
+        /// Print them as one JSON array, each with its uses.
+        #[arg(long)]
+        json: bool,
+        /// Print only the first N assets (with a name: its first N interfaces), then how many more;
+        /// 0 prints all.
+        #[arg(long, value_name = "N", default_value_t = 0)]
+        limit: usize,
         /// The project folder: the one with `interfaces/` and ductus.yaml.
         #[arg(long, env = "DUCTUS_PROJECT", default_value = ".")]
         root: PathBuf,
@@ -2379,6 +2413,10 @@ async fn run(cli: Cli) -> Result<()> {
             new::interface(new::NewInterface { root, name, source, format, port, server })
         }
         Command::Ports { root, env } => exit_on_failure(project::ports(&root, &env)),
+        Command::Assets { name, kind, unused, json, limit, root, env } => {
+            let wanted = project::AssetsWanted { name, kind, unused, json, limit: project::Limit(limit) };
+            exit_on_failure(project::assets(&root, &env, &wanted))
+        }
         Command::Impact { vendor, application, host, resolve, limit, root, env } => {
             use ductus_core::impact::Query;
             let query = match (vendor, application, host) {

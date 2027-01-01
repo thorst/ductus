@@ -11,9 +11,9 @@
 use crate::activity::{Activity, Pause, Paused};
 use crate::gate::Gate;
 use crate::health::Health;
+use crate::project::ProjectCode;
 use anyhow::{Context as _, Result};
 use chrono::{DateTime, Utc};
-use ductus_core::impact::CodeUses;
 use ductus_core::monitor::{self, Diagnosis, Facts, InterfaceState};
 use ductus_core::{InterfaceConfig, Resources};
 use ductus_store::{DestinationId, QueueCount, Store};
@@ -147,7 +147,9 @@ pub struct Engine {
     /// What each interface's code uses, worked out on first request (it needs the TypeScript
     /// analysis, which takes a moment). A deploy in place puts an empty cell here, so the next
     /// request works it out from the new code; nothing is analysed until someone asks.
-    code: std::sync::Mutex<Arc<OnceCell<Arc<CodeUses>>>>,
+    code: std::sync::Mutex<Arc<OnceCell<Arc<ProjectCode>>>>,
+    /// What ductus.yaml itself uses of resources.yaml (`GET /assets`).
+    pub uses: Vec<ductus_core::assets::EngineUse>,
     /// Cancelled when the engine should stop (drained with `stop`).
     pub shutdown: CancellationToken,
     /// How people sign in (`auth:` in ductus.yaml).
@@ -261,6 +263,7 @@ pub struct Parts {
     pub sources: crate::sources::Sources,
     pub project_files: ductus_core::project_files::ProjectFiles,
     pub started_with: Vec<(&'static str, String)>,
+    pub uses: Vec<ductus_core::assets::EngineUse>,
 }
 
 impl Engine {
@@ -298,6 +301,7 @@ impl Engine {
             sources,
             project_files,
             started_with,
+            uses,
         } = parts;
         let certificates = {
             let configs: Vec<&InterfaceConfig> = interfaces.iter().map(|i| &*i.config).collect();
@@ -323,6 +327,7 @@ impl Engine {
             drain: watch::Sender::new(DrainState::Accepting),
             monitor: watch::Sender::new(Arc::default()),
             code: Default::default(),
+            uses,
             shutdown: CancellationToken::new(),
             auth,
             audit,
@@ -1444,9 +1449,9 @@ impl Engine {
         Ok(Some(ids.filter(|d| self.paused(*d).is_none()).map(|d| snapshot.queue(d).pending).sum()))
     }
 
-    /// What each interface's code uses (`db`/`api` names), worked out once (and again after a
-    /// deploy in place).
-    pub async fn code_uses(&self) -> Result<Arc<CodeUses>> {
+    /// What each interface's code uses (`db`/`api` names, shared files), worked out once (and again
+    /// after a deploy in place).
+    pub async fn code(&self) -> Result<Arc<ProjectCode>> {
         let cell = self.code.lock().unwrap_or_else(|e| e.into_inner()).clone();
         cell.get_or_try_init(|| async {
             let root = self.root.clone();
@@ -1456,7 +1461,7 @@ impl Engine {
             tokio::task::spawn_blocking(move || {
                 let dirs: Vec<&std::path::Path> = configs.iter().map(|c| c.dir.as_path()).collect();
                 let refs: Vec<&InterfaceConfig> = configs.iter().collect();
-                crate::project::code_uses(&root, &dirs, &refs).map(Arc::new)
+                crate::project::project_code(&root, &dirs, &refs).map(Arc::new)
             })
             .await?
         })

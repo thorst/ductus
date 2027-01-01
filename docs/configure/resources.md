@@ -24,6 +24,64 @@ Every entry of every kind also takes `application`, `vendor` and `owner` (who to
 email address: its certificate's expiry alerts reach them with `to: owner`), for `ductus impact`
 and alerts, and `custom:`, your own [documentation fields](documentation-fields.md).
 
+## What uses an entry: assets
+
+**What:** `ductus assets` lists everything interfaces share, each with how many use it: every entry
+of this file, and [shared code](../write/index.md#code-shared-between-interfaces) (a file outside any
+interface's folder that one loads). From the project of these guides:
+
+```console
+$ ductus assets
+environment: dev
+8 asset(s)
+
+database
+  provider_db     1 interface
+
+api
+  billing         1 interface
+  empi            1 interface
+  fhir            1 interface
+
+shared code
+  lib/codes.ts    2 interfaces, feeding 1 more
+  lib/empi.ts     unused
+  lib/mapping.ts  1 interface
+  lib/x12.ts      1 interface
+```
+
+**When:** before you change one or take it down. Name it to see every interface that uses it, how,
+who to ask, and the interfaces those feed through [routes](../write/routes-and-filters.md), which
+see the change too:
+
+```console
+$ ductus assets lib/codes.ts
+environment: dev
+
+shared code lib/codes.ts
+
+used by 2 interface(s):
+  adt-in           imports it  (owner: integration-team)
+  results-to-fhir  imports it  (owner: integration-team)
+
+which feed 1 more:
+  adt-in → adt-to-billing  (owner: revenue-cycle-team)
+```
+
+`--kind api` lists one kind, `--unused` what nothing names (candidates for removal:
+[look before you remove one](../nuances/impact.md#unused-means-nothing-in-this-projects-files-names-it-level-2)), and `--json` prints the same for a script
+([`ductus assets`](../reference/cli/assets.md)).
+
+The command reads the project's files, so it answers for a branch before it is deployed. The
+console's [**Assets**](../operate/console.md#reports-impact-assets-owners-documentation-storage)
+page shows the project the engine runs and adds what only the engine knows: messages a day behind
+each asset, when its certificate or key ends, and the version of each interface (and of a shared
+file) now running.
+
+**Assets or impact?** `ductus assets` starts from a name in this project;
+[`ductus impact`](about.md#why-fill-it-in) starts from the outside world: a vendor, an application
+or a host, wherever it is named.
+
 ## Databases
 
 [`databases`](../reference/config/resources.md#databases) are the databases interfaces' code

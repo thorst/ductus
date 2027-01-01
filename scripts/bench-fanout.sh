@@ -36,7 +36,7 @@ for n in $FANOUT; do
   cd "$P"
   "$BIN" run >"$P/run.log" 2>&1 &
   ENGINE=$!
-  until grep -q "started" "$P/run.log"; do kill -0 $ENGINE || { cat "$P/run.log"; exit 1; }; sleep 0.2; done
+  until grep -q "started interfaces=" "$P/run.log"; do kill -0 $ENGINE || { cat "$P/run.log"; exit 1; }; sleep 0.2; done
 
   start=$(date +%s%N)
   gen=$("$BIN" gen --to 127.0.0.1:6695 --count "$COUNT" --patients 500 --connections "$CONNECTIONS" | tail -1)

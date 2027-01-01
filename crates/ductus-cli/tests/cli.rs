@@ -2259,6 +2259,52 @@ results  (owner: Lab team)
     assert!(!ok && out.contains("--vendor"), "one of the three is required: {out}");
 }
 
+#[test]
+fn assets_lists_what_is_shared_and_who_uses_it() {
+    let dir = hospital();
+    std::fs::write(dir.path().join("lib/orphan.ts"), "export const x = 1;\n").unwrap();
+    std::fs::write(dir.path().join("lib/lookups.test.ts"), "// a test isn't something interfaces share\n").unwrap();
+    // Another project inside this folder (a stored release, an example): its code isn't shared here.
+    std::fs::create_dir_all(dir.path().join("releases/1f2e/interfaces/adt-in")).unwrap();
+    std::fs::create_dir_all(dir.path().join("releases/1f2e/lib")).unwrap();
+    std::fs::write(dir.path().join("releases/1f2e/interfaces/adt-in/old.ts"), "export const x = 1;\n").unwrap();
+    std::fs::write(dir.path().join("releases/1f2e/lib/lookups.ts"), "export const x = 1;\n").unwrap();
+    let (ok, out) = ductus(dir.path(), &["assets"]);
+    assert!(ok, "{out}");
+    for line in [
+        "6 asset(s)",
+        "  clarity         1 interface  Clarity (Epic Systems)",
+        "  billing         1 interface",
+        "  lib/lookups.ts  1 interface",
+        "  lib/orphan.ts   unused",
+    ] {
+        assert!(out.contains(line), "{line}: {out}");
+    }
+    assert!(!out.contains("lookups.test.ts"), "{out}");
+    assert!(out.contains("`db(name)`) can't be seen"), "{out}");
+
+    // One, in full: where in the code it's used, and who to ask.
+    let (ok, out) = ductus(dir.path(), &["assets", "clarity"]);
+    assert!(ok, "{out}");
+    assert!(out.contains("  → 10.20.30.9:5432 Postgres"), "{out}");
+    assert!(
+        out.contains("used by 1 interface(s):\n  adt-in  code (lib/lookups.ts:4)  (owner: Integration team)"),
+        "{out}"
+    );
+    let (_, out) = ductus(dir.path(), &["assets", "lib/lookups.ts"]);
+    assert!(out.contains("adt-in  imports it"), "{out}");
+
+    let (ok, out) = ductus(dir.path(), &["assets", "--unused", "--json"]);
+    let unused: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert!(ok && unused.as_array().unwrap().len() == 1, "{out}");
+    assert_eq!((&unused[0]["kind"], &unused[0]["name"]), (&"code".into(), &"lib/orphan.ts".into()));
+
+    let (ok, out) = ductus(dir.path(), &["assets", "clartiy"]);
+    assert!(!ok && out.contains("no asset named `clartiy`"), "{out}");
+    let (ok, out) = ductus(dir.path(), &["assets", "--kind", "table"]);
+    assert!(!ok && out.contains("one of database, api, sftp, ldap, certificate, pgp, code"), "{out}");
+}
+
 /// `ductus ports | head -1`: when the reader goes away, a report ends quietly (as other Unix
 /// tools do) instead of panicking with "failed printing to stdout".
 #[cfg(unix)]
@@ -3367,9 +3413,9 @@ async fn people_and_reports_are_paged_and_searched_by_the_engine() {
     let files = [
         yaml(
             0,
-            "about: { owner: Team A, from: { application: Epic, vendor: Epic Systems } }\ncustom: { tier: gold }\n",
+            "about: { owner: Team A, from: { application: Epic, vendor: Epic Systems } }\ncustom: { tier: gold }\nscript: transform.ts\n",
         ),
-        yaml(1, "about: { owner: Team B, from: { application: Epic, vendor: Epic Systems } }\n"),
+        yaml(1, "about: { owner: Team B, from: { application: Epic, vendor: Epic Systems } }\nscript: transform.ts\n"),
         yaml(2, "about: { owner: Team B }\ncustom: { tier: silver }\n"),
     ];
     let paths: Vec<String> = names.iter().map(|n| format!("interfaces/{n}/interface.yaml")).collect();
@@ -3377,6 +3423,16 @@ async fn people_and_reports_are_paged_and_searched_by_the_engine() {
         paths.iter().map(String::as_str).zip(files.iter().map(String::as_str)).collect();
     let schema = "fields:\n  tier: { type: text, required: true, applies_to: [interface] }\n";
     entries.push(("docs-schema.yaml", schema));
+    // A shared API two of them use through a shared file, and one nothing uses.
+    let resources = "apis:\n  empi: { url: 'http://127.0.0.1:9/', application: Patient index, vendor: Index Vendor }\n  spare: { url: 'http://127.0.0.1:9/' }\n";
+    entries.push(("resources.yaml", resources));
+    entries.push((
+        "lib/index.ts",
+        "import { api } from \"@ductus/sdk\";\nexport const find = async (id: string) => (await api(\"empi\").get(`/${id}`)).text();\n",
+    ));
+    let code = "import type { Message } from \"@ductus/sdk\";\nimport { find } from \"../../lib/index.ts\";\nexport const transform = (msg: Message) => msg;\nexport const lookup = find;\n";
+    let scripts: Vec<String> = names[..2].iter().map(|n| format!("interfaces/{n}/transform.ts")).collect();
+    entries.extend(scripts.iter().map(|s| (s.as_str(), code)));
     let dir = project(&entries);
     let token_names: Vec<String> = ["admin", "t1", "t2", "t3"].iter().map(|t| format!("{prefix}-{t}")).collect();
     let _tokens = Tokens::new(token_names.clone());
@@ -3483,6 +3539,26 @@ async fn people_and_reports_are_paged_and_searched_by_the_engine() {
         "{hit}"
     );
     assert!(hit["next_before"].is_string(), "{hit}");
+
+    // Assets: every shared thing, with who uses it, what those feed and the counts over all.
+    let assets = json("/assets?limit=1").await;
+    assert_eq!((&assets["total"], &assets["unused"]), (&3.into(), &1.into()), "{assets}");
+    assert_eq!(assets["kinds"], serde_json::json!({ "api": 2, "code": 1 }), "{assets}");
+    assert!(assets["next_before"].is_string(), "{assets}");
+    let unused = json("/assets?unused=true").await;
+    assert_eq!(strings(&unused["assets"], "name"), ["spare"], "{unused}");
+    let shared = json("/assets?q=index vendor").await;
+    assert_eq!((&shared["matched"], &shared["assets"][0]["interfaces"]), (&1.into(), &2.into()), "{shared}");
+    let empi = json("/assets/detail?kind=api&name=empi&limit=1").await;
+    assert_eq!((&empi["total"], &empi["unowned"]), (&2.into(), &0.into()), "{empi}");
+    assert_eq!(empi["owners"][0]["owner"], "Team A", "{empi}");
+    assert_eq!(empi["interfaces"][0]["how"][0], "code (lib/index.ts:2)", "{empi}");
+    let file = "/assets/detail?kind=code&name=lib/index.ts";
+    let recorded = within(10.0, async || json(file).await["versions"].as_array().unwrap().len() == 1);
+    assert!(recorded.await, "one text, once the deployment is recorded: {}", json(file).await);
+    let (status, body) = get("/assets/detail?kind=api&name=nope").await;
+    assert!(status == 404 && body["error"].as_str().unwrap().contains("no api named `nope`"), "{body}");
+    assert_eq!(get("/assets?kind=table").await.0, 400);
 
     // Ports: what it listens on, searched by port; what it connects to, its database first.
     // (The port and the name: another port, the API's, could hold these digits.)
