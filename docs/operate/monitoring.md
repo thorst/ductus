@@ -302,6 +302,9 @@ groups:
 mildest; `ductus_fallback_sent_total` counts what each destination with a fallback sent there;
 `ductus_link_standby` is 1 while a link sends to one of its [`standby`](../configure/link.md#a-standby-receiver-standby)
 receivers, and `ductus_link_switches_total` counts its moves);
+`ductus_link_unproven_total` counts an interface's linked messages that weren't signed or whose
+signatures didn't check out ([`signed`](../configure/link.md#prove-it-sign-and-signed)): anything above 0 is
+worth an alert;
 `ductus_interface_state` is 0 ok, 1 silent, 2 missed, 3 stopped, 4 keyless, 5 hotspot (the numbers
 aren't an order: hotspot is the mildest, then keyless; `ductus_empty_keys_total` counts the empty
 keys, and `ductus_busiest_lane_share` is the busiest lane's share of the latest messages, 1 / lanes

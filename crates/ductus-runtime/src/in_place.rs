@@ -249,6 +249,10 @@ impl Shared {
                         config.ordering.key.as_ref(),
                         &l.contract,
                     ),
+                    signer: match (&l.tls.certificate, l.sign) {
+                        (Some(name), true) => Some(self.certificates.pair_or_why(name)?.clone()),
+                        _ => None,
+                    },
                 };
                 let link = crate::link::Link::new(target, &tokio::runtime::Handle::current());
                 *kept.stats.link.lock().unwrap_or_else(|p| p.into_inner()) = Some(link.watch());

@@ -15,6 +15,7 @@
 
 use crate::fault::Fault;
 use crate::ingest::Intake;
+use crate::provenance::{Arrived, Chains, Checker};
 use anyhow::{Context, Result, anyhow, bail};
 use bytes::BytesMut;
 use chrono::{DateTime, Utc};
@@ -190,6 +191,8 @@ struct Receiving {
     /// What the interface takes (`welcome`'s contract), and what a sender that differs gets.
     expects: ductus_link::Contract,
     on_mismatch: OnMismatch,
+    /// Checks what the engines on a message's way signed (`signed`).
+    signed: Option<Checker>,
 }
 
 /// One side's contract: its format, its ordering key as written, and what it declares.
@@ -212,12 +215,13 @@ impl Inbound {
         from: &[String],
         expects: ductus_link::Contract,
         on_mismatch: OnMismatch,
+        signed: Option<Checker>,
     ) -> Result<()> {
         let from = from.iter().map(|p| SubjectPattern::parse(p)).collect::<Result<Vec<_>>>()?;
         self.interfaces
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .insert(name.into(), Arc::new(Receiving { intake, from, expects, on_mismatch }));
+            .insert(name.into(), Arc::new(Receiving { intake, from, expects, on_mismatch, signed }));
         Ok(())
     }
 
@@ -325,7 +329,7 @@ pub async fn listen(
 }
 
 /// The sending engine's name, from its certificate: its CN, else its first DNS name.
-fn engine_name(presented: &Presented) -> Option<String> {
+pub(crate) fn engine_name(presented: &Presented) -> Option<String> {
     presented.subject.iter().find(|(a, _)| a == "CN").map(|(_, v)| v.clone()).or_else(|| presented.dns.first().cloned())
 }
 
@@ -409,6 +413,9 @@ async fn receive(conn: crate::accepting::Admitted, receiver: &Receiver, stop: &C
     idle.tick().await;
     let mut last_heard = tokio::time::Instant::now();
     let mut pace = Pace::new();
+    // The signers' certificates this connection brought: each comes once.
+    let mut chains = Chains::new();
+    let mut unproven_said: Option<tokio::time::Instant> = None;
     loop {
         // A pause began, changed or ended (by an operator, a drain, or its `until`): say so.
         let now = Utc::now();
@@ -488,9 +495,46 @@ async fn receive(conn: crate::accepting::Admitted, receiver: &Receiver, stop: &C
         // pause asks the sender to send no more, it doesn't refuse what's here (a drain's closed
         // gate does, below).
         let started = std::time::Instant::now();
-        match store(&receiving.intake, stream, &batch).await {
+        let brought: Vec<_> = (batch.iter().filter_map(|m| m.meta.provenance.as_ref()))
+            .flat_map(|p| crate::provenance::from_wire(&p.certs))
+            .filter(|(name, _)| !chains.contains_key(name))
+            .collect();
+        chains.extend(brought.iter().cloned());
+        if chains.len() > MOST_CERTIFICATES {
+            bail!("`{engine}` sent more than {MOST_CERTIFICATES} signers' certificates on one connection");
+        }
+        let mut refused = Vec::new();
+        if let Some(checker) = &receiving.signed {
+            let now = rustls::pki_types::UnixTime::now();
+            batch.retain(|m| {
+                let steps = m.meta.provenance.as_ref().map(|p| p.steps.as_slice()).unwrap_or_default();
+                let Err(why) = checker.check(steps, &chains, &arrived(&engine, m), now) else { return true };
+                crate::stats::add(&receiving.intake.stats.unproven);
+                // Each refused one is in the sender's quarantine with its reason; here, once a minute.
+                if unproven_said.is_none_or(|t| t.elapsed() >= Duration::from_secs(60)) {
+                    unproven_said = Some(tokio::time::Instant::now());
+                    tracing::warn!(engine = %engine, interface = %hello.interface, id = m.id, refused = checker.refuse, why = %why, "link: where a message comes from isn't proven");
+                }
+                if checker.refuse {
+                    refused.push(nack(m, &format!("where it comes from isn't proven: {why}"), Retry::Never));
+                }
+                !checker.refuse
+            });
+        }
+        let kept = async {
+            let chains: Vec<_> =
+                brought.iter().map(|(name, c)| (name.clone(), c.iter().map(|d| d.to_vec()).collect())).collect();
+            receiver.store.keep_link_certificates(&chains).await?;
+            if batch.is_empty() { Ok(Ack::default()) } else { store(&receiving.intake, stream, &batch).await }
+        };
+        match kept.await {
             Ok(ack) => {
-                wire.put(&Frame::Ack(ack))?;
+                for nack in &refused {
+                    wire.put(nack)?;
+                }
+                if !batch.is_empty() {
+                    wire.put(&Frame::Ack(ack))?;
+                }
                 if let Some(window) = pace.after(started.elapsed()) {
                     tracing::info!(engine = %engine, interface = %hello.interface, window, took = ?started.elapsed(), "link: asked the sender for a different window");
                     wire.put(&Frame::Window(window))?;
@@ -513,11 +557,22 @@ async fn receive(conn: crate::accepting::Admitted, receiver: &Receiver, stop: &C
                     tracing::error!(interface = %hello.interface, error = %format!("{e:#}"), "storing a link's batch failed");
                     "temporarily unable to store the message".to_string()
                 };
-                let _ = wire.send(&nack(&batch[0], &error, Retry::Transient)).await;
+                // Those refused are sent again with the rest, and refused then.
+                let Some(first) = batch.first() else { bail!("keeping a signer's certificate: {e:#}") };
+                let _ = wire.send(&nack(first, &error, Retry::Transient)).await;
                 return Ok(());
             }
         }
     }
+}
+
+/// The most signers' certificates one connection may bring: an engine relaying for more than this
+/// many others is sent on to a new connection, which starts counting again.
+const MOST_CERTIFICATES: usize = 1024;
+
+/// What a message's last step must say.
+fn arrived<'a>(engine: &'a str, m: &'a Message) -> Arrived<'a> {
+    Arrived { engine, id: m.id, resend: m.resend, received_at: m.received_at, payload: &m.payload }
 }
 
 fn nack(m: &Message, error: &str, retry: Retry) -> Frame {
@@ -539,6 +594,7 @@ async fn store(intake: &Intake, stream: i32, batch: &[Message]) -> Result<Ack> {
                 id: o.id as i64,
                 received_at: chrono::DateTime::from_timestamp_micros(o.received_at).unwrap_or_default(),
             }),
+            provenance: m.meta.provenance.as_ref().and_then(|p| serde_json::to_string(&p.steps).ok()),
         })
         .collect();
     let traces: Vec<Option<&str>> = batch.iter().map(|m| m.meta.trace.as_deref()).collect();
@@ -594,6 +650,8 @@ pub struct Target {
     pub destination: String,
     /// What this destination sends (`hello`'s contract).
     pub contract: ductus_link::Contract,
+    /// Signs each message's provenance with the certificate it presents (`sign: true`).
+    pub signer: Option<Arc<crate::tls::Pair>>,
 }
 
 /// What a `ductus:` destination's receiver last said about taking messages: shown on the
@@ -669,6 +727,7 @@ impl Held {
 pub struct Link {
     requests: mpsc::Sender<Request>,
     said: Arc<watch::Sender<Said>>,
+    signer: Option<Arc<crate::tls::Pair>>,
 }
 
 impl Link {
@@ -678,8 +737,14 @@ impl Link {
     pub fn new(target: Target, io: &tokio::runtime::Handle) -> Arc<Self> {
         let (requests, rx) = mpsc::channel(BATCH);
         let said = Arc::new(watch::Sender::new(Said::default()));
+        let signer = target.signer.clone();
         io.spawn(run(target, rx, said.clone()));
-        Arc::new(Self { requests, said })
+        Arc::new(Self { requests, said, signer })
+    }
+
+    /// What signs each message, when it's to be signed.
+    pub fn signer(&self) -> Option<&Arc<crate::tls::Pair>> {
+        self.signer.as_ref()
     }
 
     /// Hand `message` to the connection; its answer comes on the receiver returned. Waits only
@@ -916,6 +981,8 @@ async fn session<S: AsyncRead + AsyncWrite + Unpin>(
     let mut idle = tokio::time::interval(ductus_link::PING_EVERY);
     idle.tick().await;
     let mut last_heard = tokio::time::Instant::now();
+    // The signers' certificates this connection carried: each goes once.
+    let mut carried = std::collections::HashSet::new();
     let result: Result<()> = async {
         loop {
             if !open && flight.is_empty() && waiting.is_empty() {
@@ -925,7 +992,10 @@ async fn session<S: AsyncRead + AsyncWrite + Unpin>(
             // Send what's waiting, while the window has room.
             let mut wrote = false;
             while !paused && (flight.len() as u32) < window {
-                let Some(r) = waiting.pop_front().or_else(|| requests.try_recv().ok()) else { break };
+                let Some(mut r) = waiting.pop_front().or_else(|| requests.try_recv().ok()) else { break };
+                if let Some(p) = &mut r.message.meta.provenance {
+                    p.certs.retain(|name, _| carried.insert(name.clone()));
+                }
                 let id = r.message.link_id();
                 wire.put(&Frame::Message(r.message))?;
                 flight.insert(id, r.answer);
@@ -1154,6 +1224,22 @@ mod tests {
         assert_eq!(said.borrow().paused, None);
         receiver.send(&Frame::Ack(Ack { stored: vec![(0, 1)], duplicate: vec![] })).await.unwrap();
         assert_eq!(answer.await.unwrap(), Answer::Stored);
+    }
+
+    #[tokio::test]
+    async fn a_signers_certificate_goes_once_per_connection() {
+        let (mut receiver, tx, _said, _session) = sending();
+        for id in [1, 2] {
+            let mut m = message(id);
+            let certs = [("aa".to_string(), vec!["AQ==".to_string()])].into();
+            m.meta.provenance = Some(ductus_link::Provenance { steps: Vec::new(), certs });
+            let (answer, _rx) = oneshot::channel();
+            tx.send(Request { message: m, answer }).await.unwrap();
+        }
+        for brought in [1, 0] {
+            let Frame::Message(m) = next(&mut receiver).await else { panic!("not a message") };
+            assert_eq!(m.meta.provenance.unwrap().certs.len(), brought, "message {}", m.id);
+        }
     }
 
     /// A receiver already paused says so in `welcome`: the session starts paused and sends

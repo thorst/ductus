@@ -855,6 +855,7 @@ interfaces/**/interface.yaml destinations.<name>.ductus.contract: LinkContract
 interfaces/**/interface.yaml destinations.<name>.ductus.host: text
 interfaces/**/interface.yaml destinations.<name>.ductus.interface: text
 interfaces/**/interface.yaml destinations.<name>.ductus.port: number
+interfaces/**/interface.yaml destinations.<name>.ductus.sign: yes/no
 interfaces/**/interface.yaml destinations.<name>.ductus.standby: list of LinkStandby
 interfaces/**/interface.yaml destinations.<name>.ductus.standby[].host: text
 interfaces/**/interface.yaml destinations.<name>.ductus.standby[].port: number
@@ -1120,6 +1121,12 @@ interfaces/**/interface.yaml source.link.contract.types: list of text
 interfaces/**/interface.yaml source.link.contract.version: text
 interfaces/**/interface.yaml source.link.contract: LinkContract
 interfaces/**/interface.yaml source.link.from: list of text
+interfaces/**/interface.yaml source.link.signed.ca: text
+interfaces/**/interface.yaml source.link.signed.on_failure = refuse
+interfaces/**/interface.yaml source.link.signed.on_failure = warn
+interfaces/**/interface.yaml source.link.signed.on_failure: choice
+interfaces/**/interface.yaml source.link.signed.origins: list of text
+interfaces/**/interface.yaml source.link.signed: LinkSigned
 interfaces/**/interface.yaml source.link: LinkSource
 interfaces/**/interface.yaml source.mllp.allow: list of text
 interfaces/**/interface.yaml source.mllp.host: text

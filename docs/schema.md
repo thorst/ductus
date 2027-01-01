@@ -109,8 +109,21 @@ The link id of every message a stream brought (since 0.8.10), written in the sam
 | `first_engine` | text | The engine that first received it, when the sending engine had it over a link too (a relay; migration 0046, 1.1.7). Null when the sending engine received it first. |
 | `first_id` | bigint | Its id there. |
 | `first_received_at` | timestamptz | When that engine received it. |
+| `provenance` | text | What each engine on its way signed, as the JSON array of steps of the [link's protocol](link-protocol.md#provenance) (migration 0063, 1.4.12). Null when it came unsigned. |
 
 Indexes: primary key `(stream, lane, id, resend)`; `message_id` (where a message came from); `received_at` (for the hourly cleanup).
+
+## `link_certificates`
+
+The certificates linked messages were signed with (migration 0063, 1.4.12): each once, however many messages it signed, and kept after its renewal, so an old message can be checked again. Public certificates only, never a key.
+
+| column | type | |
+|---|---|---|
+| `fingerprint` | text | SHA-256 of the signer's certificate (DER), in hex: `cert` in `link_received.provenance`. |
+| `chain` | bytea[] | The certificate, then its intermediates, each as DER. |
+| `first_seen` | timestamptz | When it first came. |
+
+Indexes: primary key `fingerprint`.
 
 ## `source_state`
 

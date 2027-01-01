@@ -1751,7 +1751,7 @@ async fn a_link_stores_each_message_once() {
     let Some(store) = store().await else { return };
     let t = Iface::single(&store, "link").await;
     let sent_at = chrono::Utc::now() - chrono::Duration::seconds(5);
-    let id = |lane, id, resend| LinkId { lane, id, resend, sent_received_at: sent_at, first: None };
+    let id = |lane, id, resend| LinkId { lane, id, resend, sent_received_at: sent_at, first: None, provenance: None };
     let stream = store.link_stream("engine-a", "9789450df6b5c9c9", &t.name, Some("adt-out")).await.unwrap();
     assert_eq!(
         store.link_stream("engine-a", "9789450df6b5c9c9", &t.name, None).await.unwrap(),
@@ -1798,10 +1798,19 @@ async fn a_link_stores_each_message_once() {
     // A relayed message: where its journey began is kept (1.1.7).
     let began = sent_at - chrono::Duration::seconds(2);
     let first = ductus_store::LinkFirst { engine: "engine-x".into(), id: 812_331, received_at: began };
-    let relayed = LinkId { first: Some(first), ..id(2, 15, 0) };
+    let relayed = LinkId { first: Some(first), provenance: Some("[1]".into()), ..id(2, 15, 0) };
     let got = store.insert_link_batch(stream, &batch(&t, &[("f", None)], None), &[relayed]).await.unwrap();
     let LinkStored::Stored(f) = got[0] else { panic!() };
-    let first = store.link_origin(f.id).await.unwrap().unwrap().first();
+    let origin = store.link_origin(f.id).await.unwrap().unwrap();
+    assert_eq!(origin.provenance.as_deref(), Some("[1]"), "what its engines signed is kept as it came");
+    let (one, other) = (format!("test-one-{}", std::process::id()), format!("test-other-{}", std::process::id()));
+    store.keep_link_certificates(&[(one.clone(), vec![vec![1, 2], vec![3]])]).await.unwrap();
+    store.keep_link_certificates(&[(one.clone(), vec![vec![9]])]).await.unwrap();
+    let kept = store.link_certificates(&[one.clone(), other]).await.unwrap();
+    assert_eq!(kept, [(one.clone(), vec![vec![1, 2], vec![3]])], "a certificate is kept once, as it first came");
+    let pool = sqlx::PgPool::connect(&std::env::var("DUCTUS_TEST_DATABASE_URL").unwrap()).await.unwrap();
+    sqlx::query("DELETE FROM link_certificates WHERE fingerprint = $1").bind(&one).execute(&pool).await.unwrap();
+    let first = origin.first();
     assert_eq!((first.engine.as_str(), first.id), ("engine-x", 812_331));
     assert_eq!(first.received_at.timestamp_micros(), began.timestamp_micros());
 
@@ -2968,6 +2977,7 @@ async fn everything_at_once_without_lock_errors() {
                         resend: 0,
                         sent_received_at: now,
                         first: None,
+                        provenance: None,
                     })
                     .collect();
                 let stored = store.insert_link_batch(stream, &batch, &link_ids).await.unwrap();

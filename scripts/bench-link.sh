@@ -5,6 +5,7 @@
 #   bash scripts/bench-link.sh                       # every shape at 0, 40 and 100 ms, then the faults
 #   RTTS=40 SHAPES="mllp1 link" FAULTS= bash scripts/bench-link.sh
 #   QUICK=1 bash scripts/bench-link.sh               # a short try of the script itself (noise)
+#   SIGN=ec SHAPES=link4 bash scripts/bench-link.sh  # the link signs and B checks (1.4.12): ec or rsa keys
 #
 # Two engines on the dev database (scripts/dev/db.sh; interface names of their own per run):
 # engine A takes `ductus gen`'s ADT over MLLP and sends it to engine B, which stores it. The network
@@ -51,6 +52,9 @@ PATIENTS=${PATIENTS:-2000}
 CAP=${CAP:-240}
 LIGHT=${LIGHT:-60}
 LIGHT_RATE=${LIGHT_RATE:-2}
+SIGN=${SIGN:-}
+KEY=(rsa:2048)
+[ "$SIGN" = ec ] && KEY=(ec -pkeyopt ec_paramgen_curve:prime256v1)
 WORK=${WORK:-$HOME/ductus-linkbench}
 command -v openssl >/dev/null || { echo "needs openssl" >&2; exit 2; }
 sudo -n tc qdisc show dev lo >/dev/null || { echo "needs sudo for tc (netem on loopback)" >&2; exit 2; }
@@ -109,7 +113,7 @@ shape() { # rtt_ms port
   mkdir ca
   openssl req -x509 -newkey rsa:2048 -nodes -keyout ca/root.key -out ca/root.pem -days 30 -subj "/CN=Link Bench CA" 2>/dev/null
   for side in a b; do
-    openssl req -newkey rsa:2048 -nodes -keyout "ca/$side.key" -out "ca/$side.csr" -subj "/CN=engine-$side.bench" 2>/dev/null
+    openssl req -newkey "${KEY[@]}" -nodes -keyout "ca/$side.key" -out "ca/$side.csr" -subj "/CN=engine-$side.bench" 2>/dev/null
     printf 'basicConstraints=CA:FALSE\nkeyUsage=digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth,clientAuth\nsubjectAltName=DNS:localhost,IP:127.0.0.1\n' >"ca/$side.ext"
     openssl x509 -req -in "ca/$side.csr" -CA ca/root.pem -CAkey ca/root.key -CAcreateserial -out "ca/$side.pem" -days 30 -extfile "ca/$side.ext" 2>/dev/null
   done
@@ -151,7 +155,7 @@ EOF
       ;;
     link | link4)
       [ "$1" = link4 ] && iso=$'isolation: dedicated\nworkers: 4'
-      dest="{ ductus: { host: localhost, port: $PORT_B, interface: $IN, tls: { ca: bench-ca, certificate: engine-a } } }"
+      dest="{ ductus: { host: localhost, port: $PORT_B, interface: $IN, tls: { ca: bench-ca, certificate: engine-a }${SIGN:+, sign: true} } }"
       ;;
   esac
   cat >"$P/a/interfaces/$OUT/interface.yaml" <<EOF
@@ -164,7 +168,7 @@ destinations: { site-b: $dest }
 EOF
   if [[ $1 == link* ]]; then
     printf 'link: { listen: 127.0.0.1:%s, tls: { certificate: engine-b, clients: { ca: bench-ca } } }\n' "$PORT_B" >"$P/b/ductus.yaml"
-    source_b='{ link: { from: ["CN=engine-a.bench"] } }'
+    source_b="{ link: { from: [\"CN=engine-a.bench\"]${SIGN:+, signed: { ca: bench-ca, on_failure: refuse \}} } }"
   else
     source_b="{ mllp: { host: 127.0.0.1, port: $PORT_B } }"
   fi
@@ -221,7 +225,7 @@ finish() {
 }
 
 say "The Ductus link against MLLP, measured with ductus $("$BIN" --version | awk '{print $2}'), $(date -u +%Y-%m-%dT%H:%MZ); $(nproc) cores; netem on loopback; both engines and their database on this machine"
-say "backlog $BACKLOG ADT, $PATIENTS patients; rate stopped after ${CAP}s; send to stored at $LIGHT_RATE msg/s"
+say "backlog $BACKLOG ADT, $PATIENTS patients${SIGN:+, signed and checked ($SIGN)}; rate stopped after ${CAP}s; send to stored at $LIGHT_RATE msg/s"
 say ""
 printf -v line "%-6s %-7s %10s %16s %9s %6s %10s %12s" rtt shape "msg/s" "stored" "twice" "order" "p50 ms" "max ms"
 say "$line"

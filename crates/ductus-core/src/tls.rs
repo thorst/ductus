@@ -111,6 +111,12 @@ pub fn outbound<'a>(
 ) -> Vec<(String, ConnectTls)> {
     let mut all = Vec::new();
     for c in configs {
+        if let crate::config::Source::Link(l) = &c.source
+            && let Some(signed) = &l.signed
+        {
+            let ca = ConnectTls::new(&Some(signed.ca.clone()), &None);
+            all.push((format!("interface `{}` source.link.signed", c.name), ca));
+        }
         for d in c.connections() {
             let tls = match d.connector() {
                 Destination::Mllp { tls: Some(t), .. } => t.clone(),

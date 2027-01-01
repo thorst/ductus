@@ -16,6 +16,7 @@ Counters and histograms count from when the engine started (`rate()` and `increa
 | `ductus_interface_stopped` | gauge | `interface` | 1 if the interface was stopped because its code ran away. |
 | `ductus_messages_received_total` | counter | `interface` | Messages stored and queued. |
 | `ductus_messages_duplicate_total` | counter | `interface` | Messages stored as duplicates (not queued). |
+| `ductus_link_unproven_total` | counter | `interface` | Messages over the Ductus link that weren't signed, or whose signatures didn't check out (an interface with `signed`): taken with `on_failure: warn`, sent back with `refuse`. |
 | `ductus_messages_store_failures_total` | counter | `interface` | Messages that couldn't be stored (the sender was told to retry). |
 | `ductus_empty_keys_total` | counter | `interface`, `key` | Messages stored whose key read empty: `key="ordering"` (`ordering.key`: it waited in one lane with every other keyless message) or `key="dedupe"` (every `dedupe.keys` empty: not checked for duplicates). Only for interfaces with that key. Mostly empty means a wrong key path (the interface is `keyless`). |
 | `ductus_deliveries_total` | counter | `interface`, `destination`, `outcome` | Messages a destination finished, by outcome (sent, filtered, quarantined). |

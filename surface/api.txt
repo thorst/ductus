@@ -906,6 +906,7 @@ LinkFrom.id: integer
 LinkFrom.interface: text
 LinkFrom.received_at: text
 LinkFrom.resend: integer
+LinkFrom.signed: LinkSignedInfo
 LinkInfo.connected: boolean
 LinkInfo.receiver: text
 LinkInfo.standby: boolean
@@ -919,6 +920,14 @@ LinkPauseRequest.reason: text
 LinkPauseRequest.until: text
 LinkPauseStatus.interface: text
 LinkPauseStatus.paused: LinkPauseInfo
+LinkSignedInfo.problem: text
+LinkSignedInfo.proven: boolean
+LinkSignedInfo.steps: list of LinkStepInfo
+LinkStepInfo.changed: boolean
+LinkStepInfo.engine: text
+LinkStepInfo.id: integer
+LinkStepInfo.interface: text
+LinkStepInfo.received_at: text
 ListeningPage.listening: list of ListeningPort
 ListeningPage.matched: integer
 ListeningPage.next_before: text

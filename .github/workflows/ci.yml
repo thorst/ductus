@@ -320,6 +320,9 @@ jobs:
       - name: Ductus link demo (two engines over the link, TLS 1.3 with a certificate on each side; each engine killed mid-stream and started again; every message stored once at the receiver, in order per patient; an unlisted sender refused)
         run: BIN=target/release/ductus bash scripts/demo-link.sh
 
+      - name: Provenance demo (three engines in a row, each signing what it received and sent; the last proves where a message began and who changed it, sees a changed payload, and refuses what the first didn't sign)
+        run: BIN=target/release/ductus bash scripts/demo-provenance.sh
+
       - name: Moving demo (export an engine's database without its messages, refused while one is held, sealed, a cut file refused; import into a new database; there the person signs in, the token works, the pauses hold, repeats are found, the audit log has both)
         run: BIN=target/release/ductus bash scripts/demo-move.sh
 

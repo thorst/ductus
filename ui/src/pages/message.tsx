@@ -13,7 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, Td, Th } from "@/components/ui/table";
 import { bytes, timestamp } from "@/lib/format";
-import { journey, lastHop } from "@/lib/link";
+import { journey, lastHop, signers, verdict } from "@/lib/link";
 import { fromEditable, isHl7, parseHl7, prettyJson, toEditable, type Hl7Field } from "@/lib/hl7";
 import { cn } from "@/lib/utils";
 import { debugInVsCode } from "@/lib/vscode";
@@ -101,6 +101,18 @@ export function MessagePage() {
                       <Field label="Came over the Ductus link">
                         {lastHop(m.link, m.received_at)}
                         {journey(m.link, m.received_at) && <>; {journey(m.link, m.received_at)}</>}
+                      </Field>
+                    </div>
+                  )}
+                  {m.link?.signed && (
+                    <div className="col-span-2 md:col-span-4">
+                      <Field label="Signed on the way">
+                        <span className={m.link.signed.proven === false ? "text-bad" : undefined}>
+                          {verdict(m.link.signed)}
+                        </span>
+                        {m.link.signed.steps.length > 0 && (
+                          <span className="text-muted"> ({signers(m.link.signed)})</span>
+                        )}
                       </Field>
                     </div>
                   )}

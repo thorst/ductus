@@ -189,6 +189,8 @@ metric ductus_link_standby: gauge
 metric ductus_link_switches_total label destination
 metric ductus_link_switches_total label interface
 metric ductus_link_switches_total: counter
+metric ductus_link_unproven_total label interface
+metric ductus_link_unproven_total: counter
 metric ductus_lookup_cache_bytes: gauge
 metric ductus_lookup_cache_hits_total label kind
 metric ductus_lookup_cache_hits_total label resource

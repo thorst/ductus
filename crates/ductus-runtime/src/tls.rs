@@ -250,6 +250,11 @@ impl Pair {
         self.current.read().expect("certificate lock").key.cert.clone()
     }
 
+    /// The certificate and key in use, to sign with.
+    pub(crate) fn key(&self) -> Arc<CertifiedKey> {
+        self.current.read().expect("certificate lock").key.clone()
+    }
+
     /// Read the files again; use them if they changed and load. True if what the pair shows
     /// changed: renewed, or its renewal error appeared, changed or went.
     async fn reload(&self) -> bool {
@@ -594,6 +599,11 @@ impl Certificates {
             Some(ca) => Ok(&ca.pem),
             None => bail!("{}", self.why_not(name, "CA")),
         }
+    }
+
+    /// What trusts only the CA named, or why there is none.
+    pub(crate) fn roots(&self, name: &str) -> Result<Arc<rustls::RootCertStore>> {
+        self.cas.get(name).map(|ca| ca.store.clone()).ok_or_else(|| anyhow!("{}", self.why_not(name, "CA")))
     }
 
     /// The pair named, or why there is none.
@@ -1403,6 +1413,18 @@ pub(crate) mod testing {
         params.not_after = day(days);
         let cert = params.signed_by(&key, &ca.issuer).unwrap();
         (cert.pem(), key.serialize_pem())
+    }
+
+    /// What trusts `ca`, and nothing else.
+    pub fn roots(ca: &Ca) -> rustls::RootCertStore {
+        let mut roots = rustls::RootCertStore::empty();
+        roots.add(ca.cert.der().clone()).unwrap();
+        roots
+    }
+
+    /// A pair from PEM, to sign with.
+    pub fn certified(cert: &str, key: &str) -> Arc<CertifiedKey> {
+        load_pair(cert.as_bytes(), key.as_bytes()).unwrap().key
     }
 
     /// A pair from PEM text.

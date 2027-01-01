@@ -30,6 +30,7 @@ use anyhow::{Context, Result, anyhow};
 use ductus_core::InterfaceConfig;
 use ductus_core::config::Retry;
 use ductus_core::console::Consoles;
+use ductus_link::Step;
 use ductus_script::{Call, CodeFile, Function, FunctionId, InterfaceId, Isolate, Runaway};
 use ductus_store::{DestinationId, Done, MessageRef, Pending, Status, Store};
 use std::cell::RefCell;
@@ -817,6 +818,10 @@ struct Worker {
     /// A Ductus link: messages handed to it and not yet answered, in the order sent; settled
     /// before every flush that comes before a read (`settle_link`).
     link: Option<Arc<crate::link::Link>>,
+    /// The message in hand as it was received, by its SHA-256: a signed link's first step.
+    received: Option<String>,
+    /// Other engines' certificates, to pass on with what they signed (a relay): as they travel.
+    signers: std::collections::HashMap<String, Vec<String>>,
     in_flight: Vec<InFlight>,
     /// The message in hand's trace, when it's sampled (`traces.rs`).
     trace: Option<crate::traces::Delivery>,
@@ -948,27 +953,79 @@ fn temporary(places: &ductus_script::errors::Root, error: &str) -> String {
 impl Worker {
     /// Where a message this interface got over a Ductus link began its journey, for the next
     /// link to carry on (a relay): one indexed read, only for interfaces whose source is a link.
-    /// None for any other message (the receiver knows this engine received it first), or when the
-    /// read fails (the message goes on without it: it's for people, not delivery).
-    async fn journey_began(&self, message: i64) -> Option<ductus_link::Origin> {
+    /// None for any other message (the receiver knows this engine received it first).
+    ///
+    /// With it, for a link that signs, what the engines before this one signed (and their
+    /// certificates, in `signers`).
+    async fn journey_began(&mut self, message: i64, signs: bool) -> Result<(Option<ductus_link::Origin>, Vec<Step>)> {
         if !matches!(self.config.source, ductus_core::config::Source::Link(_)) {
-            return None;
+            return Ok((None, Vec::new()));
         }
-        match self.store.link_origin(message).await {
-            Ok(Some(o)) => {
-                let first = o.first();
-                Some(ductus_link::Origin {
-                    engine: first.engine,
-                    id: first.id as u64,
-                    received_at: first.received_at.timestamp_micros(),
-                })
-            }
-            Ok(None) => None,
-            Err(e) => {
-                tracing::warn!(message, error = %format!("{e:#}"), "reading where a relayed message came from");
-                None
+        let Some(came) = self.store.link_origin(message).await? else { return Ok((None, Vec::new())) };
+        let first = came.first();
+        let origin = ductus_link::Origin {
+            engine: first.engine,
+            id: first.id as u64,
+            received_at: first.received_at.timestamp_micros(),
+        };
+        let steps: Vec<Step> = match came.provenance {
+            Some(steps) if signs => serde_json::from_str(&steps).context("reading what the engines before signed")?,
+            _ => Vec::new(),
+        };
+        let missing: Vec<String> =
+            steps.iter().map(|s| &s.cert).filter(|c| !self.signers.contains_key(*c)).cloned().collect();
+        if !missing.is_empty() {
+            for (name, chain) in self.store.link_certificates(&missing).await? {
+                let chain: Vec<_> = chain.into_iter().map(rustls::pki_types::CertificateDer::from).collect();
+                self.signers.insert(name, crate::provenance::to_wire(&chain));
             }
         }
+        Ok((Some(origin), steps))
+    }
+
+    /// What goes with a message over a link that signs: the steps of the engines before this one,
+    /// and this one's. None when the link doesn't sign; an error is for good (quarantined).
+    fn signed(
+        &self,
+        message: MessageRef,
+        resend: i32,
+        payload: &[u8],
+        mut steps: Vec<Step>,
+    ) -> Result<Option<ductus_link::Provenance>> {
+        use crate::provenance::{MOST_BYTES, MOST_STEPS, Said, sha256, sign, to_wire};
+        let Some(pair) = self.link.as_ref().and_then(|l| l.signer()) else { return Ok(None) };
+        anyhow::ensure!(
+            steps.len() < MOST_STEPS,
+            "{MOST_STEPS} engines signed it already: do two links send to each other?"
+        );
+        let key = pair.key();
+        let leaf = key.cert.first().context("the link's certificate is empty")?;
+        let engine = crate::tls::presented(leaf).as_ref().and_then(crate::link::engine_name);
+        let said = Said {
+            v: 1,
+            engine: engine.context("the link's certificate names no CN or DNS name")?,
+            interface: self.config.name.clone(),
+            destination: self.destination.to_string(),
+            id: message.id as u64,
+            resend: resend as u32,
+            received_at: message.received_at.timestamp_micros(),
+            received: self.received.clone().context("what was received isn't known")?,
+            sent: sha256(payload),
+            before: steps.last().map(|s| sha256(s.said.as_bytes())),
+        };
+        let mut certs: std::collections::BTreeMap<_, _> =
+            (steps.iter()).filter_map(|s| Some((s.cert.clone(), self.signers.get(&s.cert)?.clone()))).collect();
+        let step = sign(&key, &said)?;
+        certs.insert(step.cert.clone(), to_wire(&key.cert));
+        steps.push(step);
+        let provenance = ductus_link::Provenance { steps, certs };
+        let bytes = serde_json::to_string(&provenance)?.len();
+        anyhow::ensure!(
+            bytes <= MOST_BYTES,
+            "the signatures and certificates of the {} engines on its way take {bytes} bytes, and the link carries {MOST_BYTES}",
+            provenance.steps.len()
+        );
+        Ok(Some(provenance))
     }
 
     /// The worker for `job`'s destination number `index`.
@@ -999,6 +1056,8 @@ impl Worker {
             hold_after: destination.hold_after,
             route: outlet.route,
             link: outlet.link,
+            received: None,
+            signers: Default::default(),
             in_flight: Vec::new(),
             trace: None,
             link_backoff: config.retry_for(destination).initial_backoff,
@@ -1301,6 +1360,8 @@ impl Worker {
             self.stats.wait.observe(waited.to_std().unwrap_or_default());
         }
         let link_id = (message.lane, message.resends);
+        let signs = self.link.as_ref().is_some_and(|l| l.signer().is_some());
+        self.received = signs.then(|| crate::provenance::sha256(&message.payload));
         self.trace = self.stats.traces.as_ref().and_then(|t| t.delivery(&message, self.destination_id));
         let input = String::from_utf8_lossy(&message.payload);
         let meta = meta(reference, &self.destination, message.origin);
@@ -1423,9 +1484,35 @@ impl Worker {
             }
             // Handed to the link's connection; its answer is taken at `settle_link`, before the
             // next read. Meanwhile this worker goes on with the next message.
+            let signs = link.signer().is_some();
+            let (origin, steps) = loop {
+                match self.journey_began(reference.id, signs).await {
+                    Ok(began) => break began,
+                    // Signed without them, it would say the message began here.
+                    Err(e) if signs => {
+                        tracing::error!(interface = %self.config.name, destination = %self.destination, id = reference.id, error = %format!("{e:#}"), "reading what the engines before signed; trying again");
+                        if !self.wait(DB_RETRY).await {
+                            return;
+                        }
+                    }
+                    // For people, not delivery: the message goes on without it.
+                    Err(e) => {
+                        tracing::warn!(message = reference.id, error = %format!("{e:#}"), "reading where a relayed message came from");
+                        break (None, Vec::new());
+                    }
+                }
+            };
+            let provenance = match self.signed(reference, link_id.1, &payload, steps) {
+                Ok(p) => p,
+                Err(why) => {
+                    let why = Fault::plain(format!("couldn't sign it for the link: {why:#}"));
+                    return self.quarantine(reference, &why).await;
+                }
+            };
             let meta = ductus_link::Meta {
                 interface: Some(self.config.name.clone()),
-                origin: self.journey_began(reference.id).await,
+                origin,
+                provenance,
                 trace: self.trace.as_ref().map(crate::traces::Delivery::traceparent),
                 ..Default::default()
             };

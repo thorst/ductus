@@ -169,6 +169,77 @@ its interface, the message's id there, and how long the hop took ("from engine-a
   message from one engine to the next
   ([nuance](../nuances/link.md#a-trace-crosses-the-link-only-when-the-sender-traced-it-level-3)).
 
+## Prove it: `sign` and `signed`
+
+**What it is.** Each engine on a message's way signs what it received and what it sent, with the
+certificate it already presents on the link. The last engine checks the whole chain: which engine
+received the message first, which ones it came through, and which of them changed it.
+
+**Why.** TLS proves who your neighbour is, not who was before it. When a message comes from a
+clinic through a hub, the lab sees the hub's certificate and has the hub's word for the rest
+("first received by", above, is that word). With signatures, a hub that made a message up, or
+changed one without signing for it, shows.
+
+**When to use it.** Messages that come through an engine somebody else runs, and feeds where you
+may have to show later where a message came from and that it's still what was sent. **When not.**
+Two engines of your own with nothing between them: TLS says it all already, and signatures cost
+half a kilobyte to a kilobyte per engine per message.
+
+Each sending destination signs:
+
+```yaml
+# interfaces/adt-out/interface.yaml, in part (every sending engine on the way)
+destinations:
+  hub:
+    ductus:
+      host: hub.hie.org
+      port: 7701
+      interface: adt-relay
+      tls: { ca: sites-ca, certificate: engine-a }
+      sign: true
+```
+
+and the interface at the end checks:
+
+```yaml
+# interfaces/adt-in/interface.yaml, in part (the last engine)
+source:
+  link:
+    from: ["CN=hub.hie.org"]
+    signed: { ca: sites-ca, origins: ["CN=ductus-a.hospital.org"], on_failure: refuse }
+```
+
+- **`ca`**: the CA that issued the certificates of *every* engine on the way, as a
+  `certificates:` entry. An engine whose certificate another CA issued isn't proven.
+- **`origins`**: which engines a message may come from first, as patterns like `from`'s. Left
+  out, any engine whose certificate `ca` issued. `from` says who may hand messages over, `origins`
+  who they may come from.
+- **`on_failure`**: `warn` (the default) takes the message, logs why once a minute and counts it
+  (`ductus_link_unproven_total`); `refuse` sends it back, and it's quarantined on the sending
+  engine with the reason ("where it comes from isn't proven: it comes first from `hub.hie.org`,
+  which `signed.origins` doesn't list"). Start with `warn`, and go to `refuse` once the counter
+  stays at 0: an engine on the way that doesn't sign yet shows there first.
+
+The message page then says "Proven (ductus-a.hospital.org sent it as it came, hub.hie.org changed
+it)". It checks again each time it's opened, against the message as it's stored now: a payload
+changed in the database says "Not proven: it isn't what `hub.hie.org` signed for". The API has it
+as the message's `link.signed`.
+
+An engine before 1.4 takes signed messages as always and doesn't pass the signatures on. What else
+starts a chain again, and what a signature doesn't say:
+[the nuance](../nuances/link.md#a-chain-of-signatures-starts-again-where-a-message-does-level-3) and
+[what proven means](../nuances/link.md#proven-says-who-signed-not-that-the-content-is-right-level-4).
+How it works on the wire: [the protocol](../link-protocol.md#provenance).
+
+**What it costs** (`SIGN=ec scripts/bench-link.sh`, one link with `workers: 4`, two runs each of
+30,000 messages, every message signed and checked): at 40 ms between the sites, about 2,500
+messages a second against 2,900 without, which is within what one run differs from the next. With
+no distance between them, about 3,000 against 5,500. ECDSA and RSA keys measured the same.
+The receiving engine also [stores the signatures](../nuances/link.md#signatures-add-to-what-the-receiving-engine-stores-level-4),
+525 to 775 bytes per engine on the way, as long as the message's link id.
+
+(Tried with `scripts/demo-provenance.sh`, which runs three engines in a row.)
+
 ## A standby receiver: `standby`
 
 When the receiving site runs a second engine for the same interfaces (a standby server, by hand

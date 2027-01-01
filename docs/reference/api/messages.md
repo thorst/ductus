@@ -469,6 +469,29 @@ Where a message a Ductus link brought came from.
 | `interface` (optional) | text or null | The sending interface, when its messages named it. |
 | `received_at` | time (RFC 3339) | When the sending engine received it: with this message's `received_at`, how long the hop took. |
 | `resend` | number | How many times a person there resent it (0: the first time). |
+| `signed` (optional) | [`LinkSignedInfo`](#linksignedinfo) or null |  |
+
+### `LinkSignedInfo`
+
+A linked message's signatures, checked now from what's kept: the message as stored included.
+
+| Field | Type | |
+|---|---|---|
+| `problem` (optional) | text or null | What doesn't, when it doesn't. |
+| `proven` (optional) | true or false or null | Everything checks out. Absent when the interface doesn't check (`signed` on its source). |
+| `steps` | list of [`LinkStepInfo`](#linkstepinfo) |  |
+
+### `LinkStepInfo`
+
+What one engine signed. Its word only, unless `proven`.
+
+| Field | Type | |
+|---|---|---|
+| `changed` | true or false | Whether it sent something else than it received. |
+| `engine` | text |  |
+| `id` | number |  |
+| `interface` | text |  |
+| `received_at` | time (RFC 3339) |  |
 
 ### `MessageDetail`
 

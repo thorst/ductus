@@ -116,7 +116,9 @@ What was received and what each destination did with it:
   when, and the reason.
 - **Came over the Ductus link**, for a message a link brought: the sending engine, its interface
   and message id, how long the hop took, and where a relayed message was first received
-  ([where a message came from](../configure/link.md#where-a-message-came-from)).
+  ([where a message came from](../configure/link.md#where-a-message-came-from)). **Signed on the
+  way**, when its engines sign: whether that's proven, and who changed it
+  ([prove it](../configure/link.md#prove-it-sign-and-signed)).
 
 What each action does exactly: [resend, replay and correct](resend.md).
 

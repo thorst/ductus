@@ -85,6 +85,8 @@ The JSON part's keys:
 - `trace` (since 1.1): the sender's trace of this delivery as W3C `traceparent`, when its traces
   sampled it.
 
+- `provenance` (since 1.4): what each engine on the message's way signed ([Provenance](#provenance)).
+
 `origin` and `trace` are for people, not delivery: a receiver reads one it can't parse as absent.
 Any other key is kept as it came.
 
@@ -96,6 +98,42 @@ own on `hello` and may refuse the stream with what differs (`on_mismatch: refuse
 compares the receiver's on `welcome` and shows what differs. Format is always compared; the key
 when both have one; types and version when both declare them (a receiver's `ADT` covers every
 ADT event). A peer without `contract` (1.0) gets no comparison.
+
+## Provenance
+
+Since 1.4, optional, in a message's JSON part. Each engine that signs adds one **step** to those
+that came with the message:
+
+```json
+{ "provenance": {
+    "steps": [ { "said": "{\"v\":1,...}", "cert": "<sha256>", "alg": 1027, "sig": "<base64>" } ],
+    "certs": { "<sha256>": ["<base64 DER>", "..."] } } }
+```
+
+- `said` is a JSON object *as text*, and that text is what's signed, so two implementations never
+  have to write JSON the same way. Its keys: `v` (1), `engine` (the signer's name, from its
+  certificate: CN, else the first DNS name), `interface`, `destination`, `id`, `resend` and
+  `received_at` (as in this message's header when the signer sent it), `in` and `out` (SHA-256, in
+  lower-case hex, of the message as the signer received it and of the payload it sent), and
+  `before` (SHA-256 of the previous step's `said`; absent in the first).
+- `cert`: SHA-256, in hex, of the signer's certificate (DER): the one it presents on the link.
+- `alg`: TLS's `SignatureScheme` number (RFC 8446, 4.2.3); ECDSA P-256 and P-384, Ed25519 and
+  RSA-PSS are used. `sig`: the signature over the bytes `ductus-link-provenance/1`, a line feed,
+  then `said`.
+- `certs`: the signers' certificates, each with its intermediates (its own first). **Each goes
+  once per connection**, with the first message that needs it; the receiver remembers them for the
+  connection's life. One that isn't what its name says counts as absent.
+
+A receiver that checks requires: a first step without `before`, and each later one's `before` and
+`in` to match the step before it; every certificate issued for client authentication by a CA it
+trusts for this, valid when the *next* engine received the message (the last one's: now), and
+naming `engine`; every signature to match; and the last step's `engine`, `id`, `resend`,
+`received_at` and `out` to be this connection's sender and this message. At most 16 steps. One that
+doesn't check keeps the steps, and passes them on if it signs. An engine that doesn't sign sends no
+`provenance`.
+
+A message refused for its provenance gets a `nack` with `never`, alone: the rest of its batch is
+stored as usual.
 
 ## Identity: streams and link ids
 

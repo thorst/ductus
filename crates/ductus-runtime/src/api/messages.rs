@@ -208,6 +208,30 @@ pub struct LinkFrom {
     /// The engine that received it first, its id there and when: the sending engine's, unless the
     /// sending engine had it over a link too (a relay; since 1.1.7).
     first: LinkFirstInfo,
+    /// What the engines on its way signed (`sign` on their destinations), first engine first;
+    /// absent when it came unsigned.
+    signed: Option<LinkSignedInfo>,
+}
+
+/// A linked message's signatures, checked now from what's kept: the message as stored included.
+#[derive(Serialize, ToSchema)]
+pub struct LinkSignedInfo {
+    /// Everything checks out. Absent when the interface doesn't check (`signed` on its source).
+    proven: Option<bool>,
+    /// What doesn't, when it doesn't.
+    problem: Option<String>,
+    steps: Vec<LinkStepInfo>,
+}
+
+/// What one engine signed. Its word only, unless `proven`.
+#[derive(Serialize, ToSchema)]
+pub struct LinkStepInfo {
+    engine: String,
+    interface: String,
+    id: i64,
+    received_at: DateTime<Utc>,
+    /// Whether it sent something else than it received.
+    changed: bool,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -303,9 +327,15 @@ async fn message(engine: Eng, caller: Caller, Path(id): Path<i64>) -> ApiResult<
         })
         .collect();
     let copy_of = made_by.first().map(|a| a.message_id);
-    let link = engine.store.link_origin(id).await?.map(|o| {
+    let came = engine.store.link_origin(id).await?;
+    let signed = match &came {
+        Some(o) => signatures(&engine, &row.interface, o, row.received_at, &payload).await?,
+        None => None,
+    };
+    let link = came.map(|o| {
         let first = o.first();
         LinkFrom {
+            signed,
             first: LinkFirstInfo { engine: first.engine, id: first.id, received_at: first.received_at },
             engine: o.engine,
             interface: o.interface,
@@ -332,5 +362,63 @@ async fn message(engine: Eng, caller: Caller, Path(id): Path<i64>) -> ApiResult<
         copy_of,
         link,
         replayed_from,
+    }))
+}
+
+/// What the engines on a linked message's way signed, checked as its interface checks it today, at
+/// the time the message arrived.
+async fn signatures(
+    engine: &crate::control::Engine,
+    interface: &str,
+    came: &ductus_store::LinkOrigin,
+    received_at: DateTime<Utc>,
+    payload: &[u8],
+) -> anyhow::Result<Option<LinkSignedInfo>> {
+    use crate::provenance::{Arrived, Chains, Checker, Said};
+    let running = engine.interfaces().iter().find(|i| i.config.name == interface).map(|i| i.config.clone());
+    let checks = running.as_ref().and_then(|c| match &c.source {
+        ductus_core::config::Source::Link(l) => l.signed.as_ref(),
+        _ => None,
+    });
+    if came.provenance.is_none() && checks.is_none() {
+        return Ok(None);
+    }
+    let steps: Vec<ductus_link::Step> =
+        came.provenance.as_deref().and_then(|p| serde_json::from_str(p).ok()).unwrap_or_default();
+    let verdict = match checks {
+        None => None,
+        Some(signed) => {
+            let names: Vec<String> = steps.iter().map(|s| s.cert.clone()).collect();
+            let chains: Chains = (engine.store.link_certificates(&names).await?.into_iter())
+                .map(|(name, chain)| (name, chain.into_iter().map(Into::into).collect()))
+                .collect();
+            let arrived = Arrived {
+                engine: &came.engine,
+                id: came.id as u64,
+                resend: came.resend as u32,
+                received_at: came.sent_received_at.timestamp_micros(),
+                payload,
+            };
+            let at = std::time::Duration::from_secs(received_at.timestamp().max(0) as u64);
+            let at = rustls::pki_types::UnixTime::since_unix_epoch(at);
+            Some(match Checker::new(signed, &engine.tls) {
+                Ok(checker) => checker.check(&steps, &chains, &arrived, at).map(|_| ()),
+                Err(e) => Err(format!("{e:#}")),
+            })
+        }
+    };
+    Ok(Some(LinkSignedInfo {
+        proven: verdict.as_ref().map(Result::is_ok),
+        problem: verdict.and_then(Result::err),
+        steps: (steps.iter())
+            .filter_map(|s| serde_json::from_str::<Said>(&s.said).ok())
+            .map(|s| LinkStepInfo {
+                changed: s.received != s.sent,
+                received_at: DateTime::from_timestamp_micros(s.received_at).unwrap_or_default(),
+                engine: s.engine,
+                interface: s.interface,
+                id: s.id as i64,
+            })
+            .collect(),
     }))
 }

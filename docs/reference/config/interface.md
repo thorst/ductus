@@ -353,6 +353,37 @@ On a link source only: what a difference does.
 
 Default: `warn`. Example: `on_mismatch: refuse`.
 
+### `source.link.signed`
+
+**Type:** settings, below
+
+Check what each engine on a message's way signed (`sign: true` on their `ductus` destinations): that it comes from the engine it says, through the engines it says, and that nobody changed it without signing for that.
+
+Without it, signatures that come are kept and passed on, and not checked. Use it where a message comes through another engine (A to B to C): TLS already proves who the neighbour is, this proves who was before it. Default: not checked. Example: `signed: { ca: sites-ca, origins: ["CN=ductus-a.hospital.org"], on_failure: refuse }`.
+
+### `source.link.signed.ca`
+
+**Type:** text · **Required**
+
+The CA (a `certificates:` entry in resources.yaml) that issued the certificates of every engine on the way, not only the sending one's. Required. Example: `ca: sites-ca`.
+
+### `source.link.signed.origins`
+
+**Type:** list of text
+
+The engines a message may come from first, by their certificates: patterns as in `from`. Default: any engine whose certificate `ca` issued. Example: `origins: ["CN=ductus-a.hospital.org"]`.
+
+### `source.link.signed.on_failure`
+
+**Type:** `warn`, `refuse`
+
+What a message gets that isn't signed, or whose signatures don't check out.
+
+- `warn`: it's taken; its page says what's wrong, the log says so once a minute, and `ductus_link_unproven_total` counts it. Start here: it shows what would be refused.
+- `refuse`: it isn't taken. The sending engine quarantines it with the reason, and the messages after it go on.
+
+Default: `warn`. Example: `on_failure: refuse`.
+
 ### `script`
 
 **Type:** text
@@ -1159,6 +1190,14 @@ The standby engine's host name or address; its certificate must be for this name
 **Type:** number
 
 Its link port. Default: the destination's `port`. Example: `port: 7701`.
+
+### `destinations.<name>.ductus.sign`
+
+**Type:** `true` or `false`
+
+Sign each message with `tls.certificate`'s key: what this engine received and what it sent, each as a SHA-256, and what the engines before it signed. The receiving engine can then prove where a message came from and who changed it, after any number of engines (`signed` on its `link` source checks it).
+
+The receiver keeps the signatures with the message. An engine before 1.4 takes the messages as always and ignores them. Default: `false`. Example: `sign: true`.
 
 ### `retry`
 

@@ -126,6 +126,8 @@ pub struct InterfaceStats {
     pub ordering_keys_empty: AtomicU64,
     /// Messages stored whose `dedupe.keys` all read empty, so weren't checked for duplicates.
     pub dedupe_keys_empty: AtomicU64,
+    /// Linked messages whose signatures were missing or didn't check out (`signed`), taken or not.
+    pub unproven: AtomicU64,
     /// Where sampled messages' spans go (`telemetry.otlp.traces`).
     pub traces: Option<std::sync::Arc<crate::traces::Traces>>,
     /// Messages stored since the activity saver last took them, by MSH-9 type (`""` for one that
@@ -149,6 +151,7 @@ impl InterfaceStats {
             last_received: Moment::default(),
             ordering_keys_empty: AtomicU64::new(0),
             dedupe_keys_empty: AtomicU64::new(0),
+            unproven: AtomicU64::new(0),
             traces: None,
             tally: Default::default(),
         }

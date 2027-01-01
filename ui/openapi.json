@@ -12254,6 +12254,17 @@
             "type": "integer",
             "format": "int32",
             "description": "How many times a person there resent it (0: the first time)."
+          },
+          "signed": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LinkSignedInfo",
+                "description": "What the engines on its way signed (`sign` on their destinations), first engine first;\nabsent when it came unsigned."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -12367,6 +12378,66 @@
                 "type": "null"
               }
             ]
+          }
+        }
+      },
+      "LinkSignedInfo": {
+        "type": "object",
+        "description": "A linked message's signatures, checked now from what's kept: the message as stored included.",
+        "required": [
+          "steps"
+        ],
+        "properties": {
+          "problem": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What doesn't, when it doesn't."
+          },
+          "proven": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Everything checks out. Absent when the interface doesn't check (`signed` on its source)."
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LinkStepInfo"
+            }
+          }
+        }
+      },
+      "LinkStepInfo": {
+        "type": "object",
+        "description": "What one engine signed. Its word only, unless `proven`.",
+        "required": [
+          "engine",
+          "interface",
+          "id",
+          "received_at",
+          "changed"
+        ],
+        "properties": {
+          "changed": {
+            "type": "boolean",
+            "description": "Whether it sent something else than it received."
+          },
+          "engine": {
+            "type": "string"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "interface": {
+            "type": "string"
+          },
+          "received_at": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },

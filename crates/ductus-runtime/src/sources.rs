@@ -184,7 +184,11 @@ impl Sources {
             // registered, from now until its stop.
             Source::Link(l) => {
                 let expects = crate::link::contract(config.format.name(), config.ordering.key.as_ref(), &l.contract);
-                self.links.add(name, intake()?, &l.from, expects, l.contract.on_mismatch)?;
+                let signed = (l.signed.as_ref())
+                    .map(|s| crate::provenance::Checker::new(s, &self.certificates))
+                    .transpose()
+                    .with_context(|| format!("interface `{name}`: source.link.signed"))?;
+                self.links.add(name, intake()?, &l.from, expects, l.contract.on_mismatch, signed)?;
                 let (links, name, stopped) = (self.links.clone(), name.clone(), stop.clone());
                 (
                     tokio::spawn(async move {

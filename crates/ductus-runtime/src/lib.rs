@@ -62,6 +62,7 @@ pub mod paging;
 pub mod pg_settings;
 pub mod pgp;
 pub mod project;
+mod provenance;
 mod queue_check;
 pub mod release;
 pub mod reload;

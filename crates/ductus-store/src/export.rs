@@ -56,6 +56,7 @@ pub const NOT_MOVED: &[(&str, &str)] = &[
     ("message_actions", "what people did to messages that stay behind (the audit log moves and says it too)"),
     ("link_streams", "a sending engine's stream starts again at its first connection"),
     ("link_received", "the link ids of messages that stay behind"),
+    ("link_certificates", "what messages that stay behind were signed with"),
     ("api_sessions", "signed-in browsers: everyone signs in again"),
     ("engines", "the runs of engines on the old database"),
     ("interface_owners", "which running engine has which interface"),

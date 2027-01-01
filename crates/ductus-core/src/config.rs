@@ -435,6 +435,41 @@ pub struct LinkSource {
     /// refuse }`.
     #[serde(default)]
     pub contract: LinkContract,
+    /// Check what each engine on a message's way signed (`sign: true` on their `ductus`
+    /// destinations): that it comes from the engine it says, through the engines it says, and that
+    /// nobody changed it without signing for that.
+    ///
+    /// Without it, signatures that come are kept and passed on, and not checked. Use it where a
+    /// message comes through another engine (A to B to C): TLS already proves who the neighbour
+    /// is, this proves who was before it. Default: not checked. Example: `signed: { ca: sites-ca,
+    /// origins: ["CN=ductus-a.hospital.org"], on_failure: refuse }`.
+    #[serde(default)]
+    pub signed: Option<LinkSigned>,
+}
+
+/// `signed:` on a `link` source: whose signatures count, and what a message without them gets.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct LinkSigned {
+    /// The CA (a `certificates:` entry in resources.yaml) that issued the certificates of every
+    /// engine on the way, not only the sending one's. Required. Example: `ca: sites-ca`.
+    pub ca: String,
+    /// The engines a message may come from first, by their certificates: patterns as in `from`.
+    /// Default: any engine whose certificate `ca` issued. Example: `origins:
+    /// ["CN=ductus-a.hospital.org"]`.
+    #[serde(default)]
+    pub origins: Vec<String>,
+    /// What a message gets that isn't signed, or whose signatures don't check out.
+    ///
+    /// - `warn`: it's taken; its page says what's wrong, the log says so once a minute, and
+    ///   `ductus_link_unproven_total` counts it. Start here: it shows what would be refused.
+    /// - `refuse`: it isn't taken. The sending engine quarantines it with the reason, and the
+    ///   messages after it go on.
+    ///
+    /// Default: `warn`. Example: `on_failure: refuse`.
+    #[serde(default)]
+    pub on_failure: OnMismatch,
 }
 
 /// What one side of a link declares about its messages (`contract:` on a `ductus` destination
@@ -1487,6 +1522,15 @@ pub struct DuctusDestination {
     /// `standby: [{ host: ductus-b2.hospital.org }]`.
     #[serde(default)]
     pub standby: Vec<LinkStandby>,
+    /// Sign each message with `tls.certificate`'s key: what this engine received and what it
+    /// sent, each as a SHA-256, and what the engines before it signed. The receiving engine can
+    /// then prove where a message came from and who changed it, after any number of engines
+    /// (`signed` on its `link` source checks it).
+    ///
+    /// The receiver keeps the signatures with the message. An engine before 1.4 takes the
+    /// messages as always and ignores them. Default: `false`. Example: `sign: true`.
+    #[serde(default)]
+    pub sign: bool,
 }
 
 impl DuctusDestination {
@@ -2291,6 +2335,12 @@ impl InterfaceConfig {
                 }
                 if let Some(problem) = l.contract.problem() {
                     refuse!(["source", "link", "contract"], "contract: {problem}");
+                }
+                for pattern in l.signed.iter().flat_map(|s| &s.origins) {
+                    at(
+                        &["source", "link", "signed", "origins"],
+                        crate::tls::SubjectPattern::parse(pattern).map(|_| ()),
+                    )?;
                 }
             }
             Source::Mllp { .. } | Source::Http { .. } | Source::Internal => {}

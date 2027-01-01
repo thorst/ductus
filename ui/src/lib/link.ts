@@ -8,6 +8,14 @@ export interface LinkFrom {
   received_at: string;
   resend: number;
   first: { engine: string; id: number; received_at: string };
+  signed?: Signed | null;
+}
+
+/** What the engines on its way signed; `proven` is absent when the interface doesn't check. */
+export interface Signed {
+  proven?: boolean | null;
+  problem?: string | null;
+  steps: { engine: string; interface: string; id: number; received_at: string; changed: boolean }[];
 }
 
 /** How long between two times, as the engine says it ("2.30 s"); never negative (clocks differ). */
@@ -27,4 +35,15 @@ export function journey(link: LinkFrom, receivedHere: string): string | null {
   const f = link.first;
   if (f.engine === link.engine && f.id === link.id) return null;
   return `first received by ${f.engine} (message ${f.id}), ${between(f.received_at, receivedHere)} before here`;
+}
+
+/** Who signed it and who changed it: "engine-x sent it as it came, hub changed it". */
+export function signers(signed: Signed): string {
+  return signed.steps.map((s) => `${s.engine} ${s.changed ? "changed it" : "sent it as it came"}`).join(", ");
+}
+
+/** Whether that checks out, as far as this engine looked. */
+export function verdict(signed: Signed): string {
+  if (signed.proven == null) return "Signed, not checked here";
+  return signed.proven ? "Proven" : `Not proven: ${signed.problem ?? "no reason given"}`;
 }

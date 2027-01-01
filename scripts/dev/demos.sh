@@ -42,6 +42,7 @@ echo "##### v0.9 attacks";    bash scripts/demo-security.sh | tail -1
 echo "##### certificates";    bash scripts/demo-certs.sh | tail -1
 echo "##### TLS";             bash scripts/demo-tls.sh | tail -1
 echo "##### Ductus link";     bash scripts/demo-link.sh | tail -1
+echo "##### provenance";      bash scripts/demo-provenance.sh | tail -1
 echo "##### moving";          bash scripts/demo-move.sh | tail -1
 echo "##### process";         bash scripts/demo-process.sh | tail -1
 echo "##### who may connect"; bash scripts/demo-allow.sh | tail -1

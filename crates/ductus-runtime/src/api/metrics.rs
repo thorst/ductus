@@ -96,6 +96,12 @@ pub const METRICS: &[Metric] = &[
         help: "Messages stored as duplicates (not queued).",
     },
     Metric {
+        name: "ductus_link_unproven_total",
+        kind: "counter",
+        labels: "interface",
+        help: "Messages over the Ductus link that weren't signed, or whose signatures didn't check out (an interface with `signed`): taken with `on_failure: warn`, sent back with `refuse`.",
+    },
+    Metric {
         name: "ductus_messages_store_failures_total",
         kind: "counter",
         labels: "interface",
@@ -437,6 +443,7 @@ pub(crate) async fn collect(engine: &Shared, out: &mut (impl Sink + Send)) -> an
             (|s: &stats::InterfaceStats| stats::get(&s.received)) as fn(&stats::InterfaceStats) -> u64,
         ),
         ("ductus_messages_duplicate_total", |s| stats::get(&s.duplicates)),
+        ("ductus_link_unproven_total", |s| stats::get(&s.unproven)),
         ("ductus_messages_store_failures_total", |s| stats::get(&s.store_failures)),
     ] {
         family(out, name);

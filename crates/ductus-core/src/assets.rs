@@ -291,6 +291,9 @@ fn interface_uses<'c>(c: &'c InterfaceConfig, code: &Code) -> Vec<(Key, &'c str,
         Source::Sftp(f) => {
             out.extend(f.server.iter().map(|s| (resource(Kind::Sftp, s), owner, "source".to_string())));
         }
+        Source::Link(l) => out.extend(l.signed.iter().map(|s| {
+            (resource(Kind::Certificate, &s.ca), owner, "checks who signed the messages its link brings".to_string())
+        })),
         Source::Mllp { tls: Some(t), .. } | Source::Http { tls: Some(t), .. } => {
             out.push((resource(Kind::Certificate, &t.certificate), owner, "presented by its listener".into()));
             if let Some(clients) = &t.clients {

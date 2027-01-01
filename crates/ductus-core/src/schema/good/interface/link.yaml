@@ -5,6 +5,7 @@ source:
   link:
     from: ["CN=ductus-a.hospital.org", "O=Hospital, OU=Interfaces"]
     contract: { types: [ADT], version: "2.5.1", on_mismatch: refuse }
+    signed: { ca: sites-ca, origins: ["CN=ductus-a.hospital.org"], on_failure: refuse }
 ordering: { key: PID-3.1 }
 destinations:
   site-c:
@@ -16,3 +17,4 @@ destinations:
       timeout: 30000ms
       contract: { types: ["ADT^A01", "ADT^A08"], version: "2.5.1" }
       standby: [{ host: ductus-c2.hospital.org }, { host: ductus-dr.hospital.org, port: 7801 }]
+      sign: true

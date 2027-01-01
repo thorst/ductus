@@ -15,6 +15,8 @@ pub struct LinkId {
     pub sent_received_at: DateTime<Utc>,
     /// Where its journey began, when the sending engine had it over a link too (a relay).
     pub first: Option<LinkFirst>,
+    /// What the engines on its way signed (the link's `provenance.steps`, as JSON).
+    pub provenance: Option<String>,
 }
 
 /// The engine that first received a relayed message: its name, the message's id there and when.
@@ -58,6 +60,8 @@ pub struct LinkOrigin {
     pub first_engine: Option<String>,
     pub first_id: Option<i64>,
     pub first_received_at: Option<DateTime<Utc>>,
+    /// What the engines on its way signed, as JSON (since 1.4.12; none: it came unsigned).
+    pub provenance: Option<String>,
 }
 
 impl LinkOrigin {
@@ -151,9 +155,9 @@ impl Store {
         if !new.is_empty() {
             sqlx::query(
                 "INSERT INTO link_received (stream, lane, id, resend, message_id, received_at, sent_received_at,
-                                            first_engine, first_id, first_received_at)
+                                            first_engine, first_id, first_received_at, provenance)
                  SELECT $1, * FROM unnest($2::int[], $3::bigint[], $4::int[], $5::bigint[], $6::timestamptz[], $7::timestamptz[],
-                                          $8::text[], $9::bigint[], $10::timestamptz[])",
+                                          $8::text[], $9::bigint[], $10::timestamptz[], $11::text[])",
             )
             .bind(stream)
             .bind(new.iter().map(|(i, _)| i.lane).collect::<Vec<_>>())
@@ -165,6 +169,7 @@ impl Store {
             .bind(new.iter().map(|(i, _)| i.first.as_ref().map(|f| f.engine.clone())).collect::<Vec<_>>())
             .bind(new.iter().map(|(i, _)| i.first.as_ref().map(|f| f.id)).collect::<Vec<_>>())
             .bind(new.iter().map(|(i, _)| i.first.as_ref().map(|f| f.received_at)).collect::<Vec<_>>())
+            .bind(new.iter().map(|(i, _)| i.provenance.clone()).collect::<Vec<_>>())
             .execute(&mut *tx)
             .await
             .context("recording the link's ids")?;
@@ -189,7 +194,7 @@ impl Store {
     pub async fn link_origin(&self, message: i64) -> Result<Option<LinkOrigin>> {
         sqlx::query_as(
             "SELECT s.engine, s.sender_interface AS interface, r.id, r.sent_received_at, r.resend,
-                    r.first_engine, r.first_id, r.first_received_at
+                    r.first_engine, r.first_id, r.first_received_at, r.provenance
              FROM link_received r JOIN link_streams s ON s.key = r.stream
              WHERE r.message_id = $1",
         )
@@ -197,6 +202,30 @@ impl Store {
         .fetch_optional(&self.pool)
         .await
         .context("reading where the message came from")
+    }
+
+    /// Keep the certificates messages were signed with, each once.
+    pub async fn keep_link_certificates(&self, chains: &[(String, Vec<Vec<u8>>)]) -> Result<()> {
+        for (fingerprint, chain) in chains {
+            sqlx::query(
+                "INSERT INTO link_certificates (fingerprint, chain) VALUES ($1, $2) ON CONFLICT (fingerprint) DO NOTHING",
+            )
+            .bind(fingerprint)
+            .bind(chain)
+            .execute(&self.pool)
+            .await
+            .context("keeping a link's certificate")?;
+        }
+        Ok(())
+    }
+
+    /// The certificates kept under `fingerprints`.
+    pub async fn link_certificates(&self, fingerprints: &[String]) -> Result<Vec<(String, Vec<Vec<u8>>)>> {
+        sqlx::query_as("SELECT fingerprint, chain FROM link_certificates WHERE fingerprint = ANY($1)")
+            .bind(fingerprints)
+            .fetch_all(&self.pool)
+            .await
+            .context("reading the certificates a message was signed with")
     }
 
     /// Forget the link ids of messages stored before `before`, at most `limit` at a time (a

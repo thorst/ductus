@@ -4583,6 +4583,7 @@ export interface components {
              * @description How many times a person there resent it (0: the first time).
              */
             resend: number;
+            signed?: components["schemas"]["LinkSignedInfo"] | null;
         };
         /** @description A `ductus:` destination's connection, as its engine knows it. */
         LinkInfo: {
@@ -4634,6 +4635,25 @@ export interface components {
         LinkPauseStatus: {
             interface: string;
             paused?: components["schemas"]["LinkPauseInfo"] | null;
+        };
+        /** @description A linked message's signatures, checked now from what's kept: the message as stored included. */
+        LinkSignedInfo: {
+            /** @description What doesn't, when it doesn't. */
+            problem?: string | null;
+            /** @description Everything checks out. Absent when the interface doesn't check (`signed` on its source). */
+            proven?: boolean | null;
+            steps: components["schemas"]["LinkStepInfo"][];
+        };
+        /** @description What one engine signed. Its word only, unless `proven`. */
+        LinkStepInfo: {
+            /** @description Whether it sent something else than it received. */
+            changed: boolean;
+            engine: string;
+            /** Format: int64 */
+            id: number;
+            interface: string;
+            /** Format: date-time */
+            received_at: string;
         };
         /** @description One page of what the engine listens on. */
         ListeningPage: {

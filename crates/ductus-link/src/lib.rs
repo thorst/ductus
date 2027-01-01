@@ -7,6 +7,8 @@
 //! other frame's body is a JSON object.
 
 use bytes::{Buf, BufMut, Bytes, BytesMut};
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
@@ -198,6 +200,9 @@ pub struct Meta {
     /// sampled it: the receiver's receipt span links to it.
     #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "lenient")]
     pub trace: Option<String>,
+    /// What each engine on the message's way signed (since 1.4), when the sender signs.
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "lenient")]
+    pub provenance: Option<Provenance>,
     /// Anything a later version adds.
     #[serde(flatten)]
     pub more: serde_json::Map<String, serde_json::Value>,
@@ -224,6 +229,30 @@ pub struct Origin {
     pub id: u64,
     /// When it received it, µs since the Unix epoch.
     pub received_at: i64,
+}
+
+/// A message's signed way here (docs/link-protocol.md, "Provenance").
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Provenance {
+    /// One per engine, the first one first.
+    pub steps: Vec<Step>,
+    /// The signers' certificates this connection hasn't carried yet: by the SHA-256 (hex) of the
+    /// certificate's DER, the certificate and its intermediates in base64.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub certs: BTreeMap<String, Vec<String>>,
+}
+
+/// What one engine signed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Step {
+    /// What it says, as JSON: these bytes are what's signed.
+    pub said: String,
+    /// The signer's certificate, by the SHA-256 (hex) of its DER.
+    pub cert: String,
+    /// TLS's number for the signature's algorithm (RFC 8446, 4.2.3).
+    pub alg: u16,
+    /// The signature, in base64.
+    pub sig: String,
 }
 
 /// One message, as stored by the sending engine.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { journey, lastHop, type LinkFrom } from "./link";
+import { journey, lastHop, signers, verdict, type LinkFrom } from "./link";
 
 const direct: LinkFrom = {
   engine: "engine-a",
@@ -30,5 +30,23 @@ describe("a linked message's journey", () => {
 
   it("never says a negative time when the engines' clocks differ", () => {
     expect(lastHop(direct, "2026-12-15T10:02:00.000Z")).toContain("0.0 ms on the way");
+  });
+});
+
+describe("what the engines signed", () => {
+  const at = "2026-12-15T10:02:01.000Z";
+  const steps = [
+    { engine: "site-a", interface: "adt-out", id: 7, received_at: at, changed: false },
+    { engine: "hub", interface: "relay", id: 9, received_at: at, changed: true },
+  ];
+
+  it("says who changed it", () => {
+    expect(signers({ steps })).toBe("site-a sent it as it came, hub changed it");
+  });
+
+  it("says proven only when this engine checked", () => {
+    expect(verdict({ steps })).toBe("Signed, not checked here");
+    expect(verdict({ proven: true, steps })).toBe("Proven");
+    expect(verdict({ proven: false, problem: "it isn't signed", steps: [] })).toBe("Not proven: it isn't signed");
   });
 });
