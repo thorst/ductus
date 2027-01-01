@@ -353,11 +353,14 @@ fn project(options: &Options, report: &mut Report) {
     let mut results = serde_json::Map::new();
     for (name, args) in [("validate", ["validate", "--root"]), ("test", ["test", "--root"])] {
         let run = run_self(&args, options);
-        let (ok, output) = match run {
+        let (ok, result, log) = match run {
             Ok(r) => r,
-            Err(e) => (false, format!("couldn't run `ductus {name}`: {e:#}")),
+            Err(e) => (false, String::new(), format!("couldn't run `ductus {name}`: {e:#}")),
         };
-        let last = output.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("").trim().to_string();
+        let output = format!("{result}{log}");
+        // What it says last: its result's last line, not its log's (a slow database's warning).
+        let said = if ok { &result } else { &output };
+        let last = said.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("").trim().to_string();
         if ok {
             // Its warnings and notes still matter for the upgrade (a database that isn't
             // verified, retention changes the next start begins).
@@ -457,8 +460,8 @@ fn replay(options: &Options, since: &str, report: &mut Report) {
     report.detail("replay", document);
 }
 
-/// This binary with `args`, the project and environment: (exit 0, stdout and stderr).
-fn run_self(args: &[&str], options: &Options) -> Result<(bool, String)> {
+/// This binary with `args`, the project and environment: (exit 0, stdout, stderr).
+fn run_self(args: &[&str], options: &Options) -> Result<(bool, String, String)> {
     let mut command = Command::new(std::env::current_exe()?);
     command.args(args).arg(&options.root).args(["--env", &options.env, "--read-only"]);
     // The URL goes in the environment: on a command line, other users could read its password.
@@ -469,6 +472,7 @@ fn run_self(args: &[&str], options: &Options) -> Result<(bool, String)> {
     let out = command.output()?;
     Ok((
         out.status.success(),
-        format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)),
+        String::from_utf8_lossy(&out.stdout).into_owned(),
+        String::from_utf8_lossy(&out.stderr).into_owned(),
     ))
 }

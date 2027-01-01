@@ -59,6 +59,7 @@ are tracked privately in `ductus-enterprise/planning/security-findings.md` until
   `.grype.yaml` with a reason, or wait. On a laptop it can also be
   Docker's cached `apt-get install` layer (openssl, 2026-12-07): `docker build --no-cache-filter
   stage-5 …` or look at what a fresh install gives before changing anything. One that can't reach Ductus goes in `.grype.yaml` with a reason.
+- **Grype exits 1 when it couldn't scan, 2 for a finding.** An empty table with exit 1 was a full disk on enterprise's runner (it unpacks the image under `/tmp`): `scan-image.sh` prints its error and the room left, and that CI frees the runner's preinstalled SDKs first.
 - **The daily advisories issue**: the same as above on `main`. On the release tag, the fix ships in
   the next release (SECURITY.md: no supported versions before 1.0); if a sender could reach it, it
   is a finding, and the release notes and an advisory say so ("Answering a vulnerability").

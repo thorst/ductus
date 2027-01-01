@@ -294,7 +294,7 @@ fn the_official_workspace_is_the_release_s_or_refused() {
             root,
             "Cargo.toml",
             &format!(
-                "[workspace]\nmembers = [\"crates/*\"]\n\n[workspace.package]\nversion = \"{version}\"\nedition = \"2024\"\n\n[workspace.dependencies]\nanyhow = \"1\"\n"
+                "[workspace]\nmembers = [\"crates/*\"]\n\n[workspace.package]\nversion = \"{version}\"\nedition = \"2024\"\n\n[workspace.dependencies]\nanyhow = \"1\"\nductus = {{ path = \"../ductus/crates/ductus-cli\" }}\nductus-core = {{ path = \"../ductus-9.9/crates/ductus-core\" }}\n"
             ),
         );
         let package = |name: &str, version: &str, source: bool| {
@@ -333,7 +333,8 @@ fn the_official_workspace_is_the_release_s_or_refused() {
     let official = dir.path().join("official");
     assert_eq!(out.trim(), format!("ENTERPRISE={}", official.join("ductus-enterprise").display()));
     assert!(!dir.path().join("checkout").exists(), "moved out of the release's checkout");
-    for link in ["ductus", "ductus-1.2"] {
+    // Under each name its Cargo.toml gives, whatever worktree a version is built in.
+    for link in ["ductus", "ductus-9.9"] {
         assert_eq!(
             std::fs::canonicalize(official.join(link)).unwrap(),
             std::fs::canonicalize(repo()).unwrap(),

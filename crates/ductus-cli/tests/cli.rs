@@ -4226,6 +4226,8 @@ async fn messages_are_resent_and_corrected_through_the_api() {
     let copy = edit["id"].as_i64().unwrap();
     assert!(eventually(async || accepted_ids().contains(&"C2-FIX".to_string())).await, "the copy is sent");
     assert!(eventually(async || quarantined().await.is_empty()).await);
+    // Its other delivery, the archive's, may still be on its way.
+    eventually(async || get(&format!("/messages/{c2}")).await["status"] == "sent").await;
     let original = get(&format!("/messages/{c2}")).await;
     assert_eq!(original["status"], "sent", "{original}");
     let lab = original["deliveries"].as_array().unwrap().iter().find(|d| d["destination"] == "lab").unwrap();
