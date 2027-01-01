@@ -4071,7 +4071,8 @@ async fn the_api_shows_the_engine_and_drains_it() {
     let lab = &all.iter().find(|i| i["name"] == name.as_str()).unwrap()["destinations"][0];
     let counts = &lab["since_start"];
     assert_eq!((&counts["latency"]["count"], &counts["send"]["count"]), (&3.into(), &3.into()), "{lab}");
-    assert!(counts["retries"].as_u64().unwrap() >= 1, "the receiver was down at first: {lab}");
+    let retries = counts["retries"].as_u64().unwrap() as usize;
+    assert!(retries >= 1, "the receiver was down at first: {lab}");
     assert!(counts["latency"]["p50_ms"].as_f64().unwrap() > 0.0, "{lab}");
     let metrics = get("/metrics", &viewer).await.unwrap().text().await.unwrap();
     assert!(
@@ -4115,7 +4116,9 @@ async fn the_api_shows_the_engine_and_drains_it() {
     assert!(took < std::time::Duration::from_secs(4), "not held by the open live updates: {took:?}");
     let streamed = tokio::time::timeout(std::time::Duration::from_secs(5), streamed).await;
     assert!(matches!(streamed, Ok(Ok(Ok(())))), "the live updates ended cleanly at the stop: {streamed:?}");
-    assert_eq!(delivered.load(std::sync::atomic::Ordering::SeqCst), 3);
+    // Three, and no more again than the engine counted retries: CI's Windows runner once took over
+    // 500 ms to ACK one, so it arrived twice, as at-least-once says.
+    assert!((3..=3 + retries).contains(&arrived()), "{} arrived, {retries} retries", arrived());
 }
 
 /// Pausing a destination (act first, explain after): nothing is sent to it while the others
