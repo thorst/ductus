@@ -12,6 +12,9 @@ export const PATIENT_CLASS: Readonly<Record<string, string>> = {
   R: "OUT", // recurring patients are outpatients to the lab
 };
 
+/** @deprecated use PATIENT_CLASS, which knows recurring patients (R) too */
+export const CLASS_CODES: Readonly<Record<string, string>> = { I: "IN", O: "OUT", E: "ER", P: "PRE" };
+
 /** PID-8 administrative sex, from HL7's table 0001 to FHIR's `gender`. */
 export const GENDER: Readonly<Record<string, string>> = {
   M: "male",

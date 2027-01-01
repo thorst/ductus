@@ -4,7 +4,7 @@
 
 use anyhow::{Context, Result};
 use ductus_core::InterfaceConfig;
-use ductus_core::assets::Code;
+use ductus_core::assets::{Code, Export};
 use ductus_core::find::{self, Group};
 use ductus_core::impact::CodeUses;
 use ductus_core::project_files::{DOCS_SCHEMA, ProjectFiles, RESOURCES, SETTINGS, environment_file, secrets_file};
@@ -40,9 +40,17 @@ pub fn is_ts(p: &Path) -> bool {
     p.extension().is_some_and(|e| e == "ts") && !p.to_string_lossy().ends_with(".d.ts")
 }
 
-/// Forward-slash absolute path, the form the type checker uses.
+/// Forward-slash absolute path, the form the type checker uses; `..` worked out, as an interface
+/// whose `script:` is `../../lib/adt.ts` names the same file as an import of it.
 pub fn key(path: &Path) -> String {
-    std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf()).to_string_lossy().replace('\\', "/")
+    let mut whole = PathBuf::new();
+    for part in std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf()).components() {
+        match part {
+            std::path::Component::ParentDir => _ = whole.pop(),
+            part => whole.push(part),
+        }
+    }
+    whole.to_string_lossy().replace('\\', "/")
 }
 
 /// Add every .ts file in the project to `files`, so imports of shared libraries resolve, and
@@ -128,6 +136,27 @@ pub fn project_code(root: &Path, interface_dirs: &[&Path], configs: &[&Interface
     let mut projects = HashMap::new();
     let ours = shared.iter().filter(|f| !in_other_project(root, &relative(f), &mut projects));
     out.assets.shared = ours.map(|f| (relative(f), BTreeMap::new())).collect();
+    let mut exports: HashMap<&str, Vec<Export>> = HashMap::new();
+    for e in analysis.shared_exports.iter().filter(|e| shared.contains(e.module.as_str())) {
+        exports.entry(&e.module).or_default().push(Export {
+            name: e.name.clone(),
+            line: e.line,
+            deprecated: e.deprecated.clone(),
+            shape: e.shape.clone(),
+            inside: e.inside,
+            ..Export::default()
+        });
+    }
+    let mut uses_in: HashMap<&str, Vec<&ductus_script::ExportUse>> = HashMap::new();
+    for u in &analysis.export_uses {
+        uses_in.entry(&u.file).or_default().push(u);
+    }
+    // `name` of the file `module`, or every one for `*`.
+    let mut used = |module: &str, name: &str, by: &mut dyn FnMut(&mut Export)| {
+        let of = exports.get_mut(module).into_iter().flatten();
+        of.filter(|e| name == "*" || e.name == name).for_each(by);
+    };
+    let mut reached: BTreeSet<String> = BTreeSet::new();
     for c in configs {
         let references: Vec<_> = code_references(c, &analysis)
             .into_iter()
@@ -151,7 +180,33 @@ pub fn project_code(root: &Path, interface_dirs: &[&Path], configs: &[&Interface
             let through = if own { None } else { importers.first().map(|i| relative(i)) };
             out.assets.shared.entry(relative(file)).or_default().insert(c.name.clone(), through);
         }
+        for file in &loaded {
+            // A shared file that only exports a name again isn't a use of it, unless it's the
+            // interface's script: the engine calls what that exports.
+            let script = modules.iter().any(|m| m == file);
+            for u in uses_in.get(file).into_iter().flatten() {
+                if !u.passed_on || script || !shared.contains(file) {
+                    used(&u.module, &u.name, &mut |e| _ = e.users.insert(c.name.clone()));
+                }
+            }
+            if script {
+                used(file, "*", &mut |e| _ = e.users.insert(c.name.clone()));
+            }
+        }
+        for file in loaded.iter().filter(|f| uses_in.contains_key(*f)) {
+            if !reached.contains(*file) {
+                reached.insert(file.to_string());
+            }
+        }
     }
+    for u in analysis.export_uses.iter().filter(|u| !u.passed_on && !reached.contains(u.file.as_str())) {
+        let file = relative(&u.file);
+        if !in_other_project(root, &file, &mut projects) {
+            used(&u.module, &u.name, &mut |e| _ = e.others.insert(file.clone()));
+        }
+    }
+    let exports = exports.into_iter().map(|(file, list)| (relative(file), list));
+    out.assets.exports = exports.filter(|(file, _)| out.assets.shared.contains_key(file)).collect();
     Ok(out)
 }
 

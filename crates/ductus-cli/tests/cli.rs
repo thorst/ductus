@@ -1600,6 +1600,34 @@ fn validate_warns_about_a_debugger_statement() {
     );
 }
 
+/// Using what a shared file calls `@deprecated` is a warning (`DX6`) with what it says to use,
+/// where it's imported, and never in a test.
+#[test]
+fn validate_warns_about_deprecated_shared_code() {
+    let dir = logging();
+    let write = |path: &str, text: &str| {
+        let path = dir.path().join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    write(
+        "lib/codes.ts",
+        "/** @deprecated use `translate` */\nexport const old = (s: string) => s;\nexport const translate = (s: string) => s;\n",
+    );
+    write(
+        "interfaces/adt/route.ts",
+        "import type { Message } from \"@ductus/sdk\";\nimport { old } from \"../../lib/codes.ts\";\n\nexport function transform(m: Message) {\n  m.set(\"MSH-5\", old(\"A\"));\n  return m;\n}\n",
+    );
+    write(
+        "lib/codes.test.ts",
+        "import { test, expect } from \"@ductus/sdk\";\nimport { old } from \"./codes.ts\";\ntest(\"old\", () => expect(old(\"A\")).toBe(\"A\"));\n",
+    );
+    let (ok, out) = ductus(dir.path(), &["validate"]);
+    assert!(ok, "a warning: {out}");
+    assert!(out.contains("interfaces/adt/route.ts:2:10 warning DX6: `old` is deprecated: use `translate`"), "{out}");
+    assert_eq!(out.matches("DX6").count(), 1, "{out}");
+}
+
 /// `console` is declared for interface code, and `validate` warns about each call an environment
 /// writes to its log (`DUC206`), except where it says `console: debug`; tests' own calls never.
 #[test]
@@ -2292,7 +2320,7 @@ fn assets_lists_what_is_shared_and_who_uses_it() {
         "{out}"
     );
     let (_, out) = ductus(dir.path(), &["assets", "lib/lookups.ts"]);
-    assert!(out.contains("adt-in  imports it"), "{out}");
+    assert!(out.contains("adt-in  imports it: enrich"), "{out}");
 
     let (ok, out) = ductus(dir.path(), &["assets", "--unused", "--json"]);
     let unused: serde_json::Value = serde_json::from_str(&out).unwrap();
@@ -2303,6 +2331,53 @@ fn assets_lists_what_is_shared_and_who_uses_it() {
     assert!(!ok && out.contains("no asset named `clartiy`"), "{out}");
     let (ok, out) = ductus(dir.path(), &["assets", "--kind", "table"]);
     assert!(!ok && out.contains("one of database, api, sftp, ldap, certificate, pgp, code"), "{out}");
+}
+
+/// Who imports each export of a shared file, by every way there is, and which nothing does.
+#[test]
+fn assets_says_who_uses_each_export_of_shared_code() {
+    let files = "destinations: { files: { file: { dir: out }, script: t.ts } }";
+    let yaml =
+        |name: &str, script: &str| format!("name: {name}\nsource: internal\n{}\n", files.replace("t.ts", script));
+    let dir = project(&[
+        ("interfaces/a/interface.yaml", &yaml("a", "t.ts")),
+        (
+            "interfaces/a/t.ts",
+            "import { named, t } from \"../../lib/index.ts\";\nexport const transform = () => named() + t();\n",
+        ),
+        ("interfaces/a/t.test.ts", "import { tested } from \"../../lib/codes.ts\";\ntested();\n"),
+        ("interfaces/b/interface.yaml", &yaml("b", "../../lib/whole.ts")),
+        ("interfaces/c/interface.yaml", &yaml("c", "t.ts")),
+        (
+            "interfaces/c/t.ts",
+            "import * as lib from \"../../lib/codes.ts\";\nexport const transform = () => lib.helped();\n",
+        ),
+        ("lib/index.ts", "export * from \"./codes.ts\";\nexport { renamed as t } from \"./codes.ts\";\n"),
+        ("lib/whole.ts", "export { transform } from \"./base.ts\";\n"),
+        ("lib/base.ts", "export const transform = () => \"\";\nexport const spare = 1;\n"),
+        (
+            "lib/codes.ts",
+            "export const named = (): string => within;\nexport const renamed = () => \"\";\n/** @deprecated use `named` */\nexport function helped() { return \"\"; }\nexport const tested = () => 1;\nexport const within = \"w\";\nexport const dead = 1;\nexport type Code = string;\n",
+        ),
+    ]);
+    let (ok, out) = ductus(dir.path(), &["assets", "lib/codes.ts"]);
+    assert!(ok, "{out}");
+    for line in [
+        "  a  through lib/index.ts: named, renamed",
+        "  c  imports it: helped",
+        "exports:\n  named    used by a\n  renamed  used by a\n  helped   used by c  (deprecated: use `named`)\n  tested   unused: only interfaces/a/t.test.ts imports it\n  within   used only inside this file\n  dead     unused\n",
+    ] {
+        assert!(out.contains(line), "{line}: {out}");
+    }
+    let (ok, out) = ductus(dir.path(), &["assets", "--unused"]);
+    assert!(ok, "{out}");
+    let dead = "exports nothing uses, in files something does:\n  lib/base.ts   spare\n  lib/codes.ts  tested, dead\n";
+    assert!(out.contains(dead), "an interface's own script is called by the engine: {out}");
+    let (_, out) = ductus(dir.path(), &["assets", "lib/codes.ts", "--json"]);
+    let asset: serde_json::Value = serde_json::from_str(&out).unwrap();
+    let helped = &asset[0]["exports"][2];
+    assert_eq!((&helped["interfaces"], &helped["line"]), (&serde_json::json!(["c"]), &4.into()), "{out}");
+    assert_eq!((&helped["shape"], &helped["deprecated"]), (&"()".into(), &"use `named`".into()), "{out}");
 }
 
 #[test]
@@ -3607,6 +3682,18 @@ async fn people_and_reports_are_paged_and_searched_by_the_engine() {
     let file = "/assets/detail?kind=code&name=lib/index.ts";
     let recorded = within(10.0, async || json(file).await["versions"].as_array().unwrap().len() == 1);
     assert!(recorded.await, "one text, once the deployment is recorded: {}", json(file).await);
+    // What the file exports, and who uses it; how it's written is code, so not a viewer's.
+    let index = json(file).await;
+    let find = &index["exports"][0];
+    assert_eq!((&index["exports_total"], &find["name"], &find["line"]), (&1.into(), &"find".into(), &2.into()));
+    assert_eq!((strings(&index["exports"], "name").len(), &find["interfaces"]), (1, &2.into()), "{index}");
+    assert_eq!(find["used_by"], serde_json::json!(names[..2]), "{index}");
+    assert_eq!(find["shape"], "async (id: string)", "{index}");
+    let named = json(&format!("{file}&q=find")).await;
+    assert_eq!(named["matched"], 2, "an export's name finds who imports it: {named}");
+    let seen = http.get(format!("{api_url}/api/v1{file}")).bearer_auth(&viewers[0]).send().await.unwrap();
+    let seen: serde_json::Value = seen.json().await.unwrap();
+    assert_eq!((&seen["exports"][0]["name"], &seen["exports"][0]["shape"]), (&"find".into(), &serde_json::Value::Null));
     let (status, body) = get("/assets/detail?kind=api&name=nope").await;
     assert!(status == 404 && body["error"].as_str().unwrap().contains("no api named `nope`"), "{body}");
     assert_eq!(get("/assets?kind=table").await.0, 400);
@@ -3967,8 +4054,10 @@ async fn the_api_shows_the_engine_and_drains_it() {
     }));
     // Longer than `eventually`: an attempt (500 ms) and its retry wait (1 s) leave only a second of
     // its 2.5 s, and CI's Windows runner has gone past that twice.
-    let all_there = within(15.0, async || delivered.load(std::sync::atomic::Ordering::SeqCst) == 3);
-    assert!(all_there.await, "delivered once the receiver is up");
+    // At least: an ACK slower than the 500 ms timeout is a message sent again.
+    let arrived = || delivered.load(std::sync::atomic::Ordering::SeqCst);
+    let all_there = within(15.0, async || arrived() >= 3).await;
+    assert!(all_there, "delivered once the receiver is up: {} arrived", arrived());
     // Counted, with how long each took since it was received (the first waited for the receiver).
     let counted = eventually(async || {
         let interfaces = json("/interfaces", &viewer).await;
@@ -7397,7 +7486,7 @@ fn release_project(port: u16) -> (tempfile::TempDir, String) {
             format!("interfaces/{name}/fixtures/a01.hl7").as_str(),
             "MSH|^~\\&|A|B|C|D|20260101||ADT^A01|1|P|2.5\rPID|1||42\r",
         ),
-        ("lib/codes.ts", "export const LAB = \"LAB\";\n"),
+        ("lib/codes.ts", "export const LAB: string = \"LAB\";\n"),
     ]);
     git(dir.path(), &["init", "-q", "-b", "main"]);
     git(dir.path(), &["add", "."]);
@@ -10183,9 +10272,26 @@ async fn the_gate_tests_what_a_release_changes_and_writes_nothing() {
     let (ok, doc) = gate(changed["file"].as_str().unwrap(), &[]);
     assert!(!ok, "{doc:#}");
     assert_eq!(doc["changes"]["changed"], serde_json::json!([name]));
+    assert!(doc["shared"].is_null(), "another value of the same type is the version's diff to show: {doc:#}");
     let tests = doc["checks"].as_array().unwrap().iter().find(|c| c["section"] == "tests").unwrap();
     assert!(tests["text"].as_str().unwrap().contains("1 failed"), "{tests:#}");
     assert!(!doc.to_string().contains("ductus-release-"), "the temporary copy's path shows: {doc:#}");
+
+    // A shared constant written differently: the gate names who uses it, and it passes.
+    edit(&dir.path().join("lib/codes.ts"), "LAB: string", "LAB: \"LAB\" | \"RAD\"");
+    let typed = release_json(dir.path(), &["--uncommitted", "--no-tests"]);
+    git(dir.path(), &["checkout", "--", "lib/codes.ts"]);
+    let (ok, doc) = gate(typed["file"].as_str().unwrap(), &[]);
+    assert!(ok, "{doc:#}");
+    let shared = serde_json::json!([
+        { "file": "lib/codes.ts", "name": "LAB", "was": "string", "now": "\"LAB\" | \"RAD\"", "used_by": [name] }
+    ]);
+    assert_eq!(doc["shared"], shared, "{doc:#}");
+    let note = format!("LAB in lib/codes.ts: string → \"LAB\" | \"RAD\"; used by {name}");
+    assert!(
+        doc["checks"].as_array().unwrap().iter().any(|c| c.to_string().contains(&note.replace('"', "\\\""))),
+        "{doc:#}"
+    );
 
     // A file changed after the release was made: refused before anything runs.
     let mut damaged = ductus_runtime::release::read(Path::new(&file)).unwrap();

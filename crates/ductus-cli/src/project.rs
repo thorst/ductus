@@ -2375,6 +2375,12 @@ pub async fn impact(
     Ok(complete)
 }
 
+/// The shared code of the project at `root`, with who uses each file and export.
+pub fn shared_code(root: &Path, env: &str) -> Result<ductus_core::assets::Code> {
+    let interfaces = interface_dirs(root, &Environment::load(root, env)?)?;
+    Ok(project_code(root, &interfaces)?.assets)
+}
+
 /// What `ductus assets` lists.
 pub struct AssetsWanted {
     /// One asset, by name; every one with none.
@@ -2422,10 +2428,21 @@ pub fn assets(root: &Path, env: &str, wanted: &AssetsWanted) -> Result<bool> {
                     .iter()
                     .map(|f| serde_json::json!({"interface": f.interface, "owner": given(&f.owner), "path": f.path}))
                     .collect();
+                let exports: Vec<_> = a
+                    .exports
+                    .iter()
+                    .map(|e| {
+                        serde_json::json!({
+                            "name": e.name, "line": e.line, "shape": e.shape, "deprecated": e.deprecated,
+                            "interfaces": e.users, "others": e.others, "inside": e.inside, "unused": e.is_unused(),
+                        })
+                    })
+                    .collect();
                 serde_json::json!({
                     "kind": a.kind.slug(), "name": a.name, "application": a.system.application,
                     "vendor": a.system.vendor, "owner": given(&a.owner), "endpoints": a.endpoints,
                     "uses": uses, "engine": a.engine, "feeds": fed, "unused": a.is_unused(),
+                    "exports": exports,
                 })
             })
             .collect();
@@ -2449,8 +2466,11 @@ pub fn assets(root: &Path, env: &str, wanted: &AssetsWanted) -> Result<bool> {
         }
     } else {
         print_assets(&shown, all.len(), wanted);
+        if wanted.unused && wanted.kind.is_none_or(|k| k == assets::AssetKind::Code) {
+            print_unused_exports(&all, wanted.limit);
+        }
     }
-    if shown.iter().any(|a| a.is_unused()) {
+    if shown.iter().any(|a| a.is_unused() || a.unused_exports().next().is_some()) {
         println!(
             "\nnote: \"unused\" is what the project's files show: a name worked out in code (`db(name)`) can't be seen, \
              nor can another project that shares the file"
@@ -2578,6 +2598,53 @@ fn print_assets(shown: &[&ductus_core::assets::Asset], total: usize, wanted: &As
     wanted.limit.more(shown.len(), "assets");
 }
 
+/// What files that are used export and nothing uses, a line for each file (`ductus assets --unused`).
+fn print_unused_exports(all: &[ductus_core::assets::Asset], limit: Limit) {
+    let files: Vec<(&str, Vec<&str>)> = all
+        .iter()
+        .map(|a| (a.name.as_str(), a.unused_exports().map(|e| e.name.as_str()).collect::<Vec<_>>()))
+        .filter(|(_, names)| !names.is_empty())
+        .collect();
+    if files.is_empty() {
+        return;
+    }
+    println!("\nexports nothing uses, in files something does:");
+    let width = files.iter().map(|(f, _)| f.chars().count()).max().unwrap_or(0);
+    for (_, (file, names)) in files.iter().enumerate().take_while(|(n, _)| limit.shows(*n)) {
+        println!("  {file:<width$}  {}", names.join(", "));
+    }
+    limit.more(files.len(), "files");
+}
+
+/// What a shared file exports, each with who imports it.
+fn print_exports(a: &ductus_core::assets::Asset, limit: Limit) {
+    if a.exports.is_empty() {
+        return;
+    }
+    println!("\nexports:");
+    let width = a.exports.iter().map(|e| e.name.chars().count()).max().unwrap_or(0);
+    for (_, e) in a.exports.iter().enumerate().take_while(|(n, _)| limit.shows(*n)) {
+        let some = |names: &std::collections::BTreeSet<String>| {
+            let first: Vec<&str> = names.iter().take(3).map(String::as_str).collect();
+            let more = names.len() - first.len();
+            format!("{}{}", first.join(", "), if more > 0 { format!(" and {more} more") } else { String::new() })
+        };
+        let says = match (e.users.is_empty(), e.inside, e.others.is_empty()) {
+            (false, ..) => format!("used by {}", some(&e.users)),
+            (true, true, _) => "used only inside this file".to_string(),
+            (true, false, false) => format!("unused: only {} imports it", some(&e.others)),
+            (true, false, true) => "unused".to_string(),
+        };
+        let deprecated = match e.deprecated.as_deref() {
+            None => String::new(),
+            Some("") => "  (deprecated)".to_string(),
+            Some(why) => format!("  (deprecated: {why})"),
+        };
+        println!("  {:<width$}  {says}{deprecated}", e.name);
+    }
+    limit.more(a.exports.len(), "exports");
+}
+
 /// One asset in full: where it is, who uses it and how, and what those feed.
 fn print_asset(a: &ductus_core::assets::Asset, limit: Limit) {
     let owned = |owner: &str| if owner.is_empty() { String::new() } else { format!("  (owner: {owner})") };
@@ -2588,6 +2655,7 @@ fn print_asset(a: &ductus_core::assets::Asset, limit: Limit) {
     }
     if a.is_unused() {
         println!("\nnothing found uses it");
+        print_exports(a, limit);
         return;
     }
     for how in &a.engine {
@@ -2620,6 +2688,7 @@ fn print_asset(a: &ductus_core::assets::Asset, limit: Limit) {
         }
         limit.more(a.fed.len(), "interfaces");
     }
+    print_exports(a, limit);
 }
 
 /// `ductus docs`: the company-defined documentation fields (docs-schema.yaml) and their values

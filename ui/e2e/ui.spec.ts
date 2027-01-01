@@ -39,6 +39,7 @@ const AXE_PAGES = [
   "/impact?vendor=Epic%20Systems",
   "/assets",
   "/assets?kind=certificate&name=senders-ca",
+  "/assets?kind=code&name=lib%2Fpatients.ts",
   "/find",
   "/find?q=orders",
   "/owners",
@@ -304,7 +305,7 @@ test("which interfaces a vendor touches, and the names known when none", async (
 test("what interfaces share, what uses it, and what nothing does", async ({ page }) => {
   await signIn(page, "/assets");
   const rows = page.getByRole("table", { name: "Assets" }).locator("tbody tr");
-  await expect(rows).toHaveCount(11);
+  await expect(rows).toHaveCount(12);
   const pair = rows.filter({ hasText: "orders-tls" });
   await expect(pair).toContainText("Orders team");
   await expect(pair).toContainText("Certificate");
@@ -333,6 +334,21 @@ test("what interfaces share, what uses it, and what nothing does", async ({ page
   await expect(uses).toHaveCount(1);
   await expect(uses.first()).toContainText("orders");
   await page.screenshot({ path: "test-results/asset.png", fullPage: true });
+
+  // A shared file: who uses each thing it exports, and what nothing does.
+  await page.goto("/assets?kind=code");
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText("1 unused export");
+  await rows.getByRole("link", { name: "lib/patients.ts" }).click();
+  const exported = page.getByRole("table", { name: "Exports" }).locator("tbody tr");
+  await expect(exported).toHaveCount(3);
+  await expect(exported.nth(0)).toContainText("isKnown");
+  await expect(exported.nth(0)).not.toContainText("boolean"); // how it's written is code: not a viewer's
+  await expect(exported.nth(1)).toContainText("Deprecated: use isKnown");
+  await expect(exported.nth(1)).toContainText("orders");
+  await expect(exported.nth(2)).toContainText("unused");
+  await expect(uses.first()).toContainText("imports it: isKnown, isUnknown");
+  await page.screenshot({ path: "test-results/asset-code.png", fullPage: true });
 
   await page.goto("/assets?kind=api&name=pharmacy");
   await expect(page.getByRole("status")).toContainText("No interface uses it");
@@ -629,6 +645,7 @@ test("a phone-sized screen gets the navigation on top and no sideways page scrol
     "/impact?vendor=Epic%20Systems",
     "/assets",
     "/assets?kind=certificate&name=senders-ca",
+    "/assets?kind=code&name=lib%2Fpatients.ts",
     "/find?q=orders",
     "/owners",
     "/documentation",

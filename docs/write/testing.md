@@ -540,7 +540,7 @@ reason `adt-in`'s destinations aren't among the `uses`.)
 |---|---|
 | `environment`, `valid`, `errors`, `warnings` | the environment checked; whether the project is valid (no errors: exit 0); the counts |
 | `severity` | `error` (makes the project invalid), `warning`, or `note` (what wasn't checked) |
-| `code` | stable: `DUC…` for Ductus's checks, `DX1`–`DX5` for its checks of your code, `TS…` for TypeScript's errors; every one is in the [reference](../reference/validate.md) |
+| `code` | stable: `DUC…` for Ductus's checks, `DX1`–`DX6` for its checks of your code, `TS…` for TypeScript's errors; every one is in the [reference](../reference/validate.md) |
 | `source` | `typescript` for TypeScript's own errors, `ductus` for the rest: an editor that already runs TypeScript (VS Code does) shows only `ductus` ones to avoid showing errors twice |
 | `message` | what the text output prints for it, without the ✗ or ⚠ |
 | `file` | relative to the project, with `/`; absent for findings about no one file (the database) |

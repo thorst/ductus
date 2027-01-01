@@ -71,6 +71,32 @@ pub struct Code {
     /// Every shared file by its path in the project (`lib/codes.ts`), with the interfaces that load
     /// it: each one's shared file it comes through, or None when the interface's own code imports it.
     pub shared: BTreeMap<String, BTreeMap<String, Option<String>>>,
+    /// What each shared file exports (values; types aren't listed), in the file's order.
+    pub exports: BTreeMap<String, Vec<Export>>,
+}
+
+/// Something a shared file exports, and who imports it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Export {
+    pub name: String,
+    pub line: u32,
+    /// What its `@deprecated` comment says (empty when it says only that).
+    pub deprecated: Option<String>,
+    /// Its parameters and result, or its type, as written.
+    pub shape: Option<String>,
+    /// The interfaces whose code, or a shared file they load, imports it.
+    pub users: BTreeSet<String>,
+    /// Files that import it and that no interface loads: its tests, unused code.
+    pub others: BTreeSet<String>,
+    /// The rest of its own file uses it.
+    pub inside: bool,
+}
+
+impl Export {
+    /// No interface's code imports it, and neither does the file itself.
+    pub fn is_unused(&self) -> bool {
+        self.users.is_empty() && !self.inside
+    }
 }
 
 /// One way an interface uses an asset.
@@ -107,6 +133,8 @@ pub struct Asset {
     pub engine: Vec<String>,
     /// Interfaces its users feed through routes and that don't use it themselves.
     pub fed: Vec<Fed>,
+    /// Shared code: what the file exports.
+    pub exports: Vec<Export>,
 }
 
 impl Asset {
@@ -118,6 +146,12 @@ impl Asset {
     /// Nothing found uses it: no interface and not the engine.
     pub fn is_unused(&self) -> bool {
         self.uses.is_empty() && self.engine.is_empty()
+    }
+
+    /// The exports nothing uses, of a file something does (one nothing loads is unused itself).
+    pub fn unused_exports(&self) -> impl Iterator<Item = &Export> {
+        let used = !self.is_unused();
+        self.exports.iter().filter(move |e| used && e.is_unused())
     }
 }
 
@@ -230,6 +264,10 @@ pub fn assets<'a>(
             uses,
             engine: own.remove(&key).unwrap_or_default(),
             fed,
+            exports: match kind {
+                AssetKind::Code => code.exports.get(name).cloned().unwrap_or_default(),
+                AssetKind::Resource(_) => Vec::new(),
+            },
         });
     };
     for (kind, name, _) in resources.customs() {
@@ -292,9 +330,12 @@ fn interface_uses<'c>(c: &'c InterfaceConfig, code: &Code) -> Vec<(Key, &'c str,
     }
     for (path, users) in &code.shared {
         if let Some(through) = users.get(&c.name) {
+            let exports = code.exports.get(path).into_iter().flatten();
+            let names: Vec<&str> = exports.filter(|e| e.users.contains(&c.name)).map(|e| e.name.as_str()).collect();
+            let names = if names.is_empty() { String::new() } else { format!(": {}", names.join(", ")) };
             let how = match through {
-                None => "imports it".to_string(),
-                Some(other) => format!("through {other}"),
+                None => format!("imports it{names}"),
+                Some(other) => format!("through {other}{names}"),
             };
             out.push(((AssetKind::Code, path.clone()), owner, how));
         }
@@ -409,6 +450,15 @@ pgp: { payer-key: { public_key: k } }
                 ("lib/orphan.ts".into(), BTreeMap::new()),
             ]
             .into(),
+            exports: [(
+                "lib/patients.ts".into(),
+                vec![
+                    Export { name: "mrn".into(), users: ["adt-in".to_string()].into(), ..Export::default() },
+                    Export { name: "old".into(), others: ["lib/a.test.ts".to_string()].into(), ..Export::default() },
+                    Export { name: "pad".into(), inside: true, ..Export::default() },
+                ],
+            )]
+            .into(),
         };
         (configs, resources, code)
     }
@@ -467,8 +517,12 @@ pgp: { payer-key: { public_key: k } }
 
     #[test]
     fn shared_code_says_what_it_comes_through() {
-        assert_eq!(hows(&one("code", "lib/patients.ts")), ["adt-in: imports it"]);
+        assert_eq!(hows(&one("code", "lib/patients.ts")), ["adt-in: imports it: mrn"]);
         assert_eq!(hows(&one("code", "lib/dates.ts")), ["adt-in: through lib/patients.ts"]);
+        let exports = |names: &[&str]| names.iter().map(ToString::to_string).collect::<Vec<_>>();
+        let file = one("code", "lib/patients.ts");
+        let unused: Vec<String> = file.unused_exports().map(|e| e.name.clone()).collect();
+        assert_eq!(unused, exports(&["old"]), "a test's import isn't a use, its own file's is");
     }
 
     #[test]

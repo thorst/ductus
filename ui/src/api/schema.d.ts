@@ -2221,6 +2221,10 @@ export interface components {
         /** @description One asset, what uses it and what those feed. */
         AssetDetail: {
             asset: components["schemas"]["AssetInfo"];
+            /** @description Shared code: what it exports and who imports each, in the file's order (the first 200). */
+            exports: components["schemas"]["AssetExport"][];
+            /** @description How many it exports in all. */
+            exports_total: number;
             /** @description A page of them: those that use it by name, then those only fed by them, nearest first. */
             interfaces: components["schemas"]["AssetInterface"][];
             /** @description How many match `q`, on every page. */
@@ -2238,6 +2242,32 @@ export interface components {
              *     it (more than one when they run different texts).
              */
             versions: string[];
+        };
+        /** @description Something a shared file exports: a function, constant or class (types aren't listed). */
+        AssetExport: {
+            /** @description What its `@deprecated` comment says to use instead; empty when it says nothing more. */
+            deprecated?: string | null;
+            /** @description The rest of its own file uses it. */
+            inside: boolean;
+            /** @description How many interfaces' code imports it, their own or a shared file they load. */
+            interfaces: number;
+            /**
+             * Format: int32
+             * @description Where it's declared in the file.
+             */
+            line: number;
+            name: string;
+            /** @description The first 10 files that import it and that no interface loads: its tests, unused code. */
+            others: string[];
+            /**
+             * @description Its parameters and result, or its type, as the code writes them: `(code: string): string`.
+             *     Absent where nothing is written, and for a viewer: a line of code takes an operator or an admin.
+             */
+            shape?: string | null;
+            /** @description No interface's code imports it, and its own file doesn't use it. */
+            unused: boolean;
+            /** @description The first 10 of them by name; searching `interfaces` for the export's name finds them all. */
+            used_by: string[];
         };
         AssetInfo: {
             application?: string | null;
@@ -2272,6 +2302,8 @@ export interface components {
              *     (`db(name)`) can't be seen.
              */
             unused: boolean;
+            /** @description Shared code something uses: how many of its exports nothing does. */
+            unused_exports: number;
             vendor?: string | null;
         };
         AssetInterface: {

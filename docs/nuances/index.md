@@ -54,7 +54,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [Upgrades](upgrades.md) (20)
 - [Moving an engine](moving.md) (5)
 - [What runs, recorded](deployments.md) (19)
-- [Releases](releases.md) (44)
+- [Releases](releases.md) (45)
 - [Windows](windows.md) (11)
 
 ## Level 1: Foundations (54)
@@ -297,7 +297,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [What goes to the Event Log, and what only to the files](windows.md#what-goes-to-the-event-log-and-what-only-to-the-files-level-2) (Windows)
 - [The Windows service can only touch what you give it](windows.md#the-windows-service-can-only-touch-what-you-give-it-level-2) (Windows)
 
-## Level 3: Professional (168)
+## Level 3: Professional (169)
 
 - [A message can be delivered twice](delivery.md#a-message-can-be-delivered-twice-level-3) (Messages and delivery)
 - [Your transform can run more than once for the same message](delivery.md#your-transform-can-run-more-than-once-for-the-same-message-level-3) (Messages and delivery)
@@ -456,6 +456,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [History by destination counts a shared file as each destination's that loads it](deployments.md#history-by-destination-counts-a-shared-file-as-each-destinations-that-loads-it-level-3) (What runs, recorded)
 - [The documentation snapshot is saved just after a start, with its deployment](deployments.md#the-documentation-snapshot-is-saved-just-after-a-start-with-its-deployment-level-3) (What runs, recorded)
 - [Texts are carried normalized; other files byte for byte](releases.md#texts-are-carried-normalized-other-files-byte-for-byte-level-3) (Releases)
+- [The gate names shared code written differently, not shared code that behaves differently](releases.md#the-gate-names-shared-code-written-differently-not-shared-code-that-behaves-differently-level-3) (Releases)
 - ["What runs there" is what the engines recorded, not what the folder holds](releases.md#what-runs-there-is-what-the-engines-recorded-not-what-the-folder-holds-level-3) (Releases)
 - [The tests at release time run in `dev`](releases.md#the-tests-at-release-time-run-in-dev-level-3) (Releases)
 - [A check on the engine slows its intake while it runs, and runs one at a time, in turn](releases.md#a-check-on-the-engine-slows-its-intake-while-it-runs-and-runs-one-at-a-time-in-turn-level-3) (Releases)

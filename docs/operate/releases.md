@@ -271,7 +271,16 @@ on a prod server or a CI runner given them. What it does:
 3. **Compares its code versions with what runs** on that database: the versions the
    environment's engines recorded at their last start or handover
    ([nuance](../nuances/releases.md#what-runs-there-is-what-the-engines-recorded-not-what-the-folder-holds-level-3)).
-   Each interface changes, is new there, or runs as it is.
+   Each interface changes, is new there, or runs as it is. Shared functions and constants whose
+   parameters, result or type are written differently from what runs are named (1.4.4), each with
+   the interfaces that use it, as a note
+   ([nuance](../nuances/releases.md#the-gate-names-shared-code-written-differently-not-shared-code-that-behaves-differently-level-3)):
+
+   ```text
+   note: shared functions and constants written differently from what runs:
+       LAB in lib/codes.ts: string → "LAB" | "RAD"; used by adt-in, results
+   ```
+
 4. **Runs `ductus validate --read-only`** for that environment against its database, as a
    separate process: the config, the code loading, the types, the resources, lane changes (a
    note: never a refusal), retention changes.
@@ -288,7 +297,7 @@ on a prod server or a CI runner given them. What it does:
    ([nuance](../nuances/releases.md#the-gate-tests-what-the-release-changes-there-by-code-version-level-2)).
 
 Any ✗ exits 1; warnings (⚠) don't. `--json` prints one document (each check with its section and
-level, the manifest, the changes, the interfaces tested, validate's whole output) for CI.
+level, the manifest, the changes, the shared code written differently, the interfaces tested, validate's whole output) for CI.
 
 **It writes nothing**: not in your project, not in the database, no folder left behind (the demo
 checks all three). `validate` and `test` run with `--read-only`, which keeps them from writing

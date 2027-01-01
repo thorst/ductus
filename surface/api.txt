@@ -92,6 +92,8 @@ ArchivedMessage.interface: text
 ArchivedMessage.payload: text
 ArchivedMessage.received_at: text
 AssetDetail.asset: AssetInfo
+AssetDetail.exports: list of AssetExport
+AssetDetail.exports_total: integer
 AssetDetail.interfaces: list of AssetInterface
 AssetDetail.matched: integer
 AssetDetail.next_before: text
@@ -99,6 +101,15 @@ AssetDetail.owners: list of AssetOwner
 AssetDetail.total: integer
 AssetDetail.unowned: integer
 AssetDetail.versions: list of text
+AssetExport.deprecated: text
+AssetExport.inside: boolean
+AssetExport.interfaces: integer
+AssetExport.line: integer
+AssetExport.name: text
+AssetExport.others: list of text
+AssetExport.shape: text
+AssetExport.unused: boolean
+AssetExport.used_by: list of text
 AssetInfo.application: text
 AssetInfo.endpoints: list of text
 AssetInfo.engine: list of text
@@ -110,6 +121,7 @@ AssetInfo.messages_per_day: number
 AssetInfo.name: text
 AssetInfo.owner: text
 AssetInfo.unused: boolean
+AssetInfo.unused_exports: integer
 AssetInfo.vendor: text
 AssetInterface.fed: boolean
 AssetInterface.how: list of text

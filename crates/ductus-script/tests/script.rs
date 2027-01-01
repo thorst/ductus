@@ -1637,6 +1637,113 @@ export function transform(msg: Message) {
     assert!(d.iter().all(|x| !x.is_error()), "lints are warnings: {d:#?}");
 }
 
+/// What shared files declare, who imports it by which way, and a use of a deprecated one.
+#[test]
+fn shared_exports_are_followed_to_who_imports_them() {
+    let codes = r#"import { api } from "@ductus/sdk";
+/** Lab codes. */
+export const CODES: Record<string, string> = { A: "1" };
+/**
+ * The old way.
+ * @deprecated use `translateCode`,
+ *   which takes a default
+ * @param code the sender's
+ */
+export function translate(code: string): string { return translateCode(code, ""); }
+export const translateCode = async <T>(code: string,
+    fallback = "x"): Promise<string> => CODES[code] ?? fallback;
+/** @deprecated */
+export default function old() {}
+export type Code = string;
+export const loose = 1;
+/* @deprecated not a doc comment */
+export const plain = api;
+export class Kept {}
+export const first = 1, second = first;
+const shape = { loose } as { loose: typeof loose; kept?: Kept };
+"#;
+    let files: std::collections::BTreeMap<String, String> = [
+        ("/p/lib/codes.ts", codes),
+        ("/p/lib/index.ts", "export { translate as t } from \"./codes.ts\";\nexport * from \"./codes.ts\";\n"),
+        (
+            "/p/interfaces/a/transform.ts",
+            "import old, { translateCode, type Code } from \"../../lib/codes.ts\";\nimport { t, t as again } from \"../../lib/index.ts\";\n",
+        ),
+        ("/p/interfaces/b/transform.ts", "import * as lib from \"../../lib/index.ts\";\nexport const f = () => lib.translate(\"A\") + lib.CODES.A;\n"),
+        ("/p/interfaces/b/transform.test.ts", "import { translate } from \"../../lib/codes.ts\";\n"),
+        (
+            "/p/interfaces/d/transform.ts",
+            "import * as lib from \"../../lib/index.ts\";\nexport const f = (k: keyof typeof lib) => lib[k];\n",
+        ),
+        ("/p/interfaces/c/transform.ts", "const lib = await import(\"../../lib/codes.ts\");\n"),
+    ]
+    .map(|(k, v)| (k.to_string(), v.to_string()))
+    .into();
+    let shared = ["/p/lib/codes.ts".to_string(), "/p/lib/index.ts".to_string()];
+    let a = ductus_script::analyze_syntax(&files, &shared, true);
+    let exports: Vec<_> = a
+        .shared_exports
+        .iter()
+        .map(|e| (e.name.as_str(), e.line, e.deprecated.as_deref(), e.shape.as_deref(), e.inside))
+        .collect();
+    assert_eq!(
+        exports,
+        [
+            ("CODES", 3, None, Some("Record<string, string>"), true),
+            (
+                "translate",
+                10,
+                Some("use `translateCode`, which takes a default"),
+                Some("(code: string): string"),
+                false
+            ),
+            ("translateCode", 11, None, Some("async <T>(code: string, fallback = \"x\"): Promise<string>"), true),
+            ("default", 14, Some(""), Some("()"), false),
+            ("loose", 16, None, None, true),
+            ("plain", 18, None, None, false),
+            ("Kept", 19, None, None, true),
+            ("first", 20, None, None, true),
+            ("second", 20, None, None, false),
+        ],
+        "declared there, once, and used by the rest of the file or not: a type isn't one, and index.ts only passes them on"
+    );
+    let uses = |file: &str| -> Vec<(u32, String, String)> {
+        let of = a.export_uses.iter().filter(|u| u.file.ends_with(file));
+        let of = of.inspect(|u| assert_eq!(u.passed_on, file == "index.ts", "{u:?}"));
+        of.map(|u| (u.line, u.module.replace("/p/lib/", ""), u.name.clone())).collect()
+    };
+    let use_of = |line: u32, module: &str, name: &str| (line, module.to_string(), name.to_string());
+    assert_eq!(uses("index.ts"), [use_of(1, "codes.ts", "translate"), use_of(2, "codes.ts", "*")]);
+    assert_eq!(
+        uses("a/transform.ts"),
+        [use_of(1, "codes.ts", "default"), use_of(1, "codes.ts", "translateCode"), use_of(2, "codes.ts", "translate")]
+    );
+    assert_eq!(
+        uses("b/transform.ts"),
+        [use_of(2, "codes.ts", "translate"), use_of(2, "codes.ts", "CODES")],
+        "a namespace is the names read from it"
+    );
+    assert_eq!(uses("d/transform.ts"), [use_of(2, "index.ts", "*")], "unless it's handed on whole");
+    assert_eq!(uses("c/transform.ts"), [use_of(1, "codes.ts", "*")]);
+
+    let warned: Vec<(String, u32, String)> = a
+        .diagnostics
+        .iter()
+        .filter(|d| d.code == 90006)
+        .map(|d| (d.file.clone().unwrap().replace("/p/", ""), d.line, d.message.clone()))
+        .collect();
+    let says = "`translate` is deprecated: use `translateCode`, which takes a default";
+    assert_eq!(
+        warned,
+        [
+            ("interfaces/a/transform.ts".to_string(), 1, "`default` is deprecated".to_string()),
+            ("interfaces/a/transform.ts".to_string(), 2, says.to_string()),
+            ("interfaces/b/transform.ts".to_string(), 2, says.to_string()),
+        ],
+        "once per file, never in a test or where a shared file passes it on"
+    );
+}
+
 #[test]
 fn finds_the_resources_code_names_through_imports() {
     let rt = rt();

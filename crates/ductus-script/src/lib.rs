@@ -16,7 +16,9 @@ mod loader;
 mod ops;
 pub mod tsc;
 
-pub use analysis::{Analysis, ConsoleCall, Diagnostic, Export, ResourceReference, Wait, analyze_syntax};
+pub use analysis::{
+    Analysis, ConsoleCall, Diagnostic, Export, ExportUse, ResourceReference, SharedExport, Wait, analyze_syntax,
+};
 pub use guard::{Cause, DebugSwitch};
 pub use heap::{GcKind, Heap, HeapWatch};
 pub use inspect::{FromIsolate, InspectorSessions, ToIsolate};

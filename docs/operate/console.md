@@ -153,6 +153,9 @@ lane and worker, its busiest keys and, in a cluster, which member reads the busy
   when its certificate or key ends. Filter by kind or to **Only those nothing uses**
   ([what "unused" can't see](../nuances/impact.md#unused-means-nothing-in-this-projects-files-names-it-level-2)). Open one before changing it: every interface that uses it and
   how, those they feed through routes, **Who to tell** (the owners), and the version each runs.
+  A shared file's page lists its **Exports** too (1.4.4): each function and constant with the
+  interfaces that use it, deprecated ones struck through with what to use instead, and those nothing
+  uses; operators and admins also see how each is declared ([changing shared code](../write/index.md#changing-or-removing-shared-code)).
   Resource names on the Owners page, an interface's Flow tab and the engine's own certificates on
   Connections link to it. The command is
   [`ductus assets`](../configure/resources.md#what-uses-an-entry-assets).

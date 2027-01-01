@@ -128,6 +128,11 @@ function List({ query }: { query: UseInfiniteQueryResult<InfiniteData<Schemas["A
                 <Td className="text-right tabular-nums">
                   {a.unused ? <Unused /> : count(a.interfaces)}
                   {a.feeds > 0 && <div className="text-xs text-muted">feeds {count(a.feeds)} more</div>}
+                  {a.unused_exports > 0 && (
+                    <div className="text-xs text-warn">
+                      {count(a.unused_exports)} unused {a.unused_exports === 1 ? "export" : "exports"}
+                    </div>
+                  )}
                   {a.engine.length > 0 && (
                     <div className="text-xs text-muted">{a.interfaces > 0 ? "and the engine" : "only the engine"}</div>
                   )}
@@ -199,6 +204,7 @@ function AssetPage({ kind, name }: { kind: string; name: string }) {
           <div className="space-y-6">
             <Summary detail={data.pages[0]!} />
             <Owners detail={data.pages[0]!} />
+            <Exports detail={data.pages[0]!} />
             <Users query={query} text={text} onSearch={setText} />
           </div>
         )}
@@ -277,6 +283,73 @@ function Owners({ detail }: { detail: Schemas["AssetDetail"] }) {
   );
 }
 
+/** What a shared file exports, each with who imports it: what may change, and what may go. */
+function Exports({ detail }: { detail: Schemas["AssetDetail"] }) {
+  if (detail.exports.length === 0) return null;
+  const more = detail.exports_total - detail.exports.length;
+  return (
+    <Card aria-label="Exports">
+      <CardHeader>
+        <CardTitle>Exports</CardTitle>
+        <span className="text-xs text-muted">
+          {more > 0
+            ? `the first ${count(detail.exports.length)} of ${count(detail.exports_total)}`
+            : "types aren't listed"}
+        </span>
+      </CardHeader>
+      <Table aria-label="Exports">
+        <thead>
+          <tr>
+            <Th>Name</Th>
+            <Th className="text-right">Line</Th>
+            <Th>Used by</Th>
+          </tr>
+        </thead>
+        <tbody>
+          {detail.exports.map((e) => (
+            <tr key={e.name}>
+              <Td>
+                <span className={`font-mono font-medium break-all ${e.deprecated != null ? "line-through" : ""}`}>
+                  {e.name}
+                </span>
+                {e.shape && <div className="font-mono text-xs break-all text-muted">{e.shape}</div>}
+                {e.deprecated != null && (
+                  <div className="text-xs text-warn">Deprecated{e.deprecated && `: ${e.deprecated}`}</div>
+                )}
+              </Td>
+              <Td className="text-right tabular-nums">{e.line}</Td>
+              <Td>
+                <UsedBy export={e} />
+              </Td>
+            </tr>
+          ))}
+        </tbody>
+      </Table>
+    </Card>
+  );
+}
+
+function UsedBy({ export: e }: { export: Schemas["AssetExport"] }) {
+  if (e.interfaces > 0) {
+    const more = e.interfaces - e.used_by.length;
+    return (
+      <span className="wrap-anywhere">
+        {e.used_by.join(", ")}
+        {more > 0 && ` and ${count(more)} more`}
+      </span>
+    );
+  }
+  if (e.inside) return <span className="text-muted">only this file</span>;
+  return (
+    <>
+      <Unused />
+      {e.others.length > 0 && (
+        <div className="text-xs break-all text-muted">only {e.others.join(", ")}, which no interface loads</div>
+      )}
+    </>
+  );
+}
+
 function Users({
   query,
   text,
@@ -293,7 +366,9 @@ function Users({
     <section aria-label="Interfaces" className="space-y-3">
       <ListSearch
         label="Filter interfaces"
-        placeholder="Filter by interface, owner, how…"
+        placeholder={
+          first.exports_total > 0 ? "Filter by interface, owner, export…" : "Filter by interface, owner, how…"
+        }
         value={text}
         onChange={onSearch}
       />

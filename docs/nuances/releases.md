@@ -32,6 +32,11 @@ What could surprise you here, why it is so, and what to do. Each entry has a lev
 - **Why:** at a thousand interfaces every test takes seconds more than the few that matter, and a test of unchanged code in an unchanged binary can't give a different answer.
 - **What to do:** `--all-tests` when you want them all anyway (a new Ductus version on the server, say). Give the gate the environment's database, read-only (`DUCTUS_DATABASE_URL`): without it the gate can't say what changes.
 
+## The gate names shared code written differently, not shared code that behaves differently (level 3)
+- **What:** `ductus release check` notes each export of a shared file whose parameters, result or type are written differently from what the changed interfaces run, with every interface that uses it. It compares the text of the declaration: `(code: string): string` against `(code: string, strict?: boolean): string`. A function with a new body, a table with another value, a result type the code doesn't write out (TypeScript works it out), and a changed `type` or `interface` aren't noted. Writing out a result type that was only implied is noted, though nothing changed for callers. Without the environment's database there's nothing to compare with.
+- **Why:** the type checker already refuses a change that breaks a caller, and a note that came with every edit would stop being read. What is left is the change people overlook: it compiles everywhere, and touches interfaces nobody opened.
+- **What to do:** write parameters' and results' types on shared functions, so a change of them shows. The interfaces under `changed:` are all that run different code, shared code included; to see what that does to their messages, run `ductus replay` over a real day.
+
 ## "What runs there" is what the engines recorded, not what the folder holds (level 3)
 - **What:** the gate compares the release with the versions the environment's engines recorded at their last start or handover (0.7.3), not with files on the server. An interface removed from the project still has its last record there; one that never ran there is "new".
 - **Why:** the record is what's known to have run; a folder may have been changed since without a start.

@@ -6671,11 +6671,25 @@
           "total",
           "owners",
           "unowned",
-          "versions"
+          "versions",
+          "exports",
+          "exports_total"
         ],
         "properties": {
           "asset": {
             "$ref": "#/components/schemas/AssetInfo"
+          },
+          "exports": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssetExport"
+            },
+            "description": "Shared code: what it exports and who imports each, in the file's order (the first 200)."
+          },
+          "exports_total": {
+            "type": "integer",
+            "description": "How many it exports in all.",
+            "minimum": 0
           },
           "interfaces": {
             "type": "array",
@@ -6722,6 +6736,71 @@
           }
         }
       },
+      "AssetExport": {
+        "type": "object",
+        "description": "Something a shared file exports: a function, constant or class (types aren't listed).",
+        "required": [
+          "name",
+          "line",
+          "interfaces",
+          "used_by",
+          "others",
+          "inside",
+          "unused"
+        ],
+        "properties": {
+          "deprecated": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What its `@deprecated` comment says to use instead; empty when it says nothing more."
+          },
+          "inside": {
+            "type": "boolean",
+            "description": "The rest of its own file uses it."
+          },
+          "interfaces": {
+            "type": "integer",
+            "description": "How many interfaces' code imports it, their own or a shared file they load.",
+            "minimum": 0
+          },
+          "line": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Where it's declared in the file.",
+            "minimum": 0
+          },
+          "name": {
+            "type": "string"
+          },
+          "others": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The first 10 files that import it and that no interface loads: its tests, unused code."
+          },
+          "shape": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its parameters and result, or its type, as the code writes them: `(code: string): string`.\nAbsent where nothing is written, and for a viewer: a line of code takes an operator or an admin."
+          },
+          "unused": {
+            "type": "boolean",
+            "description": "No interface's code imports it, and its own file doesn't use it."
+          },
+          "used_by": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The first 10 of them by name; searching `interfaces` for the export's name finds them all."
+          }
+        }
+      },
       "AssetInfo": {
         "type": "object",
         "required": [
@@ -6732,6 +6811,7 @@
           "feeds",
           "engine",
           "unused",
+          "unused_exports",
           "messages_per_day"
         ],
         "properties": {
@@ -6796,6 +6876,11 @@
           "unused": {
             "type": "boolean",
             "description": "Nothing found uses it: no interface, and nothing in ductus.yaml. A name worked out in code\n(`db(name)`) can't be seen."
+          },
+          "unused_exports": {
+            "type": "integer",
+            "description": "Shared code something uses: how many of its exports nothing does.",
+            "minimum": 0
           },
           "vendor": {
             "type": [

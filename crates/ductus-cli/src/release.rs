@@ -459,7 +459,7 @@ pub async fn check(args: Check) -> Result<bool> {
             );
             None
         }
-        Some(url) => changes(url, &manifest, &mut report).await,
+        Some(url) => changes(url, &manifest, &copy, &args.env, &mut report).await,
     };
 
     report.section("validate", "validate");
@@ -580,16 +580,16 @@ fn say_release(m: &Manifest, files: usize, report: &mut Report) {
 
 /// The interfaces whose code version differs from what runs on that database (new ones too),
 /// said in the report. None when what runs can't be read.
-async fn changes(url: &str, m: &Manifest, report: &mut Report) -> Option<Vec<String>> {
+async fn changes(url: &str, m: &Manifest, copy: &Path, env: &str, report: &mut Report) -> Option<Vec<String>> {
     let names: Vec<&str> = m.interfaces.keys().map(String::as_str).collect();
-    let current = match ductus_store::Store::connect_read_only(url).await {
+    let store = match ductus_store::Store::connect_read_only(url).await {
         Err(e) => {
             report.add(Level::Problem, format!("database: {e:#}"), Vec::new());
             return None;
         }
-        Ok(store) => store.current_versions(&names).await,
+        Ok(store) => store,
     };
-    let current = match current {
+    let current = match store.current_versions(&names).await {
         Ok(c) => c,
         Err(e) => {
             report.add(
@@ -639,10 +639,89 @@ async fn changes(url: &str, m: &Manifest, report: &mut Report) -> Option<Vec<Str
         report.add(Level::Note, "new there:", line(&new));
     }
     report.detail("changes", json!({ "changed": changed, "new": new, "unchanged": same }));
+    let versions: Vec<Vec<u8>> =
+        current.iter().filter(|c| changed.contains(&c.interface)).map(|c| c.version.clone()).collect();
+    match reshaped(&store, &versions, copy, env).await {
+        // Validate says what doesn't load, and why.
+        Err(e) => report.add(Level::Note, format!("shared code wasn't compared with what runs: {e:#}"), Vec::new()),
+        Ok(shared) if shared.is_empty() => {}
+        Ok(shared) => {
+            let mut lines: Vec<String> = shared.iter().take(20).map(Reshaped::line).collect();
+            if shared.len() > 20 {
+                lines.push(format!("… and {} more", shared.len() - 20));
+            }
+            report.add(Level::Note, "shared functions and constants written differently from what runs:", lines);
+            let all: Vec<Value> = shared
+                .iter()
+                .map(|r| json!({ "file": r.file, "name": r.name, "was": r.was, "now": r.now, "used_by": r.users }))
+                .collect();
+            report.detail("shared", Value::Array(all));
+        }
+    }
     let mut all = changed;
     all.extend(new);
     all.sort();
     Some(all)
+}
+
+/// A shared file's export whose parameters, result or type the release writes differently.
+struct Reshaped {
+    file: String,
+    name: String,
+    was: String,
+    now: String,
+    users: Vec<String>,
+}
+
+impl Reshaped {
+    fn line(&self) -> String {
+        let users = match self.users.len() {
+            0 => "used by no interface".to_string(),
+            n if n > 5 => format!("used by {} and {} more", self.users[..5].join(", "), n - 5),
+            _ => format!("used by {}", self.users.join(", ")),
+        };
+        format!("{} in {}: {} → {}; {users}", self.name, self.file, self.was, self.now)
+    }
+}
+
+/// The exports of shared code that the release writes differently from what `versions` run. A
+/// change that breaks a caller is the type checker's to refuse; this names who is touched by one
+/// that still compiles.
+async fn reshaped(store: &ductus_store::Store, versions: &[Vec<u8>], copy: &Path, env: &str) -> Result<Vec<Reshaped>> {
+    if versions.is_empty() {
+        return Ok(Vec::new());
+    }
+    let (root, env) = (copy.to_path_buf(), env.to_string());
+    let code = tokio::task::spawn_blocking(move || crate::project::shared_code(&root, &env)).await??;
+    let running = store.versions_by_hash(versions).await?;
+    let mut old: BTreeMap<Vec<u8>, String> = BTreeMap::new();
+    for (path, hash) in running.values().flat_map(|v| &v.files).filter(|(p, _)| code.exports.contains_key(p)) {
+        old.insert(ductus_runtime::deploy::unhex(hash).context("a saved file's hash")?, path.clone());
+    }
+    let texts = store.file_texts(&old.keys().cloned().collect::<Vec<_>>()).await?;
+    let mut found: Vec<Reshaped> = Vec::new();
+    for (hash, path) in &old {
+        let Some(text) = texts.get(hash) else { continue };
+        let files = BTreeMap::from([(path.clone(), text.clone())]);
+        for was in ductus_script::analyze_syntax(&files, std::slice::from_ref(path), false).shared_exports {
+            let now = code.exports[path].iter().find(|e| e.name == was.name);
+            let Some(now) = now else { continue };
+            if let (Some(before), Some(after)) = (was.shape, &now.shape)
+                && before != *after
+                && !found.iter().any(|f| f.file == *path && f.name == now.name && f.was == before)
+            {
+                found.push(Reshaped {
+                    file: path.clone(),
+                    name: now.name.clone(),
+                    was: before,
+                    now: after.clone(),
+                    users: now.users.iter().cloned().collect(),
+                });
+            }
+        }
+    }
+    found.sort_by(|a, b| (&a.file, &a.name, &a.was).cmp(&(&b.file, &b.name, &b.was)));
+    Ok(found)
 }
 
 /// `ductus validate --read-only` as this binary on the unpacked release.

@@ -12,7 +12,7 @@ use chrono::{DateTime, NaiveDate, TimeDelta, Utc};
 use ductus_core::InterfaceConfig;
 use ductus_core::assets::{self, Asset, AssetKind};
 use ductus_core::resources::Kind;
-use ductus_store::MessageDay;
+use ductus_store::{MessageDay, Role};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use utoipa::{IntoParams, ToSchema};
@@ -47,6 +47,8 @@ pub struct AssetInfo {
     /// Nothing found uses it: no interface, and nothing in ductus.yaml. A name worked out in code
     /// (`db(name)`) can't be seen.
     unused: bool,
+    /// Shared code something uses: how many of its exports nothing does.
+    unused_exports: usize,
     /// Messages a day its interfaces receive: the average of the last 7 whole days, each interface
     /// counted once. An HTTP interface that answers directly (`respond`) stores none and counts none.
     messages_per_day: f64,
@@ -108,6 +110,29 @@ pub struct AssetInterface {
     version: Option<String>,
 }
 
+/// Something a shared file exports: a function, constant or class (types aren't listed).
+#[derive(Serialize, ToSchema)]
+pub struct AssetExport {
+    name: String,
+    /// Where it's declared in the file.
+    line: u32,
+    /// Its parameters and result, or its type, as the code writes them: `(code: string): string`.
+    /// Absent where nothing is written, and for a viewer: a line of code takes an operator or an admin.
+    shape: Option<String>,
+    /// What its `@deprecated` comment says to use instead; empty when it says nothing more.
+    deprecated: Option<String>,
+    /// How many interfaces' code imports it, their own or a shared file they load.
+    interfaces: usize,
+    /// The first 10 of them by name; searching `interfaces` for the export's name finds them all.
+    used_by: Vec<String>,
+    /// The first 10 files that import it and that no interface loads: its tests, unused code.
+    others: Vec<String>,
+    /// The rest of its own file uses it.
+    inside: bool,
+    /// No interface's code imports it, and its own file doesn't use it.
+    unused: bool,
+}
+
 #[derive(Serialize, ToSchema)]
 pub struct AssetOwner {
     /// As written in `owner:`.
@@ -136,6 +161,28 @@ pub struct AssetDetail {
     /// Shared code: the first 12 hex digits of the SHA-256 of the file's text as the interfaces run
     /// it (more than one when they run different texts).
     versions: Vec<String>,
+    /// Shared code: what it exports and who imports each, in the file's order (the first 200).
+    exports: Vec<AssetExport>,
+    /// How many it exports in all.
+    exports_total: usize,
+}
+
+/// The most of a file's exports listed, and of the interfaces and files named for each.
+const EXPORTS_LISTED: usize = 200;
+const NAMED: usize = 10;
+
+fn export(e: &assets::Export, reads_code: bool) -> AssetExport {
+    AssetExport {
+        name: e.name.clone(),
+        line: e.line,
+        shape: e.shape.clone().filter(|_| reads_code),
+        deprecated: e.deprecated.clone(),
+        interfaces: e.users.len(),
+        used_by: e.users.iter().take(NAMED).cloned().collect(),
+        others: e.others.iter().take(NAMED).cloned().collect(),
+        inside: e.inside,
+        unused: e.is_unused(),
+    }
 }
 
 /// The most owners listed.
@@ -221,6 +268,7 @@ impl Read {
             feeds: a.fed.len(),
             engine: a.engine.clone(),
             unused: a.is_unused(),
+            unused_exports: a.unused_exports().count(),
             messages_per_day: users.iter().map(|u| self.rate(u)).sum(),
             expires,
         }
@@ -288,7 +336,7 @@ async fn list(
 )]
 async fn detail(
     engine: Eng,
-    _caller: Caller,
+    caller: Caller,
     Query(asked): Query<AssetParams>,
     Query(search): Query<super::page::Search>,
 ) -> ApiResult<AssetDetail> {
@@ -355,6 +403,7 @@ async fn detail(
     owners.sort_by(|a, b| b.interfaces.cmp(&a.interfaces).then_with(|| a.owner.cmp(&b.owner)));
     owners.truncate(OWNERS_LISTED);
 
+    let reads_code = caller.who.role >= Role::Operator;
     let total = interfaces.len();
     let (page, next_before, matched) = search.page(
         interfaces.into_iter().enumerate().collect(),
@@ -374,5 +423,7 @@ async fn detail(
         owners,
         unowned: unowned.len(),
         versions,
+        exports: a.exports.iter().take(EXPORTS_LISTED).map(|e| export(e, reads_code)).collect(),
+        exports_total: a.exports.len(),
     }))
 }

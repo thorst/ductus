@@ -113,9 +113,7 @@ export function transform(msg: Message) {
 
 A file outside any interface folder, such as `lib/codes.ts`, can be imported by several
 interfaces (`import { translate } from "../../lib/codes.ts"`). Use it for code tables, mappings
-and helpers that more than one interface needs. Before changing one,
-`ductus assets lib/codes.ts` lists every interface that loads it, directly or through another
-shared file ([assets](../configure/resources.md#what-uses-an-entry-assets)). Two rules
+and helpers that more than one interface needs. Two rules
 ([shared pool](../shared-pool.md)):
 
 - **Keep it read-only**: tables as `const`, functions that only use their arguments. A top-level
@@ -128,6 +126,60 @@ shared file ([assets](../configure/resources.md#what-uses-an-entry-assets)). Two
 All interfaces in an engine share one global scope per thread, so a global set by one is seen by
 others ([nuance](../nuances/shared-pool.md#interfaces-share-a-global-scope-level-2)), and a shared library file is
 one copy per thread, not one per project ([nuance](../nuances/shared-pool.md#a-shared-library-file-is-one-copy-per-thread-not-one-per-project-level-4)).
+
+### Changing or removing shared code
+
+**What:** a shared function belongs to every interface that imports it, so three questions come up
+that one interface's own code never raises: who uses this, how do I move them off it, and who does
+my change touch? (1.4.4)
+
+**Who uses it.** `ductus assets lib/codes.ts` lists what the file exports with the interfaces that
+use each, through whatever way they import it (an alias, another shared file, `import * as`), and
+the console's [Assets](../operate/console.md#reports-impact-assets-owners-documentation-storage)
+page shows the same for what runs:
+
+```text
+exports:
+  PATIENT_CLASS  used by adt-in
+  CLASS_CODES    unused  (deprecated: use PATIENT_CLASS, which knows recurring patients (R) too)
+  GENDER         unused
+  RESULT_STATUS  used by results-to-fhir
+  translate      used by adt-in, results-to-fhir
+```
+
+`unused` means no interface's code imports it and the rest of its own file doesn't use it; one only
+a test imports says so. `ductus assets --unused` lists them for the whole project. Types aren't
+listed: they're gone when the code runs
+([what "unused" can't see](../nuances/impact.md#unused-means-nothing-in-this-projects-files-names-it-level-2)).
+`ductus validate` doesn't warn about them: a library may well be ahead of its users.
+
+**Moving them off it.** Changing every interface at once is one large, risky deploy. Add the new
+table or function beside the old one instead, and mark the old one in the comment above it:
+
+```ts
+// lib/codes.ts, in part
+/** @deprecated use PATIENT_CLASS, which knows recurring patients (R) too */
+export const CLASS_CODES: Readonly<Record<string, string>> = { I: "IN", O: "OUT", E: "ER", P: "PRE" };
+```
+
+`ductus validate` then warns where each file imports it, in your words (`DX6`), and editors strike
+the name through as you type. With `adt-in` still on the old table:
+
+```text
+interfaces/adt-in/lab.ts:2:10 warning DX6: `CLASS_CODES` is deprecated: use PATIENT_CLASS, which knows recurring patients (R) too
+```
+
+It is a warning: the project stays valid, and nothing stops a deploy. Move each interface when it
+suits its owner; when `ductus assets` says `unused`, as it does of `CLASS_CODES` above, delete it.
+
+**Who a change touches.** A change that breaks a caller is a type error, and `validate` refuses it.
+One that still compiles can change what an interface does without anyone having opened it, so
+[the gate](../operate/releases.md#the-gate-ductus-release-check) names each shared function or
+constant whose parameters, result or type are written differently from what runs there, with the
+interfaces that use it. It compares what's *written*: a function's new body, or another value in a
+table, isn't in that list
+([nuance](../nuances/releases.md#the-gate-names-shared-code-written-differently-not-shared-code-that-behaves-differently-level-3)).
+To see what it does to real messages, run [`ductus replay`](../operate/resend.md#replay-a-period-before-a-change).
 
 ## A new interface, and the editor
 

@@ -152,10 +152,21 @@ custom: { data_classification: Internal }
 destinations: { archive: { file: { dir: out/orders } } }
 archive: { payloads: 1y, index: 7y }    # the Retention page's Archive column (1.3.1); windows waiting (1.3.3)
 EOF
+# Shared code: one export orders uses, a deprecated one it also uses, and one nothing does.
+mkdir -p "$P/lib"
+cat >"$P/lib/patients.ts" <<'EOF'
+/** Whether the lab knows the patient. */
+export const isKnown = (mrn: string): boolean => mrn !== "100003";
+/** @deprecated use isKnown */
+export const isUnknown = (mrn: string): boolean => !isKnown(mrn);
+export const TEST_PATIENTS: readonly string[] = ["999999"];
+EOF
 cat >"$P/interfaces/orders/transform.ts" <<'EOF'
 import { quarantine, type Message } from "@ductus/sdk";
+import { isKnown, isUnknown } from "../../lib/patients.ts";
 export function transform(msg: Message) {
-  if (msg.get("PID-3.1") === "100003") throw quarantine("unknown patient 100003 in the order system");
+  const mrn = msg.get("PID-3.1");
+  if (!isKnown(mrn) || isUnknown(mrn)) throw quarantine("unknown patient 100003 in the order system");
   return msg;
 }
 EOF

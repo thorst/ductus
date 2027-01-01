@@ -1,6 +1,6 @@
 //! What a project's code does, read from its syntax: the `db("…")`/`api("…")` names it uses, the
 //! imports between its files, its calls of the global `console`, what each file exports (where,
-//! whether a function is async, what it waits for), and the lints `validate` reports as `DX1`–`DX5`.
+//! whether a function is async, what it waits for), and the lints `validate` reports as `DX1`–`DX6`.
 //!
 //! No type checker. A name is followed through imports, aliases, namespace imports and re-exports
 //! to where it's declared; deno_ast's scope analysis tells a local `db` (or `console`) from the
@@ -8,7 +8,8 @@
 //! without V8. Type errors are TypeScript's own `tsc`'s (`tsc.rs`).
 
 use deno_ast::swc::ast::{self, Expr, Id};
-use deno_ast::swc::common::{BytePos, Spanned, SyntaxContext};
+use deno_ast::swc::common::comments::CommentKind;
+use deno_ast::swc::common::{BytePos, Span, Spanned, SyntaxContext};
 use deno_ast::swc::ecma_visit::{Visit, VisitWith};
 use serde::Deserialize;
 use std::collections::{BTreeMap, HashMap};
@@ -58,6 +59,43 @@ pub struct Analysis {
     /// What each file exports and where it's declared (empty unless diagnostics were asked for).
     #[serde(default)]
     pub exports: Vec<Export>,
+    /// What each shared module declares and exports itself (a re-export is its declaration's).
+    #[serde(default)]
+    pub shared_exports: Vec<SharedExport>,
+    /// Where files import what other project files declare, by name.
+    #[serde(default)]
+    pub export_uses: Vec<ExportUse>,
+}
+
+/// A value (not a type) a shared module declares and exports.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct SharedExport {
+    /// The file (same path form as the keys passed in).
+    pub module: String,
+    pub name: String,
+    /// Of its name, from 1.
+    pub line: u32,
+    /// What its `/** @deprecated … */` comment says (empty when it says only that).
+    pub deprecated: Option<String>,
+    /// What a caller sees, as written, its spaces evened out: a function's `async`, type
+    /// parameters, parameters and return type, or a constant's type. None when nothing is written.
+    pub shape: Option<String>,
+    /// The rest of its own file uses it.
+    pub inside: bool,
+}
+
+/// A file that imports (or passes on) what another declares.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct ExportUse {
+    pub file: String,
+    pub line: u32,
+    pub column: u32,
+    /// The declaring file, and its name there; `*`: all of it, for `import()` and a namespace
+    /// passed on whole, where which names are used can't be told.
+    pub module: String,
+    pub name: String,
+    /// Only exported again (`export { a } from`, `export * from`): who imports it from here uses it.
+    pub passed_on: bool,
 }
 
 /// A name a file exports, with where it's declared: in the file itself, or in the file a
@@ -166,6 +204,38 @@ pub fn analyze_syntax(files: &BTreeMap<String, String>, shared_modules: &[String
             }
         }
         analysis.imports.insert(module.key.clone(), imports);
+        let uses = project.uses_of(i, &scan);
+        let shared = shared_modules.contains(&module.key);
+        if shared {
+            analysis.shared_exports.extend(project.declared_exports(i, &scan.mentions));
+        }
+        if full && !module.key.ends_with(".test.ts") {
+            // A shared file that only passes it on is right to, for as long as it's there.
+            for (pos, n, name, _) in uses.iter().filter(|(.., passed_on)| !(shared && *passed_on)) {
+                let Some(said) = project.deprecated(*n, name) else { continue };
+                let (line, column) = place(*pos);
+                let said = if said.is_empty() { String::new() } else { format!(": {said}") };
+                analysis.diagnostics.push(Diagnostic {
+                    file: Some(module.key.clone()),
+                    line,
+                    column,
+                    code: 90006,
+                    category: "warning".into(),
+                    message: format!("`{name}` is deprecated{said}"),
+                });
+            }
+        }
+        for (pos, n, name, passed_on) in uses {
+            let (line, column) = place(pos);
+            analysis.export_uses.push(ExportUse {
+                file: module.key.clone(),
+                line,
+                column,
+                module: project.modules[n].key.clone(),
+                name,
+                passed_on,
+            });
+        }
         if !full {
             continue;
         }
@@ -350,6 +420,66 @@ impl Module {
         (self.imports, self.exports, self.stars) = (imports, exports, stars);
     }
 
+    /// The text between two places, its spaces evened out.
+    fn written(&self, from: BytePos, to: BytePos) -> String {
+        let text = self.parsed.text_info_lazy().range_text(&deno_ast::SourceRange::new(
+            deno_ast::SourcePos::unsafely_from_byte_pos(from),
+            deno_ast::SourcePos::unsafely_from_byte_pos(to),
+        ));
+        text.split_whitespace().collect::<Vec<_>>().join(" ")
+    }
+
+    /// What a caller of `f` sees: `async (code: string, table?: Table): string`.
+    fn signature(&self, f: FunctionRef<'_>) -> String {
+        let (generics, params, returns, is_async): (_, Vec<_>, _, _) = match f {
+            FunctionRef::Function(f) => {
+                (&f.type_params, f.params.iter().map(Spanned::span).collect(), &f.return_type, f.is_async)
+            }
+            FunctionRef::Arrow(a) => {
+                (&a.type_params, a.params.iter().map(Spanned::span).collect(), &a.return_type, a.is_async)
+            }
+        };
+        let params: Vec<String> = params.iter().map(|p| self.written(p.lo, p.hi)).collect();
+        let generics = generics.as_ref().map(|g| self.written(g.span.lo, g.span.hi)).unwrap_or_default();
+        let returns = returns.as_ref().map(|r| self.written(r.type_ann.span().lo, r.type_ann.span().hi));
+        let returns = returns.map(|r| format!(": {r}")).unwrap_or_default();
+        format!("{}{generics}({}){returns}", if is_async { "async " } else { "" }, params.join(", "))
+    }
+
+    /// The type written for the constant named at `pos` (`const CODES: Record<string, string>`).
+    fn written_type(&self, pos: BytePos) -> Option<String> {
+        self.body().iter().find_map(|item| {
+            let decl = match item {
+                ast::ModuleItem::Stmt(ast::Stmt::Decl(d)) => d,
+                ast::ModuleItem::ModuleDecl(ast::ModuleDecl::ExportDecl(e)) => &e.decl,
+                _ => return None,
+            };
+            let ast::Decl::Var(v) = decl else { return None };
+            v.decls.iter().find_map(|d| match &d.name {
+                ast::Pat::Ident(b) if b.id.span.lo == pos => {
+                    let t = b.type_ann.as_ref()?.type_ann.span();
+                    Some(self.written(t.lo, t.hi))
+                }
+                _ => None,
+            })
+        })
+    }
+
+    /// The whole of what declares the name at `pos`: its function or class, or its part of a `const`.
+    fn declaration_span(&self, pos: BytePos) -> Option<Span> {
+        let holds = |s: &Span| s.lo <= pos && pos < s.hi;
+        let statement = self.body().iter().find(|i| holds(&i.span()))?;
+        let decl = match statement {
+            ast::ModuleItem::Stmt(ast::Stmt::Decl(d)) => Some(d),
+            ast::ModuleItem::ModuleDecl(ast::ModuleDecl::ExportDecl(e)) => Some(&e.decl),
+            _ => None,
+        };
+        match decl {
+            Some(ast::Decl::Var(v)) => v.decls.iter().map(|d| d.span).find(holds),
+            _ => Some(statement.span()),
+        }
+    }
+
     /// Top-level `let`/`var` (`DX3`, for a shared module): where each statement starts.
     fn top_level_state(&self) -> Vec<(BytePos, u32, String)> {
         let mut found = Vec::new();
@@ -372,6 +502,24 @@ impl Module {
         }
         found
     }
+}
+
+/// What a `/** … */` comment's `@deprecated` says, up to the next tag.
+fn deprecation(comment: &str) -> Option<String> {
+    let lines = comment.lines().map(|l| l.trim().trim_start_matches('*').trim());
+    let mut said: Option<Vec<&str>> = None;
+    for line in lines {
+        if let Some(rest) = line.strip_prefix("@deprecated").filter(|r| r.is_empty() || r.starts_with([' ', '\t'])) {
+            said = Some(vec![rest.trim()]);
+        } else if line.starts_with('@') {
+            if said.is_some() {
+                break;
+            }
+        } else if let Some(said) = &mut said {
+            said.push(line);
+        }
+    }
+    said.map(|s| s.join(" ").trim().to_string())
 }
 
 /// The names a declaration declares (values only: a type or interface isn't called).
@@ -636,6 +784,133 @@ impl Project<'_> {
         found
     }
 
+    /// The name module `n` exports a declaration under.
+    fn exported_as(&self, target: Target) -> Option<(usize, String)> {
+        match target {
+            Target::Decl(n, id) => {
+                let exports = &self.modules[n].exports;
+                let named = exports.iter().find(|(_, e)| matches!(e, Exported::Local(local) if *local == id));
+                named.map(|(name, _)| (n, name.clone()))
+            }
+            Target::Default(n) => Some((n, "default".into())),
+            Target::Namespace(n) => Some((n, "*".into())),
+            _ => None,
+        }
+    }
+
+    /// What module `m` uses of other project files: where, the declaring module, the name there and
+    /// whether `m` only exports it again, each once.
+    fn uses_of(&self, m: usize, scan: &Scan<'_, '_>) -> Vec<(BytePos, usize, String, bool)> {
+        let mut found: Vec<(BytePos, usize, String, bool)> = Vec::new();
+        let mut add = |pos: BytePos, of: Option<(usize, String)>, passed_on: bool| {
+            if let Some((n, name)) = of.filter(|(n, _)| *n != m)
+                && !found.iter().any(|(_, f, other, _)| *f == n && *other == name)
+            {
+                found.push((pos, n, name, passed_on));
+            }
+        };
+        let all = |spec: &str| match self.source(m, spec) {
+            Some(Source::Module(n)) => Some((n, "*".to_string())),
+            _ => None,
+        };
+        let named = |spec: &str, name: &str| match self.source(m, spec) {
+            Some(Source::Module(n)) => self.exported_as(self.export(n, name, 0)),
+            _ => None,
+        };
+        let declarations = || self.modules[m].body().iter().filter_map(|i| i.as_module_decl());
+        for i in declarations().filter_map(|d| d.as_import()) {
+            let spec = text_of(&i.src);
+            for s in &i.specifiers {
+                let name = match s {
+                    ast::ImportSpecifier::Named(n) => {
+                        n.imported.as_ref().map(export_name).unwrap_or_else(|| n.local.sym.to_string())
+                    }
+                    ast::ImportSpecifier::Default(_) => "default".into(),
+                    // Its uses say which names (`scan.namespace_uses`).
+                    ast::ImportSpecifier::Namespace(_) => continue,
+                };
+                // A namespace by its name is used where it's written, too.
+                add(s.span().lo, named(&spec, &name).filter(|(_, name)| name != "*"), false);
+            }
+        }
+        for (pos, n, name) in &scan.namespace_uses {
+            let of = if name == "*" { Some((*n, name.clone())) } else { self.exported_as(self.export(*n, name, 0)) };
+            add(*pos, of, false);
+        }
+        for (pos, spec) in &scan.dynamic_imports {
+            add(*pos, all(spec), false);
+        }
+        for d in declarations() {
+            match d {
+                ast::ModuleDecl::ExportNamed(e) => {
+                    let Some(src) = e.src.as_deref().map(text_of) else { continue };
+                    for s in &e.specifiers {
+                        let of = match s {
+                            ast::ExportSpecifier::Named(n) => named(&src, &export_name(&n.orig)),
+                            ast::ExportSpecifier::Default(_) => named(&src, "default"),
+                            ast::ExportSpecifier::Namespace(_) => all(&src),
+                        };
+                        add(s.span().lo, of, true);
+                    }
+                }
+                ast::ModuleDecl::ExportAll(e) => add(e.span.lo, all(&text_of(&e.src)), true),
+                _ => {}
+            }
+        }
+        found
+    }
+
+    /// What shared module `m` declares and exports itself.
+    fn declared_exports(&self, m: usize, mentions: &[(BytePos, Id)]) -> Vec<SharedExport> {
+        let module = &self.modules[m];
+        let mut found = Vec::new();
+        for (name, _) in &module.exports {
+            let (declared, id) = match self.export(m, name, 0) {
+                Target::Decl(n, id) if n == m => (self.declaration(m, &id), Some(id)),
+                Target::Default(n) if n == m => (self.default_declaration(m), None),
+                _ => continue,
+            };
+            let Some((pos, function)) = declared else { continue };
+            // Exported under two names, it's one thing: the first's.
+            if id.as_ref().is_some_and(|id| {
+                self.exported_as(Target::Decl(m, id.clone())).is_some_and(|(_, first)| first != *name)
+            }) {
+                continue;
+            }
+            found.push(SharedExport {
+                module: module.key.clone(),
+                name: name.clone(),
+                line: module.lines.at(pos).0,
+                deprecated: self.deprecated(m, name),
+                shape: match function {
+                    Some(f) => Some(module.signature(f)),
+                    None => module.written_type(pos),
+                },
+                inside: id.is_some_and(|id| {
+                    let own = module.declaration_span(pos);
+                    mentions.iter().any(|(at, of)| *of == id && !own.is_some_and(|s| s.lo <= *at && *at < s.hi))
+                }),
+            });
+        }
+        found
+    }
+
+    /// What the `@deprecated` comment above module `n`'s declaration of its export `name` says.
+    fn deprecated(&self, n: usize, name: &str) -> Option<String> {
+        let pos = match self.export(n, name, 0) {
+            Target::Decl(n2, id) if n2 == n => self.declaration(n, &id)?.0,
+            Target::Default(n2) if n2 == n => self.default_declaration(n)?.0,
+            _ => return None,
+        };
+        let module = &self.modules[n];
+        let statement = module.body().iter().map(Spanned::span).find(|s| s.lo <= pos && pos < s.hi)?;
+        // The editors' rule: the comment right above counts, so the last `/** … */` of them.
+        let comments =
+            module.parsed.comments().get_leading(deno_ast::SourcePos::unsafely_from_byte_pos(statement.lo))?;
+        let doc = comments.iter().rev().find(|c| c.kind == CommentKind::Block && c.text.starts_with('*'))?;
+        deprecation(&doc.text)
+    }
+
     /// Where module `n` declares `id` (its name's start), and the function it is, if it's one.
     fn declaration(&self, n: usize, id: &Id) -> Option<(BytePos, Option<FunctionRef<'_>>)> {
         for item in self.modules[n].body() {
@@ -811,9 +1086,30 @@ struct Scan<'p, 'f> {
     resource_lints: Vec<(BytePos, u32, String)>,
     /// `DX5`.
     debugger: Vec<(BytePos, u32, String)>,
+    /// `lib.name` of a project file's namespace: the file and the name, `*` where the namespace
+    /// itself is handed on (`lib[code]`, `f(lib)`).
+    namespace_uses: Vec<(BytePos, usize, String)>,
+    /// Where this file's own exports are named in it, outside an `export { … }`.
+    mentions: Vec<(BytePos, Id)>,
+    /// `import("…")`.
+    dynamic_imports: Vec<(BytePos, String)>,
 }
 
 impl<'p, 'f> Scan<'p, 'f> {
+    /// A name by itself: one of this file's exports, or another file's whole namespace.
+    fn named(&mut self, i: &ast::Ident) {
+        let module = &self.project.modules[self.module];
+        if i.ctxt == module.unresolved {
+            return;
+        }
+        let id = i.to_id();
+        if module.exports.iter().any(|(_, e)| matches!(e, Exported::Local(local) if *local == id)) {
+            self.mentions.push((i.span.lo, id));
+        } else if let Target::Namespace(of) = self.project.binding(self.module, &id, 0) {
+            self.namespace_uses.push((i.span.lo, of, "*".into()));
+        }
+    }
+
     fn new(project: &'p Project<'f>, module: usize) -> Self {
         Self {
             project,
@@ -826,6 +1122,9 @@ impl<'p, 'f> Scan<'p, 'f> {
             shared_pool: Vec::new(),
             resource_lints: Vec::new(),
             debugger: Vec::new(),
+            namespace_uses: Vec::new(),
+            mentions: Vec::new(),
+            dynamic_imports: Vec::new(),
         }
     }
 
@@ -973,6 +1272,47 @@ fn global_write(root: &str) -> (u32, String) {
 }
 
 impl Visit for Scan<'_, '_> {
+    fn visit_member_expr(&mut self, n: &ast::MemberExpr) {
+        if let Some(name) = property(&n.prop)
+            && let Target::Namespace(of) = self.project.expression(self.module, &n.obj)
+        {
+            self.namespace_uses.push((n.span.lo, of, name));
+            return;
+        }
+        n.visit_children_with(self);
+    }
+
+    fn visit_expr(&mut self, n: &Expr) {
+        if let Expr::Ident(i) = n {
+            self.named(i);
+        }
+        n.visit_children_with(self);
+    }
+
+    fn visit_prop(&mut self, n: &ast::Prop) {
+        if let ast::Prop::Shorthand(i) = n {
+            self.named(i);
+        }
+        n.visit_children_with(self);
+    }
+
+    /// A class as a type, or `typeof CODES`.
+    fn visit_ts_entity_name(&mut self, n: &ast::TsEntityName) {
+        match n {
+            ast::TsEntityName::Ident(i) => self.named(i),
+            ast::TsEntityName::TsQualifiedName(q) => match &q.left {
+                ast::TsEntityName::Ident(i) => {
+                    if let Target::Namespace(of) = self.project.binding(self.module, &i.to_id(), 0) {
+                        self.namespace_uses.push((i.span.lo, of, q.right.sym.to_string()));
+                    } else {
+                        self.named(i);
+                    }
+                }
+                left => left.visit_with(self),
+            },
+        }
+    }
+
     fn visit_import_decl(&mut self, n: &ast::ImportDecl) {
         self.specifiers.push(text_of(&n.src));
     }
@@ -1011,6 +1351,7 @@ impl Visit for Scan<'_, '_> {
             ast::Callee::Expr(callee) => self.call(callee, &n.args, n.span.lo),
             ast::Callee::Import(_) => {
                 if let Some(specifier) = n.args.first().and_then(|a| literal(&a.expr)) {
+                    self.dynamic_imports.push((n.span.lo, specifier.clone()));
                     self.specifiers.push(specifier);
                 }
             }

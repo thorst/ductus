@@ -48,6 +48,8 @@ shared code
   lib/empi.ts     unused
   lib/mapping.ts  1 interface
   lib/x12.ts      1 interface
+
+note: "unused" is what the project's files show: a name worked out in code (`db(name)`) can't be seen, nor can another project that shares the file
 ```
 
 **When:** before you change one or take it down. Name it to see every interface that uses it, how,
@@ -61,14 +63,28 @@ environment: dev
 shared code lib/codes.ts
 
 used by 2 interface(s):
-  adt-in           imports it  (owner: integration-team)
-  results-to-fhir  imports it  (owner: integration-team)
+  adt-in           imports it: PATIENT_CLASS, translate  (owner: integration-team)
+  results-to-fhir  imports it: RESULT_STATUS, translate  (owner: integration-team)
 
 which feed 1 more:
   adt-in → adt-to-billing  (owner: revenue-cycle-team)
+
+exports:
+  PATIENT_CLASS  used by adt-in
+  CLASS_CODES    unused  (deprecated: use PATIENT_CLASS, which knows recurring patients (R) too)
+  GENDER         unused
+  RESULT_STATUS  used by results-to-fhir
+  translate      used by adt-in, results-to-fhir
+
+note: "unused" is what the project's files show: a name worked out in code (`db(name)`) can't be seen, nor can another project that shares the file
 ```
 
-`--kind api` lists one kind, `--unused` what nothing names (candidates for removal:
+A shared file is listed with each thing it exports and who uses that one (1.4.4), so a change to
+`RESULT_STATUS` above is a matter for `results-to-fhir` alone
+([changing shared code](../write/index.md#changing-or-removing-shared-code)).
+
+`--kind api` lists one kind, `--unused` what nothing names, whole files and single exports
+(candidates for removal:
 [look before you remove one](../nuances/impact.md#unused-means-nothing-in-this-projects-files-names-it-level-2)), and `--json` prints the same for a script
 ([`ductus assets`](../reference/cli/assets.md)).
 

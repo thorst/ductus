@@ -302,6 +302,8 @@ One asset, what uses it and what those feed.
 | Field | Type | |
 |---|---|---|
 | `asset` | [`AssetInfo`](#assetinfo) |  |
+| `exports` | list of [`AssetExport`](#assetexport) | Shared code: what it exports and who imports each, in the file's order (the first 200). |
+| `exports_total` | number | How many it exports in all. |
 | `interfaces` | list of [`AssetInterface`](#assetinterface) | A page of them: those that use it by name, then those only fed by them, nearest first. |
 | `matched` | number | How many match `q`, on every page. |
 | `next_before` (optional) | text or null | Pass as `before` for the next page; absent on the last page. |
@@ -309,6 +311,22 @@ One asset, what uses it and what those feed.
 | `total` | number | Every interface that uses it or is fed by one that does. |
 | `unowned` | number | Interfaces that use it and name no owner. |
 | `versions` | list of text | Shared code: the first 12 hex digits of the SHA-256 of the file's text as the interfaces run it (more than one when they run different texts). |
+
+### `AssetExport`
+
+Something a shared file exports: a function, constant or class (types aren't listed).
+
+| Field | Type | |
+|---|---|---|
+| `deprecated` (optional) | text or null | What its `@deprecated` comment says to use instead; empty when it says nothing more. |
+| `inside` | true or false | The rest of its own file uses it. |
+| `interfaces` | number | How many interfaces' code imports it, their own or a shared file they load. |
+| `line` | number | Where it's declared in the file. |
+| `name` | text |  |
+| `others` | list of text | The first 10 files that import it and that no interface loads: its tests, unused code. |
+| `shape` (optional) | text or null | Its parameters and result, or its type, as the code writes them: `(code: string): string`. Absent where nothing is written, and for a viewer: a line of code takes an operator or an admin. |
+| `unused` | true or false | No interface's code imports it, and its own file doesn't use it. |
+| `used_by` | list of text | The first 10 of them by name; searching `interfaces` for the export's name finds them all. |
 
 ### `AssetInfo`
 
@@ -325,6 +343,7 @@ One asset, what uses it and what those feed.
 | `name` | text | Its name in resources.yaml, or the shared file's path in the project (`lib/codes.ts`). |
 | `owner` (optional) | text or null | Its own `owner:` (shared code has none). |
 | `unused` | true or false | Nothing found uses it: no interface, and nothing in ductus.yaml. A name worked out in code (`db(name)`) can't be seen. |
+| `unused_exports` | number | Shared code something uses: how many of its exports nothing does. |
 | `vendor` (optional) | text or null |  |
 
 ### `AssetInterface`

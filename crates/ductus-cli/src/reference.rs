@@ -882,11 +882,13 @@ the JSON. VS Code's TypeScript server shows them as you type; `validate` checks 
 TypeScript 7 `tsc` installed beside `ductus` (the same on every machine, the deploy gate's \
 included), and its last line names the version: `✓ types: no errors (TypeScript 7.1.2)`. Without \
 that `tsc` the project isn't called valid (`DUC126`).
-- **`DX1` to `DX5`**: Ductus's checks of interface code: writing to the global scope (`DX1`), \
+- **`DX1` to `DX6`**: Ductus's checks of interface code: writing to the global scope (`DX1`), \
 changing built-in prototypes (`DX2`), mutable state in a shared library (`DX3`) ([the shared \
 pool](../shared-pool.md)), a database or API name computed at run time (`DX4`) \
-([lookups](../write/lookups.md)), and a `debugger;` statement, which pauses every debugging \
-session (`DX5`) ([debugging](../write/debugging.md)).
+([lookups](../write/lookups.md)), a `debugger;` statement, which pauses every debugging \
+session (`DX5`) ([debugging](../write/debugging.md)), and shared code its authors marked \
+`@deprecated`, where it's imported (`DX6`) ([changing shared \
+code](../write/index.md#changing-or-removing-shared-code)).
 - **`DUC` followed by three digits**: everything else, below. For the five files, the last digit \
 says how far loading got: 0 not YAML, 1 a `${...}` value the environment doesn't have, 2 a \
 setting that doesn't exist or has the wrong kind of value, 3 a rule between settings, 4 the file \
