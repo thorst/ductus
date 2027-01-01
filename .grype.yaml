@@ -14,3 +14,10 @@ ignore:
     package:
       name: golang.org/x/text
       location: "/usr/local/lib/ductus/typescript/tsc"
+  # 2026-12-31: the same flaw (GO-2026-5970, CVE-2026-56852) under GitHub's id, which its database
+  # reviewed and rated high on 2026-12-30. TypeScript 7.1.2 has x/text 0.44: 1.4 ships that one; the
+  # versions before it keep their compiler, as a new one can report new errors in a project.
+  - vulnerability: GHSA-jpjm-c3r5-q96r
+    package:
+      name: golang.org/x/text
+      location: "/usr/local/lib/ductus/typescript/tsc"
