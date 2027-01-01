@@ -95,7 +95,7 @@ echo "== validate"; "$BIN" validate || { echo "FAIL: validation"; exit 1; }
 
 "$BIN" run >"$P/run.log" 2>&1 &
 ENGINE=$!
-until grep -q "started" "$P/run.log"; do kill -0 $ENGINE || { cat "$P/run.log"; exit 1; }; sleep 0.2; done
+until grep -q "started interfaces=" "$P/run.log"; do kill -0 $ENGINE || { cat "$P/run.log"; exit 1; }; sleep 0.2; done
 
 check() { # name, expected, actual
   if [ "$2" = "$3" ]; then echo "  ✓ $1"; else echo "  ✗ $1: expected [$2], got [$3]"; FAILED=1; fi

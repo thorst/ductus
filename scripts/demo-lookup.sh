@@ -70,7 +70,7 @@ echo "== validate"; "$BIN" validate || { echo "FAIL: validation"; exit 1; }
 SINK=$!
 "$BIN" run >"$P/run.log" 2>&1 &
 ENGINE=$!
-until grep -q "started" "$P/run.log"; do kill -0 $ENGINE || { cat "$P/run.log"; exit 1; }; sleep 0.2; done
+until grep -q "started interfaces=" "$P/run.log"; do kill -0 $ENGINE || { cat "$P/run.log"; exit 1; }; sleep 0.2; done
 
 echo "== 200 messages for 20 patients (10 known, 2 of them VIP)"
 "$BIN" gen --to 127.0.0.1:6671 --count 200 --patients 20 | tail -1

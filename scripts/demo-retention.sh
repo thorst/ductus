@@ -52,7 +52,7 @@ trap 'kill -INT $ENGINE 2>/dev/null || true; forget_tokens "demo-$$" || true' EX
 start_engine() {
   "$BIN" run >>"$P/run.log" 2>&1 &
   ENGINE=$!
-  until [ "$(grep -c "started" "$P/run.log")" -ge "$1" ]; do kill -0 $ENGINE || { cat "$P/run.log"; exit 1; }; sleep 0.2; done
+  until [ "$(grep -c "started interfaces=" "$P/run.log")" -ge "$1" ]; do kill -0 $ENGINE || { cat "$P/run.log"; exit 1; }; sleep 0.2; done
 }
 stop_engine() { kill -INT $ENGINE; wait $ENGINE 2>/dev/null || true; }
 # wait_for <seconds> '<condition>': re-evaluated each time; on timeout, the engine log and FAIL.

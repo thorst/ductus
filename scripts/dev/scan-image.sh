@@ -18,12 +18,25 @@ cd "$(dirname "$0")/../.."
 image=${1:-ductus:dev}
 export PATH="$HOME/.local/bin:$PATH"
 command -v grype >/dev/null || bash scripts/dev/security-tools.sh
-crates=$(grype "$image" --config .grype.yaml --quiet -o cyclonedx-json | grep -oE '"purl": ?"pkg:cargo/[^"]+"' | sort -u | wc -l)
+# Grype exits 2 for a finding and 1 when it couldn't scan (its database, the disk): then it says why.
+errors=$(mktemp)
+trap 'rm -f "$errors"' EXIT
+scan() {
+  local code=0
+  grype "$image" --config .grype.yaml "$@" 2>"$errors" || code=$?
+  if [ $code != 0 ] && [ $code != 2 ]; then
+    echo "FAILED: grype couldn't scan $image (exit $code):" >&2
+    tail -20 "$errors" >&2
+    df -h / "${TMPDIR:-/tmp}" >&2
+  fi
+  return $code
+}
+crates=$(scan -o cyclonedx-json | grep -oE '"purl": ?"pkg:cargo/[^"]+"' | sort -u | wc -l)
 echo "== $crates crates read from the binary in $image"
 [ "$crates" -gt 300 ] || { echo "FAILED: the binary doesn't say what it's made of (cargo auditable, in the Dockerfile)"; exit 1; }
 echo "== everything known in $image (high and critical)"
-grype "$image" --config .grype.yaml --quiet --only-fixed=false -o table 2>/dev/null |
+scan --only-fixed=false -o table |
   awk 'NR == 1 || /High|Critical/' || true
 echo "== every one with a fix (a high or critical among them fails the check)"
-grype "$image" --config .grype.yaml --quiet --only-fixed --fail-on high -o table
+scan --only-fixed --fail-on high -o table
 echo "no fixable high or critical vulnerability in $image"

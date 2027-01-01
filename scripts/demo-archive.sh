@@ -56,7 +56,7 @@ trap 'kill -INT $ENGINE 2>/dev/null || true; wait $ENGINE 2>/dev/null || true; f
 start_engine() {
   DUCTUS_TEST_ARCHIVE_AFTER=$2 "$BIN" run >>"$P/run.log" 2>&1 &
   ENGINE=$!
-  until [ "$(grep -c "started" "$P/run.log")" -ge "$1" ]; do kill -0 $ENGINE || { cat "$P/run.log"; exit 1; }; sleep 0.2; done
+  until [ "$(grep -c "started interfaces=" "$P/run.log")" -ge "$1" ]; do kill -0 $ENGINE || { cat "$P/run.log"; exit 1; }; sleep 0.2; done
 }
 stop_engine() { kill -INT $ENGINE; wait $ENGINE 2>/dev/null || true; }
 wait_for() {
@@ -185,6 +185,8 @@ shown_waiting=$("$BIN" retention | grep -c "needs \`ductus retention confirm\`" 
 echo "   \$ ductus retention confirm arch"
 "$BIN" retention confirm arch | sed 's/^/     /'
 wait_for 60 '[ "$(archived)" -eq $LIVE ]'
+# Said once the whole purge is done, a moment after its last batch is counted.
+wait_for 30 'grep -q "archive: what passed its windows deleted" run.log'
 grep -o 'archive: what passed its windows deleted.*' run.log | tail -1 | cut -c1-200 | sed 's/^/   log: /'
 echo "   \$ ductus retention"
 "$BIN" retention | sed 's/^/     /'
