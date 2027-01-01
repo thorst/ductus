@@ -259,6 +259,39 @@ export const impact = (search: ImpactSearch) =>
     staleTime: 60_000,
   });
 
+/** What Find groups its answers by, as the engine names them, in its order. */
+export const FIND_GROUPS = {
+  interface: "Interfaces",
+  destination: "Destinations",
+  asset: "Assets",
+  owner: "Owners",
+  application: "Applications",
+  vendor: "Vendors",
+  variable: "Variables",
+  secret: "Secrets",
+  setting: "Settings",
+  code: "Code",
+};
+export type FindGroup = keyof typeof FIND_GROUPS;
+export type FindSearch = { q?: string; group?: FindGroup };
+
+/** Everything but messages with these words in it: the first few of each group, or one group a page at a time. */
+export const find = ({ q, group }: FindSearch) =>
+  infiniteQueryOptions({
+    queryKey: ["find", group, q],
+    queryFn: async ({ pageParam }) =>
+      unwrap(
+        await api.GET("/find", {
+          params: { query: { q, group, before: pageParam ?? undefined, limit: group ? PAGE : undefined } },
+        }),
+      ),
+    initialPageParam: null as string | null,
+    getNextPageParam: nextPage,
+    enabled: Boolean(q),
+    // While the words change, the last answer stays; another group's never stands in for this one's.
+    placeholderData: (previous, last) => (last?.queryKey[1] === group ? previous : undefined),
+  });
+
 /** The Assets page: the list's filters, or one asset by its kind and name. */
 export type AssetSearch = { kind?: string; name?: string; unused?: boolean };
 

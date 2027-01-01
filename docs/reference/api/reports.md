@@ -150,6 +150,27 @@ One kept connection check's report, as `POST /doctor` returned it. Operator.
 - `403` (application/json): [`ErrorBody`](#errorbody)
 - `404` (application/json): [`ErrorBody`](#errorbody)
 
+## `GET /api/v1/find`
+
+Search everything the project says, except messages (`GET /search` finds those): interfaces, destinations, assets, owners, applications and vendors by name; and, for operators and admins, variables and secrets by name (never a value), settings and code by line. Every word of `q` must be there, ignoring case; with none, nothing is found.
+
+**Who may call it:** anyone signed in (a person or a token).
+
+**Parameters**
+
+| | In | Type | |
+|---|---|---|---|
+| `q` | query | text | Only those with every word of this in them (ignoring case). |
+| `before` | query | text | The previous page's `next_before`. |
+| `limit` | query | number | Page size, at most 1,000 (default 100); 0 for only the counts. |
+| `group` | query | text | Only one group, a page at a time: `interface`, `destination`, `asset`, `owner`, `application`, `vendor`, `variable`, `secret`, `setting` or `code`. Without it, the first 5 of each (or `limit`), and no further pages. |
+
+**Answers**
+
+- `200` (application/json): [`FindPage`](#findpage)
+- `400` (application/json): [`ErrorBody`](#errorbody)
+- `403` (application/json): [`ErrorBody`](#errorbody)
+
 ## `GET /api/v1/impact`
 
 Which interfaces a vendor, application or host touches, how, and who owns them (for a vendor breach or a VPN/IP change), a page of hits at a time with counts over all of them. Exactly one of `vendor`, `application`, `host`; `q` then searches the hits (interface, owner, role, reason).
@@ -498,6 +519,19 @@ One page of kept connection checks.
 |---|---|---|
 | `error` | text | What went wrong, in plain words. |
 
+### `FindPage`
+
+What a search found.
+
+| Field | Type | |
+|---|---|---|
+| `files` | true or false | The files' text was searched too. False for a viewer: it takes an operator or an admin. |
+| `found` | list of [`Found`](#found) | In the groups' order, the best fit first in each. |
+| `groups` | list of [`FoundGroup`](#foundgroup) | Every group something was found in, with how many, whichever `group` was asked for. |
+| `matched` | number | How many were found: in the `group`, or in all. |
+| `next_before` (optional) | text or null | Pass as `before` for the next page of the `group`; absent on the last page, and without `group`. |
+| `skipped` | list of text | Files that couldn't be read, so weren't searched. |
+
 ### `Finding`
 
 What one finding says.
@@ -511,6 +545,25 @@ What one finding says.
 | `target` | text | The table or index it's about. |
 | `text` | text | What was measured, in words. |
 | `window` | true or false |  |
+
+### `Found`
+
+| Field | Type | |
+|---|---|---|
+| `asset` (optional) | text or null | An asset's kind, as `GET /assets/detail` takes it. |
+| `detail` | text | An interface's description, what an asset is and where, how often an owner is named; for a setting or code, the line. A value that may be a secret is shown as `…` and never searched. |
+| `file` (optional) | text or null | The file it's in, from the project's folder. |
+| `group` | text |  |
+| `interface` (optional) | text or null | The interface it belongs to. |
+| `line` (optional) | number or null | The line in `file`, from 1. |
+| `name` | text | Its name; a setting's key (`destinations.lab.mllp.host`); empty for a line of code or a comment. |
+
+### `FoundGroup`
+
+| Field | Type | |
+|---|---|---|
+| `group` | text | As `group` takes it. |
+| `matched` | number | How many were found in it. |
 
 ### `ImpactHit`
 

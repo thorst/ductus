@@ -22,6 +22,7 @@ Options can also come from the environment (the variable each one names), or fro
 | [`ductus new`](new.md) | Create something new in a project. |
 | [`ductus ports`](ports.md) | List the ports and HTTP routes a project listens on, the hosts it connects to, and port conflicts, for an environment (exits 1 on conflicts). |
 | [`ductus assets`](assets.md) | The things interfaces share, and what uses each: databases, APIs, SFTP servers, directories, certificates and keys (resources.yaml), and shared code. |
+| [`ductus find`](find.md) | Everything the project says with some words in it: interfaces, destinations, assets, owners, applications and vendors by name; variables and secrets by name (never a value); settings and code by line, with the file and line. |
 | [`ductus impact`](impact.md) | Which interfaces a vendor, application or host touches, how, and who owns them: for a vendor breach or a VPN/IP change. |
 | [`ductus doctor`](doctor.md) | Check every connection the project needs, from this server: DNS, TCP (with the address a firewall request needs), TLS (certificate, expiry), then each system's own login. |
 | [`ductus docs`](docs.md) | The company-defined documentation fields (`docs-schema.yaml`) and their values (`custom:`) for every interface, destination and resource. |

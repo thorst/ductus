@@ -489,6 +489,12 @@ ErrorBody.error: text
 FallbackInfo.after_seconds: integer
 FallbackInfo.connector: text
 FallbackInfo.sent: integer
+FindPage.files: boolean
+FindPage.found: list of Found
+FindPage.groups: list of FoundGroup
+FindPage.matched: integer
+FindPage.next_before: text
+FindPage.skipped: list of text
 Finding.automatic: boolean
 Finding.code: text
 Finding.severity: text
@@ -504,6 +510,15 @@ FindingInfo.worker: integer
 FixtureList.fixtures: list of text
 FixtureText.name: text
 FixtureText.text: text
+Found.asset: text
+Found.detail: text
+Found.file: text
+Found.group: text
+Found.interface: text
+Found.line: integer
+Found.name: text
+FoundGroup.group: text
+FoundGroup.matched: integer
 FoundMessage.archived: boolean
 FoundMessage.control_id: text
 FoundMessage.hot: boolean
@@ -534,6 +549,7 @@ GET /doctor/runs/{id} get_doctor_run
 GET /drain get_drain
 GET /engine get_engine
 GET /events stream_events
+GET /find find
 GET /health get_health
 GET /hotspots get_hotspots
 GET /impact get_impact_report
@@ -1559,6 +1575,13 @@ end_user_sessions answers 200 application/json: EndedSessions
 end_user_sessions answers 403 application/json: ErrorBody
 end_user_sessions answers 404 application/json: ErrorBody
 end_user_sessions path id: integer
+find answers 200 application/json: FindPage
+find answers 400 application/json: ErrorBody
+find answers 403 application/json: ErrorBody
+find query before: text
+find query group: text
+find query limit: integer
+find query q: text
 get_alert answers 200 application/json: AlertDetail
 get_alert answers 404 application/json: ErrorBody
 get_alert path id: integer

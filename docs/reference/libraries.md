@@ -10,7 +10,7 @@ needs only the operating system's C library on Linux (glibc 2.34 or later).
 
 - Rust crates: **745** (718 in the Linux build, 729 in the Windows build)
 - npm packages in the web UI: **102**
-- TypeScript **7.0.2** (Microsoft, Apache-2.0): its compiler, `tsc` (a native program), ships beside the binary in every package, and `ductus validate` type-checks interface code with it
+- TypeScript **7.1.2** (Microsoft, Apache-2.0): its compiler, `tsc` (a native program), ships beside the binary in every package, and `ductus validate` type-checks interface code with it
 
 ## The notable ones
 
@@ -37,7 +37,7 @@ needs only the operating system's C library on Linux (glibc 2.34 or later).
 | `gix` | 0.91.0 | MIT OR Apache-2.0 | Reads the project's git commit at each start (gitoxide; no `git` needed on the server) | Linux, Windows |
 | `clap` | 4.6.10 | MIT OR Apache-2.0 | The `ductus` command line | Linux, Windows |
 | `windows-service` | 0.8.1 | MIT OR Apache-2.0 | Runs as a Windows service | Windows |
-| TypeScript | 7.0.2 | Apache-2.0 | Type-checks interface code (`validate`, and so the deploy gate): its `tsc` in a `typescript` folder beside the binary, pinned by `scripts/dev/tsc.sh` | Linux, Windows |
+| TypeScript | 7.1.2 | Apache-2.0 | Type-checks interface code (`validate`, and so the deploy gate): its `tsc` in a `typescript` folder beside the binary, pinned by `scripts/dev/tsc.sh` | Linux, Windows |
 | `react` (npm) | 19.3.1 | MIT | The web UI's components | the web UI |
 | `react-dom` (npm) | 19.3.1 | MIT | Renders them in the browser | the web UI |
 | `@tanstack/react-router` (npm) | 1.170.46 | MIT | The web UI's pages and links | the web UI |

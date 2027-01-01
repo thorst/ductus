@@ -139,7 +139,7 @@ echo "== each list's first page, $SCRAPES requests: min / median / p95 / max, si
 for path in /interfaces "/interfaces?limit=0" "/interfaces?q=feed+12" /users "/users?q=person+09" /tokens \
   /owners /owners/people "/owners/people?q=person+0" /alerts "/alerts?open=true&limit=5" /certificates /docs \
   "/impact?vendor=Vendor%203" /retention /deployments /hotspots /ports /ports/outbound \
-  /assets ${SHARED:+"/assets/detail?kind=code&name=lib/codes.ts"}; do
+  /assets "/find?q=vendor" "/find?q=mllp" "/find?q=nowhere" ${SHARED:+"/assets/detail?kind=code&name=lib/codes.ts"}; do
   printf '   %-30s %s\n' "$path" "$(times "$path")"
 done
 echo "   /interfaces?limit=0 says:"

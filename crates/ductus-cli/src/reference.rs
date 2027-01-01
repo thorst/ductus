@@ -388,7 +388,7 @@ for a body or query that couldn't be read, were plain text.
 
 **Long lists come a page at a time**: interfaces, messages, the quarantine, the audit log, \
 accounts, tokens, sessions, alerts, certificates, assets, owners, documentation, impact, ports, \
-retention, hotspots, deployments and connection checks. Each takes `limit` (100 by default, at \
+retention, hotspots, deployments, connection checks and what Find finds (with a `group`). Each takes `limit` (100 by default, at \
 most 1,000; `0` for only the counts) and `before`, and answers with the page, `next_before` (pass \
 it back as `before` for the next page; absent on the last) and counts over every item, whatever \
 the page holds (`matched` for those the filters chose, `total` for all). Treat `next_before` as \
@@ -880,7 +880,7 @@ reused. Three families come from elsewhere:
 - **`TS` followed by a number** (`TS2322`): TypeScript's own errors, with `source: typescript` in \
 the JSON. VS Code's TypeScript server shows them as you type; `validate` checks with the \
 TypeScript 7 `tsc` installed beside `ductus` (the same on every machine, the deploy gate's \
-included), and its last line names the version: `✓ types: no errors (TypeScript 7.0.2)`. Without \
+included), and its last line names the version: `✓ types: no errors (TypeScript 7.1.2)`. Without \
 that `tsc` the project isn't called valid (`DUC126`).
 - **`DX1` to `DX5`**: Ductus's checks of interface code: writing to the global scope (`DX1`), \
 changing built-in prototypes (`DX2`), mutable state in a shared library (`DX3`) ([the shared \

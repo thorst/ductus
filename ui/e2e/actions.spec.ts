@@ -271,6 +271,22 @@ test("the storage page: what each interface stored today, by type, and the hot s
   );
 });
 
+test("an operator finds what settings and code say, a group at a time", async ({ page }) => {
+  await signIn(page, "/find?q=host");
+  const settings = page.getByRole("region", { name: "Settings" });
+  await expect(settings).toContainText("resources.yaml:");
+  await expect(page.getByRole("status")).not.toContainText("operator");
+  await settings.getByRole("button", { name: /Show all/ }).click();
+  await expect(page).toHaveURL(/group=setting/);
+  await expect(settings).toContainText("interfaces/adt/interface.yaml:");
+  expect(await settings.getByRole("listitem").count()).toBeGreaterThan(5);
+  const { violations } = await new AxeBuilder({ page }).analyze();
+  expect(violations.map((v) => v.id)).toEqual([]);
+  await page.screenshot({ path: "test-results/find-settings.png", fullPage: true });
+  await page.getByRole("button", { name: "Back to everything found" }).click();
+  await expect(page).not.toHaveURL(/group=/);
+});
+
 test("running the connection checks and saving the report", async ({ page }) => {
   await signIn(page, "/connections");
   await page.getByLabel("Wait per step").selectOption("2000");

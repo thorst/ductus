@@ -198,6 +198,15 @@ ductus export --leave-messages
 ductus export --out <OUT>
 ductus export --unsealed
 ductus export -o = --out
+ductus find
+ductus find --env <ENV>
+ductus find --env from DUCTUS_ENV
+ductus find --in <GROUP>
+ductus find --json
+ductus find --limit <N>
+ductus find --root <ROOT>
+ductus find --root from DUCTUS_PROJECT
+ductus find <WORDS>
 ductus gen
 ductus gen --ca <CA>
 ductus gen --certificate <CERTIFICATE>

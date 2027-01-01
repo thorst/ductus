@@ -82,6 +82,50 @@ it's wrong. They come from the `ductus` you have installed, so they match the en
 run the project: run `ductus types` again after an upgrade. `.ductus/` isn't committed (the
 `.gitignore` from `ductus init` leaves it out).
 
+## Finding where something is: ductus find
+
+**What:** `ductus find` (1.4.2) searches everything the project says: interfaces, destinations,
+assets, owners, applications and vendors by name; variables and secrets by name; settings and code
+by line, with the file and line.
+
+```console
+$ ductus find provider_db
+assets (1)
+  provider_db  database, localhost:5432 Postgres
+
+variables (1)
+  environments/dev.yaml:5  PROVIDER_DB_HOST
+
+secrets (1)
+  secrets/dev.json:5  PROVIDER_DB_PASSWORD
+
+settings (3)
+  resources.yaml:3  provider_db:
+  resources.yaml:5  host: ${PROVIDER_DB_HOST}
+  resources.yaml:8  password: ${secret:PROVIDER_DB_PASSWORD}
+
+lines of code (2)
+  interfaces/adt-to-billing/billing.ts:31  const row = await db("provider_db").one<{ npi: string }>("SELECT npi FROM providers WHERE ehr_id = $1", [ehrId]);
+  interfaces/adt-to-billing/billing.ts:32  if (!row) throw quarantine(`provider ${ehrId} has no NPI in provider_db`);
+```
+
+**When:** before renaming something, when a colleague asks "where is that port set?", or when an
+error names a host and you want the interface. Every word has to be there, in any order, ignoring
+case. `--in setting` keeps one group (`interface`, `destination`, `asset`, `owner`, `application`,
+`vendor`, `variable`, `secret`, `setting` or `code`), `--limit 5` the first five of each, and
+`--json` prints them for a script. It exits 1 when nothing is found, as `grep` does
+([`ductus find`](../reference/cli/find.md)). It works on a project that doesn't load, too: an
+interface with a mistake, or a secret that isn't set where you run it, is named, and its text is
+searched all the same.
+
+**Why not `grep`?** It knows what it's reading. It says which interface a line belongs to, finds an
+owner or a vendor once however often it's written, leaves out tests and fixtures (sample messages),
+and never prints a secret: a password written out in a file shows as `…`
+([the rules](../nuances/web-ui.md#find-hides-what-may-be-a-secret-and-never-looks-in-messages-level-2)).
+
+The console has the same search in its header, over the project the engine runs
+([Find](../operate/console.md#find-the-box-on-every-page)).
+
 ## Values written once
 
 Two rules keep a project readable as it grows:

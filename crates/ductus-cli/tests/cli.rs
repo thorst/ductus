@@ -2305,6 +2305,59 @@ fn assets_lists_what_is_shared_and_who_uses_it() {
     assert!(!ok && out.contains("one of database, api, sftp, ldap, certificate, pgp, code"), "{out}");
 }
 
+#[test]
+fn find_searches_names_settings_and_code_but_never_a_secret_or_a_message() {
+    let dir = hospital();
+    let write = |path: &str, text: &str| {
+        let path = dir.path().join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    write("environments/dev.yaml", "variables:\n  QUEST_DIR: hunter2dir\n");
+    write("secrets/dev.json", "{\n  \"QUEST_PASSWORD\": \"ENC[x]\"\n}\n");
+    write("interfaces/adt-in/fixtures/a.hl7", "PID|||100777^QUEST");
+    write("interfaces/adt-in/transform.test.ts", "// quest 100777\n");
+
+    let (ok, out) = ductus(dir.path(), &["find", "quest"]);
+    assert!(ok, "{out}");
+    for line in [
+        "assets (1)\n  quest  sftp server, Quest, sftp.quest.example.com:22 SFTP\n",
+        "vendors (2)\n  Quest     named in 1 place\n  Sunquest  named in 1 place\n",
+        "variables (1)\n  environments/dev.yaml:2  QUEST_DIR\n",
+        "secrets (1)\n  secrets/dev.json:2  QUEST_PASSWORD\n",
+        "  interfaces/results/interface.yaml:3",
+    ] {
+        assert!(out.contains(line), "{line}: {out}");
+    }
+    // The password written out on the same line isn't shown, nor can it be searched for; a
+    // variable's value isn't either, and messages (fixtures, tests) aren't read at all.
+    assert!(out.contains("password: …"), "{out}");
+    for hidden in ["bearer", "hunter2dir", "ENC[x]", "100777"] {
+        let (ok, out) = ductus(dir.path(), &["find", hidden]);
+        assert!(!ok && out.contains("nothing has"), "{hidden}: {out}");
+    }
+
+    // Every word, in any order; one group; the first of each, and how many more.
+    let (ok, out) = ductus(dir.path(), &["find", "--in", "code", "msg", "enrich", "--json"]);
+    let found: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert!(ok && found.as_array().unwrap().len() == 2, "{out}");
+    assert_eq!((&found[0]["file"], &found[0]["line"]), (&"interfaces/adt-in/transform.ts".into(), &3.into()), "{out}");
+    assert_eq!((&found[1]["file"], &found[1]["interface"]), (&"lib/lookups.ts".into(), &serde_json::Value::Null));
+    let (_, out) = ductus(dir.path(), &["find", "msg", "--limit", "1"]);
+    assert!(out.contains("more lines of code (--limit 0 lists them all)"), "{out}");
+    let (ok, out) = ductus(dir.path(), &["find", "msg", "--in", "table"]);
+    assert!(!ok && out.contains("one of interface, destination, asset"), "{out}");
+
+    // An interface that doesn't load is still searched: its text may say why.
+    write("interfaces/broken/interface.yaml", "name: broken\nsource: { mlp: { port: 6999 } }\n");
+    let (ok, out) = ductus(dir.path(), &["find", "6999"]);
+    assert!(ok && out.contains("interfaces/broken/interface.yaml:2"), "{out}");
+    write("resources.yaml", "apis:\n  empi: { url: 'http://h', headers: { A: '${secret:NOT_SET}' } }\n");
+    let (ok, out) = ductus(dir.path(), &["find", "not_set"]);
+    assert!(ok && out.contains("resources.yaml:2"), "{out}");
+    assert!(out.contains("it doesn't load, so its entries weren't searched by name"), "{out}");
+}
+
 /// `ductus ports | head -1`: when the reader goes away, a report ends quietly (as other Unix
 /// tools do) instead of panicking with "failed printing to stdout".
 #[cfg(unix)]
@@ -3445,9 +3498,7 @@ async fn people_and_reports_are_paged_and_searched_by_the_engine() {
         String::from_utf8_lossy(&out.stdout).lines().next().unwrap().to_string()
     };
     let admin = make(&token_names[0], "admin");
-    for t in &token_names[1..] {
-        make(t, "viewer");
-    }
+    let viewers: Vec<String> = token_names[1..].iter().map(|t| make(t, "viewer")).collect();
     let _engine = Child(
         Command::new(env!("CARGO_BIN_EXE_ductus"))
             .args(["run", "--root", &dir.path().to_string_lossy(), "--threads", "1"])
@@ -3559,6 +3610,31 @@ async fn people_and_reports_are_paged_and_searched_by_the_engine() {
     let (status, body) = get("/assets/detail?kind=api&name=nope").await;
     assert!(status == 404 && body["error"].as_str().unwrap().contains("no api named `nope`"), "{body}");
     assert_eq!(get("/assets?kind=table").await.0, 400);
+
+    // Find: names and what files say, the first few of each group; one group a page at a time.
+    let found = json(&format!("/find?q={prefix}")).await;
+    assert_eq!(found["files"], true, "{found}");
+    let groups = found["groups"].as_array().unwrap();
+    assert_eq!((&groups[0]["group"], &groups[0]["matched"]), (&"interface".into(), &3.into()), "{found}");
+    assert!(groups.iter().any(|g| g["group"] == "setting" && g["matched"] == 3), "{found}");
+    let code = json("/find?q=empi&group=code").await;
+    assert_eq!((&code["matched"], &code["found"][0]["file"]), (&1.into(), &"lib/index.ts".into()), "{code}");
+    let first = json(&format!("/find?q={prefix}&group=interface&limit=2")).await;
+    assert_eq!((strings(&first["found"], "name"), &first["matched"]), (names[..2].to_vec(), &3.into()), "{first}");
+    let next = first["next_before"].as_str().unwrap();
+    let rest = json(&format!("/find?q={prefix}&group=interface&limit=2&before={next}")).await;
+    assert_eq!((strings(&rest["found"], "name"), rest["next_before"].is_null()), (names[2..].to_vec(), true));
+    assert_eq!(json("/find").await["matched"], 0, "no words, nothing found");
+    let (status, body) = get("/find?q=x&group=table").await;
+    assert!(status == 400 && body["error"].as_str().unwrap().contains("`group` is one of interface"), "{body}");
+    // A viewer finds names, is told files weren't searched, and is refused what they say.
+    let viewer = |path: String| http.get(format!("{api_url}/api/v1{path}")).bearer_auth(&viewers[0]).send();
+    let names_only: serde_json::Value = viewer("/find?q=empi".into()).await.unwrap().json().await.unwrap();
+    assert_eq!((&names_only["files"], &names_only["matched"]), (&false.into(), &1.into()), "{names_only}");
+    assert_eq!(names_only["found"][0]["asset"], "api", "{names_only}");
+    for group in ["variable", "secret", "setting", "code"] {
+        assert_eq!(viewer(format!("/find?q=empi&group={group}")).await.unwrap().status(), 403, "{group}");
+    }
 
     // Ports: what it listens on, searched by port; what it connects to, its database first.
     // (The port and the name: another port, the API's, could hold these digits.)

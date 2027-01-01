@@ -14,7 +14,7 @@ use std::process::Command;
 
 /// The TypeScript version Ductus ships and its tests expect (`scripts/dev/tsc.sh` fetches it;
 /// `the_tsc_script_fetches_the_version_ductus_expects` keeps them the same).
-pub const TSC_VERSION: &str = "7.0.2";
+pub const TSC_VERSION: &str = "7.1.2";
 
 /// Names a `tsc` to use instead of the one shipped beside `ductus`.
 pub const TSC_VARIABLE: &str = "DUCTUS_TSC";
@@ -104,7 +104,7 @@ impl Tsc {
         }
     }
 
-    /// What it says its version is (`7.0.2`).
+    /// What it says its version is (`7.1.2`).
     pub fn version(&self) -> Result<String> {
         let out = Command::new(&self.path)
             .arg("--version")

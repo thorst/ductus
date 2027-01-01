@@ -1,5 +1,5 @@
 import { useInfiniteQuery, useQuery, type InfiniteData, type UseInfiniteQueryResult } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { getRouteApi, Link } from "@tanstack/react-router";
 import { CircleAlert, Download, Eye, PencilLine, UserCheck } from "lucide-react";
 import { useRef, useState, type FormEvent } from "react";
 import { previewReassign } from "@/api/actions";
@@ -16,6 +16,8 @@ import { Input } from "@/components/ui/input";
 import { count } from "@/lib/format";
 import { useDebounced } from "@/lib/use-debounced";
 
+const route = getRouteApi("/app/owners");
+
 /**
  * Who to call about what (and whether each owner is a person with an account), and moving
  * ownership when someone leaves or a team splits. The move is previewed here and made in the
@@ -23,7 +25,8 @@ import { useDebounced } from "@/lib/use-debounced";
  * resources.yaml: the engine doesn't edit its own project.
  */
 export function OwnersPage() {
-  const [text, setText] = useState("");
+  // A link from Find names the owner to start with.
+  const [text, setText] = useState(route.useSearch().q ?? "");
   const [onlyLost, setOnlyLost] = useState(false);
   const query = useInfiniteQuery(owners({ q: useDebounced(text.trim()), unreachable: onlyLost || undefined }));
   const move = useMove();

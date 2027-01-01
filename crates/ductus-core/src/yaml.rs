@@ -316,6 +316,41 @@ fn find_in(node: &Node, wanted: &dyn Fn(&str, &Node) -> bool) -> Option<Span> {
     }
 }
 
+/// A setting, or a list's item, as written in a file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Entry {
+    /// From the top (`["destinations", "lab", "mllp", "port"]`; a list's item by its index).
+    pub key: Vec<String>,
+    /// Where the key (or the item) is written.
+    pub at: Position,
+    /// Where its value is, when that is a single one and not a map or a list.
+    pub value: Option<Span>,
+}
+
+/// Every setting in YAML `text`, in the file's order. None when it isn't YAML to its end.
+pub fn entries(text: &str) -> Option<Vec<Entry>> {
+    fn walk(node: &Node, key: &mut Vec<String>, out: &mut Vec<Entry>) {
+        let mut each = |name: String, at: Position, value: &Node| {
+            key.push(name);
+            let scalar = matches!(value.kind, Kind::Scalar(_)).then_some(value.span);
+            out.push(Entry { key: key.clone(), at, value: scalar });
+            walk(value, key, out);
+            key.pop();
+        };
+        match &node.kind {
+            Kind::Map(entries) => entries.iter().for_each(|(name, span, value)| each(name.clone(), span.start, value)),
+            Kind::Seq(items) => items.iter().enumerate().for_each(|(n, v)| each(n.to_string(), v.span.start, v)),
+            Kind::Scalar(_) => {}
+        }
+    }
+    parse(text).ok()?;
+    let mut out = Vec::new();
+    if let Some(root) = tree(text) {
+        walk(&root, &mut Vec::new(), &mut out);
+    }
+    Some(out)
+}
+
 struct Node {
     span: Span,
     kind: Kind,

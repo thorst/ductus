@@ -11,9 +11,12 @@ import {
 import { syncAppearance } from "@/api/appearance";
 import { ApiError } from "@/api/client";
 import {
+  FIND_GROUPS,
   session,
   STATUSES,
   type AssetSearch,
+  type FindGroup,
+  type FindSearch,
   type ImpactSearch,
   type MessageSearch,
   type MessageStatus,
@@ -216,7 +219,23 @@ const assetsPage = createRoute({
   }),
   component: lazyRouteComponent(() => import("@/pages/assets"), "AssetsPage"),
 });
-const owners = createRoute({ getParentRoute: () => app, path: "/owners", component: OwnersPage });
+/** Its own chunk: the header's box leads here. */
+const findPage = createRoute({
+  getParentRoute: () => app,
+  path: "/find",
+  validateSearch: (search: Record<string, unknown>): FindSearch => ({
+    // A port or an id is a number in the URL (`?q=6661`), and still the text searched for.
+    q: text(search.q),
+    group: typeof search.group === "string" && search.group in FIND_GROUPS ? (search.group as FindGroup) : undefined,
+  }),
+  component: lazyRouteComponent(() => import("@/pages/find"), "FindPage"),
+});
+const owners = createRoute({
+  getParentRoute: () => app,
+  path: "/owners",
+  validateSearch: (search: Record<string, unknown>): { q?: string } => ({ q: text(search.q) }),
+  component: OwnersPage,
+});
 const retention = createRoute({ getParentRoute: () => app, path: "/retention", component: RetentionPage });
 /** Its own chunk: opened when someone looks at the database's health. */
 const databasePage = createRoute({
@@ -331,6 +350,7 @@ const tree = root.addChildren([
     search,
     impact,
     assetsPage,
+    findPage,
     owners,
     documentation,
     retention,

@@ -39,6 +39,8 @@ const AXE_PAGES = [
   "/impact?vendor=Epic%20Systems",
   "/assets",
   "/assets?kind=certificate&name=senders-ca",
+  "/find",
+  "/find?q=orders",
   "/owners",
   "/documentation",
   "/documentation?field=baa_signed&value=__no_value__",
@@ -338,6 +340,42 @@ test("what interfaces share, what uses it, and what nothing does", async ({ page
   await expect(page.getByRole("alert")).toContainText("no api named `nobody`");
 });
 
+test("find: one box on every page, names for a viewer, each leading to its page", async ({ page }) => {
+  await signIn(page);
+  // From the header, by keyboard alone.
+  await page.keyboard.press("Control+k");
+  await expect(page.getByRole("searchbox", { name: "Find anything" })).toBeFocused();
+  await page.keyboard.type("orders");
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/find\?q=orders/);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Find");
+  await expect(page.getByRole("region", { name: "Interfaces" }).getByRole("link", { name: "orders" })).toBeVisible();
+  const assets = page.getByRole("region", { name: "Assets" });
+  await expect(assets).toContainText("orders-tls");
+  // What files say isn't a viewer's, and the page says so rather than finding less in silence.
+  await expect(page.getByRole("status")).toContainText("takes an operator or an admin");
+  await expect(page.getByRole("region", { name: "Settings" })).toHaveCount(0);
+  await page.screenshot({ path: "test-results/find.png", fullPage: true });
+
+  // As it's typed, in the URL too; Ctrl+K comes back to the page's own box.
+  await page.keyboard.press("Control+k");
+  await expect(page.getByRole("searchbox", { name: "Find", exact: true })).toBeFocused();
+  await page.keyboard.type("epic");
+  await expect(page).toHaveURL(/q=epic/);
+  await page.getByRole("region", { name: "Vendors" }).getByRole("link", { name: "Epic Systems" }).click();
+  await expect(page).toHaveURL(/\/impact\?vendor=Epic/);
+  await expect(page.getByRole("searchbox", { name: "Find anything" })).toHaveValue("");
+
+  await page.goto("/find?q=finance");
+  await page.getByRole("region", { name: "Owners" }).getByRole("link", { name: "Finance" }).click();
+  await expect(page.getByLabel("Filter owners")).toHaveValue("Finance");
+
+  await page.goto("/find?q=no-such-thing");
+  await expect(page.getByRole("status")).toContainText("Nothing has “no-such-thing” in it");
+  const refused = await page.request.get("/api/v1/find?q=orders&group=setting");
+  expect(refused.status()).toBe(403);
+});
+
 test("moving an owner's interfaces is previewed as a patch for the repository", async ({ page }) => {
   await signIn(page, "/owners");
   const owners = page.getByRole("region", { name: "Owners", exact: true });
@@ -591,6 +629,7 @@ test("a phone-sized screen gets the navigation on top and no sideways page scrol
     "/impact?vendor=Epic%20Systems",
     "/assets",
     "/assets?kind=certificate&name=senders-ca",
+    "/find?q=orders",
     "/owners",
     "/documentation",
     "/interfaces/orders",

@@ -12,6 +12,7 @@ pub mod deprecated;
 pub mod docs;
 pub mod document;
 pub mod env;
+pub mod find;
 pub mod format;
 pub mod hotspots;
 pub mod impact;

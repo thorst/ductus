@@ -164,6 +164,12 @@ fn asset_kind(text: &str) -> Result<ductus_core::assets::AssetKind, String> {
     AssetKind::parse(text).ok_or_else(|| format!("one of {}", AssetKind::ALL.map(AssetKind::slug).join(", ")))
 }
 
+/// `--in` of `ductus find`.
+fn find_group(text: &str) -> Result<ductus_core::find::Group, String> {
+    use ductus_core::find::Group;
+    Group::parse(text).ok_or_else(|| format!("one of {}", Group::ALL.map(Group::slug).join(", ")))
+}
+
 /// A cluster's name: what operators tell its members apart by in logs and on the Overview.
 fn parse_cluster_name(name: &str) -> Result<String, String> {
     let ok = !name.is_empty()
@@ -791,6 +797,33 @@ enum Command {
         #[arg(long, env = "DUCTUS_PROJECT", default_value = ".")]
         root: PathBuf,
         /// The environment: `${NAME}` values come from environments/<env>.yaml, `${secret:NAME}` from secrets/<env>.json.
+        #[arg(long, env = "DUCTUS_ENV", default_value = "dev")]
+        env: String,
+    },
+    /// Everything the project says with some words in it: interfaces, destinations, assets, owners,
+    /// applications and vendors by name; variables and secrets by name (never a value); settings and
+    /// code by line, with the file and line. Every word must be there, ignoring case. A value written
+    /// out where a secret belongs shows as `…` and is never searched; messages, tests and fixtures
+    /// aren't either. Reads the project's files; exits 1 when nothing is found.
+    Find {
+        /// What to find: `lab01`, `mllp 6661`, `"Dr Smith"`. More than one word: all of them, in any order.
+        #[arg(required = true, value_name = "WORDS")]
+        words: Vec<String>,
+        /// Only one group: interface, destination, asset, owner, application, vendor, variable,
+        /// secret, setting or code.
+        #[arg(long = "in", value_name = "GROUP", value_parser = find_group)]
+        group: Option<ductus_core::find::Group>,
+        /// Print them as one JSON array.
+        #[arg(long)]
+        json: bool,
+        /// Print only the first N of each group, then how many more; 0 prints all.
+        #[arg(long, value_name = "N", default_value_t = 0)]
+        limit: usize,
+        /// The project folder: the one with `interfaces/` and ductus.yaml.
+        #[arg(long, env = "DUCTUS_PROJECT", default_value = ".")]
+        root: PathBuf,
+        /// The environment whose variables and secrets are searched: environments/<env>.yaml and
+        /// secrets/<env>.json.
         #[arg(long, env = "DUCTUS_ENV", default_value = "dev")]
         env: String,
     },
@@ -2416,6 +2449,10 @@ async fn run(cli: Cli) -> Result<()> {
         Command::Assets { name, kind, unused, json, limit, root, env } => {
             let wanted = project::AssetsWanted { name, kind, unused, json, limit: project::Limit(limit) };
             exit_on_failure(project::assets(&root, &env, &wanted))
+        }
+        Command::Find { words, group, json, limit, root, env } => {
+            let wanted = project::FindWanted { words: words.join(" "), group, json, limit: project::Limit(limit) };
+            exit_on_failure(project::find(&root, &env, &wanted))
         }
         Command::Impact { vendor, application, host, resolve, limit, root, env } => {
             use ductus_core::impact::Query;

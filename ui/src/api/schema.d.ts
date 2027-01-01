@@ -503,6 +503,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/find": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search everything the project says, except messages (`GET /search` finds those): interfaces,
+         *     destinations, assets, owners, applications and vendors by name; and, for operators and admins,
+         *     variables and secrets by name (never a value), settings and code by line. Every word of `q` must
+         *     be there, ignoring case; with none, nothing is found.
+         */
+        get: operations["find"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -3410,6 +3432,21 @@ export interface components {
              */
             sent: number;
         };
+        /** @description What a search found. */
+        FindPage: {
+            /** @description The files' text was searched too. False for a viewer: it takes an operator or an admin. */
+            files: boolean;
+            /** @description In the groups' order, the best fit first in each. */
+            found: components["schemas"]["Found"][];
+            /** @description Every group something was found in, with how many, whichever `group` was asked for. */
+            groups: components["schemas"]["FoundGroup"][];
+            /** @description How many were found: in the `group`, or in all. */
+            matched: number;
+            /** @description Pass as `before` for the next page of the `group`; absent on the last page, and without `group`. */
+            next_before?: string | null;
+            /** @description Files that couldn't be read, so weren't searched. */
+            skipped: string[];
+        };
         /** @description What one finding says. */
         Finding: {
             /** @description The engine will run it (`auto`, and it's ours to run); with `window`, in the window. */
@@ -3454,6 +3491,36 @@ export interface components {
         FixtureText: {
             name: string;
             text: string;
+        };
+        Found: {
+            /** @description An asset's kind, as `GET /assets/detail` takes it. */
+            asset?: string | null;
+            /**
+             * @description An interface's description, what an asset is and where, how often an owner is named; for a
+             *     setting or code, the line. A value that may be a secret is shown as `…` and never searched.
+             */
+            detail: string;
+            /** @description The file it's in, from the project's folder. */
+            file?: string | null;
+            group: string;
+            /** @description The interface it belongs to. */
+            interface?: string | null;
+            /**
+             * Format: int32
+             * @description The line in `file`, from 1.
+             */
+            line?: number | null;
+            /**
+             * @description Its name; a setting's key (`destinations.lab.mllp.host`); empty for a line of code or a
+             *     comment.
+             */
+            name: string;
+        };
+        FoundGroup: {
+            /** @description As `group` takes it. */
+            group: string;
+            /** @description How many were found in it. */
+            matched: number;
         };
         FoundMessage: {
             /**
@@ -7146,6 +7213,54 @@ export interface operations {
                 };
                 content: {
                     "text/event-stream": components["schemas"]["LiveUpdate"];
+                };
+            };
+        };
+    };
+    find: {
+        parameters: {
+            query?: {
+                /** @description Only those with every word of this in them (ignoring case). */
+                q?: string;
+                /** @description The previous page's `next_before`. */
+                before?: string;
+                /** @description Page size, at most 1,000 (default 100); 0 for only the counts. */
+                limit?: number;
+                /**
+                 * @description Only one group, a page at a time: `interface`, `destination`, `asset`, `owner`,
+                 *     `application`, `vendor`, `variable`, `secret`, `setting` or `code`. Without it, the first
+                 *     5 of each (or `limit`), and no further pages.
+                 */
+                group?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FindPage"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
         };

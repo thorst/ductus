@@ -15,12 +15,12 @@
 #
 # Downloaded once: a folder already holding tsc is left as it is.
 set -euo pipefail
-VERSION=7.0.2
+VERSION=7.1.2
 sha256() {
   case $1 in
-  linux-x64) echo 7ecad6f67377e831856367ab062ef394f21506a611405bf8ac0ff039348637d3 ;;
-  linux-arm64) echo c83d931ac9dd7549cde6e71246aa9d6a9812843023df3e277fe3b5dcf41dd0ea ;;
-  win32-x64) echo 61fc4e141d2bc687db580e71bbfa63b9c209f0310645d82ca1b457eb3a24fd19 ;;
+  linux-x64) echo aebf2043dea481bfe914e5c5243c3cd988ab3b390a412340de0f96583938e866 ;;
+  linux-arm64) echo 4a04ab4ee5df406b2de7fa09e8c32bdb6992d759cb7d646e176e19bbd8f2d7ea ;;
+  win32-x64) echo 8b337c0f12bdd65c6377bee8a9457e0f9ad5684d738601af0557de550f4b6b66 ;;
   *) echo "tsc.sh: no checksum for platform $1 (linux-x64, linux-arm64, win32-x64)" >&2; exit 2 ;;
   esac
 }

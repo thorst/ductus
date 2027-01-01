@@ -5,8 +5,11 @@
 use anyhow::{Context, Result};
 use ductus_core::InterfaceConfig;
 use ductus_core::assets::Code;
+use ductus_core::find::{self, Group};
 use ductus_core::impact::CodeUses;
+use ductus_core::project_files::{DOCS_SCHEMA, ProjectFiles, RESOURCES, SETTINGS, environment_file, secrets_file};
 use ductus_core::resources::Kind;
+use ductus_core::secrets::SecretStore;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
@@ -150,4 +153,65 @@ pub fn project_code(root: &Path, interface_dirs: &[&Path], configs: &[&Interface
         }
     }
     Ok(out)
+}
+
+/// An interface whose files are searched: its name and its folder.
+pub struct SearchedInterface<'a> {
+    pub name: &'a str,
+    pub dir: &'a Path,
+}
+
+/// What the project's files say about `words` (`ductus find`, `GET /find`): variables and secrets by
+/// name, settings and code by line; then the files that couldn't be searched. `files` are the
+/// project's own; `shared` the shared code's paths in it ([`project_code`]'s). Fixtures and tests
+/// aren't read: they hold messages.
+pub fn find_in_files(
+    words: &find::Words,
+    root: &Path,
+    files: &ProjectFiles,
+    interfaces: &[SearchedInterface],
+    shared: &[String],
+) -> (Vec<find::Hit>, Vec<String>) {
+    let (mut hits, mut skipped) = (Vec::new(), Vec::new());
+    let env = &files.environment;
+    for (group, path) in [(Group::Variable, environment_file(env)), (Group::Secret, secrets_file(env))] {
+        let Some(text) = files.text(&path) else { continue };
+        let names: Result<Vec<String>> = match group {
+            Group::Variable => ductus_core::env::read_file(text).map(|(all, _)| all.into_keys().collect()),
+            _ => SecretStore::from_text(root, env, text).map(|s| s.names().map(str::to_string).collect()),
+        };
+        match names {
+            Ok(names) => hits.extend(find::named_in(words, group, &path, text, &names)),
+            Err(_) => skipped.push(path),
+        }
+    }
+    let mut searched = Vec::new();
+    for path in [SETTINGS, RESOURCES, DOCS_SCHEMA] {
+        if let Some(text) = files.text(path) {
+            searched.push(find::File { path: path.into(), text: text.into(), interface: None, settings: true });
+        }
+    }
+    let mut read =
+        |path: String, file: &Path, interface: Option<&str>, settings: bool| match std::fs::read_to_string(file) {
+            Ok(text) => searched.push(find::File { path, text, interface: interface.map(Into::into), settings }),
+            Err(_) => skipped.push(path),
+        };
+    for i in interfaces {
+        // By its folder's name, wherever that is: a deploy in place runs each interface from the
+        // release that brought it.
+        let folder = i.dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let config = i.dir.join("interface.yaml");
+        read(format!("interfaces/{folder}/interface.yaml"), &config, Some(i.name), true);
+        for file in files_under(i.dir, &|p| is_ts(p) && !p.to_string_lossy().ends_with(".test.ts")) {
+            let inside = file.strip_prefix(i.dir).unwrap_or(&file).to_string_lossy().replace('\\', "/");
+            read(format!("interfaces/{folder}/{inside}"), &file, Some(i.name), false);
+        }
+    }
+    for path in shared {
+        read(path.clone(), &root.join(path), None, false);
+    }
+    let (lines, unread) = find::in_files(words, &searched);
+    hits.extend(lines);
+    skipped.extend(unread);
+    (hits, skipped)
 }

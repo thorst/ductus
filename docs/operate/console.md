@@ -26,6 +26,28 @@ console in a browser.
 
 The menu has three groups: the day to day first, then reports, then the engine itself.
 
+### Find: the box on every page
+
+**Find anything…** in the header (1.4.2) searches everything the project says, except messages:
+interfaces, destinations, [assets](#reports-impact-assets-owners-documentation-storage), owners,
+applications and vendors by name, each leading to its page; and, for operators and admins,
+variables and secrets by name, and settings and code by line, with the file and line number.
+**Ctrl+K** (⌘K on a Mac) goes to the box from any page. On a phone it's the magnifying glass.
+
+Type any part of a name, a host, a port, a table or a field: `6661`, `lab01`, `patient_db`,
+`sunquest`. With more than one word, all of them have to be there, in any order; capitals don't
+matter. The page shows the first five of each kind; **Show all** lists one kind in full, and the
+address keeps the search, so it can be sent to a colleague.
+
+- **A viewer finds names only**, and the page says so: settings name internal hosts and paths, and
+  code can hold anything.
+- **A secret's value is never shown or searched**, a password typed into a file by mistake included
+  ([what is hidden, and what isn't searched](../nuances/web-ui.md#find-hides-what-may-be-a-secret-and-never-looks-in-messages-level-2)).
+- **For a message**, by key, control id or text, use [**Search**](messages.md#finding-a-message).
+
+The command is [`ductus find`](../configure/index.md#finding-where-something-is-ductus-find); the
+API, `GET /find`.
+
 ### Overview
 
 The engine at a glance: what needs attention (the worst first), open alerts, certificates

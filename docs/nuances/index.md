@@ -37,7 +37,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [Load testing an interface (`ductus bench interface`)](load-testing.md) (6)
 - [Files, SFTP and schedules](files.md) (13)
 - [Operations: drain mode and the REST API](drain-and-api.md) (6)
-- [The web UI](web-ui.md) (4)
+- [The web UI](web-ui.md) (5)
 - [Monitoring](monitoring.md) (22)
 - [Alerts](alerts.md) (13)
 - [TLS on what the engine listens on](tls-listening.md) (13)
@@ -114,7 +114,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [The Windows files aren't signed: SmartScreen says "unknown publisher"](windows.md#the-windows-files-arent-signed-smartscreen-says-unknown-publisher-level-1) (Windows)
 - [Certificate files: write the drive](windows.md#certificate-files-write-the-drive-level-1) (Windows)
 
-## Level 2: Practitioner (179)
+## Level 2: Practitioner (180)
 
 - [Stopping the engine: what finishes and what waits](delivery.md#stopping-the-engine-what-finishes-and-what-waits-level-2) (Messages and delivery)
 - [A start waits 30 s for a database that refuses, then says why](store.md#a-start-waits-30-s-for-a-database-that-refuses-then-says-why-level-2) (The store (Postgres))
@@ -190,6 +190,7 @@ Each entry has a **level** (1 = everyone needs it on day one, 5 = expert). The l
 - [A start logs one line, not one per listener](drain-and-api.md#a-start-logs-one-line-not-one-per-listener-level-2) (Operations: drain mode and the REST API)
 - [A console session acts as whoever signed in](web-ui.md#a-console-session-acts-as-whoever-signed-in-level-2) (The web UI)
 - [A page left open signs itself out](web-ui.md#a-page-left-open-signs-itself-out-level-2) (The web UI)
+- [Find hides what may be a secret, and never looks in messages](web-ui.md#find-hides-what-may-be-a-secret-and-never-looks-in-messages-level-2) (The web UI)
 - [In respond mode, calls run one after another unless you await them together](monitoring.md#in-respond-mode-calls-run-one-after-another-unless-you-await-them-together-level-2) (Monitoring)
 - [Nothing is expected until you say so](monitoring.md#nothing-is-expected-until-you-say-so-level-2) (Monitoring)
 - [What each state means, and when it shows](monitoring.md#what-each-state-means-and-when-it-shows-level-2) (Monitoring)

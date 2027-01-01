@@ -37,6 +37,7 @@ import { useLiveUpdates, type LiveState } from "@/api/live";
 import { forgetSync } from "@/api/appearance";
 import { engine, interfaceTotals, license, session } from "@/api/queries";
 import { useOpenAlerts } from "@/components/alerts";
+import { FindBox } from "@/components/find-box";
 import { Logo } from "@/components/logo";
 import { count } from "@/lib/format";
 import {
@@ -120,7 +121,7 @@ export function Layout() {
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:bg-panel focus:p-2">
         Skip to content
       </a>
-      <header className="flex h-14 items-center gap-4 bg-header px-4 text-header-fg">
+      <header className="flex h-14 items-center gap-2 bg-header px-3 sm:gap-4 sm:px-4 text-header-fg">
         <Link to="/" className="flex items-center gap-2 font-semibold tracking-tight text-header-fg no-underline">
           <Logo className="size-7" />
           Ductus
@@ -130,12 +131,13 @@ export function Layout() {
             {info.host} · {info.environment} · v{info.version}
           </span>
         )}
-        <div className="ml-auto flex items-center gap-3">
+        <div className="ml-auto flex items-center gap-2 sm:gap-3">
           {draining && (
             <span className="rounded-full bg-warn px-2.5 py-0.5 text-xs font-semibold text-panel">
               {info.drain.state === "drained" ? "Drained" : "Draining"}
             </span>
           )}
+          <FindBox />
           <AlertsBadge />
           <LiveDot state={live} />
           <UserMenu />

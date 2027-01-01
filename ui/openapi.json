@@ -1507,6 +1507,83 @@
         }
       }
     },
+    "/find": {
+      "get": {
+        "tags": [
+          "reports"
+        ],
+        "summary": "Search everything the project says, except messages (`GET /search` finds those): interfaces,\ndestinations, assets, owners, applications and vendors by name; and, for operators and admins,\nvariables and secrets by name (never a value), settings and code by line. Every word of `q` must\nbe there, ignoring case; with none, nothing is found.",
+        "operationId": "find",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Only those with every word of this in them (ignoring case).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "description": "The previous page's `next_before`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, at most 1,000 (default 100); 0 for only the counts.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "group",
+            "in": "query",
+            "description": "Only one group, a page at a time: `interface`, `destination`, `asset`, `owner`,\n`application`, `vendor`, `variable`, `secret`, `setting` or `code`. Without it, the first\n5 of each (or `limit`), and no further pages.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FindPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/health": {
       "get": {
         "tags": [
@@ -9473,6 +9550,56 @@
           }
         }
       },
+      "FindPage": {
+        "type": "object",
+        "description": "What a search found.",
+        "required": [
+          "found",
+          "matched",
+          "groups",
+          "files",
+          "skipped"
+        ],
+        "properties": {
+          "files": {
+            "type": "boolean",
+            "description": "The files' text was searched too. False for a viewer: it takes an operator or an admin."
+          },
+          "found": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Found"
+            },
+            "description": "In the groups' order, the best fit first in each."
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FoundGroup"
+            },
+            "description": "Every group something was found in, with how many, whichever `group` was asked for."
+          },
+          "matched": {
+            "type": "integer",
+            "description": "How many were found: in the `group`, or in all.",
+            "minimum": 0
+          },
+          "next_before": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Pass as `before` for the next page of the `group`; absent on the last page, and without `group`."
+          },
+          "skipped": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Files that couldn't be read, so weren't searched."
+          }
+        }
+      },
       "Finding": {
         "type": "object",
         "description": "What one finding says.",
@@ -9585,6 +9712,75 @@
           },
           "text": {
             "type": "string"
+          }
+        }
+      },
+      "Found": {
+        "type": "object",
+        "required": [
+          "group",
+          "name",
+          "detail"
+        ],
+        "properties": {
+          "asset": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "An asset's kind, as `GET /assets/detail` takes it."
+          },
+          "detail": {
+            "type": "string",
+            "description": "An interface's description, what an asset is and where, how often an owner is named; for a\nsetting or code, the line. A value that may be a secret is shown as `…` and never searched."
+          },
+          "file": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The file it's in, from the project's folder."
+          },
+          "group": {
+            "type": "string"
+          },
+          "interface": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The interface it belongs to."
+          },
+          "line": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The line in `file`, from 1.",
+            "minimum": 0
+          },
+          "name": {
+            "type": "string",
+            "description": "Its name; a setting's key (`destinations.lab.mllp.host`); empty for a line of code or a\ncomment."
+          }
+        }
+      },
+      "FoundGroup": {
+        "type": "object",
+        "required": [
+          "group",
+          "matched"
+        ],
+        "properties": {
+          "group": {
+            "type": "string",
+            "description": "As `group` takes it."
+          },
+          "matched": {
+            "type": "integer",
+            "description": "How many were found in it.",
+            "minimum": 0
           }
         }
       },

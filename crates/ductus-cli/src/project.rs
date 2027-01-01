@@ -2459,6 +2459,91 @@ pub fn assets(root: &Path, env: &str, wanted: &AssetsWanted) -> Result<bool> {
     Ok(broken.is_empty() && found)
 }
 
+/// What `ductus find` looks for.
+pub struct FindWanted {
+    pub words: String,
+    pub group: Option<ductus_core::find::Group>,
+    pub json: bool,
+    /// Of each group.
+    pub limit: Limit,
+}
+
+/// `ductus find`: everything the project says with every word in it. Returns false when nothing does.
+pub fn find(root: &Path, env: &str, wanted: &FindWanted) -> Result<bool> {
+    use ductus_core::find::{self, Hit, Words};
+    use ductus_runtime::project::{SearchedInterface, find_in_files};
+    let Some(words) = Words::new(&wanted.words) else { bail!("say what to find: `ductus find lab01`") };
+    let environment = Environment::load(root, env)?;
+    let interfaces = interface_dirs(root, &environment)?;
+    // A file that doesn't load (a secret not set here) is still searched as text: that may be why
+    // someone is looking. Only the names it would give are missing.
+    let resources = ductus_core::Resources::load(root, &environment).unwrap_or_else(|e| {
+        eprintln!("resources.yaml: it doesn't load, so its entries weren't searched by name: {}", e.root_cause());
+        ductus_core::Resources::default()
+    });
+    let configs: Vec<&InterfaceConfig> = interfaces.iter().filter_map(|i| i.config.as_ref().ok()).collect();
+    let code = project_code(root, &interfaces)?;
+    let assets = ductus_core::assets::assets(configs.iter().copied(), &resources, &code.assets, &[]);
+
+    let mut hits = find::names(&words, configs, &assets);
+    let labels: Vec<String> = interfaces.iter().map(InterfaceDir::label).collect();
+    let dirs: Vec<SearchedInterface> =
+        labels.iter().zip(&interfaces).map(|(name, i)| SearchedInterface { name, dir: &i.dir }).collect();
+    let shared: Vec<String> = code.assets.shared.keys().cloned().collect();
+    let own = ductus_core::project_files::ProjectFiles::read(root, env)?;
+    let (more, skipped) = find_in_files(&words, root, &own, &dirs, &shared);
+    hits.extend(more);
+    hits.retain(|h| wanted.group.is_none_or(|g| h.group == g));
+
+    for i in interfaces.iter().filter(|i| i.config.is_err()) {
+        eprintln!("{}: its config doesn't load, so only its files' lines were searched", i.label());
+    }
+    for path in &skipped {
+        eprintln!("{path}: not searched, it couldn't be read");
+    }
+    if wanted.json {
+        let out: Vec<_> = hits
+            .iter()
+            .map(|h| {
+                serde_json::json!({
+                    "group": h.group.slug(), "name": h.name, "detail": h.detail, "interface": h.interface,
+                    "asset": h.asset.map(|k| k.slug()), "file": h.place.as_ref().map(|p| &p.0),
+                    "line": h.place.as_ref().map(|p| p.1),
+                })
+            })
+            .collect();
+        println!("{}", serde_json::to_string_pretty(&out)?);
+        return Ok(!hits.is_empty());
+    }
+    if hits.is_empty() {
+        println!("nothing has `{}` in it (messages aren't searched here: `ductus search` is for those)", wanted.words);
+        return Ok(false);
+    }
+    for (n, group) in hits.chunk_by(|a, b| a.group == b.group).enumerate() {
+        println!("{}{} ({})", if n == 0 { "" } else { "\n" }, group[0].group.label(), group.len());
+        let first = |h: &Hit| match &h.place {
+            Some((file, line)) => format!("{file}:{line}"),
+            None => h.name.clone(),
+        };
+        let shown: Vec<(&Hit, String)> =
+            group.iter().enumerate().filter(|(n, _)| wanted.limit.shows(*n)).map(|(_, h)| (h, first(h))).collect();
+        let width = shown.iter().map(|(_, f)| f.chars().count()).max().unwrap_or(0);
+        for (h, first) in shown {
+            let whose = h.interface.as_deref().filter(|i| h.place.is_none() && *i != h.name);
+            let says = match (&h.place, whose) {
+                (Some(_), _) if h.detail.is_empty() => h.name.clone(),
+                (Some(_), _) => h.detail.clone(),
+                (None, Some(i)) if h.detail.is_empty() => format!("of {i}"),
+                (None, Some(i)) => format!("of {i}  {}", h.detail),
+                (None, None) => h.detail.clone(),
+            };
+            println!("{}", format!("  {first:<width$}  {says}").trim_end());
+        }
+        wanted.limit.more(group.len(), group[0].group.label());
+    }
+    Ok(true)
+}
+
 /// The list: a line each, by kind.
 fn print_assets(shown: &[&ductus_core::assets::Asset], total: usize, wanted: &AssetsWanted) {
     let what = if wanted.unused { "unused of " } else { "" };
